@@ -8,6 +8,7 @@ Alagappan
 Albarghouthi
 Arpaci
 artifact
+AsiaBSDCon
 ATC
 aW
 axiomatised
@@ -18,6 +19,7 @@ bV
 CADE
 CAS
 cfg
+checksummed
 Chidambaram
 cli
 clippy
@@ -26,6 +28,7 @@ CommittedLogsAgree
 Comput
 config
 connectionless
+counterexample's
 CSAIL
 CSE
 curp
@@ -47,6 +50,7 @@ diskless
 Diskless
 doi
 DoViewChange
+Duan
 Dusseau
 entrypoint
 eq
@@ -114,6 +118,7 @@ misranks
 monotonicity
 Moura
 Mroot
+MSFRD
 Mstdx
 NewState
 nodewise
@@ -129,6 +134,7 @@ notational
 nsdi
 observability
 Oki
+OpenZFS
 osdi
 ousterhout
 packetisation
@@ -184,6 +190,8 @@ simbo
 sorryAx
 sosp
 src
+SSD
+SSDs
 StartView
 StartViewChange
 stdx
@@ -211,6 +219,7 @@ unrationed
 unrepresentable
 UPaxos
 upcall
+uring
 USENIX
 UseParallelGC
 uvrr
@@ -243,6 +252,7 @@ WeightedReachability
 Wobber
 Xmx
 xxxx
+Zhang
 Zhou
 zig
 Zig
