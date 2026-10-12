@@ -53,12 +53,14 @@ doi
 DoViewChange
 Duan
 Dusseau
+EBS
 entrypoint
 eq
 EraStep
 etcd
 etcd's
 EvictedNeverVoter
+Evolutions
 EWD
 failover
 FairSpec
@@ -81,12 +83,15 @@ invariants
 iyengar
 Jepsen
 Jepsen's
+JetStream
 jitter
 journaling
+JPaxos
 json
 JSON
 Junqueira
 KiB
+Kingsbury
 Konar
 Lamport
 latencies
@@ -121,6 +126,7 @@ Moura
 Mroot
 MSFRD
 Mstdx
+NATS
 NewState
 nodewise
 nonemptiness
@@ -207,6 +213,7 @@ Szekeres
 TCP
 tex
 TigerBeetle
+TigerBeetle's
 tla
 TLA
 tlc
