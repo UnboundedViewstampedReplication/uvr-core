@@ -53,8 +53,7 @@ sent, so the packed reconfiguration is verified at its head and its tail
 alone.
 Replacing one voter among three completes in a single round trip; the rejoin
 is two round trips, the theoretical Paxos optimum, with no forced flush on
-the path, and the cluster returns to full capacity in \_\_\_ milliseconds
-on commodity hardware.
+the path.
 Five-voter replacement takes six committed batches, including exact doubling
 and halving.
 A Lean development proves weighted reachability, agreement and identity
