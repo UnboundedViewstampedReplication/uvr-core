@@ -645,12 +645,11 @@ trusting the holder's lost state.
 
 \subsection{What the demonstration shows}
 
-The demonstration achieves what the method promises on the critical path. It
-runs volatile stability: protocol state lives in quorum memory, an empty
-journal is provisioned at boot, and the only bytes the service ever fsyncs
-locally are the recovery nonce file. Guard checks re-validate every
-replicated operation entry against the lock service before the entry reaches
-the core. These properties hold in the running service.
+The demonstration achieves what the method promises on the critical path: its
+protocol state lives in quorum memory, its only local \code{fsync} is the
+recovery nonce file, and every replicated operation entry is re-validated
+against the lock service before it reaches the core. These properties hold in
+the running service.
 
 \section{Experimental results: designs, not measurements}
 
