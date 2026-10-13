@@ -99,8 +99,11 @@ Newer storage is no rescue: byte-addressable non-volatile memory presents
 opportunities to cut storage latency, yet brings its own failure
 models, a production-grade persistent caching layer built on it ``fails to
 maintain crash consistency and returns bad data to the user due to system
-crashes''~\cite{duan2025}. Even the flush itself can lie: an \code{fsync} has
-returned success for data that never reached the disk~\cite{norris2024}.
+crashes''~\cite{duan2025}. Nor is the flush itself to be trusted: OpenZFS is
+built so that \code{fsync} cannot fail, yet it has returned success for
+writes that never reached the disk~\cite{norris2024}; and the device can
+misdirect a write into the wrong block without ever detecting
+it~\cite{par}.
 Michael \emph{et al.} reached the same conclusion from the protocol side:
 ``because disk failures are common and because having a disk on a
 protocol's critical path is often [a] performance concern, diskless
