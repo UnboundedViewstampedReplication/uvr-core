@@ -100,7 +100,7 @@ protocol's critical path is often [a] performance concern, diskless
 recovery protocols are needed''~\cite{diskless}. This design therefore keeps
 the agreement path free of local persistence entirely; its only durable
 writes happen at clean shutdown and boot, quad-written and checksummed, off
-the critical path (\S2.1).
+the critical path (\S\ref{sec:lifecycle}).
 
 Unbounded Viewstamped Replication Revisited (uVRR) repairs this failure by
 making a crash final for the protocol identity.
@@ -127,7 +127,7 @@ prefix.
 \draw[->] (0,-0.25)--node[above,sloped]{commit $o$ at $v$ (quorum $\{n_1,n_2\}$)}(5,-0.9);
 \draw[->] (0,-1.05)--node[above,sloped]{\textsc{DoViewChange} $v{+}1$ (volatile commitment)}(10,-1.7);
 \node[draw,fill=white,align=center,inner sep=4pt] at (0,-2.3) {$n_1$ crashes:\\volatile state lost};
-\draw[->] (0,-2.85)--node[above,sloped]{\textsc{Recovery} $x$ (\S4.3: no disk record)}(5,-3.5);
+\draw[->] (0,-2.85)--node[above,sloped]{\textsc{Recovery} $x$ (VRR \S4.3: no disk record)}(5,-3.5);
 \draw[->] (0,-3.65)--node[above,sloped]{\textsc{Recovery} $x$}(10,-4.3);
 \draw[->] (5,-4.45)--node[above,sloped]{\textsc{RecoveryResponse} $v,x$}(0,-5.1);
 \draw[->] (10,-4.85)--node[above,sloped]{\textsc{RecoveryResponse} $v,x$}(0,-5.5);
@@ -211,7 +211,7 @@ Reconfiguration was believed costly: most protocols agree on the order of reconf
 
 VRR itself carries an epoch for reconfiguration: every message names an epoch number, the transition stops accepting client requests while state transfers, and the new epoch restarts at view zero~\cite{vrr}. This design does not carry that epoch with an impostor: the era replaces it, deliberately, and the differences are the point. The epoch fences a stop-the-world group swap --- the cluster pauses, the view resets, and a crashed-and-returned node resumes under the identity it held before the crash. The era is the committed counter of an overlapped configuration: the sequence above chains each configuration to the next through a shared quorum, the leader is held across the boundary, and the view continues. The era exists to construct crash-consistent quorums in the sense of Michael \emph{et al.} --- quorums in which no recoveries happen during the responses~\cite{diskless}. A crashed identity never answers again; the replacement joins under the fresh identity of the system model, through committed reconfiguration, so no recovering node ever sits inside a quorum response.
 
-\subsection{Processes, state and identity}
+\subsection{Processes, state and identity}\label{sec:lifecycle}
 The agreement model is asynchronous and non-Byzantine. Messages may be delayed, and an old message retains the identity that issued it. Each incarnation has a logical identity distinct from its physical host. The lifecycle must ensure that an identity never produces new protocol actions after a replacement incarnation takes over.
 
 A node identity is universally unique and never recycled, and it is durable before any startup emission. This is the obligation Paxos places on proposal numbers~\cite{pms}, applied to node identity: a bump assigns a value that no life of any node has used or will use. The boot marker carries the identity as the durable pair \{system identifier, counter\}, the packing of a unique per-processor identifier with an increasing counter that Disk Paxos describes for ballot numbers~\cite{diskpaxos}. The identity write is amortised into the single small boot-fence write of the following paragraph, so no flush is added to any critical path.
@@ -288,13 +288,13 @@ $(1,1,1,\textendash)$; era~1 drives the leader's batch
 \code{INCREMENT(D)}~+~\code{LEAVE(C)}, reaching $(1,1,\textendash,1)$. In the
 table a \textendash{} is not a weight: it marks an identity that is not a member
 of the configuration in that era, whereas $0$ is the weight of a standby member
-that the cluster still holds in its order --- which the reincarnated node is
-between the two eras while it is streamed preemptively. The old identity $C$ is
+that the cluster still holds in its order --- which is what the reincarnated
+node is between the two eras while it is streamed pre-emptively. The old identity $C$ is
 evicted by reincarnation, never a recovered amnesiac. If the sequence
 runs in the doubled scale of a weight-doubling
 plan, the return halve is integral only when all weights are even, so the corner
 sequence inserts one extra unit increment on the new identity before the halve. The
-leader streams the first reconfiguration, then client traffic, and preemptively
+leader streams the first reconfiguration, then client traffic, and pre-emptively
 streams to the reincarnated node as a weight-0 standby; messages to it are fine and
 messages from it are discarded by the standard membership check. If the leader crashes,
 the cluster must reach a stable leader before the reincarnated node forces its old
@@ -307,7 +307,7 @@ diagonal vector per step; the bold cross where $C$ crashes and is fenced,
 with its dead segment dashed below; the open circle where $D$'s lifeline
 begins; the dashed era-1 separator carrying \code{DECREMENT(C)}~+~\code{JOIN(D)},
 with $D$ joining at weight 0 as a standby and receiving the dashed
-preemptive stream; the era-2 separator carrying \code{INCREMENT(D)}~+~\code{LEAVE(C)},
+pre-emptive stream; the era-2 separator carrying \code{INCREMENT(D)}~+~\code{LEAVE(C)},
 with $D$ promoted to weight 1 and $C$ leaving at weight 0; and the forming
 quorum $\{A,B\}$ promised in both eras, so no casting-vote pivot is
 exercised on this path.
@@ -455,8 +455,7 @@ discovery path. The joiner never assumes it has heard the latest era, so it
 always sends to all nodes it knows.
 
 \paragraph{The gossip-witness list}
-Every node that hears a join request records the sender on an operator
-visible witness list; the leader alone acts on the list. It replays the
+Every node that hears a join request records the sender on an operator-visible witness list; the leader alone acts on the list. It replays the
 contiguous suffix of its journal from the advertised frontier, in order,
 each entry through the ordinary accept path --- there is no
 witness-specific accept path --- and then streams every subsequent phase-2
@@ -466,7 +465,7 @@ a successor leader resumes the stream on election without waiting for a
 re-announcement, so failover does not interrupt keep-up. When a committed
 batch makes the witness a member, every node removes the entry; delivery
 as both voter and witness in the window between the commit and the removal
-is covered by deduplication and merely wastes IO.
+is covered by deduplication and merely wastes I/O.
 
 \paragraph{Why the stream is safe}
 The stream telescopes a promise: per Lamport, a promise at ballot $b$
@@ -550,7 +549,7 @@ stated over happens-before relations of the host's input and output to the
 network, to the boot fence, and to the durable state: no protocol message
 leaves before the boot fence records that the process runs, and no
 announcement names a new identity before that identity is recorded in
-durable state. A cold stop of all replicas followed by a cold start resumes
+durable state. After a cold stop of all replicas, a cold start resumes
 in the same era, because the era is durable in the marker. These relations
 rest on the behaviour of the storage layer: a single flushed flag is not
 reliable enough on real file systems~\cite{allfs,optimistic-crash}, which is

@@ -44,6 +44,8 @@ deduplicates
 deduplication
 dep
 deployable
+emptive
+emptively
 discoverability
 disjointness
 diskful
