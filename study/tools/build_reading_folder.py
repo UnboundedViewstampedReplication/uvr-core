@@ -160,8 +160,9 @@ def main():
             lines.append(f"**Authors:** {clean(e['author'])}")
         if e.get("link") or e.get("url"):
             lines.append(f"**Link:** {clean(e.get('link') or e.get('url'))}")
-        if e.get("abstract"):
-            lines += ["", "## Abstract", "", clean(e["abstract"])]
+        abstract = clean(e.get("abstract", ""))
+        if abstract:
+            lines += ["", "## Abstract", "", abstract]
         lines.append(pdf_line.rstrip())
         (DEST / "papers" / f"{key}.md").write_text("\n".join(lines).rstrip() + "\n")
         cards += 1
