@@ -42,6 +42,8 @@ It produces a result equivalent to both Raft and (multi-)Paxos without requiring
 disk flushes. It achieves Diskless Crash-Recovery (DCR) using crash-consistent quorums.
 UVR builds upon Viewstamped Replication Revisited to rotate the cluster leadership and provide efficient state synchronisation. It adds era based dynamic cluster reconfigurations established by UPaxos.
 This is optimised to a single RTT cluster reconfiguration message without the exchange of crash vectors.
+The result is presented as a general-purpose consensus algorithm that finally settles the
+Paxos vs Raft debate. The answer is that Viewstamped Replication has stolen the crown.
 \end{abstract}
 
 \begin{IEEEkeywords}
