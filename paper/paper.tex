@@ -39,12 +39,9 @@
 \begin{abstract}
 Unbounded Viewstamped Replication (UVR) is an algorithm for managing a replicated log.
 It produces a result equivalent to both Raft and (multi-)Paxos without requiring
-disk flushes. The algorithm is ``unbounded'' as  reconfiguration  does not depend on a fixed bound on outstanding operations.
-
-It provides safe Diskless Crash-Recovery via Crash-Consistent quorums.
-It offers Raft-like fully concurrent reconfigurations using the leader casting vote
-technique of UPaxos. Cluster reconfigurations are optimised into a single RTT without
-requiring the exchange or comparison of crash vectors.
+disk flushes. The algorithm is ``unbounded'' as  reconfiguration does not depend on
+a fixed bound on outstanding operations. It delivers safe Diskless Crash-Recovery via Crash-Consistent quorums.
+It uses the leader casting vote technique of UPaxos for fully. Cluster reconfigurations are optimised into a single RTT without requiring the exchange or comparison of crash vectors.
 
 Adding Crash-Consistent Quorums to Viewstamped Replication Revisited retain the desirable
 behaviour of leadership rotating in a predictable manner and the efficient synchronisation of
