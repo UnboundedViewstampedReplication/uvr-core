@@ -67,28 +67,6 @@ crash recovery. This exchanges crash vectors between determine what is a crash
 consistent quorum. Their result makes the problem precise: restoring a replica's data must also
 preserve the commitments made by its identity.
 
-The agreement path of this design never touches a disk, and the motivation
-is evidence, not elegance. Production telemetry over fleets of millions of
-drives finds that ``as the storage density of SSDs increases, the durability
-and reliability are decreasing''~\cite{zhang2024}; the failures that result
-surface as instability, jitter and long-tail latency, not merely data loss.
-Newer storage is no rescue: byte-addressable non-volatile memory presents
-opportunities to cut storage latency, yet brings its own failure
-models, a production-grade persistent caching layer built on it ``fails to
-maintain crash consistency and returns bad data to the user due to system
-crashes''~\cite{duan2025}. Nor is the flush itself to be trusted: OpenZFS is
-built so that \code{fsync} cannot fail, yet it has returned success for
-writes that never reached the disk~\cite{norris2024}; and the device can
-misdirect a write into the wrong block without ever detecting
-it~\cite{par}.
-Michael \emph{et al.} reached the same conclusion from the protocol side:
-``because disk failures are common and because having a disk on a
-protocol's critical path is often [a] performance concern, diskless
-recovery protocols are needed''~\cite{diskless}. This design therefore keeps
-the agreement path free of local persistence entirely; its only durable
-writes happen at clean shutdown and boot, quad-written and checksummed, off
-the critical path (\S\ref{sec:lifecycle}).
-
 Unbounded Viewstamped Replication Revisited (uVRR) repairs this failure by
 making a crash final for the protocol identity.
 The crashed identity never resumes execution.
@@ -457,6 +435,29 @@ one-era window gate unreachable by construction rather than widened.
 The addendum~\cite{artifact} maps these arguments to Lean~4~\cite{lean4}, bounded exhaustive enumeration, Rust property tests and protocol tests. It includes the existing specialised machine theorem's precise scope, the general lemmas used above, and the reproduction commands. Configuration reachability, abstract casting witnesses and the operational history contract are stated separately so each result can be checked at its own layer.
 
 \section{Discussion}\label{sec:discussion}
+
+The agreement path of this design never touches a disk, and the motivation
+is evidence, not elegance. Production telemetry over fleets of millions of
+drives finds that ``as the storage density of SSDs increases, the durability
+and reliability are decreasing''~\cite{zhang2024}; the failures that result
+surface as instability, jitter and long-tail latency, not merely data loss.
+Newer storage is no rescue: byte-addressable non-volatile memory presents
+opportunities to cut storage latency, yet brings its own failure
+models, a production-grade persistent caching layer built on it ``fails to
+maintain crash consistency and returns bad data to the user due to system
+crashes''~\cite{duan2025}. Nor is the flush itself to be trusted: OpenZFS is
+built so that \code{fsync} cannot fail, yet it has returned success for
+writes that never reached the disk~\cite{norris2024}; and the device can
+misdirect a write into the wrong block without ever detecting
+it~\cite{par}.
+Michael \emph{et al.} reached the same conclusion from the protocol side:
+``because disk failures are common and because having a disk on a
+protocol's critical path is often [a] performance concern, diskless
+recovery protocols are needed''~\cite{diskless}. This design therefore keeps
+the agreement path free of local persistence entirely; its only durable
+writes happen at clean shutdown and boot, quad-written and checksummed, off
+the critical path (\S\ref{sec:lifecycle}).
+
 \subsection{Deployment Without Custom Ordering Hardware}
 The latency literature contains two shorter client paths than the one taken
 here, and both buy their round trips with infrastructure this design
