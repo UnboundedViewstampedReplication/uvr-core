@@ -1,0 +1,825 @@
+---
+title: "Paxos vs Raft: Have we reached consensus on distributed consensus?"
+authors:
+  - "Heidi Howard"
+  - "Richard Mortier"
+year: "2020"
+publication: "7th Workshop on Principles and Practice of Consistency for Distributed Data (PaPoC '20), April 27, 2020, Heraklion, Greece"
+handle_url: "https://doi.org/10.1145/3380787.3393681"
+source_pdf: "howard-mortier-2020-paxos-vs-raft.pdf"
+source_pdf_sha256: "a944f06df8fd864a99abdd50b8d25b638459c1cce2ab7047a9c377cb6a48962b"
+page_count: 9
+extracted_text_runs: 1433
+tool: "../../../../Shared/lua-lunet/uvrr-core/study/tools/pdftolines.py"
+tool_version: "pdftolines 1.0.0"
+extractor: "pdftohtml -xml -q -hidden -nodrm"
+extraction_date: "2026-10-16"
+reading_order: "fixed column: left column of each page in full, then right column"
+line_numbering: "right-aligned, body lines only; blank separators and page markers unnumbered"
+hyphenation: "words hyphenated across line breaks within a column are rejoined"
+disclaimer: >-
+  This is an AI extraction with line numbers, provided as-is with no warranty of correctness. OCR and extraction issues are possible; always read the original paper for the authoritative source.
+abstract: >-
+  Distributed consensus is a fundamental primitive for constructing fault-tolerant, strongly-consistent distributed systems. Though many distributed consensus algorithms have been proposed, just two dominate production systems: Paxos and Raft. The paper analyses how they differ, finding a similar approach except for leader election: Raft elects only servers with up-to-date logs, while Paxos permits any leader provided it updates its log.
+tags:
+  - "State machine replication, Distributed consensus, Paxos, Raft"
+---
+
+=== PAGE 1 ===
+
+    1  Paxos vs Raft: Have we reached consensus on
+
+    2  distributed consensus?
+
+    3  Heidi Howard
+    4  University of Cambridge
+    5  Cambridge, UK
+    6  first.last@cl.cam.ac.uk
+
+    7  Abstract
+    8  Distributed consensus is a fundamental primitive for constructing fault-tolerant, strongly-consistent distributed systems. Though many distributed consensus algorithms have
+    9  been proposed, just two dominate production systems: Paxos,
+   10  the traditional, famously subtle, algorithm; and Raft, a more
+   11  recent algorithm positioned as a more understandable alternative to Paxos.
+   12  In this paper, we consider the question of which algorithm,
+   13  Paxos or Raft, is the better solution to distributed consensus?
+   14  We analyse both to determine exactly how they differ by
+   15  describing a simplified Paxos algorithm using Raft's terminology and pragmatic abstractions.
+   16  We find that both Paxos and Raft take a very similar approach to distributed consensus, differing only in their approach to leader election. Most notably, Raft only allows
+   17  servers with up-to-date logs to become leaders, whereas
+   18  Paxos allows any server to be leader provided it then updates its log to ensure it is up-to-date. Raft's approach is
+   19  surprisingly efficient given its simplicity as, unlike Paxos, it
+   20  does not require log entries to be exchanged during leader
+   21  election. We surmise that much of the understandability of
+   22  Raft comes from the paper's clear presentation rather than
+   23  being fundamental to the underlying algorithm being presented.
+   24  CCS Concepts: • Computer systems organization→Reliability; • Software and its engineering → Cloud computing; • Theory of computation → Distributed algorithms.
+   25  Keywords: State machine replication, Distributed consensus, Paxos, Raft
+
+   26  Permission to make digital or hard copies of all or part of this work for
+   27  personal or classroom use is granted without fee provided that copies
+   28  are not made or distributed for profit or commercial advantage and that
+   29  copies bear this notice and the full citation on the first page. Copyrights
+   30  for components of this work owned by others than the author(s) must
+   31  be honored. Abstracting with credit is permitted. To copy otherwise, or
+   32  republish, to post on servers or to redistribute to lists, requires prior specific
+   33  permission and/or a fee. Request permissions from permissions@acm.org.
+   34  PaPoC '20, April 27, 2020, Heraklion, Greece
+   35  © 2020 Copyright held by the owner/author(s). Publication rights licensed
+   36  to ACM.
+   37  ACM ISBN 978-1-4503-7524-5/20/04. . . $15.00
+   38  https://doi.org/10.1145/3380787.3393681
+   39  1
+
+   40  Richard Mortier
+   41  University of Cambridge
+   42  Cambridge, UK
+   43  first.last@cl.cam.ac.uk
+   44  ACM Reference Format:
+   45  Heidi Howard and Richard Mortier. 2020. Paxos vs Raft: Have we
+   46  reached consensus on distributed consensus? . In 7th Workshop on
+   47  Principles and Practice of Consistency for Distributed Data (PaPoC
+   48  '20), April 27, 2020, Heraklion, Greece. ACM, New York, NY, USA,
+   49  9 pages. https://doi.org/10.1145/3380787.3393681
+
+   50  1 Introduction
+   51  State machine replication [32] is widely used to compose a
+   52  set of unreliable hosts into a single reliable service that can
+   53  provide strong consistency guarantees including linearizability [13]. As a result, programmers can treat a service
+   54  implemented using replicated state machines as a single
+   55  system, making it easy to reason about expected behaviour.
+   56  State machine replication requires that each state machine
+   57  receives the same operations in the same order, which can
+   58  be achieved by distributed consensus.
+   59  The Paxos algorithm [16] is synonymous with distributed
+   60  consensus. Despite its success, Paxos is famously difficult to
+   61  understand, making it hard to reason about, implement correctly, and safely optimise. This is evident in the numerous
+   62  attempts to explain the algorithm in simpler terms [4, 17, 22,
+   63  23, 25, 29, 35], and was the motivation behind Raft [28].
+   64  Raft's authors' claim that Raft is as efficient as Paxos whilst
+   65  being more understandable and thus provides a better foundation for building practical systems. Raft seeks to achieve
+   66  this in three distinct ways:
+   67  Presentation Firstly, the Raft paper introduces a new abstraction for describing leader-based consensus in the
+   68  context of state machine replication. This pragmatic presentation has proven incredibly popular with engineers.
+   69  Simplicity Secondly, the Raft paper prioritises simplicity
+   70  over performance. For example, Raft decides log entries
+   71  in-order whereas Paxos typically allows out-of-order decisions but requires an extra protocol for filling the log
+   72  gaps which can occur as a result.
+   73  Underlying algorithm Finally, the Raft algorithm takes
+   74  a novel approach to leader election which alters how a
+   75  leader is elected and thus how safety is guaranteed.
+   76  Raft rapidly became popular [30] and production systems
+   77  today are divided between those which use Paxos [3, 5, 31,
+   78  33, 36, 38] and those which use Raft [2, 8–10, 15, 24, 34].
+   79  To answer the question of which, Paxos or Raft, is the
+   80  better solution to distributed consensus, we must first answer
+   81  the question of how exactly the two algorithms differ in their
+=== PAGE 2 ===
+
+   82  PaPoC '20, April 27, 2020, Heraklion, Greece
+
+   83  approach to consensus? Not only will this help in evaluating
+   84  these algorithms, it may also allow Raft to benefit from the
+   85  decades of research optimising Paxos' performance [6, 12,
+   86  14, 18–20, 26, 27] and vice versa [1, 37].
+   87  However, answering this question is not a straightforward
+   88  matter. Paxos is often regarded not as a single algorithm but
+   89  as a family of algorithms for solving distributed consensus.
+   90  Paxos' generality (or underspecification, depending on your
+   91  point of view) means that descriptions of the algorithm vary,
+   92  sometimes considerably, from paper to paper.
+   93  To overcome this problem, we present here a simplified
+   94  version of Paxos that results from surveying the various
+   95  published descriptions of Paxos. This algorithm, which we
+   96  refer to simply as Paxos, corresponds more closely to how
+   97  Paxos is used today than to how it was first described [16]. It
+   98  has been referred to elsewhere as multi-decree Paxos, or just
+   99  MultiPaxos, to distinguish it from single-decree Paxos, which
+  100  decides a single value instead of a totally-ordered sequence
+  101  of values. We also describe our simplified algorithm using
+  102  the style and abstractions from the Raft paper, allowing a
+  103  fair comparison between the two different algorithms.
+  104  We conclude that there is no significant difference in
+  105  understandability between the algorithms, and that Raft's
+  106  leader election is surprisingly efficient given its simplicity.
+
+  107  2 Background
+  108  This paper examines distributed consensus in the context of
+  109  state machine replication. State machine replication requires
+  110  that an application's deterministic state machine is replicated
+  111  across n servers with each applying the same set of operations in the same order. This is achieved using a replication
+  112  log, managed by a distributed consensus algorithm, typically
+  113  Paxos or Raft.
+  114  We assume that the system is non-Byzantine [21] but we
+  115  do not assume that the system is synchronous. Messages
+  116  may be arbitrarily delayed and participating servers may
+  117  operate at any speed, but we assume message exchange is
+  118  reliable and in-order (e.g., through use of TCP/IP). We do
+  119  not depend upon clock synchronisation for safety, though
+  120  we must for liveness [11]. We assume each of the n servers
+  121  has an unique id s where s ∈ {0..(n − 1)}. We assume that
+  122  operations are unique, easily achieved by adding a pair of
+  123  sequence number and server id to each operation.
+
+  124  3 Approach of Paxos & Raft
+  125  Many consensus algorithms, including Paxos and Raft, use a
+  126  leader-based approach to solve distributed consensus. At a
+  127  high-level, these algorithms operate as follows:
+  128  One of the n servers is designated the leader. All operations for the state machine are sent to the leader. The leader
+  129  appends the operation to their log and asks the other servers
+  130  to do the same. Once the leader has received acknowledgements from a majority of servers that this has taken place,
+
+  131  Heidi Howard and Richard Mortier
+
+  132  starts up/ times out,
+  133  recovers new election
+  134  times out, receives votes from
+  135  starts election majority of servers
+
+  136  discovers new
+  137  Follower Candidate Leader
+  138  term (or leader)
+
+  139  discovers new term
+
+  140  Figure 1. State transitions between the server states for
+  141  Paxos & Raft. The transitions in blue are specific to Raft.
+
+  142  it applies the operation to its state machine. This process
+  143  repeats until the leader fails. When the leader fails, another
+  144  server takes over as leader. This process of electing a new
+  145  leader involves at least a majority of servers, ensuring that
+  146  the new leader will not overwrite any previously applied
+  147  operations.
+  148  We now examine Paxos and Raft in more detail. Readers
+  149  may find it helpful to refer to the summaries of Paxos and
+  150  Raft provided in Appendices A & B. We focus here on the core
+  151  elements of Paxos and Raft and, due to space constraints,
+  152  do not compare garbage collection, log compaction, read
+  153  operations or reconfiguration algorithms.
+
+  154  3.1 Basics
+  155  As shown in Figure 1, at any time a server can be in one of
+  156  three states:
+  157  Follower A passive state where it is responsible only for
+  158  replying to RPCs.
+  159  Candidate An active state where it is trying to become a
+  160  leader using the RequestVotes RPC.
+  161  Leader An active state where it is responsible for adding
+  162  operations to the replicated log using the AppendEntries
+  163  RPC.
+  164  Initially, servers are in the follower state. Each server continues as a follower until it believes that the leader has failed.
+  165  The follower then becomes a candidate and tries to be elected
+  166  leader using RequestVote RPCs. If successful, the candidate
+  167  becomes a leader. The new leader must regularly send AppendEntries RPCs as keepalives to prevent followers from
+  168  timing out and becoming candidates.
+  169  Each server stores a natural number, the term, which increases monotonically over time. Initially, each server has
+  170  a current term of zero. The sending server's (hereafter, the
+  171  sender) current term is included in each RPC. When a server
+  172  receives an RPC, it (hereafter, the server) first checks the included term. If the sender's term is greater than the server's,
+  173  then the server will update its term before responding to the
+  174  RPC and, if the server was either a candidate or a leader, step
+  175  2
+=== PAGE 3 ===
+
+  176  Logs of three servers running Paxos. Figure (a) shows the logs when a leader election was triggered. Figures (b—d)
+  177  show the logs after a leader has been elected but before it has sent its first AppendEntries RPC. The black line shows the
+
+  178  Paxos vs Raft: Have we reached consensus on distributed consensus?
+
+  179  1 2 3 4 1 2 3 4
+
+  180  s 1 2 s 1 4 4
+  181  1 AB 1 ABC
+
+  182  s 1 2 2 s 1 2 2
+  183  2 ABC 2 ABC
+
+  184  s 1 3 3 3 s 1 3 3 3
+  185  3 ABDE 3 ABDE
+
+  186  (a) Initial state of logs before (b) s1 is leader in term 4 after a
+  187  electing a new leader. vote from s2.
+
+  188  Figure 2.
+
+  189  commit index and red text highlights the log changes.
+
+  190  down to become a follower. If the sender's term is equal to
+  191  that of the server, then the server will respond to the RPC as
+  192  usual. If the sender's term is less than that of the server, then
+  193  the server will respond negatively to the sender, including
+  194  its term in the response. When the sender receives such a
+  195  response, it will step down to follower and update its term.
+  196  3.2 Normal operation
+  197  When a leader receives an operation, it appends it to the end
+  198  of its log with the current term. The pair of operation and
+  199  term are known as a log entry. The leader then sends AppendEntries RPCs to all other servers with the new log entry.
+  200  Each server maintains a commit index to record which log
+  201  entries are safe to apply to its state machine, and responds
+  202  to the leader acknowledging successful receipt of the new
+  203  log entry. Once the leader receives positive responses from a
+  204  majority of servers, the leader updates its commit index and
+  205  applies the operation to its state machine. The leader then
+  206  includes the updated commit index in subsequent AppendEntries RPCs.
+  207  A follower will only append a log entry (or set of log
+  208  entries) if its log prior to that entry (or entries) is identical
+  209  to the leader's log. This ensures that log entries are added
+  210  in-order, preventing gaps in the log, and ensuring followers
+  211  apply the correct log entries to their state machines.
+
+  212  3.3 Handling leader failures
+  213  This process continues until the leader fails, requiring a
+  214  new leader to be established. Paxos and Raft take different
+  215  approaches to this process so we describe each in turn.
+  216  Paxos. A follower will timeout after failing to receive a
+  217  recent AppendEntries RPC from the leader. It then becomes
+  218  a candidate and updates its term to the next term such that
+  219  t mod n = s where t is the next term, n is the number of
+  220  servers and s is the candidate's server id. The candidate will
+  221  send RequestVote RPCs to the other servers. This RPC includes the candidate's new term and commit index. When
+  222  3
+
+  223  PaPoC '20, April 27, 2020, Heraklion, Greece
+
+  224  1 2 3 4 1 2 3 4
+
+  225  s 1 2 s 1 2
+  226  1 AB 1 AB
+
+  227  s 1 2 5 5 s 1 2 2
+  228  2 ABDE 2 ABC
+
+  229  s 1 3 3 3 s 1 6 6 6
+  230  3 ABDE 3 ABDE
+
+  231  (c) s2 is leader in term 5 after a (d) s3 is leader in term 6 after a
+  232  vote from s3. vote from s1 or s2.
+
+  233  a server receives the RequestVote RPC, it will respond positively provided the candidate's term is greater than its own.
+  234  This response also includes any log entries that the server
+  235  has in its log subsequent to the candidate's commit index.
+  236  Once the candidate has received positive RequestVote responses from a majority of servers, the candidate must ensure its log includes all committed entries before becoming
+  237  a leader. It does so as follows. For each index after the commit index, the leader reviews the log entries it has received
+  238  alongside its own log. If the candidate has seen a log entry
+  239  for the index then it will update its own log with the entry
+  240  and the new term. If the leader has seen multiple log entries
+  241  for the same index then it will update its own log with the
+  242  entry from the greatest term and the new term. An example
+  243  of this is given in Figure 2. The candidate can now become a
+  244  leader and begin replicating its log to the other servers.
+  245  Raft. At least one of the followers will timeout after not
+  246  receiving a recent AppendEntries RPC for the leader. It will
+  247  become a candidate and increment its term. The candidate
+  248  will send RequestVote RPCs to the other servers. Each includes the candidate's term as well as the candidate's last
+  249  log term and index. When a server receives the RequestVote
+  250  request it will respond positively provided the candidate's
+  251  term is greater than or equal to its own, it has not yet voted
+  252  for a candidate in this term, and the candidate's log is at least
+  253  as up-to-date as its own. This last criterion can be checked
+  254  by ensuring that the candidate's last log term is greater than
+  255  the server's or, if they are the same, that the candidate's last
+  256  index is greater than the server's.
+  257  Once the candidate has received positive RequestVote responses from a majority of servers, the candidate can become
+  258  a leader and start replicating its log. However, for safety Raft
+  259  requires that the leader does not update its commit index
+  260  until at least one log entry from the new term has been
+  261  committed.
+=== PAGE 4 ===
+
+  262  PaPoC '20, April 27, 2020, Heraklion, Greece
+
+  263  As there may be multiple candidates in a given term, votes
+  264  may be split such that no candidate has a majority. In this
+  265  case, the candidate times out and starts a new election with
+  266  the next term.
+
+  267  3.4 Safety
+  268  Both algorithms guarantee the following property:
+  269  Theorem 3.1 (State Machine Safety). If a server has applied
+  270  a log entry at a given index to its state machine, no other server
+  271  will ever apply a different log entry for the same index.
+  272  There is at most one leader per term and a leader will not
+  273  overwrite its own log so we can prove this by proving the
+  274  following:
+  275  Theorem 3.2 (Leader Completeness). If an operation op is
+  276  committed at index i by a leader in term t then all leaders of
+  277  terms > t will also have operation op at index i.
+
+  278  Proof sketch for Paxos. Assume operation op is committed at
+  279  index i with term t. We will use proof by induction over the
+  280  terms greater than t.
+  281  Base case: If there is a leader of term t + 1, then it will have
+  282  the operation op at index i.
+  283  As any two majority quorums intersect and messages are
+  284  ordered by term, then at least one server with operation op
+  285  at index i and with term t must have positively replied to
+  286  the RequestVote RPC from the leader of t + 1. This server
+  287  cannot have deleted or overwritten this operation as it cannot
+  288  have positively responded to an AppendEntries RPC from
+  289  any other leader since the leader of term t. The leader will
+  290  choose the operation op as it will not receive any log entries
+  291  with a term > t.
+  292  t + 1
+  293  Inductive case: Assume that any leaders of terms to
+  294  t + k op i
+  295  have the operation at index . If there is a leader of
+  296  term t +k + 1 then it will also have operationop at index i.
+  297  As any two majority quorums intersect and messages are
+  298  ordered by term, then at least one server with operationop at
+  299  index i and with term t to t +k must have positively replied
+  300  to the RequestVote RPC from the leader of termt +k +1. This
+  301  is because the server cannot have deleted or overwritten this
+  302  operation as it has not positively responded to an AppendEntries RPC from any leader except those with terms t to
+  303  t +k. From our induction hypothesis, all these leaders will
+  304  also have operation op at indexi and thus will not have overwritten it. The leader may choose another operation only if
+  305  it receives a log entry with that different operation at index
+  306  i and with a greater term. From our induction hypothesis,
+  307  all leaders of terms t to t +k will also have operation op at
+  308  index i and thus will not write another operation at index
+  309  i. □
+
+  310  The proof for Raft uses the same induction but the details
+  311  differ due to Raft's different approach to leader election.
+
+  312  Heidi Howard and Richard Mortier
+
+  313  4 Discussion
+  314  Raft and Paxos take different approaches to leader election,
+  315  summarised in Table 1. We compare two dimensions, understandability and efficiency, to determine which is best.
+
+  316  Understandability. Raft guarantees that if two logs contain the same operation then it will have the same index and
+  317  term in both. In other words, each operation is assigned a
+  318  unique index and term pair. However, this is not the case in
+  319  Paxos, where an operation may be assigned a higher term
+  320  by a future leader, as demonstrated by operations B and C
+  321  in Figure 2b. In Paxos, a log entry before the commit index
+  322  may be overwritten. This is safe because the log entry will
+  323  only be overwritten by an entry with the same operation,
+  324  but it not as intuitive as Raft's approach.
+  325  The flip side of this is that Paxos makes it safe to commit
+  326  a log entry if it is present on a majority of servers; but this
+  327  is not the case for Raft, which requires that a leader only
+  328  commits a log entry from a previous term if it is present
+  329  on the majority of servers and the leader has committed a
+  330  subsequent log entry from the current term.
+  331  In Paxos, the log entries replicated by the leader are either
+  332  from the current term or they are already committed. We can
+  333  see this in Figure 2, where all log entries after the commit
+  334  index on the leader have the current term. This is not the
+  335  case in Raft where a leader may be replicating uncommitted
+  336  entries from previous terms.
+  337  Overall, we feel that Raft's approach is slightly more understandable than Paxos' but not significantly so.
+
+  338  Efficiency. In Paxos, if multiple servers become candidates simultaneously, the candidate with the higher term
+  339  will win the election. In Raft, if multiple servers become candidates simultaneously, they may split the votes as they will
+  340  have the same term, and so neither will win the election. Raft
+  341  mitigates this by having followers wait an additional period,
+  342  drawn from a uniform random distribution, after the election
+  343  timeout. We thus expect that Raft will be both slower and
+  344  have higher variance in the time taken to elect a leader.
+  345  However, Raft's leader election phase is more lightweight
+  346  than Paxos'. Raft only allows a candidate with an up-to-date
+  347  log to become a leader and thus need not send log entries
+  348  during leader election. This is not true of Paxos, where every
+  349  positive RequestVote response includes the follower's log
+  350  entries after the candidate's commit index. There are various options to reduce the number of log entries sent but
+  351  ultimately, it will always be necessary for some log entries
+  352  to be sent if the leader's log is not already up to date.
+  353  It is not just with the RequestVote responses that Paxos
+  354  sends more log entries than Raft. In both algorithms, once a
+  355  candidate becomes a leader it will copy its log to all other
+  356  servers. In Paxos, a log entry may have been given a new
+  357  term by the leader and thus the leader may send another
+  358  copy of the log entry to a server which already has a copy.
+  359  4
+=== PAGE 5 ===
+
+  360  Paxos vs Raft: Have we reached consensus on distributed consensus? PaPoC '20, April 27, 2020, Heraklion, Greece
+
+  361  Paxos Raft
+  362  How does it ensure A servers can only be a candidate in a term t if A follower can become a candidate in any term.
+  363  that each term has at t mod n = s. There will only be one candidate Each follower will only vote for one candidate
+  364  most one leader? per term so only one leader per term. per term, so only one candidate can get a majority of votes and become the leader.
+  365  How does it ensure Each RequestVote reply includes the follower's A vote is granted only if the candidate's log
+  366  that a new leader's log log entries. Once a candidate has received Re- is at least as up-to-date as the followers'. This
+  367  contains all commit- questVote responses from a majority of follow- ensures that a candidate only becomes a leader
+  368  ted log entries? ers, it adds the entries with the highest term if its log is at least as up-to-date as a majority
+  369  to its log. of followers.
+  370  How does it ensure Log entries from previous terms are added to The leader replicates the log entries to the
+  371  that leaders safely the leader's log with the leader's term. The other servers without changing the term. The
+  372  commit log entries leader then replicates the log entries as if they leader cannot consider these entries commitfrom previous terms? were from the leader's term. ted until it has replicated a subsequent log entry from its own term.
+  373  Table 1. Summary of the differences between Paxos and Raft
+
+  374  This is not the case with Raft, where each log entry keeps Paxos use round-robin natural numbers like us [7], others use
+  375  the same term throughout its time in the log. Again, there lexicographically ordered pairs, consisting of an integer and
+  376  are various options for mitigating this issue in Paxos but the server ID, where each server only uses terms containing
+  377  they are beyond the scope of our simplified Paxos algorithm. its own ID [35].
+  378  Overall, compared to Paxos, Raft's approach to leader
+  379  election is surprisingly efficient for such a simple approach. Ordering. Our log entries are replicated and decided inorder. This is not necessary but it does avoid the complexities
+  380  5 Relation to classical Paxos of filling log gaps [17]. Similarly, some descriptions of Paxos
+  381  bound the number of concurrent decisions, often necessary
+  382  Readers who are familiar with Paxos may feel that our defor reconfiguration [17, 35].
+  383  scription of Paxos differs from those previously published,
+  384  and so we now outline how our Paxos algorithm relates to
+  385  those found elsewhere in the literature. 6 Summary
+  386  The Raft algorithm was proposed to address the longstanding
+  387  Roles. Some descriptions of Paxos divide the responsibil- issues with understandability of the widely studied Paxos
+  388  ity of Paxos into three roles: proposer, acceptor and learner [17] algorithm.
+  389  or leader, acceptor and replica [35]. Our presentation uses In this paper, we have demonstrated that much of the unjust one role, server, which incorporates all roles. This presen- derstandability of Raft comes from its pragmatic abstraction
+  390  tation using a single role has also used the name replica [7], and excellent presentation. By describing a simplified Paxos
+  391  Terminology. Terms are also referred to as views, ballot algorithm using the same approach as Raft, we find that
+  392  numbers [35], proposal numbers [17], round numbers, se- the two algorithms differ only in their approach to leader
+  393  quence numbers [7] or epochs. Our leader is also referred to election. Specifically:
+  394  as a master [7], primary, coordinator or distinguished pro- (i) Paxos divides terms between servers, whereas Raft allows
+  395  poser [17]. Typically, the period during which a server is a a follower to become a candidate in any term but followers
+  396  candidate is known as phase-1 and the period during which a will vote for only one candidate per term.
+  397  server is a leader is known as phase-2. The RequestVote RPCs (ii) Paxos followers will vote for any candidate, whereas Raft
+  398  are often referred to as phase1a and phase1b messages [35], followers will only vote for a candidate if the candidate's
+  399  prepare request and response [17] or prepare and promise log is at-least-as up-to-date.
+  400  messages. The AppendEntries RPCs are often referred to (iii) If a leader has uncommitted log entries from a previas phase2a and phase2b messages [35], accept request and ous term, Paxos will replicate them in the current term
+  401  response [17] or propose and accept messages. whereas Raft will replicate them in their original term.
+  402  The Raft paper claims that Raft is significantly more un-
+  403  Terms. Paxos requires only that terms are totally ordered derstandable than Paxos, and as efficient. On the contrary,
+  404  and that each server is allocated a disjoint set of terms (for we find that the two algorithms are not significantly different
+  405  safety) and that each server can use a term greater than in understandability but Raft's leader election is surprisingly
+  406  any other term (for liveness). Whilst some descriptions of lightweight when compared to Paxos'. Both algorithms we
+  407  5
+=== PAGE 6 ===
+
+  408  PaPoC '20, April 27, 2020, Heraklion, Greece
+
+  409  have presented are naïve by design and could certainly be
+  410  optimised to improve performance, though often at the cost
+  411  of increased complexity.
+
+  412  References
+  413  [1] Vaibhav Arora, Tanuj Mittal, Divyakant Agrawal, Amr El Abbadi, Xun
+  414  Xue, Zhiyanan Zhiyanan, and Zhujianfeng Zhujianfeng. 2017. Leader
+  415  or Majority: Why Have One When You Can Have Both? Improving
+  416  Read Scalability in Raft-like Consensus Protocols. In Proceedings of the
+  417  9th USENIX Conference on Hot Topics in Cloud Computing (Santa Clara,
+  418  CA) (HotCloud'17). USENIX Association, USA, 14.
+  419  [2] atomix [n.d.]. Atomix. https://atomix.io.
+  420  [3] Jason Baker, Chris Bond, James C. Corbett, JJ Furman, Andrey Khorlin,
+  421  James Larson, Jean-Michel Leon, Yawei Li, Alexander Lloyd, and Vadim
+  422  Yushprakh. 2011. Megastore: Providing Scalable, Highly Available
+  423  Storage for Interactive Services. In Proceedings of the Conference on
+  424  Innovative Data system Research (CIDR). 223–234. http://www.cidrdb.
+  425  org/cidr2011/Papers/CIDR11_Paper32.pdf
+  426  [4] Romain Boichat, Partha Dutta, Svend Frølund, and Rachid Guerraoui.
+  427  2003. Deconstructing Paxos. SIGACT News 34, 1 (March 2003), 47–67.
+  428  https://doi.org/10.1145/637437.637447
+  429  [5] Mike Burrows. 2006. The Chubby Lock Service for Loosely-Coupled
+  430  Distributed Systems. In Proceedings of the 7th Symposium on Operating
+  431  Systems Design and Implementation (Seattle, Washington) (OSDI '06).
+  432  USENIX Association, USA, 335–350.
+  433  [6] Lásaro Jonas Camargos, Rodrigo Malta Schmidt, and Fernando Pedone.
+  434  2007. Multicoordinated Paxos. In Proceedings of the Twenty-Sixth Annual ACM Symposium on Principles of Distributed Computing (Portland,
+  435  Oregon, USA) (PODC '07). Association for Computing Machinery, New
+  436  York, NY, USA, 316–317. https://doi.org/10.1145/1281100.1281150
+  437  [7] Tushar D. Chandra, Robert Griesemer, and Joshua Redstone. 2007.
+  438  Paxos Made Live: An Engineering Perspective. In Proceedings of the
+  439  Twenty-Sixth Annual ACM Symposium on Principles of Distributed Computing (Portland, Oregon, USA) (PODC '07). Association for Computing
+  440  Machinery, New York, NY, USA, 398–407. https://doi.org/10.1145/
+  441  1281100.1281103
+  442  [8] cockroachdb [n.d.]. CockroachDB. https://www.cockroachlabs.com.
+  443  [9] consul [n.d.]. Consul by HashiCorp. https://www.consul.io.
+  444  [10] etcd [n.d.]. etcd. https://coreos.com/etcd/.
+  445  [11] Michael J. Fischer, Nancy A. Lynch, and Michael S. Paterson. 1985.
+  446  Impossibility of Distributed Consensus with One Faulty Process. J.
+  447  ACM 32, 2 (April 1985), 374–382. https://doi.org/10.1145/3149.214121
+  448  [12] Eli Gafni and Leslie Lamport. 2000. Disk Paxos. In Proceedings of
+  449  the 14th International Conference on Distributed Computing (DISC '00).
+  450  Springer-Verlag, Berlin, Heidelberg, 330–344.
+  451  [13] Maurice P. Herlihy and Jeannette M. Wing. 1990. Linearizability: A
+  452  Correctness Condition for Concurrent Objects. ACM Trans. Program.
+  453  Lang. Syst. 12, 3 (July 1990), 463–492. https://doi.org/10.1145/78969.
+  454  78972
+  455  [14] Tim Kraska, Gene Pang, Michael J. Franklin, Samuel Madden, and Alan
+  456  Fekete. 2013. MDCC: Multi-Data Center Consistency. In Proceedings of
+  457  the 8th ACM European Conference on Computer Systems (Prague, Czech
+  458  Republic) (EuroSys '13). Association for Computing Machinery, New
+  459  York, NY, USA, 113–126. https://doi.org/10.1145/2465351.2465363
+  460  [15] Kubernetes [n.d.]. Kubernetes: Production-Grade Container Orchestration. https://kubernetes.io.
+  461  [16] Leslie Lamport. 1998. The Part-Time Parliament. ACM Trans. Comput.
+  462  Syst. 16, 2 (May 1998), 133–169. https://doi.org/10.1145/279227.279229
+  463  [17] Leslie Lamport. 2001. Paxos Made Simple. ACM SIGACT News
+  464  (Distributed Computing Column) 32, 4 (Whole Number 121, December 2001) (December 2001), 51–58. https://www.microsoft.com/enus/research/publication/paxos-made-simple/
+  465  6
+
+  466  Heidi Howard and Richard Mortier
+
+  467  [18] Leslie Lamport. 2005. Generalized Consensus and Paxos. Technical
+  468  Report MSR-TR-2005-33. Microsoft. 60 pages. https://www.microsoft.
+  469  com/en-us/research/publication/generalized-consensus-and-paxos/
+  470  [19] Leslie Lamport. 2006. Fast Paxos. Distributed Computing 19 (October 2006), 79–103. https://www.microsoft.com/en-us/research/
+  471  publication/fast-paxos/
+  472  [20] Leslie Lamport and Mike Massa. 2004. Cheap Paxos. In Proceedings of
+  473  the 2004 International Conference on Dependable Systems and Networks
+  474  (DSN '04). IEEE Computer Society, USA, 307.
+  475  [21] Leslie Lamport, Robert Shostak, and Marshall Pease. 1982. The Byzantine Generals Problem. ACM Trans. Program. Lang. Syst. 4, 3 (July
+  476  1982), 382–401. https://doi.org/10.1145/357172.357176
+  477  [22] Butler Lampson. 2001. The ABCD's of Paxos. In Proceedings of the Twentieth Annual ACM Symposium on Principles of Distributed Computing
+  478  (Newport, Rhode Island, USA) (PODC '01). Association for Computing
+  479  Machinery, New York, NY, USA, 13. https://doi.org/10.1145/383962.
+  480  383969
+  481  [23] Butler W. Lampson. 1996. How to Build a Highly Available System
+  482  Using Consensus. In Proceedings of the 10th International Workshop on
+  483  Distributed Algorithms (WDAG '96). Springer-Verlag, Berlin, Heidelberg, 1–17.
+  484  [24] m3 [n.d.]. M3: Uber's Open Source, Large-scale Metrics Platform for
+  485  Prometheus. https://eng.uber.com/m3/.
+  486  [25] Hein Meling and Leander Jehl. 2013. Tutorial Summary: Paxos Explained from Scratch. In Proceedings of the 17th International Conference on Principles of Distributed Systems - Volume 8304 (Nice, France)
+  487  (OPODIS 2013). Springer-Verlag, Berlin, Heidelberg, 1–10. https:
+  488  //doi.org/10.1007/978-3-319-03850-6_1
+  489  [26] Iulian Moraru, David G. Andersen, and Michael Kaminsky. 2013.
+  490  There is More Consensus in Egalitarian Parliaments. In Proceedings
+  491  of the Twenty-Fourth ACM Symposium on Operating Systems Principles (Farminton, Pennsylvania) (SOSP '13). Association for Computing
+  492  Machinery, New York, NY, USA, 358–372. https://doi.org/10.1145/
+  493  2517349.2517350
+  494  [27] Iulian Moraru, David G. Andersen, and Michael Kaminsky. 2014. Paxos
+  495  Quorum Leases: Fast Reads Without Sacrificing Writes. In Proceedings
+  496  of the ACM Symposium on Cloud Computing (Seattle, WA, USA) (SOCC
+  497  '14). Association for Computing Machinery, New York, NY, USA, 1–13.
+  498  https://doi.org/10.1145/2670979.2671001
+  499  [28] Diego Ongaro and John Ousterhout. 2014. In Search of an Understandable Consensus Algorithm. In Proceedings of the 2014 USENIX
+  500  Conference on USENIX Annual Technical Conference (Philadelphia, PA)
+  501  (USENIX ATC'14). USENIX Association, USA, 305–320.
+  502  [29] Roberto De Prisco, Butler W. Lampson, and Nancy A. Lynch. 1997.
+  503  Revisiting the Paxos Algorithm. In Proceedings of the 11th International
+  504  Workshop on Distributed Algorithms (WDAG '97). Springer-Verlag,
+  505  Berlin, Heidelberg, 111–125.
+  506  [30] raft [n.d.]. The Raft Consensus Algorithm. https://raft.github.io.
+  507  [31] Raghu Ramakrishnan, Baskar Sridharan, John R. Douceur, Pavan Kasturi, Balaji Krishnamachari-Sampath, Karthick Krishnamoorthy, Peng
+  508  Li, Mitica Manu, Spiro Michaylov, Rogério Ramos, and et al. 2017.
+  509  Azure Data Lake Store: A Hyperscale Distributed File Service for Big
+  510  Data Analytics. In Proceedings of the 2017 ACM International Conference on Management of Data (Chicago, Illinois, USA) (SIGMOD '17).
+  511  Association for Computing Machinery, New York, NY, USA, 51–63.
+  512  https://doi.org/10.1145/3035918.3056100
+  513  [32] Fred B. Schneider. 1990. Implementing Fault-Tolerant Services Using
+  514  the State Machine Approach: A Tutorial. ACM Comput. Surv. 22, 4
+  515  (Dec. 1990), 299–319. https://doi.org/10.1145/98163.98167
+  516  [33] Malte Schwarzkopf, Andy Konwinski, Michael Abd-El-Malek, and
+  517  John Wilkes. 2013. Omega: Flexible, Scalable Schedulers for Large
+  518  Compute Clusters. In Proceedings of the 8th ACM European Conference on Computer Systems (Prague, Czech Republic) (EuroSys '13). Association for Computing Machinery, New York, NY, USA, 351–364.
+=== PAGE 7 ===
+
+  519  Paxos vs Raft: Have we reached consensus on distributed consensus?
+
+  520  https://doi.org/10.1145/2465351.2465386
+  521  [34] trillian [n.d.]. Trillian: General Transparency. https://github.com/
+  522  google/trillian/.
+  523  [35] Robbert Van Renesse and Deniz Altinbuken. 2015. Paxos Made Moderately Complex. ACM Comput. Surv. 47, 3, Article 42 (Feb. 2015),
+  524  36 pages. https://doi.org/10.1145/2673577
+  525  [36] Abhishek Verma, Luis Pedrosa, Madhukar Korupolu, David Oppenheimer, Eric Tune, and John Wilkes. 2015. Large-Scale Cluster Management at Google with Borg. In Proceedings of the Tenth European
+  526  Conference on Computer Systems (Bordeaux, France) (EuroSys '15). Association for Computing Machinery, New York, NY, USA, Article 18,
+
+  527  7
+
+  528  PaPoC '20, April 27, 2020, Heraklion, Greece
+
+  529  17 pages. https://doi.org/10.1145/2741948.2741964
+  530  [37] Yang Zhang, Eman Ramadan, Hesham Mekky, and Zhi-Li Zhang. 2017.
+  531  When Raft Meets SDN: How to Elect a Leader and Reach Consensus in an Unruly Network. In Proceedings of the First Asia-Pacific
+  532  Workshop on Networking (Hong Kong, China) (APNet'17). Association for Computing Machinery, New York, NY, USA, 1–7. https:
+  533  //doi.org/10.1145/3106989.3106999
+  534  [38] Jianjun Zheng, Qian Lin, Jiatao Xu, Cheng Wei, Chuwei Zeng, Pingan
+  535  Yang, and Yunfan Zhang. 2017. PaxosStore: High-Availability Storage
+  536  Made Practical in WeChat. Proc. VLDB Endow. 10, 12 (Aug. 2017),
+  537  1730–1741. https://doi.org/10.14778/3137765.3137778
+=== PAGE 8 ===
+
+  538  PaPoC '20, April 27, 2020, Heraklion, Greece
+
+  539  A Paxos Algorithm
+  540  This summarises our simplified, Raft-style Paxos algorithm.
+  541  The text in red is unique to Paxos.
+  542  State
+  543  Persistent state on all servers: (Updated on stable storage
+  544  before responding to RPCs)
+  545  currentTerm latest term server has seen (initialized to 0 on
+  546  first boot, increases monotonically)
+  547  log[ ] log entries; each entry contains command for state
+  548  machine, and term when entry was received by leader
+  549  (first index is 1)
+  550  Volatile state on all servers:
+  551  commitIndex index of highest log entry known to be committed (initialized to 0, increases monotonically)
+  552  lastApplied index of highest log entry applied to state machine (initialized to 0, increases monotonically)
+  553  Volatile state on candidates: (Reinitialized after election)
+  554  entries[] Log entries received with votes
+  555  Volatile state on leaders: (Reinitialized after election)
+  556  nextIndex[ ] for each server, index of the next log entry to
+  557  send to that server (initialized to leader commit index + 1)
+  558  matchIndex[ ] for each server, index of highest log entry
+  559  known to be replicated on server (initialized to 0, increases
+  560  monotonically)
+
+  561  AppendEntries RPC
+  562  Invoked by leader to replicate log entries; also used as heartbeat
+  563  Arguments:
+  564  term leader's term
+  565  prevLogIndex index of log entry immediately preceding
+  566  new ones
+  567  prevLogTerm term of prevLogIndex entry
+  568  entries[ ] log entries to store (empty for heartbeat; may send
+  569  more than one for efficiency)
+  570  leaderCommit leader's commitIndex
+  571  Results:
+  572  term currentTerm, for leader to update itself
+  573  success true if follower contained entry matching prevLogIndex and prevLogTerm
+  574  Receiver implementation:
+  575  1. Reply false if term < currentTerm
+  576  2. Reply false if log doesn't contain an entry at prevLogIndex
+  577  whose term matches prevLogTerm
+  578  3. If an existing entry conflicts with a new one (same index
+  579  but different terms), delete the existing entry and all that
+  580  follow it
+  581  4. Append any new entries not already in the log
+  582  5. If leaderCommit > commitIndex: set commitIndex =
+  583  min(leaderCommit, index of last new entry)
+
+  584  Heidi Howard and Richard Mortier
+
+  585  RequestVote RPC
+  586  Invoked by candidates to gather votes
+  587  Arguments:
+  588  term candidate's term
+  589  leaderCommit candidate's commit index
+  590  Results:
+  591  term currentTerm, for candidate to update itself
+  592  voteGranted true indicates candidate received vote
+  593  entries[] follower's log entries after leaderCommit
+  594  Receiver implementation:
+  595  1. Reply false if term < currentTerm
+  596  2. Grant vote and send any log entries after leaderCommit
+
+  597  Rules for Servers
+  598  All Servers:
+  599  • If commitIndex > lastApplied: increment lastApplied and
+  600  apply log[lastApplied] to state machine
+  601  • If RPC request or response contains term T > currentTerm:
+  602  set currentTerm = T and convert to follower
+  603  Followers:
+  604  • Respond to RPCs from candidates and leaders
+  605  • If election timeout elapses without receiving AppendEntries RPC from current leader or granting vote to candidate:
+  606  convert to candidate
+  607  Candidates:
+  608  • On conversion to candidate, start election: increase currentTerm to next t such that t mod n = s, copy any log entries after commitIndex to entries[], and send RequestVote
+  609  RPCs to all other servers
+  610  • Add any log entries received from RequestVote responses
+  611  to entries[]
+  612  • If votes received from majority of servers: update log by
+  613  adding entries[] with currentTerm (using value with greatest term if there are multiple entries with same index) and
+  614  become leader
+  615  Leaders:
+  616  • Upon election: send initial empty AppendEntries RPCs
+  617  (heartbeat) to each server; repeat during idle periods to
+  618  prevent election timeouts
+  619  • If command received from client: append entry to local
+  620  log, respond after entry applied to state machine
+  621  • If last log index ≥ nextIndex for a follower: send AppendEntries RPC with log entries starting at nextIndex
+  622  – If successful: update nextIndex and matchIndex for follower
+  623  – If AppendEntries fails because of log inconsistency:
+  624  decrement nextIndex and retry
+  625  • If there exists an N such that N > commitIndex and a
+  626  majority of matchIndex[i] ≥ N: set commitIndex = N
+
+  627  8
+=== PAGE 9 ===
+
+  628  Paxos vs Raft: Have we reached consensus on distributed consensus?
+
+  629  B Raft Algorithm
+  630  This is a reproduction of Figure 2 from the Raft paper [28].
+  631  The text in red is unique to Raft.
+  632  State
+  633  Persistent state on all servers: (Updated on stable storage
+  634  before responding to RPCs)
+  635  currentTerm latest term server has seen (initialized to 0 on
+  636  first boot, increases monotonically)
+  637  votedFor candidateId that received vote in current term (or
+  638  null if none)
+  639  log[ ] log entries; each entry contains command for state
+  640  machine, and term when entry was received by leader
+  641  (first index is 1)
+  642  Volatile state on all servers:
+  643  commitIndex index of highest log entry known to be committed (initialized to 0, increases monotonically)
+  644  lastApplied index of highest log entry applied to state machine (initialized to 0, increases monotonically)
+  645  Volatile state on leaders: (Reinitialized after election)
+  646  nextIndex[ ] for each server, index of the next log entry to
+  647  send to that server (initialized to leader last log index + 1)
+  648  matchIndex[ ] for each server, index of highest log entry
+  649  known to be replicated on server (initialized to 0, increases
+  650  monotonically)
+
+  651  AppendEntries RPC
+  652  Invoked by leader to replicate log entries; also used as heartbeat
+  653  Arguments:
+  654  term leader's term
+  655  prevLogIndex index of log entry immediately preceding
+  656  new ones
+  657  prevLogTerm term of prevLogIndex entry
+  658  entries[ ] log entries to store (empty for heartbeat; may send
+  659  more than one for efficiency)
+  660  leaderCommit leader's commitIndex
+  661  Results:
+  662  term currentTerm, for leader to update itself
+  663  success true if follower contained entry matching prevLogIndex and prevLogTerm
+  664  Receiver implementation:
+  665  1. Reply false if term < currentTerm
+  666  2. Reply false if log doesn't contain an entry at prevLogIndex
+  667  whose term matches prevLogTerm
+  668  3. If an existing entry conflicts with a new one (same index
+  669  but different terms), delete the existing entry and all that
+  670  follow it
+  671  4. Append any new entries not already in the log
+  672  5. If leaderCommit > commitIndex: set commitIndex =
+  673  min(leaderCommit, index of last new entry)
+
+  674  PaPoC '20, April 27, 2020, Heraklion, Greece
+
+  675  RequestVote RPC
+  676  Invoked by candidates to gather votes
+  677  Arguments:
+  678  term candidate's term
+  679  candidateId candidate requesting vote
+  680  lastLogIndex index of candidate's last log entry
+  681  lastLogTerm term of candidate's last log entry
+  682  Results:
+  683  term currentTerm, for candidate to update itself
+  684  voteGranted true indicates candidate received vote
+  685  Receiver implementation:
+  686  1. Reply false if term < currentTerm
+  687  2. If votedFor is null or candidateId, and candidate's log is at
+  688  least as up-to-date as receiver's log: grant vote
+
+  689  Rules for Servers
+  690  All Servers:
+  691  • If commitIndex > lastApplied: increment lastApplied, apply
+  692  log[lastApplied] to state machine
+  693  • If RPC request or response contains term T > currentTerm:
+  694  set currentTerm = T and convert to follower
+  695  Followers:
+  696  • Respond to RPCs from candidates and leaders
+  697  • If election timeout elapses without receiving AppendEntries RPC from current leader or granting vote to candidate:
+  698  convert to candidate
+  699  Candidates:
+  700  • On conversion to candidate, start election: increment currentTerm, vote for self, reset election timer and send RequestVote RPCs to all other servers
+  701  • If votes received from majority of servers: become leader
+  702  • If AppendEntries RPC received from new leader: convert
+  703  to follower
+  704  • If election timeout elapses: start new election
+  705  Leaders:
+  706  • Upon election: send initial empty AppendEntries RPCs
+  707  (heartbeat) to each server; repeat during idle periods to
+  708  prevent election timeouts
+  709  • If command received from client: append entry to local
+  710  log, respond after entry applied to state machine
+  711  • If last log index ≥ nextIndex for a follower: send AppendEntries RPC with log entries starting at nextIndex
+  712  – If successful: update nextIndex and matchIndex for follower
+  713  – If AppendEntries fails because of log inconsistency:
+  714  decrement nextIndex and retry
+  715  • If there exists an N such that N > commitIndex and a majority of matchIndex[i] ≥ N, and log[N].term == currentTerm:
+  716  set commitIndex = N
+
+  717  9
