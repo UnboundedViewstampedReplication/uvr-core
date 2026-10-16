@@ -61,15 +61,15 @@ fi
 
 : "${SOURCE_DATE_EPOCH:=1757116800}"
 export SOURCE_DATE_EPOCH
-printf '\\renewcommand{\\paperversion}{%s}\n' "$ID" > version.tex
+printf '\\renewcommand{\\paperversion}{%s}\n' "${ID%-draft}" > version.tex
 mkdir -p papers
 # shellcheck disable=SC2086
 tectonic --keep-logs $TECTONIC_ARGS paper.tex
 cp paper.pdf "$OUT"
 printf '%s\n' "$ID" > .published-id
 
-if ! pdftotext "$OUT" - | grep -qF "$ID"; then
-    printf 'ASSERTION FAILED: footer id %s is missing from the PDF text; the publication is withdrawn.\n' "$ID" >&2
+if ! pdftotext "$OUT" - | grep -qF "${ID%-draft}"; then
+    printf 'ASSERTION FAILED: footer id %s is missing from the PDF text; the publication is withdrawn.\n' "${ID%-draft}" >&2
     rm -f "$OUT" .published-id
     exit 1
 fi
