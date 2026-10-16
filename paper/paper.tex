@@ -38,16 +38,23 @@
 
 \begin{abstract}
 Unbounded Viewstamped Replication (UVR) is an algorithm for managing a replicated log.
+The algorithm is ``unbounded'' as reconfiguration is fully concurrent and does not depend on
+a fixed bound on outstanding operations.
 It produces a result equivalent to both Raft and (multi-)Paxos without requiring
-disk flushes. The algorithm is ``unbounded'' as  reconfiguration does not depend on
-a fixed bound on outstanding operations. It delivers safe Diskless Crash-Recovery via Crash-Consistent quorums.
-It uses the leader casting vote technique of UPaxos for fully. Cluster reconfigurations are optimised into a single RTT without requiring the exchange or comparison of crash vectors.
+disk flushes.
+Process replacement is optimised to a single RTT
+without requiring the exchange or comparison of crash vectors.
+It delivers safe Diskless Crash-Recovery via
+Crash-Consistent Quorums.
 
-Adding Crash-Consistent Quorums to Viewstamped Replication Revisited retain the desirable
-behaviour of leadership rotating in a predictable manner and the efficient synchronisation of
-state. This makes the algorithm easier to support in production than Paxos or Raft.
-The result is a general-purpose consensus algorithm that finally settles the
-Paxos vs Raft debate: Viewstamped Replication has taken the crown.
+Adding Crash-Consistent Quorums into diskless Viewstamped Replication
+gives an algorithm where leadership rotates in a predictable manner. It also means
+that the algorithm is more resilient to hardware failures than algorithms that
+depend on stable storage. This makes that the algorithm is easier to support in production than either
+Paxos or Raft. The absence of disk flushes also lowers the latency penalties of having
+to flush to disk under some workloads. The result is a general-purpose consensus
+algorithm that finally settles the Paxos vs Raft debate: Viewstamped Replication has
+taken the crown.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -71,7 +78,7 @@ having forgotten the commitment.
 The authors provide a virtual stable storage construction to support diskless
 crash recovery. This exchanges crash vectors to eliminate unstable quorums.
 
-Turner presented a leader casting vote technique with Unbounded Paxos~\cite{turner}. UPaxos uses configuration
+Turner presented a leader casting vote technique with Unbounded Paxos (UPaxos)~\cite{turner}. UPaxos uses configuration
 eras to maintain crash-consistent quorums while a stable leader services client requests in an uninterrupted manner. The sequence of configuration eras are safe as they have overlapping quorums. The sequence of eras can be batched into a single message by the leader so that safe reconfigurations are applied in a single RTT.
 
 This gives rise to the question of whether we can apply the same leader casting votes and overlapping era techniques to maintain crash-consistent quorums in a VRR cluster. This is useful in two ways. It allows us to safely expand or contract a VRR cluster during normal running. It also allows us to remove the VRR diskless crash-recovery safety failure by construction. We replace crash-recovery with a crash-reincarnation. A crashed server rejoins the cluster as a new identity. The state is then synchronised in the normal VRR manner. Such an approach was anticipated by Michael \emph{et al.} where they state that a reconfiguration can be used to handle disk failure by introducing a recovering node without state as a new member and then removing its previous incarnation\cite{diskless-tr}. This was stated as being two complex or two costly in practice. The contribution of this paper is to demonstrate that VRR reconfiguration can be safely achieved in a single RTT. This produces a result equivalent to diskless VRR and which is superior to established algorithms in that the disk may be lazily flushed.
