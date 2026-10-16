@@ -41,7 +41,7 @@ Unbounded Viewstamped Replication (UVR) is an algorithm for managing a replicate
 It produces a result equivalent to both Raft and (multi-)Paxos without requiring
 disk flushes. It achieves Diskless Crash-Recovery using crash-consistent quorums.
 UVR builds upon Viewstamped Replication Revisited to efficiently rotate the cluster leadership and
-synchronise state. This makes the algorithm easier to support in production than Raft of Paxos.
+synchronise state. This makes the algorithm easier to support in production than Raft or Paxos.
 It provides Raft-like crash-safe fully concurrent reconfigurations using the leader casting vote
 techniques of UPaxos. Cluster reconfigurations are optimised into a single RTT that does not require
 the exchange of crash vectors. The result is presented as a general-purpose consensus algorithm
@@ -60,7 +60,7 @@ Oki and Liskov introduced Viewstamped Replication in 1988~\cite{vr}.
 Liskov and Cowling's 2012 Viewstamped Replication Revisited (VRR) removed
 disk writes during normal processing and view changes~\cite{vrr}.
 Replication retained the state needed for agreement without adding a synchronous
-local disk flush on the critical a path. The remaining difficulty was how to bring a
+local disk flush on the critical path. The remaining difficulty was how to bring a
 replica back after loss of that state.
 
 Michael \emph{et al.} exposed a safety failure in the VRR recovery mechanism in
@@ -73,7 +73,7 @@ crash recovery. This exchanges crash vectors to eliminate unstable quorums.
 Turner presented a leader casting vote technique with Unbounded Paxos~\cite{turner}. UPaxos uses configuration
 eras to maintain crash-consistent quorums while a stable leader services client requests in an uninterrupted manner. The sequence of configuration eras are safe as they have overlapping quorums. The sequence of eras can be batched into a single message by the leader so that safe reconfigurations are applied in a single RTT.
 
-The gives rise to the question of whether we can apply the same leader overlap era techniques to maintain a crash consistent quorums in a VRR cluster. This is useful in two ways. It allows us to safely expand or contract a VRR cluster during normal running. It also allows us to remove the VRR diskless crash-recovery safety failure by construction. We
+This gives rise to the question of whether we can apply the same leader overlap era techniques to maintain crash-consistent quorums in a VRR cluster. This is useful in two ways. It allows us to safely expand or contract a VRR cluster during normal running. It also allows us to remove the VRR diskless crash-recovery safety failure by construction. We
 replace the crash-recovery with a crash-reincarnation. A crashed server rejoins the cluster as a new identity. The state is then synchronised in the normal VRR manner. Such an approach was anticipated by Michael \emph{et al.} where they state that a reconfiguration can be used to handle disk failure by introducing a recovering node without state as a new member and then removing its previous incarnation\cite{diskless-tr}. This was believed to be either costly in practice such as being subject to a client request pipeline stall when messages are lost. The contribution of this paper is to demonstrate that VRR reconfiguration can be safely achieved in a single RTT. This produces a result equivalent to diskless VRR and which is superior to established algorithms in that the disk may be lazily flushed.
 
 Section~\ref{sec:method} develops the lifecycle and leader-overlap construction.
