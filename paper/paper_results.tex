@@ -4,7 +4,7 @@
 \usepackage[hidelinks]{hyperref}
 \usepackage{fancyhdr,tikz,graphicx}
 \usetikzlibrary{arrows.meta}
-\hypersetup{pdftitle={Diskless Viewstamped Replication with Unbounded Crash-Stop Reincarnation --- Addendum: Experimental Results},pdfauthor={Simon Massey}}
+\hypersetup{pdftitle={Unbounded Viewstamped Replication with Crash Consistent Quorums for Diskless Crash Recovery --- Addendum: Experimental Results},pdfauthor={Simon Massey}}
 \newcommand{\paperrevision}{RESEARCH CHECKPOINT --- 15 SEPTEMBER 2026}
 \newcommand{\paperversion}{ADDENDUM --- RESULTS}
 \IfFileExists{version.tex}{\input{version.tex}}{}
@@ -20,15 +20,14 @@
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\tobemeasured}{\emph{to be measured}}
 
-\title{Diskless Viewstamped Replication with Unbounded Crash-Stop Reincarnation\\--- Addendum: experimental results}
+\title{Unbounded Viewstamped Replication with Crash Consistent Quorums for Diskless Crash Recovery\\--- Addendum: experimental results}
 \author{Simon Massey\thanks{Author draft. Correspondence: simon.massey@stenographer.cloud.}}
 \begin{document}
 \maketitle
 \thispagestyle{fancy}
 
 \begin{abstract}
-This document is an addendum to \emph{Diskless Viewstamped Replication with
-Unbounded Crash-Stop Reincarnation}; the parent paper's abstract and keywords
+This document is an addendum to \emph{Unbounded Viewstamped Replication with Crash Consistent Quorums for Diskless Crash Recovery}; the parent paper's abstract and keywords
 are not repeated here. This companion reports only measured and checked
 findings, each with its observed numbers, its evidence path in the repository
 and the command that reproduces it. It adds no method and changes nothing in
@@ -376,8 +375,8 @@ The spellcheck gate for this document is the repository's:
 \code{paper/spellcheck.sh paper\_results.tex} (Aspell, \code{en\_GB}).
 
 \begin{thebibliography}{9}
-\bibitem{parent} S. Massey, ``Diskless Viewstamped Replication with Unbounded Crash-Stop Reincarnation,'' manuscript, 2026. [Online]. Available: \url{https://github.com/lua-lunet/uvrr-core}
-\bibitem{ladder} S. Massey, ``Diskless Viewstamped Replication with Unbounded Crash-Stop Reincarnation --- Addendum: proof ladder, weighted reconfiguration and the operator solver,'' manuscript, 2026. [Online]. Available: \url{https://github.com/lua-lunet/uvrr-core}
+\bibitem{parent} S. Massey, ``Unbounded Viewstamped Replication with Crash Consistent Quorums for Diskless Crash Recovery,'' manuscript, 2026. [Online]. Available: \url{https://github.com/lua-lunet/uvrr-core}
+\bibitem{ladder} S. Massey, ``Unbounded Viewstamped Replication with Crash Consistent Quorums for Diskless Crash Recovery --- Addendum: proof ladder, weighted reconfiguration and the operator solver,'' manuscript, 2026. [Online]. Available: \url{https://github.com/lua-lunet/uvrr-core}
 \bibitem{artifact} S. Massey, ``uVRR code and proof artifact,'' 2026. [Online]. Available: \url{https://github.com/lua-lunet/uvrr-core}
 \end{thebibliography}
 \end{document}

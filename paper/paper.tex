@@ -4,7 +4,7 @@
 \usepackage[hidelinks]{hyperref}
 \usepackage{fancyhdr,tikz,graphicx}
 \usetikzlibrary{arrows.meta}
-\hypersetup{pdftitle={Diskless Viewstamped Replication with Unbounded Crash-Stop Reincarnation},pdfauthor={Simon Massey}}
+\hypersetup{pdftitle={Unbounded Viewstamped Replication with Crash Consistent Quorums for Diskless Crash Recovery},pdfauthor={Simon Massey}}
 \newcommand{\paperrevision}{RESEARCH CHECKPOINT, 28 SEPTEMBER 2026}
 \newcommand{\paperversion}{DRAFT}
 \IfFileExists{version.tex}{\input{version.tex}}{}
@@ -30,7 +30,7 @@
   #1
   \bottomrule
   \end{tabular}}
-\title{DRAFT: Diskless Viewstamped Replication\\with Unbounded Crash-Stop Reincarnation}
+\title{DRAFT: Unbounded Viewstamped Replication\\with Crash Consistent Quorums for Diskless Crash Recovery}
 \author{Simon Massey\thanks{Author draft. Correspondence: simon.massey@stenographer.cloud.}}
 \begin{document}
 \maketitle
@@ -42,7 +42,7 @@ critical path and left a hole at recovery: a crashed replica may return in an
 older view having forgotten a view-change commitment, and its stale vote
 breaks linearizability.
 This paper closes the hole by construction with Unbounded Viewstamped
-Replication Revisited, a protocol design for agreement over small replicated
+Replication, a protocol design for agreement over small replicated
 metadata: a crash is final for the protocol identity, and the replacement
 joins as a weight-0 standby whose voting authority arrives only through
 committed reconfiguration, organised by leader overlap.
@@ -112,7 +112,7 @@ the agreement path free of local persistence entirely; its only durable
 writes happen at clean shutdown and boot, quad-written and checksummed, off
 the critical path (\S\ref{sec:lifecycle}).
 
-Unbounded Viewstamped Replication Revisited (uVRR) repairs this failure by
+Unbounded Viewstamped Replication (uVRR) repairs this failure by
 making a crash final for the protocol identity.
 The crashed identity never resumes execution.
 The process that replaces it joins under a fresh identity, receives state from
