@@ -1,0 +1,48 @@
+% e5 — extracted verbatim from paper/paper.tex (figure body + caption + label) for tuning.
+% Not included back into the paper; tune here first.
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\graphicspath{{../}}
+\newcommand{\code}[1]{\texttt{#1}}
+% render \cite optional args inline instead of [?] noise in the standalone build
+\renewcommand{\cite}[2][]{[#2]}
+\begin{document}
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=0.9cm]
+\draw[gray!45,opacity=0.85,rotate around={38:(2.6,1.2)}] (2.6,1.2)
+ node[font=\fontsize{26}{26}\selectfont\bfseries,text=gray]{dummy};
+\draw[->,thick] (0,0) -- (5.6,0) node[anchor=west,font=\scriptsize]{latency (ms)};
+\draw[->,thick] (0,0) -- (0,2.4);
+% our bar
+\fill[black!25] (0.0,1.35) rectangle (0.9,1.7);
+\fill[black!55] (0.9,1.35) rectangle (2.1,1.7);
+\fill[black!85] (2.1,1.35) rectangle (3.3,1.7);
+\node[anchor=east,font=\scriptsize] at (-0.05,1.52) {uVRR (diskless)};
+\node[font=\tiny,anchor=west] at (3.4,1.52) {floor $+ 2\,\times$ RTT: X.XX ms};
+% counterfactual bar
+\fill[black!25] (0.0,0.45) rectangle (0.9,0.8);
+\fill[white,draw=black!60] (0.9,0.45) rectangle (2.4,0.8);
+\fill[black!55] (2.4,0.45) rectangle (3.6,0.8);
+\fill[white,draw=black!60] (3.6,0.45) rectangle (5.1,0.8);
+\node[anchor=east,font=\scriptsize] at (-0.05,0.62) {forced-flush arm};
+\node[font=\tiny,anchor=west] at (5.2,0.62) {floor $+$ flush $+ 2\,\times$ RTT $+$ flush: XX.X ms};
+% legend
+\fill[black!25] (0.5,2.15) rectangle (0.8,2.35);
+\node[anchor=west,font=\tiny] at (0.9,2.25) {suspicion floor (phi)};
+\fill[black!55] (2.2,2.15) rectangle (2.5,2.35);
+\node[anchor=west,font=\tiny] at (2.6,2.25) {$2\times$ RTT (SVC + SV)};
+\fill[white,draw=black!60] (4.2,2.15) rectangle (4.5,2.35);
+\node[anchor=west,font=\tiny] at (4.6,2.25) {forced flush (4 KiB + fsync)};
+\end{tikzpicture}
+\caption{E5: the failover budget. Stacked segments per arm; the forced-flush
+arm prices the classic diskful barrier on identical hardware in the same
+run, via the custom test build's out-of-algorithm flush.}
+\label{fig:e5}
+\end{figure}
+\end{document}

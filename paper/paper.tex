@@ -39,14 +39,18 @@
 \begin{abstract}
 Unbounded Viewstamped Replication (UVR) is an algorithm for managing a replicated log.
 It produces a result equivalent to both Raft and (multi-)Paxos without requiring
-disk flushes. It achieves Diskless Crash-Recovery using crash-consistent quorums.
-UVR builds upon Viewstamped Replication Revisited to efficiently rotate the cluster leadership and
-synchronise state. This makes the algorithm easier to support in production than Raft or Paxos.
-It provides Raft-like crash-safe fully concurrent reconfigurations using the leader casting vote
-techniques of UPaxos. Cluster reconfigurations are optimised into a single RTT that does not require
-the exchange of crash vectors. The result is presented as a general-purpose consensus algorithm
-that finally settles the Paxos vs Raft debate. The answer is that Viewstamped Replication
-has taken the crown.
+disk flushes. The algorithm is ``unbounded'' as  reconfiguration  does not depend on a fixed bound on outstanding operations.
+
+It provides safe Diskless Crash-Recovery via Crash-Consistent quorums.
+It offers Raft-like fully concurrent reconfigurations using the leader casting vote
+technique of UPaxos. Cluster reconfigurations are optimised into a single RTT without
+requiring the exchange or comparison of crash vectors.
+
+Adding Crash-Consistent Quorums to Viewstamped Replication Revisited retain the desirable
+behaviour of leadership rotating in a predictable manner and the efficient synchronisation of
+state. This makes the algorithm easier to support in production than Paxos or Raft.
+The result is a general-purpose consensus algorithm that finally settles the
+Paxos vs Raft debate: Viewstamped Replication has taken the crown.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -73,10 +77,9 @@ crash recovery. This exchanges crash vectors to eliminate unstable quorums.
 Turner presented a leader casting vote technique with Unbounded Paxos~\cite{turner}. UPaxos uses configuration
 eras to maintain crash-consistent quorums while a stable leader services client requests in an uninterrupted manner. The sequence of configuration eras are safe as they have overlapping quorums. The sequence of eras can be batched into a single message by the leader so that safe reconfigurations are applied in a single RTT.
 
-This gives rise to the question of whether we can apply the same leader overlap era techniques to maintain crash-consistent quorums in a VRR cluster. This is useful in two ways. It allows us to safely expand or contract a VRR cluster during normal running. It also allows us to remove the VRR diskless crash-recovery safety failure by construction. We
-replace the crash-recovery with a crash-reincarnation. A crashed server rejoins the cluster as a new identity. The state is then synchronised in the normal VRR manner. Such an approach was anticipated by Michael \emph{et al.} where they state that a reconfiguration can be used to handle disk failure by introducing a recovering node without state as a new member and then removing its previous incarnation\cite{diskless-tr}. This was believed to be either costly in practice such as being subject to a client request pipeline stall when messages are lost. The contribution of this paper is to demonstrate that VRR reconfiguration can be safely achieved in a single RTT. This produces a result equivalent to diskless VRR and which is superior to established algorithms in that the disk may be lazily flushed.
+This gives rise to the question of whether we can apply the same leader casting votes and overlapping era techniques to maintain crash-consistent quorums in a VRR cluster. This is useful in two ways. It allows us to safely expand or contract a VRR cluster during normal running. It also allows us to remove the VRR diskless crash-recovery safety failure by construction. We replace crash-recovery with a crash-reincarnation. A crashed server rejoins the cluster as a new identity. The state is then synchronised in the normal VRR manner. Such an approach was anticipated by Michael \emph{et al.} where they state that a reconfiguration can be used to handle disk failure by introducing a recovering node without state as a new member and then removing its previous incarnation\cite{diskless-tr}. This was stated as being two complex or two costly in practice. The contribution of this paper is to demonstrate that VRR reconfiguration can be safely achieved in a single RTT. This produces a result equivalent to diskless VRR and which is superior to established algorithms in that the disk may be lazily flushed.
 
-Section~\ref{sec:method} develops the lifecycle and leader-overlap construction.
+Section~\ref{sec:method} develops the system model and leader-overlap construction.
 Section~\ref{sec:results} starts with three-voter Crash-Stop-Reincarnation
 and extends the argument to five voters, stating the history invariants needed
 for agreement, exclusion of the evicted voter and identity nonreuse.
@@ -86,21 +89,34 @@ repetitive construct that telescopes its verification onto the head and tail
 commands of the packed batch.
 Section~\ref{sec:discussion} develops the metadata applications; the accompanying
 addendum gives the mathematical working and verification evidence.
-The name ``unbounded'' follows Turner's treatment of pipelining through
-reconfiguration: agreement does not depend on a fixed bound on outstanding slots.
 
 \section{Method}\label{sec:method}
 \subsection{System Model}
-The failure model is Diskless Crash-Recovery (DCR), the crash-recovery variant of Michael \emph{et al.} in which a crashed node loses its entire volatile state~\cite{diskless}. Each node has a unique name, the node identifier, often abbreviated to an integer $n$; each run of a node's program is an incarnation, distinguished by an incarnation identifier unique among that node's incarnations, obtainable, for example, from the local processor clock or a source of randomness. The design rests on a simple observation: the node identifier paired with a fresh incarnation identifier creates a new unique identity that has not been a member of any prior quorum or cluster membership.
+The system model follows is that developed by Michael \emph{et al.}. A replication cluster consists of a fixed set of $n$ processes,
+$\Pi$. Each process has a unique name (identifier) of some kind; we assume processes are numbered
+$1, \ldots, n$ for simplicity. Each process executes a protocol (formally, it is an I/O automaton
+\cite{ioa}) while it is up. An execution of a protocol proceeds in discrete time steps, numbered
+with $\mathbb{N}$, starting at $t = 0$. At each step, at most one process either processes an
+input action, processes a message, crashes, or restarts. If it crashes, the process stops
+receiving messages and input actions, loses its state, and is considered \textsc{down}. A process
+that is \textsc{down} can restart and transition back to the \textsc{up} state. We make the
+following assumptions about a process that restarts: (1)~it knows it is restarting,
+(2)~it knows its unique name and the names of the other processes in the system (i.e., this
+information survives crashes), and (3)~it can obtain an incarnation ID that is distinct from all
+the ones that it previously obtained. Note that the incarnation ID need only be unique among
+different incarnations of a specific process as we can read the local clock or draw on randomness
+to the unique name.
 
-The network is asynchronous. Messages may be delayed, duplicated a finite number of times, and reordered, but never modified. When the sending incarnation and the receiving incarnation both remain up long enough, a message is eventually delivered, which is to say that a node periodically resends the messages it has not seen acknowledged. The delivery condition is equivalent to a network that drops any message a finite number of times, with resend until acknowledgement as the addition that makes the drops harmless~\cite{diskless}.
+The network is asynchronous. A message is eventually delivered when the sending incarnation and the receiving incarnation both remain up long enough. Processes periodically resend messages that have not been acknowledged. Transport layer security can be used to rejected modified messages. Messages may be delayed, duplicated a finite number of times, and reordered, but never modified.
+
+The unique incarnation ID is required to make it possible to distinguish different incarnations of the same process. This allows for processes to drop messages from other processes that are not a member of the cluster in a specific configuration era.
+
+One node at any system configuration is the distinguished leader. The identity of the leader is computed in a round-robin manner from a view-number and the set of processes within the cluster. A suitable method is to place the processes into an array sorting by IP then port. The index of the leader in the sorted array can be defined as the view-number modulo array size.
 
 \subsection{Dynamic Membership}
-The cluster is reconfigured by adding or removing nodes, and every node carries the unique identity of the system model. Recovery under the same identity is the special case this design refuses: a recovering node without any state is not equivalent to a newly joined node, because it has no recollection of whether it was a member of any prior quorum, and after a network outage it would reply incorrectly to the messages the other nodes resend to it, the unstable quorum of Michael \emph{et al.}~\cite{diskless}. Where they treat same-identity recovery as the cheaper special case of reconfiguration, this design declines the economy: reconfiguration is the more general problem, and it handles disk failure by introducing the recovering node without state as a new member and removing its previous incarnation~\cite{pms,vrr,motivation}.
+Changes to the cluster configuration are modelled by a sequence of configurations $\langle\QI_0,\QII_0\rangle$, $\langle\QI_1,\QII_1\rangle$, \ldots{} that also satisfy that the quorums of successive configurations overlap $\QI_e\cap\QII_{e+1}\ne\varnothing$ for all $e$. The integer subscript is called the era of a configuration. Reconfigurations are performed by sending a cluster reconfiguration request to the leader. The request is run through normal case protocol without special handling. When the reconfiguration request is committed by consensus it is re-validated at each replica. Only if the new era has a quorum overlap and a stable leader when compared to the prior era will the era take effect.  When validate fails the request is ignored. This can occur when the leader crashes before the request is committed, The only special treatment given to a cluster reconfiguration requests is that they are immediately selected as the next operation ahead of regular client commands.
 
-Reconfiguration was believed costly: most protocols agree on the order of reconfigurations through consensus, and the transition delays the processing of concurrent operations. Unbounded pipelining removes the delay: the leader makes a deferred, instantaneous promise to a new, overlapping quorum drawn from the next configuration while the current era continues to decide. Changes to the cluster configuration are therefore modelled by a sequence of configurations $\langle\QI_0,\QII_0\rangle$, $\langle\QI_1,\QII_1\rangle$, \ldots{} that also satisfy $\QI_e\cap\QII_{e+1}\ne\varnothing$ for all $e$. The integer subscript is called the era of a configuration. Paxos requires the overlap between its phase-one and phase-two message sets; VRR carries a single Prepare round in its normal case, so the requirement lands on the overlap of the Prepare quorums of successive eras, held together by a stable leader that withholds its own promise while the replacement's is collected.
-
-VRR itself carries an epoch for reconfiguration: every message names an epoch number, the transition stops accepting client requests while state transfers, and the new epoch restarts at view zero~\cite{vrr}. This design does not carry that epoch with an impostor: the era replaces it, deliberately, and the differences are the point. The epoch fences a stop-the-world group swap: the cluster pauses, the view resets, and a crashed-and-returned node resumes under the identity it held before the crash. The era is the committed counter of an overlapped configuration: the sequence above chains each configuration to the next through a shared quorum, the leader is held across the boundary, and the view continues. The era exists to construct crash-consistent quorums in the sense of Michael \emph{et al.}, quorums in which no recoveries happen during the responses~\cite{diskless}. A crashed identity never answers again; the replacement joins under the fresh identity of the system model, through committed reconfiguration, so no recovering node ever sits inside a quorum response.
+A replication cluster is reconfigured by adding a process, removing a process, or by altering the integer voting weights of processes. We will later define a fixed set of reconfiguration commands including double all weights, halving all weights, else incrementing or decrementing the weight of a specific process. These operations will only come into effect when they are move through a sequence of crash-consistent quorums.
 
 \subsection{Processes, State and Identity}\label{sec:lifecycle}
 The agreement model is asynchronous and non-Byzantine. Messages may be delayed, and an old message retains the identity that issued it. Each incarnation has a logical identity distinct from its physical host. The lifecycle must ensure that an identity never produces new protocol actions after a replacement incarnation takes over.

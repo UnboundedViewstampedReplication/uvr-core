@@ -1,0 +1,21 @@
+% reincarnation — extracted verbatim from paper/paper.tex (figure body + caption + label) for tuning.
+% Not included back into the paper; tune here first.
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\graphicspath{{../}}
+\newcommand{\code}[1]{\texttt{#1}}
+% render \cite optional args inline instead of [?] noise in the standalone build
+\renewcommand{\cite}[2][]{[#2]}
+\begin{document}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{reincarnation.png}
+\caption{The reincarnation forced sequence.}
+\label{fig:reincarnation}
+\end{figure}
+\end{document}
