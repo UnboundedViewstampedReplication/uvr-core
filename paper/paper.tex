@@ -37,29 +37,11 @@
 \thispagestyle{fancy}
 
 \begin{abstract}
-Viewstamped Replication Revisited removed the disk flush from replication's
-critical path and left a hole at recovery: a crashed replica may return in an
-older view having forgotten a view-change commitment, and its stale vote
-breaks linearizability.
-This paper closes the hole by construction with Unbounded Viewstamped
-Replication Revisited, a protocol design for agreement over small replicated
-metadata: a crash is final for the protocol identity, and the replacement
-joins as a weight-0 standby whose voting authority arrives only through
-committed reconfiguration, organised by leader overlap.
-The replacement schedule is computed at run time by a constructive solver
-embedded in the engine, a runtime proof assistant that certifies the
-configuration invariants against every boundary before a single message is
-sent, so the packed reconfiguration is verified at its head and its tail
-alone.
-Replacing one voter among three completes in a single round trip; the rejoin
-is two round trips, the theoretical Paxos optimum, with no forced flush on
-the path.
-Five-voter replacement takes six committed batches, including exact doubling
-and halving.
-A Lean development proves weighted reachability, agreement and identity
-exclusion for the concrete schedules, and an abstract casting-vote
-completion; the addendum published with the code separates the proof
-contracts and executable checks.
+Unbounded Viewstamped Replication (UVR) is an algorithm for managing a replicated log.
+It produces a result equivalent to both Raft and (multi-)Paxos without requiring
+disk flushes. It achieves Diskless Crash-Recovery (DCR) using crash-consistent quorums.
+UVR builds upon Viewstamped Replication Revisited to rotate the cluster leadership and provide efficient state synchronisation. It adds era based dynamic cluster reconfigurations established by UPaxos.
+This is optimised to a single RTT cluster reconfiguration message without the exchange of crash vectors.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -80,13 +62,9 @@ Michael \emph{et al.} exposed a safety failure in VRR's recovery mechanism in
 2017~\cite[Appendix~B.1]{diskless-tr}.
 A replica can send a view-change commitment, crash, and return in an older view
 having forgotten the commitment.
-It can then help commit an operation that a later leader loses when delayed
-view-change messages arrive.
-Their counterexample breaks linearizability, including when channels preserve
-message order.
 The authors provide a virtual stable storage construction to support diskless
-crash recovery.
-Their result makes the problem precise: restoring a replica's data must also
+crash recovery. This exchanges crash vectors between determine what is a crash
+consistent quorum. Their result makes the problem precise: restoring a replica's data must also
 preserve the commitments made by its identity.
 Fig.~\ref{fig:amnesia} reproduces the counterexample.
 
