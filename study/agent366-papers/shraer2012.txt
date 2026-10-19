@@ -8,11 +8,11 @@ authors:
 year: "2012"
 publication: "2012 USENIX Annual Technical Conference"
 handle_url: "https://www.usenix.org/conference/atc12/technical-sessions/presentation/shraer"
-source_pdf: "research/agent366/papers/shraer2012-atc12-dynamic-reconfig.pdf"
+source_pdf: "study/agent366-papers/shraer2012-atc12-dynamic-reconfig.pdf"
 source_pdf_sha256: "576a6dcd86811ec745dc1631e5ba7bad1109599ce16ace9e433016fa0a90e780"
 page_count: 13
 extracted_text_runs: 3246
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

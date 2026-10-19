@@ -10,11 +10,11 @@ authors:
 year: "2013"
 publication: ""
 handle_url: "https://github.com/CorfuDB/CorfuDB/wiki/White-papers"
-source_pdf: "research/agent366/papers/corfu-tocs2013.pdf"
+source_pdf: "study/agent366-papers/corfu-tocs2013.pdf"
 source_pdf_sha256: "70c87baa38bca1e2d456d2b629eecff2f3c2142c3351310c020844f98779a0e0"
 page_count: 24
 extracted_text_runs: 1919
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

@@ -14,12 +14,16 @@
 
 mod harness;
 
+#[path = "common/mod.rs"]
+mod common;
+
+use common::{op_id, view_selecting};
 use harness::{Harness, StepOutcome, provisioned_id as n, provisioned_member as member};
 use std::sync::Arc;
 
 use uvrr::configuration::SystemOperation;
 use uvrr::effects::Effect;
-use uvrr::ids::{Ballot, Era, NodeId, OperationId, Slot, View};
+use uvrr::ids::{Ballot, Era, NodeId, Slot, View};
 use uvrr::journal::Payload;
 use uvrr::message::{Body, Message};
 use uvrr::observe::Diagnostic;
@@ -382,12 +386,6 @@ fn assert_journal_unchanged_and_refused(h: &Harness, id: NodeId) {
 // 6. The leader transition (§4): the armed schedule's establishing batch
 //    travels as one Fuse per backup.
 // ---------------------------------------------------------------------------
-
-/// An operation identity for the scripts: the host assigns it, the core
-/// carries it opaque (§11.1, B2).
-fn op_id(lsb: u64) -> OperationId {
-    OperationId { msb: 0, lsb }
-}
 
 /// The 3-node two-step reincarnation shape
 /// (`docs/uvrr-protocols.md`, the reincarnation chapter §5, the weight-1 row) submitted as an
@@ -1305,24 +1303,6 @@ fn prepare_round(h: &mut Harness, leader: NodeId, backups: &[NodeId], committed_
     );
     h.quiesce();
     h.assert_safety();
-}
-
-/// The least view in `era` past the node's current one whose voter-only
-/// succession (§8.4) names `leader` primary: the between-eras view change
-/// that keeps the plan machine's leader in the chair.
-fn view_selecting(h: &Harness, leader: NodeId, era: Era) -> Ballot {
-    let snapshot = h.snapshot(leader).expect("live");
-    let table = h.era_table(leader).expect("live");
-    let record = table
-        .record(era)
-        .unwrap_or_else(|| panic!("era {era:?} is established"));
-    for index in snapshot.view + 1.. {
-        let view = View(index);
-        if record.config.primary(view) == Some(leader) {
-            return Ballot { era, view };
-        }
-    }
-    unreachable!("a view selecting the leader is representable")
 }
 
 /// Drives the ordinary view change into `target` with `leader` as both

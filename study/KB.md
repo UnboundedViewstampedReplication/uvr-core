@@ -14,7 +14,7 @@ derived index or a copy brought up to date by an explicit act.
 |---|---|---|
 | the paper's prose | `papers/fragments/` in git, one file per paragraph, rendered in order by `paper/paper.md.j2` | the graph index under `.kg/` is derived; the render is checked byte for byte against the files |
 | the bibliography | the Zotero library | one Better BibTeX auto-export snapshot, `paper/papers/references.bib`, replaced wholesale from the export, never hand-edited |
-| the corpus PDFs | git, under `research/agent366/papers/` | the reading folder holds byte-identical copies, verified by sha256 |
+| the corpus PDFs | git, under `study/agent366-papers/` | the reading folder holds byte-identical copies, verified by sha256 |
 | the cold copy | `~/icloud/2026/UVRR/kb`, append-only, content addressed | derived from git; a rebuild is always available |
 
 One master means one place to fix a mistake. A copy that disagrees with its

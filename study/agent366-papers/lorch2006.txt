@@ -10,11 +10,11 @@ authors:
 year: "2006"
 publication: "Proceedings of the 2006 EuroSys Conference"
 handle_url: "https://consensus.app/papers/the-smart-way-to-migrate-replicated-stateful-services-lorch-adya/5e2486b0952f5155911f1bb5c896250f/"
-source_pdf: "research/agent366/papers/lorch2006-smart.pdf"
+source_pdf: "study/agent366-papers/lorch2006-smart.pdf"
 source_pdf_sha256: "eb3d2bb5213e851f3a1a169760633f6b3a41c44ca819054de82590d6d5da6835"
 page_count: 13
 extracted_text_runs: 2354
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

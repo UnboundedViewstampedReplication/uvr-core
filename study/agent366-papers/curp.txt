@@ -6,11 +6,11 @@ authors:
 year: "2019"
 publication: ""
 handle_url: "https://www.usenix.org/system/files/nsdi19-park.pdf"
-source_pdf: "research/agent366/papers/curp-nsdi19-park.pdf"
+source_pdf: "study/agent366-papers/curp-nsdi19-park.pdf"
 source_pdf_sha256: "9bbbee7aefb30eeecf9b3a36e7621b7d7f3d4bbdc32c20269ca94dccff6f7a92"
 page_count: 19
 extracted_text_runs: 3501
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

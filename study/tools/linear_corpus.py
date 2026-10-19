@@ -9,7 +9,7 @@ Papers are rendered in the order the paper cites them — first-citation order
 taken from the golden fragments in render order — then the remainder of the
 corpus alphabetically, so the sequence is reproducible.
 
-    python3 research/agent366/tools/linear_corpus.py [--date YYYY-MM-DD]
+    python3 study/tools/linear_corpus.py [--date YYYY-MM-DD]
 
 Outputs land beside their PDFs in ../papers/ so one name-sorted folder
 holds pdf, locator text and reading surfaces together. Scans with no text
@@ -28,14 +28,14 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 BIB = ROOT / "paper/papers/references.bib"
-TOOL = ROOT / "research/agent366/tools/pdftolines.py"
-OUT = ROOT / "research/agent366/papers"
+TOOL = ROOT / "study/tools/pdftolines.py"
+OUT = ROOT / "study/agent366-papers"
 ORDER = ROOT / "paper/paper.md.j2"
 FRAGMENTS = ROOT / "papers/fragments"
 
-A366 = "research/agent366/papers"
-TURNER = "research/literature/turner"
-CORPUS = "research/literature/corpus"
+A366 = "study/agent366-papers"
+TURNER = "study/turner"
+CORPUS = "study/corpus"
 
 # citation key -> repo-relative source PDF
 CORPUS_PDFS = {
@@ -231,7 +231,7 @@ def render(key: str, meta: dict, date: str) -> tuple:
     if lines < MIN_LINES:
         # a scan with no text layer: the stub is worse than nothing, so it goes
         out.unlink()
-        md = ROOT / "research/agent366/md" / f"{key}.md"
+        md = ROOT / "study/agent366-extracts" / f"{key}.md"
         surface = f"../md/{key}.md" if md.exists() else "no md; the PDF itself"
         return "scan-no-text", f"only {lines} text runs; reading surface is {surface}"
     sha = hashlib.sha256(out.read_bytes()).hexdigest()[:16]

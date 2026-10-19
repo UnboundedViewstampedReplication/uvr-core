@@ -10,11 +10,11 @@ authors:
 year: "2012"
 publication: "Proceedings of the 31st Annual ACM Symposium on Principles of Distributed Computing"
 handle_url: "https://doi.org/10.1145/2332432.2332449"
-source_pdf: "research/agent366/papers/bortnikov2012-reconfigurable-smr.pdf"
+source_pdf: "study/agent366-papers/bortnikov2012-reconfigurable-smr.pdf"
 source_pdf_sha256: "1043362556126ded3e78caffb249bb03b250f08c19af2edf36db2be2b04170cf"
 page_count: 16
 extracted_text_runs: 2908
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

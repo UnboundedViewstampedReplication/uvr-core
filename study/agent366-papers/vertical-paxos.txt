@@ -7,11 +7,11 @@ authors:
 year: "2009"
 publication: ""
 handle_url: "https://lamport.org/pubs/vertical-paxos.pdf"
-source_pdf: "research/agent366/papers/vertical-paxos-2009.pdf"
+source_pdf: "study/agent366-papers/vertical-paxos-2009.pdf"
 source_pdf_sha256: "a5cffdd19873356596c5c4d8fe9004d39e878780fdc7907bebf66f970f55d666"
 page_count: 17
 extracted_text_runs: 2132
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

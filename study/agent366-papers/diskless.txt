@@ -8,11 +8,11 @@ authors:
 year: "2016"
 publication: ""
 handle_url: "https://syslab.cs.washington.edu/papers/diskless-tr16.pdf"
-source_pdf: "research/agent366/papers/diskless-tr16.pdf"
+source_pdf: "study/agent366-papers/diskless-tr16.pdf"
 source_pdf_sha256: "c4aa47e8f2927c82a42c2279e5b1fe7ef66ffda9c221c4c37be48d3aadf0ef28"
 page_count: 15
 extracted_text_runs: 3093
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

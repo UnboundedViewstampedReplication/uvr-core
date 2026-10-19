@@ -36,8 +36,8 @@ The metadata in those headers comes from the Zotero export, and Zotero is the
 database of record. Do not hand-edit the snapshot and do not query the sqlite
 file for anything but a read.
 
-Use `research/zotero/zotero_api.py`, which is the one place that talks to
-Zotero: `research/zotero/README.md` has the command list, where the API key
+Use `study/zotero/zotero_api.py`, which is the one place that talks to
+Zotero: `study/zotero/README.md` has the command list, where the API key
 lives, and the sharp edges of the local API encoded once.
 
 ## A cold copy of the fragment corpus

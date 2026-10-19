@@ -9,11 +9,11 @@ authors:
 year: "2016"
 publication: ""
 handle_url: "https://www.usenix.org/system/files/conference/osdi16/osdi16-li.pdf"
-source_pdf: "research/agent366/papers/nopaxos-osdi16.pdf"
+source_pdf: "study/agent366-papers/nopaxos-osdi16.pdf"
 source_pdf_sha256: "eea100460263a74e3a8cb578101070f284c35cd9d3077b0e5953dce920e99064"
 page_count: 18
 extracted_text_runs: 2822
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

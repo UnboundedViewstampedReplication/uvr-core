@@ -8,11 +8,11 @@ authors:
 year: "2010"
 publication: ""
 handle_url: "https://www.usenix.org/events/usenix10/tech/full_papers/Hunt.pdf"
-source_pdf: "research/agent366/papers/zookeeper-atc10-hunt.pdf"
+source_pdf: "study/agent366-papers/zookeeper-atc10-hunt.pdf"
 source_pdf_sha256: "743d56888f7b698cf4d0a86a4538793bbbf3c94c8e21d5c27dc34369d56102a0"
 page_count: 14
 extracted_text_runs: 2109
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

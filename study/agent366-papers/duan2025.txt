@@ -6,11 +6,11 @@ authors:
 year: "2025"
 publication: "2025 USENIX Annual Technical Conference"
 handle_url: "https://www.usenix.org/conference/atc25/presentation/duan-shaohua"
-source_pdf: "research/agent366/papers/duan2025-open-cas.pdf"
+source_pdf: "study/agent366-papers/duan2025-open-cas.pdf"
 source_pdf_sha256: "0df669028ea88f10845165dd33f5815bb03145b1c218c06aa28901d5941a633f"
 page_count: 17
 extracted_text_runs: 2728
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

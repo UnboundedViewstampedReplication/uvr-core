@@ -16,38 +16,16 @@
 #[path = "harness/mod.rs"]
 mod harness;
 
-use harness::{Harness, StepOutcome};
-use uvrr::ids::{Ballot, CrashCounter, Era, NodeId, Slot, SystemId, View};
+#[path = "common/mod.rs"]
+mod common;
+
+use common::{REL_ALL, Rel, assembled, n, view};
+
+use harness::StepOutcome;
+use uvrr::ids::{Ballot, Era, Slot, View};
 use uvrr::message::{Body, Message};
 use uvrr::observe::Diagnostic;
-use uvrr::replica::ViewChangeKnobs;
 use uvrr::wire::{Header, Tag};
-
-const TIMEOUT: u64 = 3;
-
-fn n(id: u32) -> NodeId {
-    NodeId::new(
-        SystemId::new((id + 1) as u16).expect("test system ids are small and non-zero"),
-        CrashCounter::new(1).expect("one is non-zero"),
-    )
-}
-
-fn view(number: u32) -> Ballot {
-    Ballot {
-        era: Era(1),
-        view: View(number),
-    }
-}
-
-/// The relation of one numeric field against the receiver's own.
-#[derive(Clone, Copy)]
-enum Rel {
-    Less,
-    Equal,
-    Greater,
-}
-
-const REL_ALL: [Rel; 3] = [Rel::Less, Rel::Equal, Rel::Greater];
 
 /// The receiver's role against the current view's primary.
 #[derive(Clone, Copy)]
@@ -57,24 +35,6 @@ enum Role {
 }
 
 const ROLE_ALL: [Role; 2] = [Role::Leader, Role::Backup];
-
-/// A three-node cluster at view 1, every node [`uvrr::progress::Status::Normal`].
-fn assembled() -> Harness {
-    let mut h = Harness::with_knobs(
-        3,
-        ViewChangeKnobs {
-            primary_timeout: TIMEOUT,
-            view_change_budget: usize::MAX,
-        },
-    );
-    h.tick_all();
-    h.deliver_all();
-    for _ in 0..=TIMEOUT {
-        h.tick(n(1));
-    }
-    h.deliver_all();
-    h
-}
 
 fn run_case(role: Role, v: Rel) {
     let mut h = assembled();

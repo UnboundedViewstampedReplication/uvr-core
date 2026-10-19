@@ -58,34 +58,25 @@
 
 mod harness;
 
+#[path = "common/mod.rs"]
+mod common;
+
+use common::{
+    TIMEOUT, applied_payloads, current_era, current_view, n, op_id, primary_of, snap, status_of,
+};
 use harness::{Harness, StepOutcome};
 use uvrr::configuration::{INIT_SLOT, SystemOperation};
-use uvrr::ids::{Ballot, CrashCounter, Era, NodeId, OperationId, Slot, SystemId, View};
+use uvrr::ids::{Ballot, Era, NodeId, Slot, View};
 use uvrr::lifecycle::{CopyState, Marker, RestartDecision, SuperblockCopies};
 use uvrr::message::{Body, Message};
 use uvrr::observe::Diagnostic;
 use uvrr::progress::Status;
 use uvrr::wire::{Header, Tag};
 
-/// The timeout knob: a suspecting node, [`uvrr::progress::Status::Normal`] backup or [`uvrr::progress::Status::Restarting`]
-/// member (§5), fires after more than three ticks of silence (S4).
-const TIMEOUT: u64 = 3;
-
 /// The staggered-start window multiplier: several `primary_timeout`
 /// windows per phase, so a phase that fires nothing fires nothing over a
 /// span no reading of the knob could mistake for one.
 const WINDOWS: u64 = 3;
-
-fn n(id: u32) -> NodeId {
-    NodeId::new(
-        SystemId::new((id + 1) as u16).expect("test system ids are small and non-zero"),
-        CrashCounter::new(1).expect("one is non-zero"),
-    )
-}
-
-fn op_id(lsb: u64) -> OperationId {
-    OperationId { msb: 0, lsb }
-}
 
 /// A two-node weight-(1,1) cluster whose view-change machinery is live.
 fn cluster() -> Harness {
@@ -108,32 +99,6 @@ fn bootstrap(h: &mut Harness) {
         assert_eq!(status_of(h, id), Status::Normal, "{id:?} is Normal");
     }
     h.assert_safety();
-}
-
-fn snap(h: &Harness, id: NodeId) -> uvrr::progress::ProgressSnapshot {
-    h.snapshot(id).expect("the node is live")
-}
-
-fn status_of(h: &Harness, id: NodeId) -> Status {
-    Status::from_word(snap(h, id).status).expect("the word is a status")
-}
-
-fn current_view(h: &Harness, id: NodeId) -> Ballot {
-    let snapshot = snap(h, id);
-    Ballot {
-        era: Era(snapshot.era),
-        view: View(snapshot.view),
-    }
-}
-
-fn current_era(h: &Harness, id: NodeId) -> Era {
-    h.era_table(id).expect("the node is live").current().era
-}
-
-fn primary_of(h: &Harness, observer: NodeId, view: Ballot) -> Option<NodeId> {
-    h.era_table(observer)?
-        .record(view.era)
-        .and_then(|record| record.config.primary(view.view))
 }
 
 /// Drives the view change the fence machinery targets, asserting every
@@ -159,14 +124,6 @@ fn drive_view_change(h: &mut Harness, live: &[NodeId]) -> Ballot {
     }
     h.assert_safety();
     target
-}
-
-/// The payloads a node has applied, in slot order.
-fn applied_payloads(h: &Harness, id: NodeId) -> Vec<Vec<u8>> {
-    h.applied(id)
-        .iter()
-        .map(|(_, payload)| payload.to_vec())
-        .collect()
 }
 
 /// Commits one client value at `primary` and applies it everywhere: the

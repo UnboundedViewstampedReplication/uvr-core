@@ -6,11 +6,11 @@ authors:
 year: "2014"
 publication: "Distributed Computing and Networking"
 handle_url: "https://consensus.app/papers/asynchronous-reconfiguration-for-paxos-state-machines-jehl-meling/51c649ac67175082804ed158f504a0db/"
-source_pdf: "research/agent366/papers/jehl2014-async-reconfiguration.pdf"
+source_pdf: "study/agent366-papers/jehl2014-async-reconfiguration.pdf"
 source_pdf_sha256: "19338439cb78082d252362da3e7735fa39bd8204ebf09f1af942fd84426b26fc"
 page_count: 15
 extracted_text_runs: 2552
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

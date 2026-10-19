@@ -11,11 +11,11 @@ authors:
 year: "2018"
 publication: ""
 handle_url: "https://www.usenix.org/system/files/conference/fast18/fast18-alagappan.pdf"
-source_pdf: "research/agent366/papers/fast18-alagappan-par.pdf"
+source_pdf: "study/agent366-papers/fast18-alagappan-par.pdf"
 source_pdf_sha256: "b18cc6fc2d6605e54a153697b608ac3d60bc363bacd6a8395860430286af5dc5"
 page_count: 18
 extracted_text_runs: 3816
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

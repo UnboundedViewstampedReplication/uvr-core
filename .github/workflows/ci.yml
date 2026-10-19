@@ -96,6 +96,26 @@ jobs:
               brew install ripgrep
             fi
           fi
+      # The demo's real socket transport links the paxe datagram codec
+      # behind the `demo` feature, and the codec links libsodium
+      # statically. The codec requires a libsodium with the hardware
+      # AES-256-GCM path and refuses to run without one, so the build machine
+      # must have one: Ubuntu 24.04 and Debian trixie on arm64 ship 1.0.18,
+      # whose archive has no ARM Crypto Extensions path and whose init
+      # therefore refuses. The Linux lane builds a pinned sodium from source
+      # instead of taking the distro package, which is what makes the sealed
+      # proofs run on arm64 rather than merely proving the refusal there.
+      # macOS needs none of this: Homebrew carries 1.0.22 with the path.
+      - name: Ensure libsodium
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            SODIUM_PREFIX=/tmp/libsodium bash scripts/build_libsodium.sh
+            echo "PAXE_SODIUM_LIB_DIR=/tmp/libsodium/lib" >> "$GITHUB_ENV"
+          else
+            brew install libsodium
+          fi
       # The generated compliance corpus is a committed file, and a
       # reference change that moves a corpus byte is a change nobody can
       # see in a review. This step is the named, visible form of the sync
@@ -110,7 +130,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo test --all-features --test compliance -- --ignored export_corpus
+          cargo test --features serde --test compliance -- --ignored export_corpus
           git diff --exit-code -- tests/compliance/corpus
       # The repository verification gate, run exactly as it is run locally.
       - name: Verification gate
@@ -141,9 +161,10 @@ jobs:
           ! rg -n '#\[cfg\(test\)\]|mod tests' src
           ! rg -in 'paxos' src/ tests/
           # `item[0-9]` is scratch-work numbering: forbidden in the product
-          # tree, exempt in the committed evidence archives (research/ and
-          # the dated formal/ reports and lab book).
-          ! (git ls-files | rg -v '^maelstrom|^research/|^formal/|\.github/' | xargs rg -n 'item[0-9]')
+          # tree, exempt in the committed evidence archives (study/, the
+          # literature and its dated extractions, and the dated formal/
+          # reports and lab book).
+          ! (git ls-files | rg -v '^maelstrom|^study/|^formal/|\.github/' | xargs rg -n 'item[0-9]')
 
   # Tagged releases only. The tag's jobs are regeneration and
   # publication, in this order and nothing else: the manifest is stamped
@@ -165,37 +186,30 @@ jobs:
       # clippy component: this job regenerates artefacts, it does not
       # lint or test.
       - uses: dtolnay/rust-toolchain@1.96.0
-      # The stamp, before anything reads the manifest: cargo reads
+      # The check, before anything reads the manifest: cargo reads
       # Cargo.toml to compile the exporters below, and the release
-      # carries the tag's own version. The checkout is a detached tag
-      # HEAD and the stamp is never committed and never pushed back, so
-      # the branch's own manifest keeps its own version. The read-back is
-      # the release discipline, checked once and failing closed: no
-      # version line to read, or a stamped version that is not the tag,
-      # aborts the release instead of shipping a lie.
-      - name: Stamp the manifest from the tag
+      # carries the tag's own version. The version bump is part of the
+      # change that earns the release, so the manifest the tag points at
+      # already declares the tag's version; the job verifies it and
+      # fails closed. A forgotten bump blocks the release instead of
+      # shipping a lie: no version line to read, or a manifest version
+      # that is not the tag, aborts the release. Nothing is ever
+      # stamped, committed, or pushed back from here.
+      - name: Verify the manifest carries the tag's version
         shell: bash
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME#v}"
-          # The address-less substitution is the form both BSD and GNU sed
-          # accept (`0,/re/` is GNU-only and no-ops elsewhere, which would
-          # abort every release rather than stamp one), and the manifest
-          # carries exactly one version line. The suffixed `-i.bak` is the
-          # in-place form both accept; the backup is removed in the same
-          # step, so the stamp is the only edit to the tree.
-          sed -i.bak "s|^version = \".*\"|version = \"$TAG\"|" Cargo.toml
-          rm -f Cargo.toml.bak
-          STAMPED=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          if [ -z "$STAMPED" ]; then
-            echo "the stamp did not land: no manifest version reads" >&2
+          DECLARED=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ -z "$DECLARED" ]; then
+            echo "no manifest version reads" >&2
             exit 1
           fi
-          if [ "$TAG" != "$STAMPED" ]; then
-            echo "tag v$TAG does not match the stamped manifest version $STAMPED" >&2
+          if [ "$TAG" != "$DECLARED" ]; then
+            echo "tag v$TAG does not match the manifest's declared version $DECLARED" >&2
             exit 1
           fi
-          echo "stamped the manifest at $STAMPED for tag v$TAG"
+          echo "the manifest declares $DECLARED for tag v$TAG"
       # The documented exporter, byte for byte the `make corpus-export`
       # target: the corpus from the reference behaviour. It is a `cargo
       # test` invocation of an #[ignore]d exporter, so this step compiles
@@ -206,7 +220,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo test --all-features --test compliance -- --ignored export_corpus
+          cargo test --features serde --test compliance -- --ignored export_corpus
       # The release's one attachment: the generated compliance corpus and
       # nothing else. The corpus directory is wholly generated. The
       # listing is in the log because the release body does not enumerate
@@ -221,5 +235,6 @@ jobs:
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
+          body_path: .github/release-body.md
           generate_release_notes: true
           files: uvrr-compliance-${{ github.ref_name }}.zip

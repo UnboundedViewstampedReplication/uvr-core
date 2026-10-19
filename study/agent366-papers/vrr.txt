@@ -6,11 +6,11 @@ authors:
 year: "2012"
 publication: ""
 handle_url: "https://hdl.handle.net/1721.1/71763"
-source_pdf: "research/agent366/papers/vrr-2012-liskov-cowling.pdf"
+source_pdf: "study/agent366-papers/vrr-2012-liskov-cowling.pdf"
 source_pdf_sha256: "a4be688ed2d5ebb02511cde31ef43001cc7668681af9393bab69b5e3397895b6"
 page_count: 15
 extracted_text_runs: 2649
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

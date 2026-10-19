@@ -7,11 +7,11 @@ authors:
 year: "2013"
 publication: "Proceedings of the Twenty-Fourth ACM Symposium on Operating Systems Principles"
 handle_url: "https://dl.acm.org/doi/10.1145/2517349.2517350"
-source_pdf: "research/agent366/papers/2013-sosp-moraru-epaxos.pdf"
+source_pdf: "study/agent366-papers/2013-sosp-moraru-epaxos.pdf"
 source_pdf_sha256: "4c8a6c44e32ebcca5ed0b182af5ecb8e8b5a7f83d8a732d47869f7314847d0aa"
 page_count: 15
 extracted_text_runs: 6835
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

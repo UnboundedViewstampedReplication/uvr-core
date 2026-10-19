@@ -6,11 +6,11 @@ authors:
 year: "2021"
 publication: ""
 handle_url: "https://doi.org/10.1007/978-3-030-79876-5_37"
-source_pdf: "research/agent366/papers/lean4-cade28.pdf"
+source_pdf: "study/agent366-papers/lean4-cade28.pdf"
 source_pdf_sha256: "2b907e98552f5ff4fe77be717f9423311a4d6bf4ac866b143d99f34e83f39c4d"
 page_count: 11
 extracted_text_runs: 1033
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

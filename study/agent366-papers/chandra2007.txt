@@ -7,11 +7,11 @@ authors:
 year: "2007"
 publication: "Proceedings of the Twenty-Sixth Annual ACM Symposium on Principles of Distributed Computing"
 handle_url: "https://research.google.com/archive/paxos_made_live.pdf"
-source_pdf: "research/agent366/papers/chandra2007-paxos-made-live.pdf"
+source_pdf: "study/agent366-papers/chandra2007-paxos-made-live.pdf"
 source_pdf_sha256: "f98014acf1092c47bffa26240bf84e9aba81fbf4a740059378cd256658974007"
 page_count: 16
 extracted_text_runs: 989
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

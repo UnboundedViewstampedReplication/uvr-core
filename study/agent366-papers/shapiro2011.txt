@@ -8,11 +8,11 @@ authors:
 year: "2011"
 publication: "Stabilization, Safety, and Security of Distributed Systems"
 handle_url: "https://consensus.app/papers/conflictfree-replicated-data-types-shapiro-preguiça/7f88eff91e1a5133844c2229ab446cd8/"
-source_pdf: "research/agent366/papers/shapiro2011-crdt.pdf"
+source_pdf: "study/agent366-papers/shapiro2011-crdt.pdf"
 source_pdf_sha256: "a3227ddbc96301e4a5fe9605e1d5948f175abfe6131bdbfb68b3e2e931216b7d"
 page_count: 21
 extracted_text_runs: 3397
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

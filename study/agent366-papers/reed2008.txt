@@ -6,11 +6,11 @@ authors:
 year: "2008"
 publication: "Proceedings of the 2nd Workshop on Large-Scale Distributed Systems and Middleware"
 handle_url: "https://consensus.app/papers/a-simple-totally-ordered-broadcast-protocol-reed-junqueira/1df52a2e713a5d4db5f3655a631e9233/"
-source_pdf: "research/agent366/papers/reed2008-zab-ladis08.pdf"
+source_pdf: "study/agent366-papers/reed2008-zab-ladis08.pdf"
 source_pdf_sha256: "37798761d1e6a9b718934e776af777c77b82b2f0d54573fd63090cb7986a5c29"
 page_count: 6
 extracted_text_runs: 772
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

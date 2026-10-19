@@ -10,11 +10,11 @@ authors:
 year: "2026"
 publication: "Proceedings of the VLDB Endowment"
 handle_url: "https://arxiv.org/abs/2606.27051"
-source_pdf: "research/agent366/papers/kuschewski2026-btrlog.pdf"
+source_pdf: "study/agent366-papers/kuschewski2026-btrlog.pdf"
 source_pdf_sha256: "d45936ecd478bac70c23d8f6c76ed58b5eeeb250dfd9ff7ad10ee25dab057e24"
 page_count: 14
 extracted_text_runs: 2403
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

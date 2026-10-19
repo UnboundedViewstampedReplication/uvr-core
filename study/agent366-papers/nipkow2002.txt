@@ -7,11 +7,11 @@ authors:
 year: "2002"
 publication: "Isabelle/HOL"
 handle_url: "https://link.springer.com/book/10.1007/3-540-45949-9"
-source_pdf: "research/agent366/papers/nipkow2002-isabelle-hol-book.pdf"
+source_pdf: "study/agent366-papers/nipkow2002-isabelle-hol-book.pdf"
 source_pdf_sha256: "fa0832301cd7c71285ab51252d01769e967deba0280ae13ad869007262b39999"
 page_count: 212
 extracted_text_runs: 25206
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

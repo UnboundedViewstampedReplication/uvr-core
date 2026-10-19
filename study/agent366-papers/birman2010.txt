@@ -7,11 +7,11 @@ authors:
 year: "2010"
 publication: ""
 handle_url: "https://consensus.app/papers/virtually-synchronous-methodology-for-dynamic-service-malki/1caefbe3ba4e5928bb31f842ef4fb696/"
-source_pdf: "research/agent366/papers/birman2010-virtually-synchronous.pdf"
+source_pdf: "study/agent366-papers/birman2010-virtually-synchronous.pdf"
 source_pdf_sha256: "286f79988c46d593cdba294b2c5bd7a0db90a230775c7f18863e2e55a5996b72"
 page_count: 33
 extracted_text_runs: 4717
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

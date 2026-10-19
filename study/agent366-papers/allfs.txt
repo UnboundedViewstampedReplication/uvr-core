@@ -10,11 +10,11 @@ authors:
 year: "2014"
 publication: "Proceedings of the 11th USENIX Symposium on Operating Systems Design and Implementation"
 handle_url: "https://www.usenix.org/conference/osdi14/technical-sessions/presentation/pillai"
-source_pdf: "research/agent366/papers/osdi14-pillai-allfs.pdf"
+source_pdf: "study/agent366-papers/osdi14-pillai-allfs.pdf"
 source_pdf_sha256: "44dd92938871b09d3233a09ca1234313e920c451863eb85e5cc719b61ccfc18b"
 page_count: 17
 extracted_text_runs: 3004
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

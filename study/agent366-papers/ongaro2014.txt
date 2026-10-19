@@ -6,11 +6,11 @@ authors:
 year: "2014"
 publication: "Proceedings of the 2014 USENIX Annual Technical Conference"
 handle_url: "https://www.usenix.org/conference/atc14/technical-sessions/presentation/ongaro"
-source_pdf: "research/agent366/papers/raft-atc14-ongaro.pdf"
+source_pdf: "study/agent366-papers/raft-atc14-ongaro.pdf"
 source_pdf_sha256: "e6345fcba31cbc747ab41755aa62654859c4403dbb687da0021079f78181a7b5"
 page_count: 16
 extracted_text_runs: 2252
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

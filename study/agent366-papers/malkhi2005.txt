@@ -7,11 +7,11 @@ authors:
 year: "2005"
 publication: "19th International Symposium on Distributed Computing (DISC 2005)"
 handle_url: "https://consensus.app/papers/omega-meets-paxos-leader-election-and-stability-without-malki-oprea/c3fc39faf51a57ee856c8e4dd7f0404f/"
-source_pdf: "research/agent366/papers/malkhi2005-omega-meets-paxos.pdf"
+source_pdf: "study/agent366-papers/malkhi2005-omega-meets-paxos.pdf"
 source_pdf_sha256: "5aa3e6efb1f140378191c74d52c0ca17f2607b535c4f28a7168a07c2244a89a4"
 page_count: 15
 extracted_text_runs: 2226
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

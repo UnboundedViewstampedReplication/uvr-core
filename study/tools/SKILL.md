@@ -18,7 +18,7 @@ give you on a two-column paper — it merges both columns onto shared line
 numbers, so no passage spanning more than one physical line is quotable as one
 run.
 
-The tool is at `research/agent366/tools/pdftolines.py`. It needs `pdftohtml` from
+The tool is at `study/tools/pdftolines.py`. It needs `pdftohtml` from
 poppler on `PATH`, and nothing else: no pip packages, no network.
 
 ## Method
@@ -61,15 +61,15 @@ poppler on `PATH`, and nothing else: no pip packages, no network.
 ## Invocation
 
 ```sh
-python3 research/agent366/tools/pdftolines.py \
-  research/agent366/papers/PAPER.pdf \
-  -o research/agent366/papers/PAPER.txt \
+python3 study/tools/pdftolines.py \
+  study/agent366-papers/PAPER.pdf \
+  -o study/agent366-papers/PAPER.txt \
   --title "Paper Title" \
   --authors "First Author" --authors "Second Author" \
   --year 2012 \
   --publication "MIT-CSAIL-TR-2012-021" \
   --url "https://dspace.mit.edu/entities/publication/UUID" \
-  --pdf-label "research/agent366/papers/PAPER.pdf" \
+  --pdf-label "study/agent366-papers/PAPER.pdf" \
   --extract-date YYYY-MM-DD \
   --abstract "One short paragraph." \
   --tags "tag-one" --tags "tag-two"
@@ -115,14 +115,14 @@ authority.
 
 ## Worked example
 
-`research/agent366/papers/vrr.txt` is the same paper rendered in this
+`study/agent366-papers/vrr.txt` is the same paper rendered in this
 repository: Liskov & Cowling, *Viewstamped Replication Revisited*
-(MIT-CSAIL-TR-2012-021), its PDF untouched in `research/literature/turner/`.
+(MIT-CSAIL-TR-2012-021), its PDF untouched in `study/turner/`.
 
-`research/agent366/tools/linear_corpus.py` renders the whole cited corpus
+`study/tools/linear_corpus.py` renders the whole cited corpus
 through this tool, in first-citation order, taking the header metadata from
 the Zotero bib snapshot, and writes each `.txt` beside its PDF in
-`research/agent366/papers/`, where every corpus PDF now lives; `research/agent366/papers/00-linear-manifest.md`
+`study/agent366-papers/`, where every corpus PDF now lives; `study/agent366-papers/00-linear-manifest.md`
 records every result. Scans with no text layer are recorded there as not rendered, with
 their OCR'd markdown named as the reading surface: a geometry extractor
 cannot invent a text layer, and a stub is worse than an honest gap.

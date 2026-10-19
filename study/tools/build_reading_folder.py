@@ -51,14 +51,14 @@ def main():
 
     zotero_pdfs = {p: norm(p.stem) for p in ZOTERO.rglob("*.pdf")}
     repo_pdf_roots = [
-        TLAPLUS / "research/agent366/papers",
-        TLAPLUS / "research/literature/corpus/pdf",
-        TLAPLUS / "research/literature/fast18",
-        TLAPLUS / "research/literature/turner",
-        TLAPLUS / "research/primary-sources/papers",
+        TLAPLUS / "study/agent366-papers",
+        TLAPLUS / "study/corpus/pdf",
+        TLAPLUS / "study/fast18",
+        TLAPLUS / "study/turner",
+        TLAPLUS / "study/primary-sources/papers",
     ]
     repo_pdfs = {p: norm(p.stem) for root in repo_pdf_roots for p in root.glob("*.pdf")}
-    A366 = TLAPLUS / "research/agent366/papers"
+    A366 = TLAPLUS / "study/agent366-papers"
     aliases = {
         "zhang2024": ZOTERO / "GBQ94MB8/zhang-msfrd-2024.pdf",
         "duan2025": ZOTERO / "F793QKPV/duan-open-cas-2025.pdf",
@@ -141,7 +141,7 @@ def main():
                 elif best[0] == scored[1][0] and best[2]:
                     hit = best[3]
             if hit is None and key in ("vr",):
-                hit = TLAPLUS / "research/literature/turner/vsr-1988-oki-liskov.pdf"
+                hit = TLAPLUS / "study/turner/vsr-1988-oki-liskov.pdf"
         pdf_line = ""
         if hit:
             target = DEST / "papers" / f"{key}.pdf"
@@ -179,7 +179,7 @@ def main():
     # reading surfaces for the papers with no text layer (scans) or no
     # geometry render (poppler bug): collocated as <key>-text.md so every
     # key shows a complete {card, pdf, text} group when sorted by name
-    A366MD = TLAPLUS / "research/agent366/md"
+    A366MD = TLAPLUS / "study/agent366-extracts"
     for key, stem in (("hoare1969", "hoare1969-axiomatic-basis"),
                       ("ewd720", "ewd720-why-correctness"),
                       ("ewd1215", "ewd1215-courtesy-birgit-schieder"),

@@ -5,11 +5,11 @@ authors:
 year: "2017"
 publication: ""
 handle_url: "https://github.com/DaveCTurner/paxos-membership"
-source_pdf: "research/agent366/papers/paxos-reconf-latest.pdf"
+source_pdf: "study/agent366-papers/paxos-reconf-latest.pdf"
 source_pdf_sha256: "3f5ffd4ecdf89f4dd8887a74b9f91d52914fcbe27183857cf68c6ff7cfd7f8ff"
 page_count: 10
 extracted_text_runs: 5369
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"

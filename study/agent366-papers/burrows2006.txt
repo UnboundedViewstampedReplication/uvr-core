@@ -5,11 +5,11 @@ authors:
 year: "2006"
 publication: "Proceedings of the 7th USENIX Symposium on Operating Systems Design and Implementation (OSDI '06)"
 handle_url: "https://research.google/pubs/pub27897/"
-source_pdf: "research/agent366/papers/burrows2006-chubby-osdi06.pdf"
+source_pdf: "study/agent366-papers/burrows2006-chubby-osdi06.pdf"
 source_pdf_sha256: "9d7cbad0760cc95d03595eadc188dc828237ba5645bceb7a15b9248ee02821bd"
 page_count: 16
 extracted_text_runs: 2343
-tool: "research/agent366/tools/pdftolines.py"
+tool: "study/tools/pdftolines.py"
 tool_version: "pdftolines 1.0.0"
 extractor: "pdftohtml -xml -q -hidden -nodrm"
 extraction_date: "2026-10-07"
