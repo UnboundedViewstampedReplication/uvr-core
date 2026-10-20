@@ -37,24 +37,32 @@
 \thispagestyle{fancy}
 
 \begin{abstract}
-Unbounded Viewstamped Replication (UVR) is an algorithm for managing a replicated log.
-The algorithm is ``unbounded'' as reconfiguration is fully concurrent and does not depend on
-a fixed bound on outstanding operations.
+Unbounded Viewstamped Replication is an algorithm for managing a replicated log.
+The algorithm is unbounded as reconfiguration is fully concurrent with processing
+normal client operations and does not depend on a fixed bound on outstanding operations.
 It produces a result equivalent to both Raft and (multi-)Paxos without requiring
-disk flushes.
-Process replacement is optimised to a single RTT
-without requiring the exchange or comparison of crash vectors.
-It delivers safe Diskless Crash-Recovery via
-Crash-Consistent Quorums.
+disk flushes. The algorithm is more resilient to hardware failures than alternatives that
+use the traditional crash-recovery with stable storage model.
+It achieves diskless crash-recovery by maintaining crash-consistent quorums across a
+crash-stop-reincarnate protocol. Crashed process rejoin the cluster under a new identity
+in a single message round-trip. This is achieved without requiring the exchange of crash vectors.
 
-Adding Crash-Consistent Quorums into diskless Viewstamped Replication
-gives an algorithm where leadership rotates in a predictable manner. It also means
-that the algorithm is more resilient to hardware failures than algorithms that
-depend on stable storage. This makes that the algorithm is easier to support in production than either
-Paxos or Raft. The absence of disk flushes also lowers the latency penalties of having
-to flush to disk under some workloads. The result is a general-purpose consensus
-algorithm that finally settles the Paxos vs Raft debate: Viewstamped Replication has
-taken the crown.
+The leadership rotates in a predictable manner making the algorithm
+is easier to support in production than either Raft or (multi-)Paxos.
+The absence of synchronous disk flushes outside of scheduled maintenance
+reduced the latency penalties of disk flushes for certain workloads.
+In a five node cluster a crashed replica is reincarnated in a sequence of
+six sequential reconfigurations. The stable leader is maintained by increasing
+the view number as the cluster size first expands to admin the new identity and
+again as it contracts to evict the old identity. The batch of reconfiguration
+operations are transmitted and committed a single prepare message round trip.
+Reincarnated nodes rejoin the cluster in two message round trips.
+
+The size of the messages, the normal message protocol processing, and the view change
+protocol mirror the original VRR protocols. The original contribution is to replace the
+epoch based cluster reconfiguration with fully concurrent dynamic reconfigurations.
+The result is a general-purpose consensus algorithm that finally settles the Paxos vs
+Raft debate: Viewstamped Replication has taken the crown.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -63,27 +71,73 @@ reconfiguration, state machine replication, strong consistency,
 Viewstamped Replication.
 \end{IEEEkeywords}
 
-\section{Introduction}
-Oki and Liskov introduced Viewstamped Replication in 1988~\cite{vr}.
-Liskov and Cowling's 2012 Viewstamped Replication Revisited (VRR) removed
-disk writes during normal processing and view changes~\cite{vrr}.
-Replication retained the state needed for agreement without adding a synchronous
-local disk flush on the critical path. The remaining difficulty was how to bring a
-replica back after loss of that state.
+\section{Background And Introduction}
+Oki and Liskov introduced Viewstamped Replication (VSR) which writes to stable storage during leader failover~\cite{vr}.
+Liskov and Cowling's Viewstamped Replication Revisited (VRR) removed
+the disk writes by select using a counter to round-robin the leader~\cite{vrr}.
+Replication of state and and quorum reads ensured consistency across a cluster of
+process without synchronous local disk flushes. During a cluster reconfiguration
+the processing of client operations are suspended until there has been a complete
+state transfer between the to cluster configurations. This paper modifies the VRR reconfiguration
+algorithm to allow for fully concurrent cluster reconfigurations. It replaces the cluster
+reconfiguration `epoch' with an `era'. This allows the algorithm to recover a
+crashed node in a single message trip that contains a batch of cluster reconfiguration operations
+that are sequence of overlapping quorums and view changes that maintain overlapping crash stable quorums.
 
-Michael \emph{et al.} exposed a safety failure in the VRR recovery mechanism in
-2017~\cite[Appendix~B.1]{diskless-tr}.
-A replica can send a view-change commitment, crash, and return in an older view
-having forgotten the commitment.
-The authors provide a virtual stable storage construction to support diskless
-crash recovery. This exchanges crash vectors to eliminate unstable quorums.
+Michael \emph{et al.} presented a general method to recover shared object state without stable storage (RSOWSS).
+They expose a safety failure in the VRR diskless crash recovery mechanism~\cite[Appendix~B.1]{diskless-tr}.
+The RSOWSS method is based on detecting and rejecting unstable quorums using crash vectors.
+Crashed process compute a unique incarnation identifier at start up.
+Each process tracks the highest incarnation identifies of all other nodes.
+This crash vector is transmitted in each message.
+The leader then uses the crash vector to reject response from processes that are not the latest incarnation.
 
-Turner presented a leader casting vote technique with Unbounded Paxos (UPaxos)~\cite{turner}. UPaxos uses configuration
-eras to maintain crash-consistent quorums while a stable leader services client requests in an uninterrupted manner. The sequence of configuration eras are safe as they have overlapping quorums. The sequence of eras can be batched into a single message by the leader so that safe reconfigurations are applied in a single RTT.
+Unbounded Viewstamped Replication eliminates VRR unstable quorums without transmitting crash vectors.
+It replaces the unsafe diskless VRR Crash Recovery with safe Crash Stop Reincarnate (RSR).
+This approach was anticipated by Michael \emph{et al.} yet was too costly for practical use~\cite{diskless-tr}.
+The challenge is to concurrently process normal client messages in an uninterrupted manner while
+concurrently reconfiguring the cluster to restore the active quorum capacity. This is optimal when
+it is achieved with in a single message round trip from the crashed process to the stable quorum leader.
+Recovering the state of the crashed process follows from quorum reads where all quorums are carefully constructed
+to be crash consistent across all reconfigurations under a stable leader.
 
-This gives rise to the question of whether we can apply the same leader casting votes and overlapping era techniques to maintain crash-consistent quorums in a VRR cluster. This is useful in two ways. It allows us to safely expand or contract a VRR cluster during normal running. It also allows us to remove the VRR diskless crash-recovery safety failure by construction. We replace crash-recovery with a crash-reincarnation. A crashed server rejoins the cluster as a new identity. The state is then synchronised in the normal VRR manner. Such an approach was anticipated by Michael \emph{et al.} where they state that a reconfiguration can be used to handle disk failure by introducing a recovering node without state as a new member and then removing its previous incarnation\cite{diskless-tr}. This was stated as being two complex or two costly in practice. The contribution of this paper is to demonstrate that VRR reconfiguration can be safely achieved in a single RTT. This produces a result equivalent to diskless VRR and which is superior to established algorithms in that the disk may be lazily flushed.
+Turner eliminated reconfigurations stalls in Paxos using the leader casting vote technique of Unbounded Paxos (UPaxos)~\cite{turner}.
+The leader positions itself as being in an overlap of two quorums where it may use different ballot numbers.
+During an overlap window the leader defers making a self promise to the higher of the two numbers.
+It continues to streams client operations under both ballot numbers to the full cluster while it counts
+votes for the new ballot number. The key observation is that during the overlap window the leader retains
+a majority under the older ballot. The leader may commit each client operation under the older ballot
+number until it has counted enough votes to the new ballot number.
+When enough messages are acknowledged under the new ballot number the leader makes
+the deferred self promise to the higher ballot. It then returns to normal running and streams all messages under the higher ballot.
+
+This paper modifies the cluster reconfiguration of Viewstamped Replication to use stable leader casting votes.
+Crash Stop Reincarnation requires that we first rejoin crashed nodes to the cluster under a new identity and
+then evict the old identity. This requires multiple smaller reconfiguration operations to maintain crash
+consistence quorums with a leader casting vote. The full sequence of reconfiguration operations are
+batched into single message by the stable leader.
+We present a proof that if a process can acknowledge first reconfiguration operation in a sequential batch then
+it must acknowledge all of the sequential operations within the batch.
+When the leader acquires a majority response to the batch it atomically commits the full batch.
+When processes learn of the batched commit they advance their view and era to the value
+of the last operation of the batch. Crash-Stop-Reincarnation reduces to the challenge of computing
+the crash consistent quorums of adjacent reconfiguration operations to batch into a single reincarnation
+message.
+
+This paper is accompanied by a software library written in Rust and a prototype advisory lock server.
+The library includes a solver to generate the correct sequences of reconfiguration operations
+to safely reincarnate a crashed processes. The solver library can be embedded into the
+leader process and use at runtime.
+The runtime certified reconfiguration solutions are then atomically committed in a single message
+round trip. That novel technique is equivalent to embedding a formal methods model checker
+into processes which certifies that the invariants of UVR are never violated. This allows
+none trivial cluster reconfigurations to be fully automated. The prototype locking server
+demonstrates this novel approach for the crash stop reincarnation of backup nodes within a
+five processes cluster.
 
 Section~\ref{sec:method} develops the system model and leader-overlap construction.
+The full UVR protocol is presented in its entirety for the sake of consistency of notation
+yet the normal process and view change are near identical to the original VRR paper.
 Section~\ref{sec:results} starts with three-voter Crash-Stop-Reincarnation
 and extends the argument to five voters, stating the history invariants needed
 for agreement, exclusion of the evicted voter and identity nonreuse.
@@ -94,9 +148,19 @@ commands of the packed batch.
 Section~\ref{sec:discussion} develops the metadata applications; the accompanying
 addendum gives the mathematical working and verification evidence.
 
-\section{Method}\label{sec:method}
+\section{Background}\label{sec:method}
+\subsection{Assumptions And System Model}
+The assumptions and system model follows is those developed by Liskov Michael \emph{et al.}.
+UVR handles failures as Crash Stop where a process is functioning else completely stopped.
+UVR does not handle Byzantine failures where processes may deviate arbitrarily from the algorithm
+UVR works across an asynchronous network. Processes periodically resend messages that have not been acknowledged.
+Messages are eventually delivered when the sending incarnation and the receiving incarnation both remain up long enough.
+Messages may be duplicated a finite number of times, delayed and reordered, but never modified.
+Transport layer security can be used to detect and rejected corrupt or modified messages.
+The unique incarnation ID is required to make it possible to distinguish different incarnations of the same process.
+
 \subsection{System Model}
-The system model follows is that developed by Michael \emph{et al.}. A replication cluster consists of a fixed set of $n$ processes,
+ A replication cluster consists of a fixed set of $n$ processes,
 $\Pi$. Each process has a unique name (identifier) of some kind; we assume processes are numbered
 $1, \ldots, n$ for simplicity. Each process executes a protocol (formally, it is an I/O automaton
 \cite{ioa}) while it is up. An execution of a protocol proceeds in discrete time steps, numbered
@@ -111,9 +175,9 @@ the ones that it previously obtained. Note that the incarnation ID need only be 
 different incarnations of a specific process as we can read the local clock or draw on randomness
 to the unique name.
 
-The network is asynchronous. A message is eventually delivered when the sending incarnation and the receiving incarnation both remain up long enough. Processes periodically resend messages that have not been acknowledged. Transport layer security can be used to rejected modified messages. Messages may be delayed, duplicated a finite number of times, and reordered, but never modified.
 
-The unique incarnation ID is required to make it possible to distinguish different incarnations of the same process. This allows for processes to drop messages from other processes that are not a member of the cluster in a specific configuration era.
+
+This allows for processes to drop messages from other processes that are not a member of the cluster in a specific configuration era.
 
 One node at any system configuration is the distinguished leader. The identity of the leader is computed in a round-robin manner from a view-number and the set of processes within the cluster. A suitable method is to place the processes into an array sorting by IP then port. The index of the leader in the sorted array can be defined as the view-number modulo array size.
 
