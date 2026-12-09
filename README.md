@@ -80,9 +80,12 @@ The demo kv replication passing Maelstrom testing is not evidence of zero bugs. 
 `make e2e` does a docker build to run the end-to-end Maelstrom test suite.
 
 `make tla` builds a self-contained TLC image and exhaustively checks the
-finite [TLA+ correspondence model](formal/README.md) for normal operation,
-view change, and the fenced crash-stop event. The image embeds the model: this path
-uses classic Docker commands and requires neither BuildKit nor a volume mount.
+finite [TLA+ models](formal/README.md) for normal operation, ordinary view
+change, and one abstract reconfiguration boundary. Every normative
+configuration in this lane sets `MaxEpoch = 0`: the lane does not check crash
+or reincarnation behaviour. Those behaviours have separate design models and
+Rust suites. The image embeds the models: this path uses classic Docker
+commands and requires neither BuildKit nor a volume mount.
 
 `cargo test` runs the protocol-path tests, targeted
 regressions, and a deterministic seeded multi-replica cluster harness (K=3..7,
