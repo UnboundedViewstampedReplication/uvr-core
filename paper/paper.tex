@@ -37,36 +37,34 @@
 \thispagestyle{fancy}
 
 \begin{abstract}
-Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm for
-clusters whose membership changes while client operations continue. It retains
-Viewstamped Replication Revisited (VRR) for normal operation and leader
-failover, but replaces VRR's stop-the-world reconfiguration with an
-era-chained, non-stop protocol. There is no fixed bound on the number of
-outstanding client operations during a reconfiguration.
+Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where
+cluster membership may reconfigure concurrent with non-stop client operations.
+It retains Viewstamped Replication Revisited (VRR) for normal operation and leader
+failover. It replaces VRR stop-the-world reconfiguration with an
+era-chained, non-stop protocol.
 
-The algorithm replaces a crashed voter rather than recovering its volatile
-protocol state. Its old identity is crash-stopped permanently; a fresh,
-never-reused incarnation joins as a zero-weight standby and acquires voting
-authority only through committed configuration changes. A process with
-amnesia therefore never resumes voting in order to rediscover promises it has
-forgotten. This Crash-Stop-Reincarnation (CSR) lifecycle maintains
-crash-consistent quorums without exchanging crash vectors. Durable storage
-still classifies clean shutdowns and records operational evidence:
-``diskless'' means that agreement, reconfiguration and the first announcement
-require no synchronous local disk flush.
+UVR cluster leadership rotates in a predictable manner making it
+is easier to support in production than either Raft or (multi-)Paxos.
+The absence of synchronous disk flushes outside of scheduled
+shutdown reduces the latency penalty of disk flushes for certain workloads.
+It is more resilient to hardware failures than the alternatives that
+use the traditional crash-recovery with stable storage model.
 
-A runtime solver constructs the replacement as a sequence of weighted
-configuration transitions. Every transition is checked before emission, and
-every committed intermediate configuration preserves the quorum-intersection
-invariants. A fused envelope then carries the sequence in one datagram per
-recipient. Acceptors apply its operations at consecutive slots through the
-ordinary accept path and finish at the tail ballot. The three-voter replacement
-requires one consensus round trip from the leader to the surviving replicas.
-The joining node's startup announcement is an admission trigger, not a second
-consensus round among those replicas.
+UVR replaces Crash-Recovery (CR) with a Crash-Stop-Reincarnation (CSR) protocol.
+The old identity is crash-stopped permanently. The reborn identity acquires voting
+authority through batch-committed configuration changes. The configruation batch
+maintain crash-consistent quorums. This allows reincarnated processes to gain voting
+rights under a single replication round-trip.
 
-The contribution is the composition of identity fencing, constructive
-reconfiguration and fused execution. The accompanying artefact includes the
+A runtime solver constructs era-chained reconfiguration commands as a sequence of weighted
+configuration transitions. The solver generates crash-consistent reconfiguration solutions
+via construction. A fused envelope then carries the sequence in one datagram per replica.
+Replicas accept the batch of reconfiguration operations at consecutive slots through the
+ordinary accept path. Optionally solver may be used at every replica verify the crash safety
+of cluster reconfiguration commands.
+
+The contribution of Unbounded Viewstamped Replication (UVR) is the composition of identity fencing,
+constructive reconfiguration and fused execution. The accompanying artefacts includes a
 Rust implementation, its solver, exhaustive transition and property tests,
 Lean safety proofs, TLA+ models and Maelstrom fault-injection harness.
 \end{abstract}
