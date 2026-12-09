@@ -12,14 +12,14 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
-use uvrr::demo::{
+use uvr::demo::{
     ClientId, DemoNode, FileBootFence, FileStateStore, NoOpHook, Request, Response, Service,
     Transport,
 };
-use uvrr::ids::{CrashCounter, Era, NodeId, Operation, OperationId, Slot, SystemId};
-use uvrr::message::Message;
-use uvrr::progress::Status;
-use uvrr::replica::ViewChangeKnobs;
+use uvr::ids::{CrashCounter, Era, NodeId, Operation, OperationId, Slot, SystemId};
+use uvr::message::Message;
+use uvr::progress::Status;
+use uvr::replica::ViewChangeKnobs;
 
 /// The suspicion budget in ticks, in logical ticks, never a wall clock.
 const TIMEOUT: u64 = 3;
@@ -120,7 +120,7 @@ impl Cluster {
             .expect("the system clock is after the epoch")
             .as_nanos();
         let root = std::env::temp_dir().join(format!(
-            "uvrr-demo-invariants-{}-{nanos}",
+            "uvr-demo-invariants-{}-{nanos}",
             std::process::id()
         ));
         let mut nodes = Vec::with_capacity(size);
@@ -292,7 +292,7 @@ impl Cluster {
 /// The one lease a `Set` granted, taken from every node's identical
 /// reply. Every replica answering the same record is the premise, so a
 /// divergence in what they answer is the finding.
-fn granted_lease(replies: &[Response]) -> uvrr::demo::Lease {
+fn granted_lease(replies: &[Response]) -> uvr::demo::Lease {
     let mut leases = Vec::new();
     for reply in replies {
         match reply {

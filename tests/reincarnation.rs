@@ -11,10 +11,10 @@
 //!   `Reincarnation` announcement, the leader's forced sequence, every
 //!   intermediate era quorum-safe, final membership correct (rejoin).
 //! * **D**, the marker transition machine (`docs/uvr-io-obligations.md`, the boot-gate chapter §2): the EXHAUSTIVE closed
-//!   4-copy domain (4⁴ = 256 assignments), 2-of-4 [`uvrr::lifecycle::Marker::Stopped`] ⟺ the clean
+//!   4-copy domain (4⁴ = 256 assignments), 2-of-4 [`uvr::lifecycle::Marker::Stopped`] ⟺ the clean
 //!   stop, every other assignment bumps, the identity resolved INSIDE the
 //!   working quorum (higher-identity-wins, never across all copies),
-//!   all-[`uvrr::progress::Status::Joining`] reincarnates again; plus the stop path
+//!   all-[`uvr::progress::Status::Joining`] reincarnates again; plus the stop path
 //!   (`begin_stop`/`finish_stop`, the marker order as the drain's proof)
 //!   and continuation commitment.
 //! * **E**, membership discard: messages from an unknown or superseded
@@ -40,18 +40,18 @@ use common::{
     op_id, snap, status_of, three_node_cluster, weights,
 };
 use harness::{Harness, StepOutcome, mint_pair};
-use uvrr::configuration::{ConfigError, Configuration, INIT_SLOT, SystemOperation, VOID_SLOT};
-use uvrr::effects::Effect;
-use uvrr::ids::{Ballot, CrashCounter, Era, NodeId, Slot, SystemId, View};
-use uvrr::lifecycle::{
+use uvr::configuration::{ConfigError, Configuration, INIT_SLOT, SystemOperation, VOID_SLOT};
+use uvr::effects::Effect;
+use uvr::ids::{Ballot, CrashCounter, Era, NodeId, Slot, SystemId, View};
+use uvr::lifecycle::{
     CopyState, Marker, RestartClass, RestartDecision, RestartRefusal, SuperblockCopies,
 };
-use uvrr::message::{Body, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::progress::Status;
-use uvrr::quorum::{QuorumStrategy, Role, WeightedMajority};
-use uvrr::replica::{PlanRefusal, forced_steps};
-use uvrr::wire::{Header, Pack, Tag, Unpack, UnpackError};
+use uvr::message::{Body, Message};
+use uvr::observe::Diagnostic;
+use uvr::progress::Status;
+use uvr::quorum::{QuorumStrategy, Role, WeightedMajority};
+use uvr::replica::{PlanRefusal, forced_steps};
+use uvr::wire::{Header, Pack, Tag, Unpack, UnpackError};
 
 /// Drives the view change the fence machinery targets, asserting every
 /// node in `live` installs it.
@@ -82,7 +82,7 @@ fn drive_view_change(h: &mut Harness, live: &[NodeId]) -> (Ballot, NodeId) {
 /// restart, announcement, the forced batches each followed by the ordinary
 /// view change into the era it established, the idempotent re-announce,
 /// is one script, and the classes observe it at different depths. Each
-/// forced step is a [`uvrr::configuration::SystemOperation::Batch`] and commits ONE era through the ordinary
+/// forced step is a [`uvr::configuration::SystemOperation::Batch`] and commits ONE era through the ordinary
 /// reconfiguration pipeline (§5; rules §6).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Stop {
@@ -189,7 +189,7 @@ fn fold(ops: &[SystemOperation]) -> Configuration {
 /// standalone safety rests on.
 fn assert_era_safe(steps: &[Configuration]) {
     for pair in steps.windows(2) {
-        uvrr::quorum::validate_transition(&WeightedMajority, &pair[0], &pair[1])
+        uvr::quorum::validate_transition(&WeightedMajority, &pair[0], &pair[1])
             .expect("the step is era-safe");
         let quorum = |config: &Configuration| {
             config
@@ -328,7 +328,7 @@ fn a_doubled_scale_corner_is_the_blog_table_c() {
 
 /// The blog's `{3, 4, 5, 6, 7}` observation, consecutive unit totals have
 /// overlapping majorities, skipping one violates it, through the live
-/// replica path: [`uvrr::configuration::SystemOperation::Join`] at weight 0 (total unchanged), then two unit
+/// replica path: [`uvr::configuration::SystemOperation::Join`] at weight 0 (total unchanged), then two unit
 /// increments. Every intermediate era commits, and the quorum gate (Q1)
 /// is what made each proposal legal.
 #[test]
@@ -470,7 +470,7 @@ fn b_announcement_carries_past_life_frontiers() {
 fn b_leader_crash_mid_sequence_memo_dies_and_resumes() {
     let mut h = Harness::with_knobs(
         5,
-        uvrr::replica::ViewChangeKnobs {
+        uvr::replica::ViewChangeKnobs {
             primary_timeout: TIMEOUT,
             view_change_budget: usize::MAX,
         },
@@ -581,7 +581,7 @@ fn b_leader_crash_mid_sequence_memo_dies_and_resumes() {
                         Body::Prepare { entry, .. }
                             if matches!(
                                 &entry.payload,
-                                uvrr::journal::Payload::System(
+                                uvr::journal::Payload::System(
                                     SystemOperation::Batch(ops)
                                 ) if *ops == vec![SystemOperation::Double]
                             )
@@ -617,7 +617,7 @@ fn copies(marks: [Marker; 4], identity: u32) -> SuperblockCopies {
 /// marker states to four copies, 4⁴ = 256, all cheap. For each
 /// assignment:
 ///
-/// * the verdict is [`uvrr::lifecycle::Marker::Stopped`] ⟺ ≥2 copies hold [`uvrr::lifecycle::Marker::Stopped`], 2-of-4 of the
+/// * the verdict is [`uvr::lifecycle::Marker::Stopped`] ⟺ ≥2 copies hold [`uvr::lifecycle::Marker::Stopped`], 2-of-4 of the
 ///   state right of the Stopping→Stopped transition, the clean stop;
 /// * the quorum-resolved identity is the single written identity;
 /// * a stopped quorum continues: `Continue { identity }` and
@@ -627,7 +627,7 @@ fn copies(marks: [Marker; 4], identity: u32) -> SuperblockCopies {
 ///   mid-join all reincarnate.
 ///
 /// The mid-join case falls out of the table and is asserted explicitly:
-/// all-[`uvrr::progress::Status::Joining`] reads no stopped quorum, bumps, writes [`uvrr::progress::Status::Joining`] again,
+/// all-[`uvr::progress::Status::Joining`] reads no stopped quorum, bumps, writes [`uvr::progress::Status::Joining`] again,
 /// and the rewritten set reincarnates AGAIN, the commitment never wedges.
 #[test]
 fn d_marker_domain_exhaustive() {
@@ -727,12 +727,12 @@ fn d_marker_domain_exhaustive() {
 }
 
 /// The stop path (`docs/uvr-io-obligations.md`, the boot-gate chapter §3):
-/// the stop command writes [`uvrr::lifecycle::Marker::Stopping`] 4x; the
+/// the stop command writes [`uvr::lifecycle::Marker::Stopping`] 4x; the
 /// drain, flush WALs and grids, is the HOST's and sits strictly
 /// between the two marker writes; after it `finish_stop` writes
-/// [`uvrr::lifecycle::Marker::Stopped`] 4x. The marker order is the drain's proof, so the completed
+/// [`uvr::lifecycle::Marker::Stopped`] 4x. The marker order is the drain's proof, so the completed
 /// stop boots as a member with complete state: `Continue` and
-/// [`uvrr::progress::Status::Restarting`] 4x under the same identity.
+/// [`uvr::progress::Status::Restarting`] 4x under the same identity.
 #[test]
 fn d_stop_path_marks_the_drain() {
     let (system, crash) = mint_pair();
@@ -926,10 +926,10 @@ fn e_membership_discard() {
                 slot: Slot(4),
             },
             body: Body::Prepare {
-                entry: uvrr::journal::LogEntry {
+                entry: uvr::journal::LogEntry {
                     slot: Slot(4),
                     era: current_view(&h, n(0)).era,
-                    payload: uvrr::journal::Payload::Operation {
+                    payload: uvr::journal::Payload::Operation {
                         id: op_id(9),
                         payload: Box::from(b"foreign".as_slice()),
                     },
@@ -1149,7 +1149,7 @@ fn f_boot_fetch_route_acquires_the_admitting_era() {
 /// The leader's immediate ack pushes exactly the missed range (§4, §7):
 /// the standby's past-life prepared frontier sat below the leader's
 /// committed frontier, and the FIRST transition answering the fresh
-/// announcement carries the range as one [`uvrr::wire::Tag::NewState`] addressed to the
+/// announcement carries the range as one [`uvr::wire::Tag::NewState`] addressed to the
 /// standby, alongside the armed machine's first forced step.
 #[test]
 fn b_ack_pushes_missed_range_and_proposes_first_step_in_one_transition() {
@@ -1223,7 +1223,7 @@ fn b_ack_pushes_missed_range_and_proposes_first_step_in_one_transition() {
                         Body::Prepare { entry, .. }
                             if matches!(
                                 &entry.payload,
-                                uvrr::journal::Payload::System(
+                                uvr::journal::Payload::System(
                                     SystemOperation::Batch(ops)
                                 )                                 if *ops
                                     == vec![
@@ -1251,7 +1251,7 @@ fn b_ack_pushes_missed_range_and_proposes_first_step_in_one_transition() {
                         Body::Prepare { entry, .. }
                             if matches!(
                                 &entry.payload,
-                                uvrr::journal::Payload::System(
+                                uvr::journal::Payload::System(
                                     SystemOperation::Batch(_)
                                 )
                             )
@@ -1437,7 +1437,7 @@ fn encode(message: &Message) -> Vec<u8> {
 /// The generator's idempotence: at the leader-crash intermediate eras, the
 /// recomputed eras are exactly the remaining ones, never a re-run of a
 /// committed step (§8; rules §6). Every element is one era's establishing
-/// [`uvrr::configuration::SystemOperation::Batch`].
+/// [`uvr::configuration::SystemOperation::Batch`].
 #[test]
 fn forced_steps_recompute_exactly_the_remaining_suffix() {
     let void = Configuration::void()

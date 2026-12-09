@@ -17,3 +17,11 @@ LICENSE
 !docker-entrypoint.sh
 !Makefile
 !maelstrom/
+# Scratch, generated sites and research material never enter a build
+# context: none of it is read by either image, and .tmp is deleted
+# without warning.
+.tmp
+docs/
+study/
+output/
+paper/

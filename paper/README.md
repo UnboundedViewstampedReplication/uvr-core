@@ -12,7 +12,7 @@ tectonic --keep-logs --outdir output/pdf paper/paper.tex
 ```
 
 This produces `output/pdf/paper.pdf` without publishing a version of record.
-The proof baseline is identified in the manuscript. From `formal/uvrr-lean`,
+The proof baseline is identified in the manuscript. From `formal/uvr-lean`,
 `lake build` and `python3 check_axioms.py` check that baseline's Lean sources.
 
 `./spellcheck.sh` checks the TeX prose with Aspell's `en_GB` dictionary and
@@ -83,4 +83,4 @@ license are not assigned to this manuscript.
 
 The proof ladder lives in the parent directory. Publishing this paper does
 not rerun or change the formal evidence. Rung 26 records the final conditional
-composition and its checks; its transcript is `../ladder/26-reincarnation-safety.md`.
+composition and its checks; its transcript is `../formal/uvr-lean/ladder/26-reincarnation-safety.md`.

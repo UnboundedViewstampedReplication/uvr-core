@@ -6,9 +6,9 @@
 //! Unlike `reconfiguration_plan.rs`'s corpus (hand-picked streams from the
 //! genesis shape), this file generates both the starting configuration,
 //! every node independently 0, 1 or 2, inflated through the checked
-//! [`uvrr::configuration::Snapshot`] constructor, and the operation stream, including streams
-//! that are illegal (a [`uvrr::configuration::SystemOperation::Leave`] at a positive weight, a [`uvrr::configuration::SystemOperation::Decrement`] at 0, an
-//! [`uvrr::configuration::SystemOperation::Increment`] at the cap, a [`uvrr::configuration::SystemOperation::Double`] with a 2 present, a [`uvrr::configuration::SystemOperation::Halve`] with an
+//! [`uvr::configuration::Snapshot`] constructor, and the operation stream, including streams
+//! that are illegal (a [`uvr::configuration::SystemOperation::Leave`] at a positive weight, a [`uvr::configuration::SystemOperation::Decrement`] at 0, an
+//! [`uvr::configuration::SystemOperation::Increment`] at the cap, a [`uvr::configuration::SystemOperation::Double`] with a 2 present, a [`uvr::configuration::SystemOperation::Halve`] with an
 //! odd weight, a batch moving more than mass 1, a nested batch). The
 //! property must hold for refused AND accepted streams:
 //!
@@ -18,7 +18,7 @@
 //!    touched nodes is ≤ 1, OR the era is a solitary scaling op, exactly
 //!    the R13/R14 rule, recomputed here from the era's own weight tables;
 //! 3. every admitted transition passes the exhaustive closed gate
-//!    [`uvrr::quorum::validate_transition`] (the mechanical intersection
+//!    [`uvr::quorum::validate_transition`] (the mechanical intersection
 //!    argument, an independent component);
 //! 4. a refused stream leaves the configuration unchanged;
 //! 5. for accepted streams, folding the planned era sequence and folding
@@ -34,10 +34,10 @@ use std::collections::BTreeMap;
 use proptest::prelude::*;
 use proptest::test_runner::Config;
 
-use uvrr::configuration::{Configuration, Member, Snapshot, SystemOperation, Weight};
-use uvrr::ids::{Era, NodeId, Slot};
-use uvrr::quorum::WeightedMajority;
-use uvrr::reconfiguration::EraStep;
+use uvr::configuration::{Configuration, Member, Snapshot, SystemOperation, Weight};
+use uvr::ids::{Era, NodeId, Slot};
+use uvr::quorum::WeightedMajority;
+use uvr::reconfiguration::EraStep;
 
 /// A random in-domain starting configuration: three nodes, each weight
 /// independently in {0, 1, 2}, inflated through the checked constructor so
@@ -124,7 +124,7 @@ fn order(config: &Configuration) -> Vec<NodeId> {
 fn assert_domain(config: &Configuration) {
     for weight in weights(config) {
         assert!(
-            weight <= uvrr::configuration::MAX_WEIGHT,
+            weight <= uvr::configuration::MAX_WEIGHT,
             "weight {weight} left the domain {{0, 1, 2}}: {config:?}"
         );
     }
@@ -153,7 +153,7 @@ fn touched(op: &SystemOperation, config: &Configuration) -> Vec<NodeId> {
 /// Property 2, recomputed from first principles: the per-node mass moved
 /// across the era boundary, Σ|Δw| over the union of touched nodes, is ≤ 1,
 /// OR the era is a solitary scaling op (exactly the R13/R14 rule). Absent
-/// members count as weight 0: a [`uvrr::configuration::SystemOperation::Join`] adds a 0-weight node, a [`uvrr::configuration::SystemOperation::Leave`]
+/// members count as weight 0: a [`uvr::configuration::SystemOperation::Join`] adds a 0-weight node, a [`uvr::configuration::SystemOperation::Leave`]
 /// removes one, both move no mass.
 fn assert_mass_rule(prev: &Configuration, next: &Configuration, ops: &[SystemOperation]) {
     let before = weight_table(prev);
@@ -182,7 +182,7 @@ fn assert_mass_rule(prev: &Configuration, next: &Configuration, ops: &[SystemOpe
 
 /// Property 3: the exhaustive closed gate accepts the transition.
 fn assert_quorum_safe(prev: &Configuration, next: &Configuration) {
-    uvrr::quorum::validate_transition(&WeightedMajority, prev, next).unwrap_or_else(|error| {
+    uvr::quorum::validate_transition(&WeightedMajority, prev, next).unwrap_or_else(|error| {
         panic!("transition {prev:?} → {next:?} failed the gate: {error:?}")
     });
 }

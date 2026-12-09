@@ -16,18 +16,18 @@ use common::{
     tick_into_view_change, view,
 };
 use harness::{Harness, StepOutcome, provisioned_id as n};
-use uvrr::configuration::{
+use uvr::configuration::{
     ConfigError, Configuration, INIT_SLOT, SystemOperation, VOID_SLOT, Weight,
 };
-use uvrr::effects::{Effect, Stability};
-use uvrr::ids::{Ballot, Era, NodeId, Slot, Tick, View};
-use uvrr::journal::{Journal, JournalView, LogEntry, Payload, SegmentedLog};
-use uvrr::message::{Body, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::progress::Status;
-use uvrr::quorum::{QuorumError, QuorumStrategy, R2Direction, Role};
-use uvrr::replica::{Input, PlanRefusal, Replica, TimedInput, ViewChangeKnobs};
-use uvrr::wire::{Header, Tag};
+use uvr::effects::{Effect, Stability};
+use uvr::ids::{Ballot, Era, NodeId, Slot, Tick, View};
+use uvr::journal::{Journal, JournalView, LogEntry, Payload, SegmentedLog};
+use uvr::message::{Body, Message};
+use uvr::observe::Diagnostic;
+use uvr::progress::Status;
+use uvr::quorum::{QuorumError, QuorumStrategy, R2Direction, Role};
+use uvr::replica::{Input, PlanRefusal, Replica, TimedInput, ViewChangeKnobs};
+use uvr::wire::{Header, Tag};
 
 /// The primary of a view under the genesis order 0, 1, 2 (§1.2) while every
 /// member votes, the voter-only succession reduces to the modular position
@@ -516,7 +516,7 @@ fn primary_crash_mid_reconfiguration_never_half_installs() {
 /// INCREMENT(n0) takes the weights to (2,1,1,1,1,1): the same fixed
 /// thresholds then admit a disjoint view-change quorum {n1,n2,n3,n4}
 /// (weight 4, under era e) and commit quorum {n0,n5} (weight 3, under era
-/// e+1), the Q1 violation [`uvrr::quorum::validate_transition`] must refuse.
+/// e+1), the Q1 violation [`uvr::quorum::validate_transition`] must refuse.
 struct Thresholds {
     fence: u64,
     view_change: u64,
@@ -810,7 +810,7 @@ fn five_node_replacement_completes_all_six_eras_after_leader_crash() {
         .expect("the test never exhausts the counter");
     h.restart_as(n(4), bumped).expect("the bumped node reopens");
     let initial = h.era_table(n(0)).unwrap().current().config.clone();
-    let steps = uvrr::replica::forced_steps(&initial, n(4), bumped);
+    let steps = uvr::replica::forced_steps(&initial, n(4), bumped);
     assert_eq!(
         steps.len(),
         6,
@@ -864,7 +864,7 @@ fn five_node_replacement_completes_all_six_eras_after_leader_crash() {
             );
         }
         assert_eq!(
-            uvrr::replica::forced_steps(&expected, n(4), bumped),
+            uvr::replica::forced_steps(&expected, n(4), bumped),
             steps[index + 1..]
         );
         if index == 0 {
@@ -875,7 +875,7 @@ fn five_node_replacement_completes_all_six_eras_after_leader_crash() {
         let current = current_view(&h, n(1));
         let target = Ballot {
             era: expected.era(),
-            view: uvrr::ids::next_view_selecting(
+            view: uvr::ids::next_view_selecting(
                 current.view,
                 1,
                 expected.order().iter().filter(|m| m.weight.0 > 0).count() as u32,
@@ -954,7 +954,7 @@ fn solver_reincarnation_all_six_leaders_and_failed_hosts() {
             // itself runs), folded era by era on the spot: this test
             // drives its own view changes between the eras, and no rider
             // rides the machine's steps.
-            let steps = uvrr::replica::forced_steps(&start, n(killed), bumped);
+            let steps = uvr::replica::forced_steps(&start, n(killed), bumped);
             let mut oracle = Vec::with_capacity(steps.len());
             let mut walking = start.as_ref().clone();
             for batch in &steps {
@@ -979,7 +979,7 @@ fn solver_reincarnation_all_six_leaders_and_failed_hosts() {
                     .collect();
                 let target = Ballot {
                     era: step_config.era(),
-                    view: uvrr::ids::next_view_selecting(
+                    view: uvr::ids::next_view_selecting(
                         current_view(&h, n(leader)).view,
                         voters.iter().position(|&id| id == n(leader)).unwrap() as u32,
                         voters.len() as u32,

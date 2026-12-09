@@ -1,4 +1,4 @@
-//! Exhaustive per-message properties: the [`uvrr::wire::Tag::Prepare`] a backup receives (§4).
+//! Exhaustive per-message properties: the [`uvr::wire::Tag::Prepare`] a backup receives (§4).
 //!
 //! One message over the cross product of the dimensions the handler branches
 //! on: the receiver's boot status, the message's view, the offered slot
@@ -17,13 +17,13 @@ mod common;
 use common::{REL_ALL, Rel, TIMEOUT, n, rel, released, view};
 
 use harness::{Harness, StepOutcome, mint_pair};
-use uvrr::ids::{Ballot, Era, NodeId, OperationId, Slot};
-use uvrr::journal::{LogEntry, Payload};
-use uvrr::message::{Body, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::progress::Status;
-use uvrr::replica::{PlanRefusal, ViewChangeKnobs};
-use uvrr::wire::{Header, Tag};
+use uvr::ids::{Ballot, Era, NodeId, OperationId, Slot};
+use uvr::journal::{LogEntry, Payload};
+use uvr::message::{Body, Message};
+use uvr::observe::Diagnostic;
+use uvr::progress::Status;
+use uvr::replica::{PlanRefusal, ViewChangeKnobs};
+use uvr::wire::{Header, Tag};
 
 const PAYLOAD: &[u8] = b"proposed";
 
@@ -66,7 +66,7 @@ fn route(boot: Boot, v: Rel, s: Rel, p: Rel) -> Route {
     }
 }
 
-/// A three-node cluster, every node [`uvrr::progress::Status::Normal`] at view 1, no datagram in flight.
+/// A three-node cluster, every node [`uvr::progress::Status::Normal`] at view 1, no datagram in flight.
 #[rustfmt::skip]
 fn cluster_at_view_one() -> Harness {
     let knobs = ViewChangeKnobs { primary_timeout: TIMEOUT, view_change_budget: usize::MAX };

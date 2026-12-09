@@ -1,4 +1,4 @@
-//! The [`uvrr::wire::Tag::Fuse`] acceptor (`docs/uvr-fuse.md` §3): one envelope,
+//! The [`uvr::wire::Tag::Fuse`] acceptor (`docs/uvr-fuse.md` §3): one envelope,
 //! one slab of consecutive slots, each at its own ballot,
 //! one atomic batch. Only the wire shape changes, so every assertion
 //! here runs through the ordinary accept perimeter's observables: the
@@ -8,9 +8,9 @@
 //! promise ends at the slab's tail ballot.
 //!
 //! The leader side (§4) is exercised through the public plan path: the
-//! armed schedule's establishing batch travels as one [`uvrr::wire::Tag::Fuse`] per backup,
-//! the [`uvrr::wire::Tag::FuseOk`] votes complete the quorum, and the commit emission is one
-//! [`uvrr::wire::Tag::CommitBatch`] per era.
+//! armed schedule's establishing batch travels as one [`uvr::wire::Tag::Fuse`] per backup,
+//! the [`uvr::wire::Tag::FuseOk`] votes complete the quorum, and the commit emission is one
+//! [`uvr::wire::Tag::CommitBatch`] per era.
 
 mod harness;
 
@@ -21,14 +21,14 @@ use common::{op_id, view_selecting};
 use harness::{Harness, StepOutcome, provisioned_id as n, provisioned_member as member};
 use std::sync::Arc;
 
-use uvrr::configuration::SystemOperation;
-use uvrr::effects::Effect;
-use uvrr::ids::{Ballot, Era, NodeId, Slot, View};
-use uvrr::journal::Payload;
-use uvrr::message::{Body, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::plan::Plan;
-use uvrr::wire::{Header, Pack, Tag, Unpack, UnpackError};
+use uvr::configuration::SystemOperation;
+use uvr::effects::Effect;
+use uvr::ids::{Ballot, Era, NodeId, Slot, View};
+use uvr::journal::Payload;
+use uvr::message::{Body, Message};
+use uvr::observe::Diagnostic;
+use uvr::plan::Plan;
+use uvr::wire::{Header, Pack, Tag, Unpack, UnpackError};
 
 /// The view every node here bootstraps into: era 1, view 0, primary `n(0)`
 /// under the genesis order `[0, 1, 2]` (§1.2).
@@ -39,7 +39,7 @@ fn current_view() -> Ballot {
     }
 }
 
-/// A [`uvrr::wire::Tag::Fuse`] envelope from the primary carrying `ops`, whose batch begins at
+/// A [`uvr::wire::Tag::Fuse`] envelope from the primary carrying `ops`, whose batch begins at
 /// `first_slot` (`docs/uvr-fuse.md` §1).
 fn fuse_envelope(first_slot: Slot, ops: Vec<SystemOperation>) -> Message {
     Message {
@@ -52,7 +52,7 @@ fn fuse_envelope(first_slot: Slot, ops: Vec<SystemOperation>) -> Message {
     }
 }
 
-/// The genesis journal: [`uvrr::configuration::SystemOperation::Void`] at slot 1, [`uvrr::configuration::SystemOperation::Init`] at slot 2, nothing beyond.
+/// The genesis journal: [`uvr::configuration::SystemOperation::Void`] at slot 1, [`uvr::configuration::SystemOperation::Init`] at slot 2, nothing beyond.
 fn assert_journal_is_genesis(h: &Harness, id: NodeId) {
     let entries = h.journal_entries(id);
     assert_eq!(entries.len(), 2, "only the genesis entries are held");
@@ -462,7 +462,7 @@ fn leader_emits_one_fuse_per_backup_for_a_whole_schedule() {
         effects.iter().any(|effect| matches!(
             effect,
             Effect::AdminResponse {
-                verdict: uvrr::effects::PlanVerdict::Accepted
+                verdict: uvr::effects::PlanVerdict::Accepted
             }
         )),
         "the verdict surfaces: {effects:?}"
@@ -650,7 +650,7 @@ fn fuseok_majority_commits_every_slot_and_emits_commitbatch() {
 // ---------------------------------------------------------------------------
 
 /// THE PIN (`docs/uvr-fuse.md` §2): majority is computed on the first
-/// message in batch. A [`uvrr::wire::Tag::FuseOk`] is one atomic vote vouching for the whole
+/// message in batch. A [`uvr::wire::Tag::FuseOk`] is one atomic vote vouching for the whole
 /// envelope, a node processes the full datagram before reading any other
 /// message, so a partial or staggered acks body is wire evidence the
 /// leader never examines for counting. The backup `n(1)` HAS accepted the
@@ -658,7 +658,7 @@ fn fuseok_majority_commits_every_slot_and_emits_commitbatch() {
 /// body names a proper SUBSET of the batch's slots, with the header slot
 /// the last slot of the batch as the acceptor stamps. The leader must
 /// count `n(1)` once, cumulatively onto every outstanding slot the header
-/// covers: when the next backup's genuine [`uvrr::wire::Tag::FuseOk`] lands, both packed
+/// covers: when the next backup's genuine [`uvr::wire::Tag::FuseOk`] lands, both packed
 /// slots hold quorum and the commit fires. The elementwise counter would
 /// mark "just those slots", slot 4 never holds `n(1)`'s vote, and the
 /// batch never commits, the Red result this test is named after.
@@ -970,7 +970,7 @@ fn oversized_schedule_falls_back_to_ordinary_prepares() {
         effects.iter().any(|effect| matches!(
             effect,
             Effect::AdminResponse {
-                verdict: uvrr::effects::PlanVerdict::Accepted
+                verdict: uvr::effects::PlanVerdict::Accepted
             }
         )),
         "the verdict surfaces: {effects:?}"
@@ -991,14 +991,14 @@ fn oversized_schedule_falls_back_to_ordinary_prepares() {
     h.quiesce();
     let snapshot = h.snapshot(n(0)).expect("live");
     assert_eq!(snapshot.committed, 3, "the batch committed at its slot");
-    let expected = uvrr::configuration::Configuration::void()
-        .apply(&SystemOperation::Void, uvrr::configuration::VOID_SLOT)
+    let expected = uvr::configuration::Configuration::void()
+        .apply(&SystemOperation::Void, uvr::configuration::VOID_SLOT)
         .and_then(|void| {
             void.apply(
                 &SystemOperation::Init {
                     order: vec![n(0), n(1), n(2)],
                 },
-                uvrr::configuration::INIT_SLOT,
+                uvr::configuration::INIT_SLOT,
             )
         })
         .and_then(|init| init.apply(&SystemOperation::Batch(joins), Slot(3)))
@@ -1284,7 +1284,7 @@ fn fuse_round(h: &mut Harness, leader: NodeId, backups: &[NodeId], committed_thr
     h.assert_safety();
 }
 
-/// The wire half of one ordinary era: exactly ONE [`uvrr::wire::Tag::Prepare`] per named
+/// The wire half of one ordinary era: exactly ONE [`uvr::wire::Tag::Prepare`] per named
 /// backup, a single-op batch needs no envelope (§4 step 1), and no Fuse
 /// anywhere. The commit completes on the ordinary PrepareOk cascade.
 fn prepare_round(h: &mut Harness, leader: NodeId, backups: &[NodeId], committed_through: u64) {
@@ -1351,7 +1351,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
         effects.iter().any(|effect| matches!(
             effect,
             Effect::AdminResponse {
-                verdict: uvrr::effects::PlanVerdict::Accepted
+                verdict: uvr::effects::PlanVerdict::Accepted
             }
         )),
         "the verdict surfaces: {effects:?}"
@@ -1482,7 +1482,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
 /// The 5-node weighted sequence
 /// (`docs/uvr-protocols.md`, the reincarnation chapter §5, rules §6) driven end to end through
 /// the fuse path under the per-slot era law: the solitary scaling batches
-/// travel as ordinary establishing [`uvrr::wire::Tag::Prepare`]s and their era
+/// travel as ordinary establishing [`uvr::wire::Tag::Prepare`]s and their era
 /// boundaries are crossed by the host's view changes (R13 rides no rider);
 /// every other step carries its nomination rider and commits its whole
 /// slab in one advance, the serving view landing at the slab's final era.
@@ -1554,7 +1554,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
         effects.iter().any(|effect| matches!(
             effect,
             Effect::AdminResponse {
-                verdict: uvrr::effects::PlanVerdict::Accepted
+                verdict: uvr::effects::PlanVerdict::Accepted
             }
         )),
         "the verdict surfaces: {effects:?}"
@@ -1825,7 +1825,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
 /// promotion slot, travels as one Fuse per backup; the named number of
 /// acks leaves the round in flight and the NEXT ack commits the batch
 /// whole in one transition; a further ack arrives to a committed header
-/// slot and drops by name; the [`uvrr::wire::Tag::CommitBatch`] names one
+/// slot and drops by name; the [`uvr::wire::Tag::CommitBatch`] names one
 /// committed frontier per packed slot of the slab's second era, no
 /// ranges, and the ordinary commit announcement advances the backups.
 

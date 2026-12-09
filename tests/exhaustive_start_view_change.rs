@@ -1,4 +1,4 @@
-//! Exhaustive per-message properties: the [`uvrr::wire::Tag::StartViewChange`] fence a node
+//! Exhaustive per-message properties: the [`uvr::wire::Tag::StartViewChange`] fence a node
 //! votes with (§9.1).
 //!
 //! One message over the cross product of the dimensions the handler branches
@@ -8,7 +8,7 @@
 //! obligations: the identity law (universally unique and never recycled, so
 //! a minted foreign sender is outside the configuration for the life of the
 //! test), the boot-gate marker states (the receiver was never halted, so it
-//! holds its assembled [`uvrr::progress::Status::Normal`] life), and the quorum gate fixed at
+//! holds its assembled [`uvr::progress::Status::Normal`] life), and the quorum gate fixed at
 //! construction (Q1), which makes the fence and evidence quorums the
 //! strategy's own decisions. The attempt state is volatile by design (§9.3),
 //! so the assembled attempt is the whole of what a fence vote can meet.
@@ -22,12 +22,12 @@ mod common;
 use common::{REL_ALL, Rel, TIMEOUT, n, rel, released, view};
 
 use harness::{Harness, StepOutcome, mint_id};
-use uvrr::ids::Slot;
-use uvrr::message::{Body, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::progress::Status;
-use uvrr::replica::ViewChangeKnobs;
-use uvrr::wire::{Header, Tag};
+use uvr::ids::Slot;
+use uvr::message::{Body, Message};
+use uvr::observe::Diagnostic;
+use uvr::progress::Status;
+use uvr::replica::ViewChangeKnobs;
+use uvr::wire::{Header, Tag};
 
 /// Whether the receiver already runs an attempt.
 #[rustfmt::skip]
@@ -61,7 +61,7 @@ fn route(sender: Sender, attempt: Attempt, v: Rel) -> Route {
     }
 }
 
-/// A three-node cluster at view 1, the receiver [`uvrr::progress::Status::Normal`], with an attempt at
+/// A three-node cluster at view 1, the receiver [`uvr::progress::Status::Normal`], with an attempt at
 /// view 3 already under way when the case names one.
 #[rustfmt::skip]
 fn assembled(attempt: Attempt) -> Harness {

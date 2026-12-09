@@ -7,8 +7,8 @@
 //!   with mixed identities, exhaustively enumerated over three
 //!   identities and four markers (12⁴ = 20 736 assignments), every
 //!   verdict checked against an independently recomputed oracle, the
-//!   working cohort, higher-identity-wins inside it, [`uvrr::lifecycle::Marker::Stopped`] ⟺ the
-//!   winner cohort holds ≥2 [`uvrr::lifecycle::Marker::Stopped`], and `QuorumLost` ⟺ no cohort
+//!   working cohort, higher-identity-wins inside it, [`uvr::lifecycle::Marker::Stopped`] ⟺ the
+//!   winner cohort holds ≥2 [`uvr::lifecycle::Marker::Stopped`], and `QuorumLost` ⟺ no cohort
 //!   reaches the open threshold.
 //! * **B**, the fixed write schedules, asserted against the harness
 //!   gate's operation log: the first life's anchor, the controlled
@@ -33,29 +33,29 @@ mod common;
 
 use common::{TIMEOUT, bootstrap, current_view, n, op_id, status_of, three_node_cluster};
 use harness::{Harness, StepOutcome};
-use uvrr::ids::{CrashCounter, NodeId};
-use uvrr::lifecycle::{CopyState, Marker, RestartClass, SuperblockCopies};
+use uvr::ids::{CrashCounter, NodeId};
+use uvr::lifecycle::{CopyState, Marker, RestartClass, SuperblockCopies};
 
-fn current_era(h: &Harness, id: NodeId) -> uvrr::ids::Era {
+fn current_era(h: &Harness, id: NodeId) -> uvr::ids::Era {
     h.era_table(id).expect("the node is live").current().era
 }
 
-fn fence_target(h: &Harness, node: NodeId) -> uvrr::ids::Ballot {
+fn fence_target(h: &Harness, node: NodeId) -> uvr::ids::Ballot {
     let current = current_view(h, node);
-    uvrr::ids::Ballot {
+    uvr::ids::Ballot {
         era: current_era(h, node),
-        view: uvrr::ids::View(current.view.0 + 1),
+        view: uvr::ids::View(current.view.0 + 1),
     }
 }
 
 /// Drives the view change the fence machinery targets, asserting every
 /// node in `live` installs it.
-fn drive_view_change(h: &mut Harness, live: &[NodeId]) -> uvrr::ids::Ballot {
+fn drive_view_change(h: &mut Harness, live: &[NodeId]) -> uvr::ids::Ballot {
     let target = fence_target(h, live[0]);
     let driver = live
         .iter()
         .copied()
-        .find(|&id| status_of(h, id) == uvrr::progress::Status::Normal)
+        .find(|&id| status_of(h, id) == uvr::progress::Status::Normal)
         .expect("a live Normal member drives the fence");
     for _ in 0..=TIMEOUT {
         h.tick(driver);
@@ -64,7 +64,7 @@ fn drive_view_change(h: &mut Harness, live: &[NodeId]) -> uvrr::ids::Ballot {
     for &id in live {
         assert_eq!(
             status_of(h, id),
-            uvrr::progress::Status::Normal,
+            uvr::progress::Status::Normal,
             "{id:?} installs"
         );
         assert_eq!(current_view(h, id), target, "{id:?} is in the target");
@@ -89,7 +89,7 @@ fn copies_of(states: [(u32, Marker); 4]) -> SuperblockCopies {
 /// The oracle, recomputed by a different route than the machine: group
 /// the copies by identity, keep the cohorts of ≥2 (the open threshold),
 /// the winner is the highest identity among them, and the class reads
-/// the winner cohort's [`uvrr::lifecycle::Marker::Stopped`] count.
+/// the winner cohort's [`uvr::lifecycle::Marker::Stopped`] count.
 fn oracle(states: [(u32, Marker); 4]) -> Option<(bool, u32)> {
     // The zero pattern is no identity and forms no cohort, exactly as the
     // machine rules it.
@@ -188,7 +188,7 @@ fn a_the_identity_marker_cohort_matrix_is_exhaustive() {
 // B. The fixed write schedules
 // ---------------------------------------------------------------------------
 
-/// The first life's anchor: one read, one [`uvrr::progress::Status::Joining`] round, durable
+/// The first life's anchor: one read, one [`uvr::progress::Status::Joining`] round, durable
 /// before the node answers anything, so a later crash reads as a crash.
 #[test]
 fn b_the_first_life_latches_its_anchor_once() {
@@ -201,8 +201,8 @@ fn b_the_first_life_latches_its_anchor_once() {
     );
 }
 
-/// The controlled halt: [`uvrr::lifecycle::Marker::Stopping`] 4x, the drain, [`uvrr::lifecycle::Marker::Stopped`] 4x, the
-/// drain strictly between the rounds, because the [`uvrr::lifecycle::Marker::Stopped`] marker
+/// The controlled halt: [`uvr::lifecycle::Marker::Stopping`] 4x, the drain, [`uvr::lifecycle::Marker::Stopped`] 4x, the
+/// drain strictly between the rounds, because the [`uvr::lifecycle::Marker::Stopped`] marker
 /// vouches for exactly it.
 #[test]
 fn b_the_controlled_halt_is_two_rounds_with_the_drain_between() {
@@ -235,7 +235,7 @@ fn b_the_controlled_halt_is_two_rounds_with_the_drain_between() {
 
 /// The reincarnation's latch defers to the seated observation: through
 /// the whole catch-up the markers hold the crash's evidence and no
-/// [`uvrr::progress::Status::Joining`] round fires; the latch lands only once the engine has
+/// [`uvr::progress::Status::Joining`] round fires; the latch lands only once the engine has
 /// seated the new identity.
 #[test]
 fn c_the_reincarnations_latch_defers_to_the_seated_witness() {
@@ -249,7 +249,7 @@ fn c_the_reincarnations_latch_defers_to_the_seated_witness() {
     let outcome = h.reincarnate(bumped, n(2));
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), uvrr::ids::Era(2));
+    assert_eq!(current_era(&h, n(0)), uvr::ids::Era(2));
     // Mid-catch-up: the gate has read the crash's markers and written
     // nothing, the flush is not paid at the boundary of an
     // uninitialised start, and the node is a weight-0 learner.
@@ -271,7 +271,7 @@ fn c_the_reincarnations_latch_defers_to_the_seated_witness() {
     let outcome = h.reincarnate(bumped, n(2));
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), uvrr::ids::Era(3));
+    assert_eq!(current_era(&h, n(0)), uvr::ids::Era(3));
     // Seated: the harness's settle fired the deferred latch, one
     // `Joining` round at the bumped identity (the crashed anchor was the
     // first life's packed identity, the latch its next crash counter),

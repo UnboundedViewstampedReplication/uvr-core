@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generate presentation deck for uVRR Controlled Lifecycle, Boot Gate, and Gossip Equivalence.
+Generate presentation deck for UVR Controlled Lifecycle, Boot Gate, and Gossip Equivalence.
 Conforms to British English and rigorous engineering documentation standards.
 """
 
@@ -61,13 +61,13 @@ def build_deck(output_pptx_path):
         p_title.font.bold = True
         p_title.font.color.rgb = C_TEXT_DARK
 
-    def add_footer(slide, current_slide, total_slides=9, source="docs/uvrr-boot-gate.md"):
+    def add_footer(slide, current_slide, total_slides=9, source="docs/uvr-boot-gate.md"):
         footer_box = slide.shapes.add_textbox(Inches(0.8), Inches(7.0), Inches(11.7), Inches(0.3))
         tf = footer_box.text_frame
         tf.word_wrap = True
         tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
         p = tf.paragraphs[0]
-        p.text = f"uVRR Formal Specification  |  Source: {source}  |  Slide {current_slide} of {total_slides}"
+        p.text = f"UVR Formal Specification  |  Source: {source}  |  Slide {current_slide} of {total_slides}"
         p.font.size = Pt(9)
         p.font.color.rgb = C_TEXT_MUTED
 
@@ -99,7 +99,7 @@ def build_deck(output_pptx_path):
     tf1.word_wrap = True
 
     p1_tag = tf1.paragraphs[0]
-    p1_tag.text = "UVRR ARCHITECTURAL & FORMAL FOUNDATIONS"
+    p1_tag.text = "UVR ARCHITECTURAL & FORMAL FOUNDATIONS"
     p1_tag.font.size = Pt(12)
     p1_tag.font.bold = True
     p1_tag.font.color.rgb = C_BLUE
@@ -121,15 +121,15 @@ def build_deck(output_pptx_path):
     tb1_meta = s1.shapes.add_textbox(Inches(1.5), Inches(5.6), Inches(10.5), Inches(0.8))
     tf1_meta = tb1_meta.text_frame
     p1_m = tf1_meta.paragraphs[0]
-    p1_m.text = "Formal Target State  •  British English  •  Lean 4.33.1 & TigerBeetle Superblock Foundation\nReferences: docs/uvrr-boot-gate.md  |  study/trex-uvrr-gossip-equivalence.md  |  paper.tex"
+    p1_m.text = "Formal Target State  •  British English  •  Lean 4.33.1 & TigerBeetle Superblock Foundation\nReferences: docs/uvr-boot-gate.md  |  study/trex-uvr-gossip-equivalence.md  |  paper.tex"
     p1_m.font.size = Pt(11)
     p1_m.font.color.rgb = RGBColor(148, 163, 184)
 
     s1.notes_slide.notes_text_frame.text = (
-        "SOURCE: docs/uvrr-boot-gate.md, study/trex-uvrr-gossip-equivalence.md, paper/paper.tex.\n"
+        "SOURCE: docs/uvr-boot-gate.md, study/trex-uvr-gossip-equivalence.md, paper/paper.tex.\n"
         "REPORTING BASIS: Formal protocol specification and kernel-checked invariants.\n"
         "PRIMARY MESSAGE: Clean stops and crashes are fundamentally distinct lifecycle transitions. "
-        "Resume names nothing in uVRR. This slide deck establishes the exact state transitions, "
+        "Resume names nothing in UVR. This slide deck establishes the exact state transitions, "
         "durable marker classification rules, write schedules, and the equivalence theorem resolving gossip against VRR-2012 recovery."
     )
 
@@ -138,7 +138,7 @@ def build_deck(output_pptx_path):
     # =========================================================================
     s2 = prs.slides.add_slide(blank_layout)
     add_header(s2, "Lifecycle Classification", "A Controlled Halt is Not a Crash; A Controlled Start is Not a Recovery")
-    add_footer(s2, 2, 9, "docs/uvrr-boot-gate.md §1")
+    add_footer(s2, 2, 9, "docs/uvr-boot-gate.md §1")
 
     # Banner callout
     b2 = create_card(s2, Inches(0.8), Inches(1.45), Inches(11.733), Inches(0.8), bg_color=C_BLUE_LIGHT, border_color=C_BLUE)
@@ -146,7 +146,7 @@ def build_deck(output_pptx_path):
     tf2_b = tb2_b.text_frame
     tf2_b.word_wrap = True
     p2_b = tf2_b.paragraphs[0]
-    p2_b.text = "Core Rule: 'Resume' names nothing in uVRR. The resumption of an amnesiac crashed identity is an unrepresentable state to eliminate the Michael et al. DISC'17 view-change split-brain vulnerability."
+    p2_b.text = "Core Rule: 'Resume' names nothing in UVR. The resumption of an amnesiac crashed identity is an unrepresentable state to eliminate the Michael et al. DISC'17 view-change split-brain vulnerability."
     p2_b.font.size = Pt(13)
     p2_b.font.bold = True
     p2_b.font.color.rgb = C_BLUE
@@ -222,11 +222,11 @@ def build_deck(output_pptx_path):
     p.font.color.rgb = C_TEXT_DARK
 
     s2.notes_slide.notes_text_frame.text = (
-        "SOURCE: docs/uvrr-boot-gate.md §1, docs/uvrr-reincarnation.md §1.\n"
+        "SOURCE: docs/uvr-boot-gate.md §1, docs/uvr-reincarnation.md §1.\n"
         "CALCULATION BASIS: Protocol state-transition algebra.\n"
         "PRIMARY MESSAGE: The terminology is strictly enforced: clean stop is not a crash, and clean start is not a recovery. "
         "Classic VRR recovery allows a node to return under its old identity, which Michael et al. showed leads to linearizability violations "
-        "if promises made before the crash are forgotten. uVRR eliminates this entirely by making a crash final for the identity."
+        "if promises made before the crash are forgotten. UVR eliminates this entirely by making a crash final for the identity."
     )
 
     # =========================================================================
@@ -234,7 +234,7 @@ def build_deck(output_pptx_path):
     # =========================================================================
     s3 = prs.slides.add_slide(blank_layout)
     add_header(s3, "Durability Primitives", "Three Marker States Log Transition Boundaries to Disambiguate Torn Writes")
-    add_footer(s3, 3, 9, "docs/uvrr-boot-gate.md §2")
+    add_footer(s3, 3, 9, "docs/uvr-boot-gate.md §2")
 
     # Left Explanation
     create_card(s3, Inches(0.8), Inches(1.45), Inches(4.3), Inches(5.3), bg_color=C_CARD_BG, border_color=C_CARD_BORDER)
@@ -323,7 +323,7 @@ def build_deck(output_pptx_path):
                 p.font.bold = True
 
     s3.notes_slide.notes_text_frame.text = (
-        "SOURCE: docs/uvrr-boot-gate.md §2, tests/lifecycle.rs.\n"
+        "SOURCE: docs/uvr-boot-gate.md §2, tests/lifecycle.rs.\n"
         "REPORTING PERIOD / BASIS: 12^4 = 20,736 exhaustive assignments of (identity, marker) across 4 copies tested in tests/lifecycle.rs.\n"
         "PRIMARY MESSAGE: Spaced writes tear across sector boundaries. With 2 states, a torn write is completely ambiguous. "
         "With 3 states (RUNNING, STOPPED, FLUSHED), both the start and end of transitions are durably bracketed. "
@@ -335,7 +335,7 @@ def build_deck(output_pptx_path):
     # =========================================================================
     s4 = prs.slides.add_slide(blank_layout)
     add_header(s4, "Happens-Before Specification", "Asymmetric Write Budgets: Two Rounds Down, One Up, Zero on Dirty Start")
-    add_footer(s4, 4, 9, "docs/uvrr-boot-gate.md §3")
+    add_footer(s4, 4, 9, "docs/uvr-boot-gate.md §3")
 
     col_w = Inches(3.644)
     gap = Inches(0.4)
@@ -433,7 +433,7 @@ def build_deck(output_pptx_path):
         p.space_after = Pt(6)
 
     s4.notes_slide.notes_text_frame.text = (
-        "SOURCE: docs/uvrr-boot-gate.md §3, docs/diagrams/uvrr-boot-gate-sequence.svg.\n"
+        "SOURCE: docs/uvr-boot-gate.md §3, docs/diagrams/uvr-boot-gate-sequence.svg.\n"
         "CALCULATION BASIS: Host I/O round trips and barrier placement.\n"
         "PRIMARY MESSAGE: Write schedules are asymmetric and fixed by the path. Controlled halt does 2 rounds down with WAL flush "
         "strictly between. Clean start does 1 round up to latch RUNNING. Dirty start pays zero disk flush at startup boundary; "
@@ -445,7 +445,7 @@ def build_deck(output_pptx_path):
     # =========================================================================
     s5 = prs.slides.add_slide(blank_layout)
     add_header(s5, "Protocol Boundary Invariants", "Genesis Era is 1: Era 0 Admits Zero In-Cluster Synchronisation")
-    add_footer(s5, 5, 9, "docs/uvrr-boot-gate.md §4")
+    add_footer(s5, 5, 9, "docs/uvr-boot-gate.md §4")
 
     # Banner callout
     b5 = create_card(s5, Inches(0.8), Inches(1.45), Inches(11.733), Inches(0.85), bg_color=C_RED_LIGHT, border_color=C_RED)
@@ -453,7 +453,7 @@ def build_deck(output_pptx_path):
     tf5_b = tb5_b.text_frame
     tf5_b.word_wrap = True
     p5_b = tf5_b.paragraphs[0]
-    p5_b.text = "Invariant Rule: By construction, there is NO in-cluster state synchronisation in uVRR to a node in era 0. Era 0 is uninitialised/pre-genesis; genesis era is 1. A node presenting era 0 has no cluster state to sync against."
+    p5_b.text = "Invariant Rule: By construction, there is NO in-cluster state synchronisation in UVR to a node in era 0. Era 0 is uninitialised/pre-genesis; genesis era is 1. A node presenting era 0 has no cluster state to sync against."
     p5_b.font.size = Pt(13)
     p5_b.font.bold = True
     p5_b.font.color.rgb = C_RED
@@ -527,9 +527,9 @@ def build_deck(output_pptx_path):
     p.font.color.rgb = C_TEXT_DARK
 
     s5.notes_slide.notes_text_frame.text = (
-        "SOURCE: docs/uvrr-boot-gate.md §4, tests/configuration_contract.rs.\n"
+        "SOURCE: docs/uvr-boot-gate.md §4, tests/configuration_contract.rs.\n"
         "CONTRACT: tests/configuration_contract.rs verifies that VOID occupies slot 1 and INIT establishes era 1.\n"
-        "PRIMARY MESSAGE: In uVRR, genesis era is 1. Era 0 has no meaning in active consensus. "
+        "PRIMARY MESSAGE: In UVR, genesis era is 1. Era 0 has no meaning in active consensus. "
         "A node that boots blank at era 0 cannot use VRR view-change or state sync to catch up because it has no view or era to be fenced from. "
         "This is why rejoin is designed as an outer gossip protocol that discovers the era before entering the engine."
     )
@@ -539,7 +539,7 @@ def build_deck(output_pptx_path):
     # =========================================================================
     s6 = prs.slides.add_slide(blank_layout)
     add_header(s6, "Storage Architecture", "Host Durability Contract: Superblock Quorums and Direct I/O Barriers")
-    add_footer(s6, 6, 9, "docs/uvrr-boot-gate.md §5, docs/uvrr-termination-obligations.md §4")
+    add_footer(s6, 6, 9, "docs/uvr-boot-gate.md §5, docs/uvr-termination-obligations.md §4")
 
     # Left: The Storage Reality & Literature
     create_card(s6, Inches(0.8), Inches(1.45), Inches(5.7), Inches(5.3), bg_color=C_CARD_BG, border_color=C_CARD_BORDER)
@@ -608,14 +608,14 @@ def build_deck(output_pptx_path):
     p.space_after = Pt(8)
 
     p = tf6_r.add_paragraph()
-    p.text = "• Typestate Separation: Crate owns the state transition algebra (uvrr::lifecycle); the host owns the physical I/O writes."
+    p.text = "• Typestate Separation: Crate owns the state transition algebra (uvr::lifecycle); the host owns the physical I/O writes."
     p.font.size = Pt(12)
     p.font.color.rgb = C_TEXT_DARK
 
     s6.notes_slide.notes_text_frame.text = (
-        "SOURCE: docs/uvrr-boot-gate.md §5, docs/uvrr-termination-obligations.md §4.\n"
+        "SOURCE: docs/uvr-boot-gate.md §5, docs/uvr-termination-obligations.md §4.\n"
         "REFERENCES: Pillai et al. (OSDI 2014), Chidambaram et al. (SOSP 2013), github.com/tigerbeetle/tigerbeetle superblock implementation.\n"
-        "PRIMARY MESSAGE: Single-file flags are unsafe on modern storage. uVRR borrows TigerBeetle's 4-copy superblock quorum read/write "
+        "PRIMARY MESSAGE: Single-file flags are unsafe on modern storage. UVR borrows TigerBeetle's 4-copy superblock quorum read/write "
         "model with direct I/O and dual-ring WAL to withstand torn sectors, misdirected writes, and bit rot."
     )
 
@@ -623,8 +623,8 @@ def build_deck(output_pptx_path):
     # SLIDE 7: The Equivalence Resolution: Gossip ≡ Recovery Minus Memory
     # =========================================================================
     s7 = prs.slides.add_slide(blank_layout)
-    add_header(s7, "Consensus Equivalence", "Reconciling the Split Mind: VRR-2012 Recovery vs uVRR Gossip")
-    add_footer(s7, 7, 9, "study/trex-uvrr-gossip-equivalence.md §1-§3")
+    add_header(s7, "Consensus Equivalence", "Reconciling the Split Mind: VRR-2012 Recovery vs UVR Gossip")
+    add_footer(s7, 7, 9, "study/trex-uvr-gossip-equivalence.md §1-§3")
 
     # Banner callout with the formal theorem
     b7 = create_card(s7, Inches(0.8), Inches(1.45), Inches(11.733), Inches(0.85), bg_color=C_BLUE_LIGHT, border_color=C_BLUE)
@@ -632,7 +632,7 @@ def build_deck(output_pptx_path):
     tf7_b = tb7_b.text_frame
     tf7_b.word_wrap = True
     p7_b = tf7_b.paragraphs[0]
-    p7_b.text = "The Equivalence Theorem: gossip ≡ recovery, with the memory precondition removed.\nVRR-2012 §4.3 and uVRR Trex gossip are the same catch-up mechanism at the liveness and network layers."
+    p7_b.text = "The Equivalence Theorem: gossip ≡ recovery, with the memory precondition removed.\nVRR-2012 §4.3 and UVR Trex gossip are the same catch-up mechanism at the liveness and network layers."
     p7_b.font.size = Pt(13)
     p7_b.font.bold = True
     p7_b.font.color.rgb = C_BLUE
@@ -644,7 +644,7 @@ def build_deck(output_pptx_path):
     table7.columns[1].width = Inches(4.566)
     table7.columns[2].width = Inches(4.566)
 
-    h7 = ["MECHANISM DIMENSION", "VRR-2012 §4.3 RECOVERY", "uVRR TREX GOSSIP"]
+    h7 = ["MECHANISM DIMENSION", "VRR-2012 §4.3 RECOVERY", "UVR TREX GOSSIP"]
     for i, h in enumerate(h7):
         cell = table7.cell(0, i)
         cell.fill.solid()
@@ -675,8 +675,8 @@ def build_deck(output_pptx_path):
                 p.font.bold = True
 
     s7.notes_slide.notes_text_frame.text = (
-        "SOURCE: study/trex-uvrr-gossip-equivalence.md §1-§3, formal/uvrr-lean/UVRR/Witness.lean.\n"
-        "EQUIVALENCE PROOF: Theorems H1-H5 in UVRR/Witness.lean establish that the adopted era never exceeds committed era, "
+        "SOURCE: study/trex-uvr-gossip-equivalence.md §1-§3, formal/uvr-lean/UVR/Witness.lean.\n"
+        "EQUIVALENCE PROOF: Theorems H1-H5 in UVR/Witness.lean establish that the adopted era never exceeds committed era, "
         "and that the streamed prefix reconstructs the leader's committed history.\n"
         "PRIMARY MESSAGE: The perceived confusion between VRR-2012 recovery and Trex gossip is fully resolved. "
         "They are structurally identical in content, authority, and safety telescoping. The only difference is network economics: "
@@ -687,8 +687,8 @@ def build_deck(output_pptx_path):
     # SLIDE 8: The Divergence Point: Amnesia vs Crash-Stop
     # =========================================================================
     s8 = prs.slides.add_slide(blank_layout)
-    add_header(s8, "Safety Divergence", "Where Equivalence Parts: VRR-2012 Requires Memory; uVRR is Invariant")
-    add_footer(s8, 8, 9, "study/trex-uvrr-gossip-equivalence.md §3-§4")
+    add_header(s8, "Safety Divergence", "Where Equivalence Parts: VRR-2012 Requires Memory; UVR is Invariant")
+    add_footer(s8, 8, 9, "study/trex-uvr-gossip-equivalence.md §3-§4")
 
     # Left: Classic VRR-2012 Vulnerability
     create_card(s8, Inches(0.8), Inches(1.45), Inches(5.7), Inches(5.3), bg_color=C_CARD_BG, border_color=C_CARD_BORDER)
@@ -725,7 +725,7 @@ def build_deck(output_pptx_path):
     p.font.size = Pt(12)
     p.font.color.rgb = C_TEXT_DARK
 
-    # Right: uVRR Gossip Posture
+    # Right: UVR Gossip Posture
     create_card(s8, Inches(6.833), Inches(1.45), Inches(5.7), Inches(5.3), bg_color=C_CARD_BG, border_color=C_CARD_BORDER)
     acc8_r = s8.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(6.833), Inches(1.45), Inches(5.7), Inches(0.08))
     acc8_r.fill.solid()
@@ -737,14 +737,14 @@ def build_deck(output_pptx_path):
     tf8_r.word_wrap = True
 
     p = tf8_r.paragraphs[0]
-    p.text = "uVRR: Zero Memory Assumption"
+    p.text = "UVR: Zero Memory Assumption"
     p.font.size = Pt(16)
     p.font.bold = True
     p.font.color.rgb = C_GREEN
     p.space_after = Pt(10)
 
     p = tf8_r.add_paragraph()
-    p.text = "• Zero Trust Across Crash: uVRR gossip trusts nothing the node remembers. A crashed node returns completely blank at era 0."
+    p.text = "• Zero Trust Across Crash: UVR gossip trusts nothing the node remembers. A crashed node returns completely blank at era 0."
     p.font.size = Pt(12)
     p.font.color.rgb = C_TEXT_DARK
     p.space_after = Pt(8)
@@ -761,9 +761,9 @@ def build_deck(output_pptx_path):
     p.font.color.rgb = C_TEXT_DARK
 
     s8.notes_slide.notes_text_frame.text = (
-        "SOURCE: study/trex-uvrr-gossip-equivalence.md §3-§4, Michael et al. UW-CSE-16-08-02.\n"
+        "SOURCE: study/trex-uvr-gossip-equivalence.md §3-§4, Michael et al. UW-CSE-16-08-02.\n"
         "PRIMARY MESSAGE: The split mind resolved: it was never two competing algorithms, but one catch-up mechanism with two safety postures. "
-        "VRR-2012 recovery requires memory; uVRR gossip requires none. The boot gate is the durable classifier that selects between them at runtime."
+        "VRR-2012 recovery requires memory; UVR gossip requires none. The boot gate is the durable classifier that selects between them at runtime."
     )
 
     # =========================================================================
@@ -771,7 +771,7 @@ def build_deck(output_pptx_path):
     # =========================================================================
     s9 = prs.slides.add_slide(blank_layout)
     add_header(s9, "System Architecture", "Formal Separation of Concerns: Storage, Core, and Network")
-    add_footer(s9, 9, 9, "docs/uvrr-boot-gate.md §6, formal/uvrr-lean/UVRR/Witness.lean")
+    add_footer(s9, 9, 9, "docs/uvr-boot-gate.md §6, formal/uvr-lean/UVR/Witness.lean")
 
     # 4 Architecture Quadrants / Cards
     qw = Inches(5.7)
@@ -799,7 +799,7 @@ def build_deck(output_pptx_path):
     tf9_2 = tb9_2.text_frame
     tf9_2.word_wrap = True
     p = tf9_2.paragraphs[0]
-    p.text = "2. Boot Gate Driver (uvrr::lifecycle)"
+    p.text = "2. Boot Gate Driver (uvr::lifecycle)"
     p.font.size = Pt(14)
     p.font.bold = True
     p.font.color.rgb = C_BLUE
@@ -815,7 +815,7 @@ def build_deck(output_pptx_path):
     tf9_3 = tb9_3.text_frame
     tf9_3.word_wrap = True
     p = tf9_3.paragraphs[0]
-    p.text = "3. Sans-I/O Consensus Core (uvrr::replica)"
+    p.text = "3. Sans-I/O Consensus Core (uvr::replica)"
     p.font.size = Pt(14)
     p.font.bold = True
     p.font.color.rgb = C_GREEN
@@ -837,12 +837,12 @@ def build_deck(output_pptx_path):
     p.font.color.rgb = C_PURPLE
     p.space_after = Pt(6)
     p = tf9_4.add_paragraph()
-    p.text = "• Outer protocol: joiner gossips to all nodes; leader streams Phase 2s + commits.\n• Lean verified (UVRR/Witness.lean): W-era-bound (adopt ≤ committed), W-era-exact (adopt = leader era), W-replay."
+    p.text = "• Outer protocol: joiner gossips to all nodes; leader streams Phase 2s + commits.\n• Lean verified (UVR/Witness.lean): W-era-bound (adopt ≤ committed), W-era-exact (adopt = leader era), W-replay."
     p.font.size = Pt(11)
     p.font.color.rgb = C_TEXT_DARK
 
     s9.notes_slide.notes_text_frame.text = (
-        "SOURCE: docs/uvrr-boot-gate.md §6, formal/uvrr-lean/UVRR/Witness.lean, src/lifecycle.rs.\n"
+        "SOURCE: docs/uvr-boot-gate.md §6, formal/uvr-lean/UVR/Witness.lean, src/lifecycle.rs.\n"
         "SYNTHESIS: Complete architectural picture. The host owns durable I/O; the boot gate enforces write schedules through typestates; "
         "the sans-I/O core runs consensus without amnesia; and the outer gossip protocol brings uninitialised nodes to the current era "
         "before they touch the consensus engine."
@@ -853,5 +853,5 @@ def build_deck(output_pptx_path):
     print(f"Presentation successfully saved to {output_pptx_path}")
 
 if __name__ == "__main__":
-    out_path = sys.argv[1] if len(sys.argv) > 1 else "docs/slides/uvrr-lifecycle-and-equivalence.pptx"
+    out_path = sys.argv[1] if len(sys.argv) > 1 else "docs/slides/uvr-lifecycle-and-equivalence.pptx"
     build_deck(out_path)

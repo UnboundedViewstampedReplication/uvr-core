@@ -1,4 +1,4 @@
-"""Build the ~/icloud/2026/UVRR reading folder: the current draft with its
+"""Build the ~/icloud/2026/UVR reading folder: the current draft with its
 markdown copy, versions/, one reading card per bib entry with its abstract
 in cards/, and the papers themselves, named by citation key, in papers/.
 The September evidence package lives in evidence-2026-09/ and is never
@@ -13,7 +13,7 @@ TLAPLUS = pathlib.Path("/Users/Shared/lua-lunet/tlaplus")
 sys.path.insert(0, str(TLAPLUS.parent / "knowledge-graphlite"))
 from kglite.importers import parse_bib  # noqa: E402
 
-DEST = pathlib.Path.home() / "icloud" / "2026" / "UVRR"
+DEST = pathlib.Path.home() / "icloud" / "2026" / "UVR"
 BIB = TLAPLUS / "paper" / "papers" / "references.bib"
 ZOTERO = pathlib.Path.home() / "Zotero" / "storage"
 ICLOUD = pathlib.Path.home() / "icloud" / "2026"
@@ -40,12 +40,12 @@ def main():
     (DEST / "papers").mkdir(parents=True, exist_ok=True)
     (DEST / "versions").mkdir(parents=True, exist_ok=True)
 
-    for pattern in ("UVRR-2026.*",):
+    for pattern in ("UVR-2026.*",):
         for f in ICLOUD.glob(pattern):
             shutil.copy2(f, DEST / f.name)
     for f in ICLOUD.glob("20261002-*-draft.*"):
         shutil.copy2(f, DEST / "versions" / f.name)
-    for f in ICLOUD.glob("UVRR-2026*.pdf"):
+    for f in ICLOUD.glob("UVR-2026*.pdf"):
         if " " in f.name:
             shutil.copy2(f, DEST / "versions" / f.name)
 
@@ -160,8 +160,9 @@ def main():
             lines.append(f"**Authors:** {clean(e['author'])}")
         if e.get("link") or e.get("url"):
             lines.append(f"**Link:** {clean(e.get('link') or e.get('url'))}")
-        if e.get("abstract"):
-            lines += ["", "## Abstract", "", clean(e["abstract"])]
+        abstract = clean(e.get("abstract", ""))
+        if abstract:
+            lines += ["", "## Abstract", "", abstract]
         lines.append(pdf_line.rstrip())
         (DEST / "papers" / f"{key}.md").write_text("\n".join(lines).rstrip() + "\n")
         cards += 1

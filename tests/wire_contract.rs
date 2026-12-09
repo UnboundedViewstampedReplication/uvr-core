@@ -1,20 +1,20 @@
-//! Contract for [`uvrr::wire`], the normative binary codec substrate.
+//! Contract for [`uvr::wire`], the normative binary codec substrate.
 //!
 //! Spec §11 (opaque client payloads), §13.1 (bounded view-change suffix), and decisions
-//! W1 (explicit [`uvrr::ids::Ballot`], 20-byte big-endian header), W3 (own binary codec, serde
+//! W1 (explicit [`uvr::ids::Ballot`], 20-byte big-endian header), W3 (own binary codec, serde
 //! optional), W5 (no datagram sizing in the core), W4 (fixed-width big-endian, no
 //! varints).
 //!
 //! This file gates the codec substrate only. It knows about no message body, because
-//! [`uvrr::wire::Tag::Prepare`] carries a log entry and [`uvrr::wire::Tag::StartView`] carries configuration evidence, and
+//! [`uvr::wire::Tag::Prepare`] carries a log entry and [`uvr::wire::Tag::StartView`] carries configuration evidence, and
 //! neither exists yet. Later message bodies add their own round-trip tests through the traits
 //! pinned here.
 //!
 //! Five properties, each of which the rest of the crate is entitled to assume without
 //! re-deriving it:
 //!
-//! 1. **The wire is pinned by golden vectors.** [`uvrr::wire::Header`] is exactly 20 bytes in a
-//!    stated order, and [`uvrr::ids::OperationId`] is big-endian. A golden vector is the only test that
+//! 1. **The wire is pinned by golden vectors.** [`uvr::wire::Header`] is exactly 20 bytes in a
+//!    stated order, and [`uvr::ids::OperationId`] is big-endian. A golden vector is the only test that
 //!    catches a symmetric mistake, an encoder and decoder that agree with each other
 //!    and disagree with the specification round-trip perfectly.
 //! 2. **`packed_len()` is normative, not advisory (W3).** It equals the byte count
@@ -35,13 +35,13 @@
 //! and total coverage is strictly stronger than any number of random draws.
 
 use proptest::prelude::*;
-use uvrr::configuration::SystemOperation;
-use uvrr::ids::{Ballot, Era, NodeId, OperationId, Slot, Tick, View};
-use uvrr::message::{Body, Message};
-use uvrr::wire::{Header, Malformed, Pack, PackError, Tag, Unpack, UnpackCursor, UnpackError};
+use uvr::configuration::SystemOperation;
+use uvr::ids::{Ballot, Era, NodeId, OperationId, Slot, Tick, View};
+use uvr::message::{Body, Message};
+use uvr::wire::{Header, Malformed, Pack, PackError, Tag, Unpack, UnpackCursor, UnpackError};
 
-/// Every [`uvrr::wire::Tag`], in discriminant order. Used by the round-trip and exhaustiveness
-/// groups. Kept as an explicit list rather than derived from a [`uvrr::wire::Tag::ALL`] constant so
+/// Every [`uvr::wire::Tag`], in discriminant order. Used by the round-trip and exhaustiveness
+/// groups. Kept as an explicit list rather than derived from a [`uvr::wire::Tag::ALL`] constant so
 /// that the test agrees with the `Tag` table independently of the implementation.
 const ALL_TAGS: [Tag; 14] = [
     Tag::Prepare,
@@ -123,7 +123,7 @@ fn header_golden_vector() {
 // 2. `OperationId` golden vector
 // ---------------------------------------------------------------------------
 
-/// An [`uvrr::ids::OperationId`] is 16 bytes, most-significant word first, each word
+/// An [`uvr::ids::OperationId`] is 16 bytes, most-significant word first, each word
 /// big-endian, like every other integer on this wire (W4). The identity is
 /// opaque to the core (§11.1, B2), but its wire shape is pinned by a vector
 /// so two hosts cannot disagree about the byte order.
@@ -160,7 +160,7 @@ fn operation_id_golden_vector_is_big_endian() {
 // 3. `packed_len` is exact
 // ---------------------------------------------------------------------------
 
-/// A generator for arbitrary [`uvrr::wire::Header`] values, reused by groups 3 and 4.
+/// A generator for arbitrary [`uvr::wire::Header`] values, reused by groups 3 and 4.
 fn any_header() -> impl Strategy<Value = Header> {
     (
         0usize..ALL_TAGS.len(),
@@ -202,9 +202,9 @@ proptest! {
         prop_assert_eq!(encode(&header).len(), Header::LEN);
 
         // Opaque bytes: a u32 big-endian length prefix and then the payload (§11).
-        prop_assert_eq!(uvrr::wire::opaque_packed_len(&payload), 4 + payload.len());
-        let mut buf = vec![0u8; uvrr::wire::opaque_packed_len(&payload)];
-        let written = uvrr::wire::pack_opaque_into(&payload, &mut buf)
+        prop_assert_eq!(uvr::wire::opaque_packed_len(&payload), 4 + payload.len());
+        let mut buf = vec![0u8; uvr::wire::opaque_packed_len(&payload)];
+        let written = uvr::wire::pack_opaque_into(&payload, &mut buf)
             .expect("exactly-sized buffer must suffice");
         prop_assert_eq!(written, 4 + payload.len());
     }
@@ -214,8 +214,8 @@ proptest! {
 // 4. Round trip
 // ---------------------------------------------------------------------------
 
-/// `unpack_from(encode(x)) == x`, for every primitive, every `ids` newtype, [`uvrr::ids::Ballot`],
-/// [`uvrr::wire::Tag`], and [`uvrr::wire::Header`]. `unpack_from` rejects trailing bytes, so this simultaneously
+/// `unpack_from(encode(x)) == x`, for every primitive, every `ids` newtype, [`uvr::ids::Ballot`],
+/// [`uvr::wire::Tag`], and [`uvr::wire::Header`]. `unpack_from` rejects trailing bytes, so this simultaneously
 /// asserts that each encoding consumes exactly its own bytes.
 fn round_trip<T>(value: T)
 where
@@ -261,8 +261,8 @@ proptest! {
     /// inspects it).
     #[test]
     fn round_trip_opaque(payload in prop::collection::vec(any::<u8>(), 0..1024)) {
-        let mut buf = vec![0u8; uvrr::wire::opaque_packed_len(&payload)];
-        uvrr::wire::pack_opaque_into(&payload, &mut buf).expect("exactly sized");
+        let mut buf = vec![0u8; uvr::wire::opaque_packed_len(&payload)];
+        uvr::wire::pack_opaque_into(&payload, &mut buf).expect("exactly sized");
         let mut cursor = UnpackCursor::new(&buf);
         let seen = cursor.opaque().expect("self-produced encoding must decode");
         prop_assert_eq!(seen, payload.as_slice());
@@ -270,7 +270,7 @@ proptest! {
     }
 }
 
-/// Every [`uvrr::wire::Tag`] round-trips through its `u32` discriminant.
+/// Every [`uvr::wire::Tag`] round-trips through its `u32` discriminant.
 #[test]
 fn round_trip_every_tag() {
     for tag in ALL_TAGS {
@@ -329,8 +329,8 @@ fn every_prefix_of_opaque_bytes_is_incomplete() {
         let payload: Vec<u8> = (0..payload_len)
             .map(|i| u8::try_from(i % 251).unwrap())
             .collect();
-        let mut bytes = vec![0u8; uvrr::wire::opaque_packed_len(&payload)];
-        uvrr::wire::pack_opaque_into(&payload, &mut bytes).expect("exactly sized");
+        let mut bytes = vec![0u8; uvr::wire::opaque_packed_len(&payload)];
+        uvr::wire::pack_opaque_into(&payload, &mut bytes).expect("exactly sized");
 
         for cut in 0..bytes.len() {
             let prefix = &bytes[..cut];
@@ -521,7 +521,7 @@ fn trailing_bytes_are_rejected() {
 // 8. No partial write
 // ---------------------------------------------------------------------------
 
-/// [`uvrr::wire::PackWriter::new`] performs the single bounds check, so a short buffer is refused
+/// [`uvr::wire::PackWriter::new`] performs the single bounds check, so a short buffer is refused
 /// before any byte is written. A host reusing a scratch buffer across a
 /// budget-exceeded retry relies on this: if a failed attempt could scribble a prefix,
 /// the host would have to zero the buffer between attempts, which is exactly the cost
@@ -695,7 +695,7 @@ fn tag_match_is_exhaustive_and_discriminants_are_pinned() {
 // 11. Fuse bodies (`docs/uvr-fuse.md`, decision W6)
 // ---------------------------------------------------------------------------
 
-/// The header of a [`uvrr::wire::Tag::Fuse`] whose batch begins at `first_slot`.
+/// The header of a [`uvr::wire::Tag::Fuse`] whose batch begins at `first_slot`.
 fn fuse_header(first_slot: Slot) -> Header {
     Header {
         tag: Tag::Fuse,
@@ -723,7 +723,7 @@ fn representative_ops() -> Vec<SystemOperation> {
     ]
 }
 
-/// Byte-for-byte golden vector of a two-op [`uvrr::wire::Tag::Fuse`] at `first_slot = 42`.
+/// Byte-for-byte golden vector of a two-op [`uvr::wire::Tag::Fuse`] at `first_slot = 42`.
 ///
 /// The header is the unchanged 20-byte W1 header with `Fuse = 14`; the body is
 /// the discriminant byte, a `u32` count, then the packed operations in batch
@@ -763,7 +763,7 @@ fn fuse_golden_vector() {
     assert_eq!(Message::unpack_from(&bytes), Ok(message));
 }
 
-/// The representative op set round-trips through the whole [`uvrr::message::Message`], header
+/// The representative op set round-trips through the whole [`uvr::message::Message`], header
 /// included: decoding is the identity, and the header slot carries
 /// `first_slot` unchanged.
 #[test]
@@ -788,7 +788,7 @@ fn fuse_round_trip_representative_ops() {
     }
 }
 
-/// [`uvrr::wire::Tag::FuseOk`] and [`uvrr::wire::Tag::CommitBatch`] round-trip their per-slot lists in batch order.
+/// [`uvr::wire::Tag::FuseOk`] and [`uvr::wire::Tag::CommitBatch`] round-trip their per-slot lists in batch order.
 #[test]
 fn fuseok_and_commitbatch_round_trip() {
     let fuseok = Message {
@@ -1044,7 +1044,7 @@ fn unpack_to_json_renders_a_binary_header() {
     };
     let bytes = encode(&header);
 
-    let rendered = uvrr::wire::unpack_to_json::<Header>(&bytes).expect("must render");
+    let rendered = uvr::wire::unpack_to_json::<Header>(&bytes).expect("must render");
     assert!(
         rendered.contains("PlannedViewChange"),
         "rendered: {rendered}"
@@ -1052,7 +1052,7 @@ fn unpack_to_json_renders_a_binary_header() {
     assert!(rendered.contains("77"), "rendered: {rendered}");
 
     assert!(
-        uvrr::wire::unpack_to_json::<Header>(&[0u8; 4]).is_err(),
+        uvr::wire::unpack_to_json::<Header>(&[0u8; 4]).is_err(),
         "a short buffer must not render"
     );
 }

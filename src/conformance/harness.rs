@@ -857,7 +857,7 @@ impl Harness {
                 .as_nanos();
             loop {
                 let candidate = std::env::temp_dir().join(format!(
-                    "uvrr-harness-{}-{nanos}-{}",
+                    "uvr-harness-{}-{nanos}-{}",
                     std::process::id(),
                     GATE_ROOT_SEQ.fetch_add(1, Ordering::SeqCst),
                 ));

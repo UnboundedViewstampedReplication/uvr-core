@@ -1,4 +1,4 @@
-//! Contract for [`uvrr::quorum`], the [`uvrr::quorum::QuorumStrategy`] extension point and the closed
+//! Contract for [`uvr::quorum`], the [`uvr::quorum::QuorumStrategy`] extension point and the closed
 //! gate that no strategy can override.
 //!
 //! Spec §8.3 (the diskless obligations `F_g ⌢ R_g` and `V_g ⌢ V_g`), §8.4 (weighted
@@ -9,11 +9,11 @@
 //! What is gated here:
 //!
 //! 1. **The extension point is real but the gate is closed.** A host-supplied strategy
-//!    decides only `is_quorum`; [`uvrr::quorum::validate_era`]/[`uvrr::quorum::validate_transition`] are free functions
+//!    decides only `is_quorum`; [`uvr::quorum::validate_era`]/[`uvr::quorum::validate_transition`] are free functions
 //!    that mechanically discharge the intersection obligations, and a refusal is final.
 //!    Test 1 is Q1's six-node counterexample, detected before the unsafe `INCREMENT`
 //!    can be proposed, the whole reason the gate exists.
-//! 2. **[`uvrr::quorum::WeightedMajority`] re-proves §8.7.5 computationally.** Every configuration
+//! 2. **[`uvr::quorum::WeightedMajority`] re-proves §8.7.5 computationally.** Every configuration
 //!    reachable from genesis by at most four operations on 3–6 initial members, and
 //!    every single-step transition between them, validates. A proof we can re-run is
 //!    worth more than a proof we cite.
@@ -29,9 +29,9 @@
 
 use std::collections::BTreeSet;
 
-use uvrr::configuration::{Configuration, MAX_MEMBERS, SystemOperation};
-use uvrr::ids::NodeId;
-use uvrr::quorum::{
+use uvr::configuration::{Configuration, MAX_MEMBERS, SystemOperation};
+use uvr::ids::NodeId;
+use uvr::quorum::{
     QuorumError, QuorumStrategy, R2Direction, Role, WeightedMajority, validate_era,
     validate_transition,
 };
@@ -50,18 +50,18 @@ const N5: NodeId = NodeId(5);
 /// The six unit-weight members of Q1's counterexample profile.
 const SIX: [NodeId; 6] = [N0, N1, N2, N3, N4, N5];
 
-/// A void configuration followed by [`uvrr::configuration::SystemOperation::Init`] over `order`, at the two genesis slots,
-/// the only way a [`uvrr::configuration::Configuration`] can come to exist, which is the property under test
+/// A void configuration followed by [`uvr::configuration::SystemOperation::Init`] over `order`, at the two genesis slots,
+/// the only way a [`uvr::configuration::Configuration`] can come to exist, which is the property under test
 /// in `configuration_contract.rs` and the precondition for every argument here.
 fn initialised(order: &[NodeId]) -> Configuration {
     let void = Configuration::void()
-        .apply(&SystemOperation::Void, uvrr::configuration::VOID_SLOT)
+        .apply(&SystemOperation::Void, uvr::configuration::VOID_SLOT)
         .expect("Void at slot 1 on the void configuration");
     void.apply(
         &SystemOperation::Init {
             order: order.to_vec(),
         },
-        uvrr::configuration::INIT_SLOT,
+        uvr::configuration::INIT_SLOT,
     )
     .expect("Init at slot 2 immediately after Void")
 }
@@ -71,13 +71,13 @@ fn initialised(order: &[NodeId]) -> Configuration {
 /// the gate must catch unsafe *policies*, and a threshold table is how an operator
 /// would actually write one.
 struct Thresholds {
-    /// Weight threshold for [`uvrr::quorum::Role::Commit`] (QII).
+    /// Weight threshold for [`uvr::quorum::Role::Commit`] (QII).
     commit: u64,
-    /// Weight threshold for [`uvrr::quorum::Role::ViewChange`] (QI).
+    /// Weight threshold for [`uvr::quorum::Role::ViewChange`] (QI).
     view_change: u64,
-    /// Weight threshold for [`uvrr::quorum::Role::Restart`] (R_g).
+    /// Weight threshold for [`uvr::quorum::Role::Restart`] (R_g).
     restart: u64,
-    /// Weight threshold for [`uvrr::quorum::Role::Fence`] (F_g).
+    /// Weight threshold for [`uvr::quorum::Role::Fence`] (F_g).
     fence: u64,
 }
 
@@ -159,7 +159,7 @@ fn assert_genuine_witness(
 
 /// The six-node profile of Q1: commit threshold 3, view-change threshold 4, unit
 /// weights, `T = 6`. Within era `e` the families intersect (`3 + 4 > 6`), so
-/// [`uvrr::quorum::validate_era`] accepts the strategy, the danger is exclusively cross-era, which is
+/// [`uvr::quorum::validate_era`] accepts the strategy, the danger is exclusively cross-era, which is
 /// why a per-era check cannot substitute for the transition gate.
 fn q1_scenario() -> (Thresholds, Configuration, Configuration) {
     let strategy = Thresholds {
@@ -170,7 +170,7 @@ fn q1_scenario() -> (Thresholds, Configuration, Configuration) {
     };
     let current = initialised(&SIX);
     let next = current
-        .apply(&SystemOperation::Increment(N0), uvrr::ids::Slot(3))
+        .apply(&SystemOperation::Increment(N0), uvr::ids::Slot(3))
         .expect("Increment on a member");
     (strategy, current, next)
 }
@@ -210,7 +210,7 @@ fn q1_counterexample_is_refused_with_its_witness() {
 /// configuration and its successor. This is the domain over which §8.7.5's closure
 /// lemmas are re-verified computationally.
 ///
-/// [`uvrr::configuration::SystemOperation::Join`] inserts at position 0 only, and always the same fresh id per depth: the
+/// [`uvr::configuration::SystemOperation::Join`] inserts at position 0 only, and always the same fresh id per depth: the
 /// succession position and the identity of a zero-weight learner change no quorum
 /// family (§8.4: weight 0 grants no voting authority), so enumerating positions and
 /// fresh ids would multiply the work without enlarging the set of *families* under
@@ -258,7 +258,7 @@ fn reachable() -> (Vec<Configuration>, Vec<(Configuration, Configuration)>) {
             for op in &alphabet {
                 // Any non-genesis slot: the fold consults `at` only for the two
                 // genesis ordinals.
-                let Ok(next) = config.apply(op, uvrr::ids::Slot(3)) else {
+                let Ok(next) = config.apply(op, uvr::ids::Slot(3)) else {
                     continue;
                 };
                 edges.push((config.clone(), next.clone()));
@@ -273,8 +273,8 @@ fn reachable() -> (Vec<Configuration>, Vec<(Configuration, Configuration)>) {
     (configurations, edges)
 }
 
-/// The computational re-verification of §8.7.5: [`uvrr::quorum::validate_era`] passes on every
-/// reachable configuration and [`uvrr::quorum::validate_transition`] passes on every single-step edge
+/// The computational re-verification of §8.7.5: [`uvr::quorum::validate_era`] passes on every
+/// reachable configuration and [`uvr::quorum::validate_transition`] passes on every single-step edge
 /// , both directions of the boundary, since the gate checks both.
 #[test]
 fn weighted_majority_validates_every_reachable_era_and_transition() {
@@ -303,7 +303,7 @@ fn weighted_majority_validates_every_reachable_era_and_transition() {
 
 /// A commit family that admits singletons violates R1 even when every other family
 /// is a strict majority: `{n0}` commits while `{n1,n2}` changes the view. The refusal
-/// must be `R1Violation`, and [`uvrr::quorum::validate_era`] must reach it, the self-intersection and
+/// must be `R1Violation`, and [`uvr::quorum::validate_era`] must reach it, the self-intersection and
 /// fence/restart checks hold for this strategy, so the variant cannot be arriving
 /// from a different obligation.
 #[test]
@@ -403,7 +403,7 @@ fn disjoint_fence_and_restart_families_are_named() {
 ///
 /// Reverse (`ViewChange_{e+1} ⌢ Commit_e`) fails: `{n0,n1,n2}` has weight `2+1+1 = 4`
 /// under `e+1` and is disjoint from `{n3,n4,n5}`, weight 3 under `e`. The spec-level
-/// argument for gating this direction: [`uvrr::wire::Tag::PrepareOk`] evidence gathered under era `e+1`
+/// argument for gating this direction: [`uvr::wire::Tag::PrepareOk`] evidence gathered under era `e+1`
 /// must intersect a commit quorum under era `e`, or a view change in the new era can
 /// select a history that omits an operation the old era committed.
 struct ParityCommit;
@@ -450,7 +450,7 @@ fn forward_safe_reverse_unsafe_transition_is_refused() {
     let strategy = ParityCommit;
     let current = initialised(&SIX);
     let next = current
-        .apply(&SystemOperation::Increment(N0), uvrr::ids::Slot(3))
+        .apply(&SystemOperation::Increment(N0), uvr::ids::Slot(3))
         .expect("Increment on a member");
 
     validate_era(&strategy, &current).expect("era e is internally legal");
@@ -476,7 +476,7 @@ fn forward_safe_reverse_unsafe_transition_is_refused() {
 // 5. Threshold agreement
 // ---------------------------------------------------------------------------
 
-/// For [`uvrr::quorum::WeightedMajority`], `threshold()` must agree with the quorum family found by
+/// For [`uvr::quorum::WeightedMajority`], `threshold()` must agree with the quorum family found by
 /// brute-force enumeration, the declared threshold and the actual family may not
 /// drift apart, because diagnostics and minimal-quorum construction trust the
 /// declared value while safety rests on the actual one.
@@ -538,24 +538,24 @@ fn weighted_majority_threshold_matches_enumerated_minimum() {
 // ---------------------------------------------------------------------------
 
 /// The membership cap is a validation-cost bound, not a protocol limit: 17-member
-/// [`uvrr::configuration::SystemOperation::Init`] and [`uvrr::configuration::SystemOperation::Join`] past 16 are refused by the fold with a named cap, so no
-/// over-cap [`uvrr::configuration::Configuration`] can ever reach the gate. At the cap itself, the gate's
+/// [`uvr::configuration::SystemOperation::Init`] and [`uvr::configuration::SystemOperation::Join`] past 16 are refused by the fold with a named cap, so no
+/// over-cap [`uvr::configuration::Configuration`] can ever reach the gate. At the cap itself, the gate's
 /// `2^16` enumeration is expected to be routine, validated here, once, on the
 /// boundary.
 #[test]
 fn membership_cap_is_enforced_by_the_fold_and_the_gate_runs_at_the_cap() {
     let seventeen: Vec<NodeId> = (0..17).map(NodeId).collect();
     let void = Configuration::void()
-        .apply(&SystemOperation::Void, uvrr::configuration::VOID_SLOT)
+        .apply(&SystemOperation::Void, uvr::configuration::VOID_SLOT)
         .expect("Void");
     assert_eq!(
         void.apply(
             &SystemOperation::Init {
                 order: seventeen.clone()
             },
-            uvrr::configuration::INIT_SLOT,
+            uvr::configuration::INIT_SLOT,
         ),
-        Err(uvrr::configuration::ConfigError::MembershipCapExceeded { cap: MAX_MEMBERS })
+        Err(uvr::configuration::ConfigError::MembershipCapExceeded { cap: MAX_MEMBERS })
     );
 
     let sixteen: Vec<NodeId> = seventeen[..16].to_vec();
@@ -564,7 +564,7 @@ fn membership_cap_is_enforced_by_the_fold_and_the_gate_runs_at_the_cap() {
             &SystemOperation::Init {
                 order: sixteen.clone(),
             },
-            uvrr::configuration::INIT_SLOT,
+            uvr::configuration::INIT_SLOT,
         )
         .expect("Init at exactly the cap");
     assert_eq!(at_cap.len(), MAX_MEMBERS);
@@ -581,9 +581,9 @@ fn membership_cap_is_enforced_by_the_fold_and_the_gate_runs_at_the_cap() {
                 node: NodeId(1000),
                 position: 0,
             },
-            uvrr::ids::Slot(3),
+            uvr::ids::Slot(3),
         ),
-        Err(uvrr::configuration::ConfigError::MembershipCapExceeded { cap: MAX_MEMBERS })
+        Err(uvr::configuration::ConfigError::MembershipCapExceeded { cap: MAX_MEMBERS })
     );
 
     validate_era(&WeightedMajority, &at_cap).expect("the gate runs at the cap");
@@ -676,7 +676,7 @@ fn every_refusal_witness_is_genuine_and_minimal() {
     // Test 4: the reverse-direction refusal.
     let reverse_current = initialised(&SIX);
     let reverse_next = reverse_current
-        .apply(&SystemOperation::Increment(N0), uvrr::ids::Slot(3))
+        .apply(&SystemOperation::Increment(N0), uvr::ids::Slot(3))
         .expect("Increment on a member");
     match validate_transition(&ParityCommit, &reverse_current, &reverse_next) {
         Err(QuorumError::R2Violation {

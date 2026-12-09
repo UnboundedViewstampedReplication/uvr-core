@@ -1,7 +1,11 @@
 -------------------------- MODULE VrrCoreReincarnation -------------------------
 (***************************************************************************
  * Reduced design model of the crash-stop-self-evict reincarnation sequence
- * under leader replacement.
+ * under leader replacement.  The two-era sequence is the three-node
+ * unit-weight case of replica/reincarnation.rs::forced_steps, not every
+ * production schedule: the five-node production replacement has six eras,
+ * while this model's five-node configurations keep the reduced sequence to
+ * isolate quorum and leadership reasoning.
  *
  * Identities crash-stop: an identity marked dirty is dead under that
  * identity forever and sends nothing afterwards.  The victim crashes, is

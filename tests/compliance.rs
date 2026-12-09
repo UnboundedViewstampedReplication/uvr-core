@@ -52,9 +52,9 @@ mod serde_gated {
         Case, Executor, Expect, Op, SystemOp, assert_expectation, commit, fuse, gossip_request,
         identity, op_entry, pair_of, prepare, prepare_ok, view, wire_hex,
     };
-    use uvrr::configuration::SystemOperation;
-    use uvrr::ids::{Ballot, Era, Slot, View};
-    use uvrr::journal::{LogEntry, Payload};
+    use uvr::configuration::SystemOperation;
+    use uvr::ids::{Ballot, Era, Slot, View};
+    use uvr::journal::{LogEntry, Payload};
 
     /// Where the corpus lives.
     const CORPUS: &str = "tests/compliance/corpus";
@@ -369,7 +369,7 @@ mod serde_gated {
         }
     }
 
-    /// The setup that reaches the receiver at view 1, every node [`uvrr::progress::Status::Normal`].
+    /// The setup that reaches the receiver at view 1, every node [`uvr::progress::Status::Normal`].
     fn view_one_setup() -> Vec<Op> {
         let mut setup = vec![
             Op::Provision {
@@ -413,7 +413,7 @@ mod serde_gated {
         }
     }
 
-    /// The prepare-accept family: the [`uvrr::wire::Tag::Prepare`] a backup receives, over the
+    /// The prepare-accept family: the [`uvr::wire::Tag::Prepare`] a backup receives, over the
     /// cross product of its dimensions, minus the unreachable input
     /// (`docs/uvr-host-compliance.md` §7): the piggyback claiming the arriving
     /// slot itself, which no conforming primary emits, whose refusal is
@@ -964,7 +964,7 @@ mod serde_gated {
     }
 
     /// The slab's per-slot ballots, as the cross product of the packed slot a
-    /// retransmitted [`uvrr::wire::Tag::Prepare`] names (the head or the tail)
+    /// retransmitted [`uvr::wire::Tag::Prepare`] names (the head or the tail)
     /// against the era that entry carries (the head ballot's era or the
     /// tail's).
     ///

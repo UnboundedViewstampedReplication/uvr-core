@@ -9,7 +9,7 @@
 //! Std only: the policy model is the library's own, the tool needs nothing
 //! else, and a default-features consumer never builds it unless asked.
 
-use uvrr::timeout::{Opinion, State, Timeout, matcher};
+use uvr::timeout::{Opinion, State, Timeout, matcher};
 
 fn main() {
     let mut args = std::env::args().skip(1);

@@ -151,11 +151,12 @@ operation names: `{"kind": "increment", "node": "2:1"}`, and likewise
 The corpus pins fixed lawful identities (the deterministic provision
 identities) inside its wire bytes, exactly as published test vectors pin
 fixed keys and nonces. The fixed identity is part of the fixture, not a
-claim that these values are privileged: the never-zero, never-recycled,
-durable-before-emission identity law is enforced separately by the
-mint-based invariant corpus, which draws random lawful identities per
-run. A conforming implementation MUST NOT special-case the vector
-identities; it MUST treat them as ordinary identities.
+claim that these values are privileged: the never-zero, never-recycled
+identity law is enforced separately by the mint-based invariant corpus,
+which draws random lawful identities per run. Durable emission gating is an
+optional stronger implementation policy, not a protocol prerequisite. A
+conforming implementation MUST NOT special-case the vector identities; it
+MUST treat them as ordinary identities.
 
 ## 5. Abstract host tests
 

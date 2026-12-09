@@ -1,18 +1,18 @@
-//! Contract for [`uvrr::progress`], [`uvrr::invariant::legal`], and [`uvrr::observe`].
+//! Contract for [`uvr::progress`], [`uvr::invariant::legal`], and [`uvr::observe`].
 //!
 //! Spec §1.3 (current vs retained view, frontier chain), §5 (the progress record and
 //! its sticky fault), §6 (the delta transition), §8.7.3 (era/slot discipline), §12
 //! (the serialized transition interval), and decisions B1 (seqlock), S3 (only
-//! [`uvrr::effects::StabilityResult::Indeterminate`] persistence faults), W1 ([`uvrr::ids::Ballot`]).
+//! [`uvr::effects::StabilityResult::Indeterminate`] persistence faults), W1 ([`uvr::ids::Ballot`]).
 //!
 //! The properties pinned here, each of which the rest of the crate is entitled to
 //! assume without re-checking:
 //!
-//! 1. a [`uvrr::progress::Progress`] violating the frontier chain `checkpoint <= applied <= committed
+//! 1. a [`uvr::progress::Progress`] violating the frontier chain `checkpoint <= applied <= committed
 //!    <= accepted` is unrepresentable, exhaustively over a small frontier space;
 //! 2. the §1.3 status/view relations hold on every representable value;
-//! 3. a fault is sticky: a faulted [`uvrr::progress::Progress`] admits no transition at all, and
-//!    [`uvrr::invariant::legal`] reports the existing fault rather than a fresh one;
+//! 3. a fault is sticky: a faulted [`uvr::progress::Progress`] admits no transition at all, and
+//!    [`uvr::invariant::legal`] reports the existing fault rather than a fresh one;
 //! 4. `revision` advances by exactly one per published transition, so a stale plan
 //!    (§12) is rejected by comparison;
 //! 5. `invariant::legal` enforces each numbered rule of the transition contract,
@@ -20,24 +20,24 @@
 //! 6. era/slot discipline: `era(accepted)` is `era(current)` or `era(current) + 1`,
 //!    the `+1` boundary (overlap mode) passes, `+2` is refused at construction;
 //! 7. the seqlock never returns a torn read, under a writer/reader race;
-//! 8. [`uvrr::ids::Ballot::INITIAL`] is the genesis view: [`uvrr::progress::Progress::genesis`] advertises it,
+//! 8. [`uvr::ids::Ballot::INITIAL`] is the genesis view: [`uvr::progress::Progress::genesis`] advertises it,
 //!    fenced and restarting, per §5.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use uvrr::configuration::{EraTable, SystemOperation};
-use uvrr::ids::{Ballot, Era, NodeId, Slot, View};
-use uvrr::invariant::{Fault, HeaderSlotRole, InputKind, header_slot_role, legal};
-use uvrr::observe::Observation;
-use uvrr::progress::{Progress, ProgressError, Status};
-use uvrr::wire::Tag;
+use uvr::configuration::{EraTable, SystemOperation};
+use uvr::ids::{Ballot, Era, NodeId, Slot, View};
+use uvr::invariant::{Fault, HeaderSlotRole, InputKind, header_slot_role, legal};
+use uvr::observe::Observation;
+use uvr::progress::{Progress, ProgressError, Status};
+use uvr::wire::Tag;
 
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
 
-/// A table with every era through `era` established: [`uvrr::configuration::SystemOperation::Void`] at slot 1, [`uvrr::configuration::SystemOperation::Init`] at
+/// A table with every era through `era` established: [`uvr::configuration::SystemOperation::Void`] at slot 1, [`uvr::configuration::SystemOperation::Init`] at
 /// slot 2, and one establishing operation per further era, so era `k >= 1` is
 /// established at slot `k + 1`. The retention window spans three eras; at
 /// most two are resident, `{current - 1, current}`.
@@ -91,7 +91,7 @@ fn view(era: u32, view: u32) -> Ballot {
     }
 }
 
-/// A [`uvrr::progress::Status::Normal`]-status progress with `current == retained`, valid by construction in
+/// A [`uvr::progress::Status::Normal`]-status progress with `current == retained`, valid by construction in
 /// the domains these tests use.
 #[allow(clippy::too_many_arguments)]
 fn normal(
@@ -170,11 +170,11 @@ fn frontier_chain_is_exhaustively_enforced() {
 // 2. Status/view relations (§1.3)
 // ---------------------------------------------------------------------------
 
-/// [`uvrr::progress::Status::Normal`] requires `current == retained`; [`uvrr::progress::Status::ViewChange`] requires `current >=
+/// [`uvr::progress::Status::Normal`] requires `current == retained`; [`uvr::progress::Status::ViewChange`] requires `current >=
 /// retained`. `Normal` sits at equality after an install and after a
 /// nomination's commit-time bump alike, which publishes the bumped view as
 /// current and retained on the same transition; serving past the retained
-/// view under [`uvrr::progress::Status::Normal`] is unrepresentable. [`uvrr::progress::Status::Restarting`] and [`uvrr::progress::Status::Replaying`] carry
+/// view under [`uvr::progress::Status::Normal`] is unrepresentable. [`uvr::progress::Status::Restarting`] and [`uvr::progress::Status::Replaying`] carry
 /// no relation, §1.3 states that in those statuses `current` is not an
 /// authority to participate, so constraining it would forbid states a
 /// restarting node legitimately holds.
@@ -393,7 +393,7 @@ fn rule1_accepted_may_shorten_only_on_reselection() {
 }
 
 /// Rule 2, `current` never regresses, and a view change is a legal successor:
-/// view strictly up, era equal or +1 (delegated to [`uvrr::ids::Ballot::is_legal_successor`]).
+/// view strictly up, era equal or +1 (delegated to [`uvr::ids::Ballot::is_legal_successor`]).
 #[test]
 fn rule2_view_succession() {
     let table = genesis_table();
@@ -438,8 +438,8 @@ fn rule2_view_succession() {
 
 /// Rule 3, `retained` identifies the provenance of the retained history (§1.3);
 /// it changes when that history was re-selected by a peer message
-/// that installs one ([`uvrr::wire::Tag::DoViewChange`] completing the new primary's quorum,
-/// [`uvrr::wire::Tag::StartView`], [`uvrr::wire::Tag::NewState`]), or when a committed
+/// that installs one ([`uvr::wire::Tag::DoViewChange`] completing the new primary's quorum,
+/// [`uvr::wire::Tag::StartView`], [`uvr::wire::Tag::NewState`]), or when a committed
 /// nomination's commit-time bump advances the serving view and §1.3's equality
 /// under `Normal` joins `retained` and `current` on the same transition
 /// (`docs/uvr-protocols.md`, the NOMINATE chapter). The bump re-selects no
@@ -538,9 +538,9 @@ fn rule7_header_slot_table_is_the_documented_one() {
     }
 }
 
-/// Rule 7, `Operation` class: [`uvrr::wire::Tag::Prepare`]/[`uvrr::wire::Tag::PrepareOk`] name a log position, and
+/// Rule 7, `Operation` class: [`uvr::wire::Tag::Prepare`]/[`uvr::wire::Tag::PrepareOk`] name a log position, and
 /// position 0 holds nothing, the first operation of a legitimate history is
-/// [`uvrr::configuration::SystemOperation::Void`] at slot 1 (§8.7.2).
+/// [`uvr::configuration::SystemOperation::Void`] at slot 1 (§8.7.2).
 #[test]
 fn rule7_operation_tags_must_name_a_slot() {
     let table = genesis_table();
@@ -611,7 +611,7 @@ fn rule7_frontier_tags_admit_any_slot() {
 /// The boundary case: `era(accepted) == era(current) + 1` is overlap mode and is
 /// legal; `+2` skips a configuration whose intersection obligations were never
 /// checked (Q1) and is refused. Enforcement is at construction, an undisciplined
-/// value is unrepresentable, with [`uvrr::invariant::legal`] rule 6 as the belt-and-braces check on
+/// value is unrepresentable, with [`uvr::invariant::legal`] rule 6 as the belt-and-braces check on
 /// every candidate.
 #[test]
 fn era_slot_discipline_boundary() {
@@ -757,10 +757,10 @@ fn observation_never_returns_a_torn_read() {
 // 8. Genesis and the `Ballot::INITIAL` ruling
 // ---------------------------------------------------------------------------
 
-/// The ruling (resolved here): [`uvrr::ids::Ballot::INITIAL`] is pinned as
+/// The ruling (resolved here): [`uvr::ids::Ballot::INITIAL`] is pinned as
 /// the **genesis view**, the `(era 0, view 0)` pair a freshly provisioned node
 /// advertises. Era 0 is the void configuration, quorum-impossible by arithmetic
-/// (see [`uvrr::configuration::Configuration::void`]), and view 0 is the first primary term once [`uvrr::configuration::SystemOperation::Init`]
+/// (see [`uvr::configuration::Configuration::void`]), and view 0 is the first primary term once [`uvr::configuration::SystemOperation::Init`]
 /// commits. It is not "no view": a freshly provisioned node has a real genesis
 /// view, so no `Option<Ballot>` appears anywhere. Per §5 the genesis node is
 /// fenced and restarting until it proves its state current.

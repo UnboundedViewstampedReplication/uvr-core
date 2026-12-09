@@ -1,4 +1,4 @@
-//! Exhaustive per-message properties: the [`uvrr::wire::Tag::Commit`] any node receives (§4, §13.3).
+//! Exhaustive per-message properties: the [`uvr::wire::Tag::Commit`] any node receives (§4, §13.3).
 //!
 //! One message over the cross product of the dimensions the handler branches
 //! on: the receiver's boot status, the message's view against its current
@@ -6,7 +6,7 @@
 //! Exhaustive by construction under the host obligations: the identity law
 //! (never recycled, so the receiver's durable frontiers are exactly what the
 //! assembled state publishes), the boot-gate marker states (a halt
-//! classifies `Clean` and reopens fenced [`uvrr::progress::Status::Restarting`], where the boot fence
+//! classifies `Clean` and reopens fenced [`uvr::progress::Status::Restarting`], where the boot fence
 //! holds the §10 carve-out), and the quorum gate fixed at construction (Q1).
 //! The frontier never claims what the journal does not record (§5 invariant
 //! 2), which the assembled accepted frontier makes exact here.
@@ -20,12 +20,12 @@ mod common;
 use common::{REL_ALL, Rel, TIMEOUT, n, rel, released, released_apply, view};
 
 use harness::{Harness, StepOutcome, mint_pair};
-use uvrr::ids::{OperationId, Slot};
-use uvrr::message::{Body, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::progress::Status;
-use uvrr::replica::ViewChangeKnobs;
-use uvrr::wire::{Header, Tag};
+use uvr::ids::{OperationId, Slot};
+use uvr::message::{Body, Message};
+use uvr::observe::Diagnostic;
+use uvr::progress::Status;
+use uvr::replica::ViewChangeKnobs;
+use uvr::wire::{Header, Tag};
 
 const PAYLOAD: &[u8] = b"carried";
 
@@ -59,7 +59,7 @@ fn route(boot: Boot, v: Rel, f: Rel) -> Route {
 }
 
 /// A three-node cluster at view 1, the receiver holding slot 3 accepted but
-/// uncommitted, assembled [`uvrr::progress::Status::Normal`] or reopened fenced from a halt.
+/// uncommitted, assembled [`uvr::progress::Status::Normal`] or reopened fenced from a halt.
 #[rustfmt::skip]
 fn assembled(boot: Boot, op: OperationId) -> Harness {
     let knobs = ViewChangeKnobs { primary_timeout: TIMEOUT, view_change_budget: usize::MAX };

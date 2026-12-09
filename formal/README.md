@@ -1,21 +1,26 @@
 # vrr-core TLA+ model
 
-`VrrCore.tla` is an executable safety model of the protocol-visible state and
-transitions implemented by this crate. It is deliberately a model of this
-codebase's contract, not a copy of a paper model.
+`VrrCore.tla` is an executable safety model of the crate's normal-operation
+and ordinary-view-change contract. Its `Init` is the post-bootstrap abstract
+state, not `Replica::provision`: the two committed genesis entries are present,
+but the model starts every replica `Normal` at era-less view 0, whereas Rust
+starts each replica fenced `Joining` at ballot `(era 1, view 0)` and promotes
+the genesis primary with an explicit tick. The module also contains a classic
+crash-recovery experiment. That experiment has no counterpart in the shipped
+Crash-Stop-Self-Evict implementation and is disabled by `VrrCore.cfg`.
 
-The correspondence is:
+The correspondence for the checked fragment is:
 
 | TLA+ | Rust |
 |---|---|
-| `status`, `currentView`, `retainedView`, `committed`, `applied` | `progress::Progress` |
+| `status`, `currentView`, `retainedView`, `committed`, `applied` | `progress::Progress`, with view eras abstracted away |
 | `logs` and `Len(logs[r])` | `Journal` and `Progress::accepted()` |
-| `Propose`, `ReceivePrepare`, `CommitNext`, `ReceiveCommit` | `replica/normal.rs` |
-| `EnterViewChange` through `ReceiveStartView` | `replica/view_change.rs` |
-| `Crash` | `Replica::reopen` — the boot rule fences every reopen |
-| `ApplyNext` | `Input::Applied` |
+| `Propose`, `ReceivePrepare`, `CommitNext`, `ReceiveCommit` | `replica/normal.rs`, restricted to ordinary host operations |
+| `EnterViewChange` through `ReceiveStartView` | `replica/view_change.rs`, with bounded suffixes abstracted to full histories |
+| `ApplyNext` | `Input::Applied`; system slots have already walked the genesis `applied` frontier |
 | `messages` | published `Effect::Send` values plus adversarial transport |
 | `historicalCommitted` | none — a verification ghost recording every committed (slot, entry) fact |
+| `Crash`, `BeginRecovery`, `RedriveRecovery`, `RespondToRecovery`, `RecordRecoveryResponse`, `CompleteRecovery` | no shipped counterpart; classic recovery is not the crate's crash protocol |
 
 The model makes loss, reordering, delay, and duplication implicit: messages
 remain in a set forever, and a receive action is never required to occur. A
@@ -37,12 +42,19 @@ before the host acknowledges it with `Input::Applied`. Those are separate
 implementation contracts exercised by the Rust suites; `applied` here records
 only completed application inputs.
 
-Two finite models are checked:
+`make tla` checks three normative configurations and three expected-failure
+witnesses:
 
-- `VrrCore.cfg`: normal operation and view change with three replicas, two
-  commands, and views 0 and 1.
+- `VrrCore.cfg`: normal operation and ordinary view change with three
+  replicas, two commands, and views 0 and 1. `MaxEpoch = 0`, so none of the
+  classic crash/recovery actions is reachable.
+- `VrrCoreEras.cfg`: one reconfiguration boundary with three replicas and no
+  crash (`MaxEpoch = 0`).
+- `VrrCoreErasEven.cfg`: the same boundary with four replicas, no crash, and
+  the even-split quorum scenario.
 
-Run both with the repository's no-volume Docker path:
+The witness configurations must fail their named false invariants. Run the
+whole lane with the repository's no-volume Docker path:
 
 ```sh
 make tla
@@ -68,10 +80,13 @@ once committed remains present in at least one current replica history.
 
 ## Era-transition design model
 
-`VrrCoreEras.tla` verifies the intended one-transition uVRR design. It is not a
-description of unfinished Rust. The implementation is expected to converge on
-the proved transition system; disagreement is a design or implementation
-finding, not a reason to weaken the model.
+`VrrCoreEras.tla` verifies the one-transition UVR design. It corresponds to
+the ordinary replication, ordinary view-change, and planned-overlap core in
+`src/replica/{normal,view_change,reconfiguration}.rs`; it is not a model of the
+whole shipped implementation. In particular, its initial era 0 is an abstract
+already-configured era, not Rust's empty void configuration, and its one-entry
+`Genesis` is not the two-entry `Void`/`Init` history constructed by
+`Replica::provision`.
 
 The model uses explicit `[era |-> e, idx |-> v]` view identifiers with
 lexicographic order. Configuration is selected by the `Scenario` constant, and
@@ -92,7 +107,7 @@ The action correspondence is deliberately to the design statement:
 |---|---|---|
 | `ProposeCommand`, `ReceivePrepare`, `CommitNext`, `ReceiveCommit` | base, era-generalized | normal replication; slot routing by `EraOfSlot` |
 | `EnterViewChange` through `ReceiveStartView` | base, era-generalized | view fencing, retained-history provenance, establishing-entry certification |
-| `Crash` | base, era-generalized | the crash event fences the identity and forgets the volatile protocol state; the fenced replica sends nothing (uVRR's Crash-Stop-Self-Evict reincarnation replaces the classic recovery exchange) |
+| `Crash` | base, era-generalized | the crash event fences the identity and forgets the volatile protocol state; the fenced replica sends nothing (UVR's Crash-Stop-Self-Evict reincarnation replaces the classic recovery exchange) |
 | `ProposeReconfig` | new | one establishing operation and one consecutive era boundary |
 | `SendPlannedViewChange`, `AnswerPlannedViewChange` | new | planned evidence that does not fence its sender |
 | `CastPlannedVote` | new | the leader remains `Normal`, installs its own retained log, and changes `currentView` and `retainedView` atomically |
@@ -109,32 +124,41 @@ planned report.
 
 ### Abstraction boundary
 
-The eras model makes seven state-space cuts:
+The eras model makes these state-space cuts:
 
 1. Exactly one consecutive transition, from era 0 to era 1. All checked quorum
-   obligations are pairwise over that boundary.
-2. One fixed membership and succession order. Only weights differ by era; zero-
-   weight membership changes and order changes remain future work.
-3. Quorum families are scenario constants checked at startup. Dynamic folding
-   and closure over the operation alphabet belong to the exhaustive gate.
+   obligations are pairwise over that boundary. Rust admits an unbounded
+   sequence of eras, while refusing a second establishing operation until the
+   current transition and view change have completed. `AtMostOneReconfig` is
+   therefore a model boundary, not an implementation invariant.
+2. One fixed membership and succession order. Only weights differ by era;
+   zero-weight membership changes and order changes are outside the model.
+3. Quorum families are scenario constants checked at startup. Rust instead
+   folds typed system operations and runs the same intersection gates against
+   every proposed successor configuration.
 4. Full histories replace chunked suffix transfer after history selection.
+   Era proofs and the three-record `EraTable` retention window are not model
+   variables. Consequently the model permits a follower to join a later-era
+   fence without already holding that era's committed establishing operation;
+   Rust requires an evaluable local era record before accepting that fence.
 5. The planned request is broadcast. This over-approximates routing to the
    selected old-era view quorum by permitting more replies, never fewer.
-6. Application and replay state are omitted because they feed no quorum. A
-   recovered node becomes eligible at the earliest safe transition, which is
-   the adversarial direction for quorum safety.
+6. Application and replay state are omitted because they feed no quorum.
+   Checkpointing, application acknowledgement, and their durability barriers
+   remain implementation contracts outside this model.
 7. Messages are never removed. Loss, delay, duplication, and reordering are
    choices to ignore or repeatedly consume an old message.
 8. A crash always fences and forgets the volatile protocol state. Whether the
    durable records (journal and committed frontier) also survive is fixed per
    configuration by the `CrashRetainsDurable` constant rather than explored
-   nondeterministically. uVRR replaces the classic quorum-recovery exchange
+   nondeterministically. UVR replaces the classic quorum-recovery exchange
    with Crash-Stop-Self-Evict reincarnation (a dirty node reopens under a new
    incarnation and rejoins as a weight-0 standby — a **standby** is
    TigerBeetle's term for its non-voting cluster members: standby nodes have a
    zero voting weight so cannot form part of any quorum nor actively
-   participate in the VSR algorithm), so the model performs no
-   recovery exchange; the fenced replica sends nothing, which the
+   participate in the VSR algorithm). The eras model represents only the old
+   identity's terminal fenced state: it has no recovery or reincarnation
+   action, and the fenced replica sends nothing, which the
    `RecoveringSendsNothing` property checks at the transition where a message
    is added. Quorum counting is over the recorded evidence itself: a message
    sent while the sender was entitled to send it remains valid under
@@ -142,22 +166,50 @@ The eras model makes seven state-space cuts:
    recheck a responder's current status or view when acknowledgements,
    planned votes, or ordinary reports are counted.
 
-The model also made one previously implicit proof obligation explicit. A
-follower may join an era-1 fence without locally knowing the establishing entry
-committed, but a primary may not install that view until the maximum committed
-frontier in its selected ordinary reports covers the establishing slot. Merely
-preserving the entry is insufficient to prove that every `Normal` era-1 replica
-knows the configuration is established.
+The model makes one proof obligation explicit. A model follower may join an
+era-1 fence without locally knowing the establishing entry committed, but a
+primary may not install that view until the maximum committed frontier in its
+selected ordinary reports covers the establishing slot. Merely preserving the
+entry is insufficient to prove that every `Normal` era-1 replica knows the
+configuration is established. Rust's stricter era-record guard is an
+implementation refinement of this model boundary.
 
 ### Configurations and measured runs
 
+A run record is evidence only for the exact model and configuration bytes it
+names. The bounded rows below use these SHA-256 digests:
+
+| Artefact | SHA-256 |
+|---|---|
+| `VrrCore.tla` | `b69bbe9b0f373aa4fe865c763ffa00deab27dd3de9f96be4d2aafefcdc7e84f2` |
+| `VrrCore.cfg` | `7c92b1750f518b6f767358a02d1b8e573fe0ba6d8f2485ace8a68ecffbc28764` |
+| `VrrCoreEras.tla` | `0e7301b52a0d896c426d7684804314ebb6e199667bb9234fee0bee7776ac74b7` |
+| `VrrCoreEras.cfg` | `1f91a858af7cb8b0972535eb674665cde2637bd6c1824d4740b3770883d6fc3d` |
+| `VrrCoreErasEven.cfg` | `143e35afb41c9c6da33ea743e11b73d4fc9591c84b805ba0a389cbed1758ac5e` |
+| `VrrCoreErasWitnessNonStop.cfg` | `f9d849b037d0c418b30056bebd1d1b38deb5716f8d168b68cbdc020597e63b6f` |
+| `VrrCoreErasWitnessOverlap.cfg` | `fb4a7e95bed690068ca3c2b6129661d482086932a33d0a91870e2d7a22ea94b3` |
+| `VrrCoreErasEvenOverlap.cfg` | `e58996aacbb3a53cceb0fc9213f3b7d5eff2a93886d1c3912c0cfd375e2cde2c` |
+
 | Configuration | Method | Result |
 |---|---|---|
-| `VrrCoreEras.cfg` | exhaustive, 3 nodes, no crash | green: 837,204 distinct / 3,358,487 generated, depth 32, 3m24s |
-| `VrrCoreErasWitnessNonStop.cfg` | expected failure | `WNonStop` reached in 207 distinct states |
-| `VrrCoreErasWitnessOverlap.cfg` | expected failure | `WOverlapStreams` reached in 125 distinct states |
+| `VrrCore.cfg` | exhaustive, 3 nodes, no crash | green: 249,402 distinct / 853,333 generated, depth 29, 19s |
+| `VrrCoreEras.cfg` | exhaustive, 3 nodes, no crash | green: 837,204 distinct / 2,743,933 generated, depth 32, 1m57s |
+| `VrrCoreErasWitnessNonStop.cfg` | expected failure | `WNonStop` reached in 214 distinct states in the recorded run |
+| `VrrCoreErasWitnessOverlap.cfg` | expected failure | `WOverlapStreams` reached in 133 distinct states in the recorded run |
+| `VrrCoreErasEven.cfg` | exhaustive, 4 nodes, no crash | green: 290,474 distinct / 1,283,247 generated, depth 30, 58s |
+| `VrrCoreErasEvenOverlap.cfg` | expected failure | `WOverlapStreams` reached in 272 distinct states in the recorded run |
+
+Witness-discovery counts vary with TLC's multi-worker search schedule. The
+stable obligation is a nonzero exit on the named invariant, not a particular
+number of states examined before the counterexample.
+
+The fixed-simulation records below are historical measurements, not evidence
+for the current bytes above. `make tla-deep` is the validation path for the
+current simulation configurations.
+
+| Configuration | Method | Archived result |
+|---|---|---|
 | `VrrCoreErasCrash.cfg` | fixed simulation preflight | green: 10,000 depth-40 traces, 900,119 checked states, 45s |
-| `VrrCoreErasEven.cfg` | exhaustive, 4 nodes, no crash | green: 290,474 distinct / 1,571,856 generated, depth 30, 1m51s |
 | `VrrCoreErasDeep.cfg` | fixed simulation | green: 100,000 depth-60 traces, seed 1, 26,793,084 checked states, 1h56m |
 
 The even-split scenario uses commit/view thresholds 2/3 in era 0 and 3/4 after
@@ -199,15 +251,19 @@ reports `aarch64`. Worker count remains capped at two for thermal control.
 
 ## Reincarnation design model
 
-`VrrCoreReincarnation.tla` verifies the Crash-Stop-Self-Evict forced sequence in
-isolation from the era-transition model, under leader replacement. Identities
-crash-stop: an identity marked dirty is dead under that identity forever and
-sends nothing afterwards. The victim crashes, is fenced (bumped to weight 0,
-recorded in `bumped`, never to vote again), and the node reopens under the new
-identity `d` at weight 0. Two committed eras follow the reincarnation
-announcement: era 1 batches `DECREMENT(Victim)+JOIN(d)` and era 2 batches
-`INCREMENT(d)+LEAVE(Victim)`, matching `src/replica/reincarnation.rs`
-`forced_steps`.
+`VrrCoreReincarnation.tla` verifies a reduced two-era Crash-Stop-Self-Evict
+sequence in isolation from the era-transition model, under leader replacement.
+Its transition corresponds to the three-node unit-weight case of
+`src/replica/reincarnation.rs::forced_steps`; it is not a model of every
+schedule that function returns. In particular, the production five-node
+replacement uses a six-era scaled schedule, whereas the model's five-node
+configurations retain the reduced two-era sequence to isolate quorum and
+leadership reasoning. Identities crash-stop: an identity marked dirty is dead
+under that identity forever and sends nothing afterwards. The victim crashes,
+is fenced (bumped to weight 0, recorded in `bumped`, never to vote again), and
+the node reopens under the new identity `d` at weight 0. Era 1 batches
+`DECREMENT(Victim)+JOIN(d)` and era 2 batches `INCREMENT(d)+LEAVE(Victim)`.
+This reduced model has its own configurations and is not executed by `make tla`.
 
 Leadership is a variable. The initial leader is `a`; a view change hands the
 role to a live positive-weight member that has not been fenced, and the leader
@@ -232,7 +288,7 @@ bound is asserted, not assumed. Each commit records its quorum in `quorums[e]`
 and its committing leader in `leaders[e]`. The commit actions assign their
 effects from current state rather than accumulate, so after a leader crash the
 remaining era is recomputed idempotently by the successor through the same
-guarded actions — the §8 leader-crash rule of `docs/uvrr-reincarnation.md`.
+guarded actions — the §8 leader-crash rule of `docs/uvr-reincarnation.md`.
 
 A stall is a legitimate terminal state, not a defect: when the live voters no
 longer hold a strict majority, no commit is enabled and the sequence waits.
@@ -323,7 +379,7 @@ nondeterministic point after the first violation, so only the violated
 invariant is compared). All runs used the hash-pinned TLC 2.19 jar
 (`sha256 936a2620…`), 2g heap; green and liveness searches with 2 workers,
 mutations with 1. Evidence logs and digests are in
-`formal/uvrr-lean/evidence/tlc/`.
+`formal/uvr-lean/evidence/tlc/`.
 
 `InitialLeader = "a"` and `Reborn = "d"` are fixed definitions, so the fifth
 voter is `f` (`a` starts in the leader role, `d` remains outside the voter set

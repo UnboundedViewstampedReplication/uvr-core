@@ -19,16 +19,16 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use serde_json::{Value, json};
 
-use uvrr::demo::{
+use uvr::demo::{
     Applied, BootFence, BootRefusal, ClientId, CommitHook, DemoDisk, DemoNode, FenceWord,
     FileBootFence, FileStateStore, Lease, NoOpHook, Response, Service, StateLoad, StateSnapshot,
     StateStore, Transport,
 };
-use uvrr::ids::{CrashCounter, Era, NodeId, Operation, OperationId, Slot, SystemId};
-use uvrr::message::Message;
-use uvrr::progress::Status;
-use uvrr::replica::ViewChangeKnobs;
-use uvrr::wire::{Tag, Unpack};
+use uvr::ids::{CrashCounter, Era, NodeId, Operation, OperationId, Slot, SystemId};
+use uvr::message::Message;
+use uvr::progress::Status;
+use uvr::replica::ViewChangeKnobs;
+use uvr::wire::{Tag, Unpack};
 
 /// The suspicion budget in ticks: a node fences into the next view after
 /// more than three ticks of primary silence (S4). Logical, never a clock.
@@ -141,7 +141,7 @@ static ROOT_SEQ: AtomicU64 = AtomicU64::new(0);
 /// A fresh temporary directory: the process id plus a counter is unique.
 fn temp_dir() -> PathBuf {
     let unique = ROOT_SEQ.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("uvrr-demo-locks-{}-{unique}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("uvr-demo-locks-{}-{unique}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("the test directory creates");
     dir
 }
@@ -509,7 +509,7 @@ fn client_observation(cluster: &mut Cluster, lock_id: u64, id: u64) -> Operation
 #[test]
 fn the_join_gossip_is_wire_valid_and_fans_out_to_every_member() {
     // The core's own frame at the node's current view, no frontier named.
-    let frame = uvrr::demo::gossip_datagram(2, 7);
+    let frame = uvr::demo::gossip_datagram(2, 7);
     let packed = Message::unpack_from(&frame).expect("the frame decodes back");
     assert_eq!(packed.header.tag, Tag::GossipRequest);
     assert_eq!(packed.header.view.era, Era(2));

@@ -44,7 +44,7 @@
 //! # The uncommitted tail (§9.2)
 //!
 //! Acceptances append at the tail. A view-change install REPLACES the
-//! divergent uncommitted tail ([`uvrr::journal::Journal::install_suffix`]),
+//! divergent uncommitted tail ([`uvr::journal::Journal::install_suffix`]),
 //! and an installed history can be shorter than the one it replaces.
 //! The committed prefix never changes under the node's feet: every
 //! shared slot of an offered suffix is checked, and a disagreement at
@@ -60,7 +60,7 @@
 //! The bench never reclaims (`S1` allows it), so the retained window's
 //! base is stable; a base that moves is a named refusal, never a
 //! re-basing guess. The first life builds the whole file once, temp
-//! file, fsync, atomic rename, fsync of the directory, the §7 [`uvrr::effects::Stability::Forced`]
+//! file, fsync, atomic rename, fsync of the directory, the §7 [`uvr::effects::Stability::Forced`]
 //! barrier shape, and the reopen path (§2) reads the active slot and
 //! its counted prefix. A file no slot of which vouches for itself, a
 //! short journal region, or a malformed frame is a crash artifact,
@@ -72,13 +72,13 @@ use std::fs::File;
 use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use uvrr::ids::NodeId;
-use uvrr::ids::{Ballot, Era, Fault, Slot, View};
-use uvrr::journal::{JournalView, LogEntry};
-use uvrr::lifecycle::{Marker, SuperblockCopies};
-use uvrr::progress::Status;
-use uvrr::replica::PersistedProgress;
-use uvrr::wire::{Pack, Unpack};
+use uvr::ids::NodeId;
+use uvr::ids::{Ballot, Era, Fault, Slot, View};
+use uvr::journal::{JournalView, LogEntry};
+use uvr::lifecycle::{Marker, SuperblockCopies};
+use uvr::progress::Status;
+use uvr::replica::PersistedProgress;
+use uvr::wire::{Pack, Unpack};
 
 /// File magic, as a big-endian word. A slot not opening with it is not
 /// a committed header.
@@ -90,16 +90,16 @@ const MAGIC: u32 = u32::from_be_bytes(*b"UVRS");
 const VERSION: u32 = 4;
 
 /// Marker words, stated as a table so reordering this source cannot
-/// renumber the file (the core's [`uvrr::progress::Status::to_word`] discipline). The
+/// renumber the file (the core's [`uvr::progress::Status::to_word`] discipline). The
 /// four states of the core's marker transition machine, numbered in
-/// [`uvrr::lifecycle::Marker`]'s declaration order.
+/// [`uvr::lifecycle::Marker`]'s declaration order.
 const MARKER_STOPPING: u8 = 0;
 const MARKER_STOPPED: u8 = 1;
 const MARKER_RESTARTING: u8 = 2;
 const MARKER_JOINING: u8 = 3;
 
 /// Fault-word table, same discipline. `0` is "no fault"; the variants
-/// are numbered in declaration order of [`uvrr::ids::Fault`].
+/// are numbered in declaration order of [`uvr::ids::Fault`].
 const FAULT_NONE: u8 = 0;
 
 /// The fixed roster area inside a slot: a `u32` count then each name as
@@ -210,7 +210,7 @@ impl Store {
     pub fn open(dir: &Path, node: &str) -> io::Result<Store> {
         std::fs::create_dir_all(dir)?;
         Ok(Store {
-            path: dir.join(format!("{node}.uvrr-state")),
+            path: dir.join(format!("{node}.uvr-state")),
             log: None,
         })
     }
@@ -339,7 +339,7 @@ impl Store {
         let mut file_bytes = vec![0u8; 2 * HEADER_SIZE + region.len()];
         slot.encode(&mut file_bytes[..HEADER_SIZE])?;
         file_bytes[ENTRIES_BASE as usize..].copy_from_slice(&region);
-        let temp = self.path.with_extension("uvrr-tmp");
+        let temp = self.path.with_extension("uvr-tmp");
         {
             let mut file = File::create(&temp)
                 .map_err(|error| format!("the temp state file is unwritable: {error}"))?;
@@ -491,16 +491,16 @@ impl Store {
     }
 
     /// The clean stop's drain (the marker machine's T1: the host flushes
-    /// WALs and grids strictly between the [`uvrr::lifecycle::Marker::Stopping`] and [`uvrr::lifecycle::Marker::Stopped`]
+    /// WALs and grids strictly between the [`uvr::lifecycle::Marker::Stopping`] and [`uvr::lifecycle::Marker::Stopped`]
     /// writes). This store's WAL is the journal region and its grid is
     /// the header slot, one file, and every commit already fsyncs both,
     /// so the drain is the file's own fsync: the flush that lets a
-    /// [`uvrr::lifecycle::Marker::Stopped`] copy vouch for the state under it.
+    /// [`uvr::lifecycle::Marker::Stopped`] copy vouch for the state under it.
     ///
     /// # Errors
     ///
     /// The file cannot be flushed, the stop cannot prove its drain, so
-    /// the caller must not write [`uvrr::lifecycle::Marker::Stopped`]
+    /// the caller must not write [`uvr::lifecycle::Marker::Stopped`]
     /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
     pub fn drain(&mut self) -> Result<(), String> {
         let log = self.log.as_mut().ok_or("drain on an unarmed store")?;
@@ -528,7 +528,7 @@ pub struct NodeState {
     /// The four-superblock copies (the boot-gate chapter §2): the restart classification and
     /// the incarnation.
     pub copies: SuperblockCopies,
-    /// The sorted genesis roster the journal's [`uvrr::configuration::SystemOperation::Init`] folds; the file's
+    /// The sorted genesis roster the journal's [`uvr::configuration::SystemOperation::Init`] folds; the file's
     /// roster must equal the init's, or the durable evidence names a
     /// different cluster.
     pub roster: Vec<String>,
@@ -561,10 +561,10 @@ impl NodeState {
                 let (base, _) = journal_view.retained();
                 journal_view.copy_out(base, frontier, &mut entries)
             }
-            None => uvrr::journal::RangeOutcome::Complete,
+            None => uvr::journal::RangeOutcome::Complete,
         };
         match outcome {
-            uvrr::journal::RangeOutcome::Complete => {}
+            uvr::journal::RangeOutcome::Complete => {}
             other => return Err(format!("the retained window is not whole: {other:?}")),
         }
         Ok(NodeState {
@@ -658,7 +658,7 @@ impl SlotBytes {
                 MARKER_JOINING => Marker::Joining,
                 _ => return None,
             };
-            copies.push(uvrr::lifecycle::CopyState { identity, marker });
+            copies.push(uvr::lifecycle::CopyState { identity, marker });
         }
         let [a, b, d, e] = copies.try_into().expect("four copies were read");
         let count = get_u32(buf, AT_ROSTER) as usize;
@@ -812,7 +812,7 @@ fn fault_from_word(word: u8) -> Option<Fault> {
 }
 
 /// The fault-word table's forward direction, stated as a `match` in one
-/// place (the core's [`uvrr::progress::Status::to_word`] discipline).
+/// place (the core's [`uvr::progress::Status::to_word`] discipline).
 fn fault_word(fault: Fault) -> u8 {
     match fault {
         Fault::IllegalTransition => 1,

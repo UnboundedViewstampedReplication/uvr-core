@@ -12,10 +12,10 @@ mod common;
 use common::n;
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
-use uvrr::configuration::{Configuration, Member, Snapshot, SystemOperation, Weight};
-use uvrr::ids::{Era, NodeId, Slot, View};
-use uvrr::plan::{Plan, PlanRejection};
-use uvrr::solve;
+use uvr::configuration::{Configuration, Member, Snapshot, SystemOperation, Weight};
+use uvr::ids::{Era, NodeId, Slot, View};
+use uvr::plan::{Plan, PlanRejection};
+use uvr::solve;
 
 fn m(id: u32, weight: u32) -> Member {
     Member {
@@ -239,7 +239,7 @@ fn a_step_that_no_longer_folds_is_refused_at_the_step() {
         illegal.validate_against(&start),
         Err(PlanRejection::Step {
             index: 1,
-            refusal: uvrr::configuration::ConfigError::WeightUnderflow(n(2)),
+            refusal: uvr::configuration::ConfigError::WeightUnderflow(n(2)),
         }),
         "the fold refuses the drifted step at its index"
     );
@@ -294,7 +294,7 @@ proptest! {
             current = current
                 .apply(
                     &SystemOperation::Batch(ops.clone()),
-                    uvrr::ids::Slot(0),
+                    uvr::ids::Slot(0),
                 )
                 .map_err(|error| TestCaseError::fail(format!("a step refuses: {error:?}")))?;
         }
@@ -313,7 +313,7 @@ proptest! {
 #[cfg(feature = "serde")]
 mod jsonl {
     use super::*;
-    use uvrr::plan::{Plan, PlanCodecError};
+    use uvr::plan::{Plan, PlanCodecError};
 
     /// The three-node plan's JSONL is exactly the schema's two-era form,
     /// and the codec round-trips it to the same plan. The schedule is the

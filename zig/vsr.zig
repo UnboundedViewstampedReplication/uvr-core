@@ -78,7 +78,7 @@ pub fn fatal(reason: FatalReason, comptime fmt: []const u8, args: anytype) noret
 /// order; the body/message-type plumbing (Command switch, HeaderFunctionsType)
 /// is out of scope for the vendored closure.
 pub const Command = enum(u8) { reserved, prepare, prepare_ok, reply, commit };
-pub const Operation = enum(u8) { reserved, root, uvrr_membership };
+pub const Operation = enum(u8) { reserved, root, uvr_membership };
 
 pub const Header = extern struct {
     checksum: u128,

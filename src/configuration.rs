@@ -634,7 +634,7 @@ impl Configuration {
             // the identical configuration
             // (`docs/uvr-protocols.md`, the NOMINATE chapter). The offset's strict
             // positivity is the jump's first discipline
-            // (`formal/uvrr-lean/UVRR/ViewJump.lean`), checked at the fold so
+            // (`formal/uvr-lean/UVR/ViewJump.lean`), checked at the fold so
             // no committed batch carries a seat that names no increment.
             SystemOperation::Nominate { offset, .. } => {
                 if *offset == 0 {
@@ -889,7 +889,7 @@ pub enum ConfigError {
     /// an era its own bump never enters and is refused rather than established.
     SolitaryNomination,
     /// A [`SystemOperation::Nominate`] named a zero offset. The jump strictly increases
-    /// (`formal/uvrr-lean/UVRR/ViewJump.lean`, the rule's first discipline), and a
+    /// (`formal/uvr-lean/UVR/ViewJump.lean`, the rule's first discipline), and a
     /// zero-offset nomination would occupy a batch seat while naming no increment.
     ZeroNominationOffset,
     /// The era space is exhausted: establishing the next era would wrap the `u32` era.

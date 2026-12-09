@@ -24,7 +24,7 @@
 //!   time, each commit a distinct era (§5), every step gated by the same
 //!   closed gates any host-proposed operation passes.
 //! * **The marker transition machine** (`docs/uvr-io-obligations.md`, the boot-gate chapter §2, the boot decision of `docs/uvr-protocols.md`, the reincarnation chapter §1): the pure Rust twin
-//!   of the vendored TigerBeetle store (`zig/uvrr/store.zig`). The four
+//!   of the vendored TigerBeetle store (`zig/uvr/store.zig`). The four
 //!   superblock markers are an ordered transition system,
 //!   `Running ──stop──> Stopping ──drain──> Stopped ──boot, 2-of-4──>
 //!   Restarting`, and `Running ──crash──> (markers unchanged) ──boot, no

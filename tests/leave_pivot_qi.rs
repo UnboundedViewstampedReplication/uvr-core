@@ -1,4 +1,4 @@
-//! The Leave-pivot `qI` finding: a [`uvrr::configuration::SystemOperation::Leave`] whose pivot places
+//! The Leave-pivot `qI` finding: a [`uvr::configuration::SystemOperation::Leave`] whose pivot places
 //! the departing member inside `qI`, the standby rides into `qI` on the
 //! §8.7.6 cardinality rule (`|qI| + |qII| = N + 1`), must still complete
 //! its planned quorum. The construction explicitly solicits the departed
@@ -15,15 +15,15 @@ mod common;
 
 use common::{TIMEOUT, bootstrap, current_era, current_view, era2_view, n, snap, status_of};
 use harness::{Harness, StepOutcome};
-use uvrr::configuration::{EraTable, SystemOperation};
-use uvrr::ids::{Ballot, Era, NodeId, Slot, View};
-use uvrr::observe::Diagnostic;
-use uvrr::progress::Status;
-use uvrr::quorum::{WeightedMajority, construct_pivot};
-use uvrr::replica::ViewChangeKnobs;
-use uvrr::wire::Tag;
+use uvr::configuration::{EraTable, SystemOperation};
+use uvr::ids::{Ballot, Era, NodeId, Slot, View};
+use uvr::observe::Diagnostic;
+use uvr::progress::Status;
+use uvr::quorum::{WeightedMajority, construct_pivot};
+use uvr::replica::ViewChangeKnobs;
+use uvr::wire::Tag;
 
-/// A view in era 3, the era the planned [`uvrr::configuration::SystemOperation::Leave`] establishes.
+/// A view in era 3, the era the planned [`uvr::configuration::SystemOperation::Leave`] establishes.
 fn era3_view(number: u32) -> Ballot {
     Ballot {
         era: Era(3),

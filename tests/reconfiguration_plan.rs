@@ -4,12 +4,12 @@
 //! The corpus covers the §11 test matrix row by row: the batch fold's refusals
 //! (R13–R15, the weight domain R1, the per-op boundaries R7–R12), the reduce-left
 //! partitioner of §5 (the canonical splits: the reincarnation four, the reordered
-//! stream, the blog grids), the checked [`uvrr::configuration::Snapshot`] constructor (§9), and the
+//! stream, the blog grids), the checked [`uvr::configuration::Snapshot`] constructor (§9), and the
 //! equivalence "snapshot + WAL fold ≡ flat planned stream" (§9).
 //!
 //! Every batch folded here is committed as ONE era by the fold, and every
 //! consecutive pair of committed configurations is checked against the closed
-//! gate [`uvrr::quorum::validate_transition`], the exhaustive disjoint-pair search
+//! gate [`uvr::quorum::validate_transition`], the exhaustive disjoint-pair search
 //! the rules doc §8 names as the mechanical form of the intersection argument.
 
 #[path = "common/mod.rs"]
@@ -19,12 +19,12 @@ use common::{n, shape, weights};
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
 
-use uvrr::configuration::{
+use uvr::configuration::{
     ConfigError, Configuration, INIT_SLOT, MAX_WEIGHT, Member, SystemOperation, VOID_SLOT, Weight,
 };
-use uvrr::ids::{Era, NodeId, Slot};
-use uvrr::quorum::{QuorumStrategy, Role, WeightedMajority};
-use uvrr::replica::forced_steps;
+use uvr::ids::{Era, NodeId, Slot};
+use uvr::quorum::{QuorumStrategy, Role, WeightedMajority};
+use uvr::replica::forced_steps;
 
 /// `Join { node, position }` at the named succession position.
 fn join(node: NodeId, position: u32) -> SystemOperation {
@@ -61,7 +61,7 @@ fn fold_from(start: &Configuration, ops: &[SystemOperation]) -> Configuration {
 /// the committed sequence for the safety helpers above.
 fn committed_sequence(
     start: &Configuration,
-    steps: &[uvrr::reconfiguration::EraStep],
+    steps: &[uvr::reconfiguration::EraStep],
 ) -> Vec<Configuration> {
     let mut configs = vec![start.clone()];
     let mut config = start.clone();
@@ -85,7 +85,7 @@ fn order(config: &Configuration) -> Vec<NodeId> {
 /// is the rules doc §8's mechanical check over every boundary of the sequence.
 fn assert_era_safe(steps: &[Configuration]) {
     for pair in steps.windows(2) {
-        uvrr::quorum::validate_transition(&WeightedMajority, &pair[0], &pair[1])
+        uvr::quorum::validate_transition(&WeightedMajority, &pair[0], &pair[1])
             .expect("the transition is era-safe");
         let voters: Vec<NodeId> = pair[1]
             .order()
@@ -118,7 +118,7 @@ fn assert_weight_domain(steps: &[Configuration]) {
 // R2, R4, R14: many zero-weight joins commit one era
 // ---------------------------------------------------------------------------
 
-/// Any number of learners may join in one era: each [`uvrr::configuration::SystemOperation::Join`] moves no mass
+/// Any number of learners may join in one era: each [`uvr::configuration::SystemOperation::Join`] moves no mass
 /// (`|0 − 0| = 0`), so R14 admits them without bound, and the quorum families
 /// are unchanged (R4), the exhaustive gate agrees. The planner keeps the whole
 /// stream in ONE era for the same reason.
@@ -170,7 +170,7 @@ fn join_inside_a_batch_still_refuses_a_duplicate() {
 
 /// A learner may leave and learners may join in the same era: every op moves no
 /// mass, so R14 admits the mixed batch, and R3 is satisfied because every
-/// [`uvrr::configuration::SystemOperation::Leave`] names a weight-0 member.
+/// [`uvr::configuration::SystemOperation::Leave`] names a weight-0 member.
 #[test]
 fn learners_come_and_go_in_one_era() {
     let genesis = fold_genesis();
@@ -367,7 +367,7 @@ fn a_refused_plan_does_not_mutate_the_receiver() {
 // R13: DOUBLE/HALVE are solitary
 // ---------------------------------------------------------------------------
 
-/// A batch containing [`uvrr::configuration::SystemOperation::Double`] or [`uvrr::configuration::SystemOperation::Halve`] contains nothing else. Refused with
+/// A batch containing [`uvr::configuration::SystemOperation::Double`] or [`uvr::configuration::SystemOperation::Halve`] contains nothing else. Refused with
 /// company on either side.
 #[test]
 fn scaling_ops_are_solitary_in_a_batch() {
@@ -431,8 +431,8 @@ fn scaling_ops_split_off_alone_in_a_stream() {
 // R7–R12: the per-op boundaries, one refusal per precondition
 // ---------------------------------------------------------------------------
 
-/// [`uvrr::configuration::SystemOperation::Increment`] at weight 2 refuses (R7): the member would leave the domain, and
-/// the refusal names it and the cap. [`uvrr::configuration::SystemOperation::Double`] with any member at 2 refuses the
+/// [`uvr::configuration::SystemOperation::Increment`] at weight 2 refuses (R7): the member would leave the domain, and
+/// the refusal names it and the cap. [`uvr::configuration::SystemOperation::Double`] with any member at 2 refuses the
 /// same way (R9), naming the first member that would pass 2.
 #[test]
 fn increment_and_double_refuse_at_the_weight_cap() {
@@ -470,7 +470,7 @@ fn increment_and_double_refuse_at_the_weight_cap() {
     );
 }
 
-/// [`uvrr::configuration::SystemOperation::Halve`] with an odd weight present refuses (R10), naming the first odd
+/// [`uvr::configuration::SystemOperation::Halve`] with an odd weight present refuses (R10), naming the first odd
 /// member; nothing rounds.
 #[test]
 fn halve_refuses_an_odd_weight() {
@@ -486,7 +486,7 @@ fn halve_refuses_an_odd_weight() {
     );
 }
 
-/// [`uvrr::configuration::SystemOperation::Decrement`] at weight 0 refuses (R8): a learner has no weight to give.
+/// [`uvr::configuration::SystemOperation::Decrement`] at weight 0 refuses (R8): a learner has no weight to give.
 #[test]
 fn decrement_refuses_at_zero() {
     let genesis = fold_genesis();
@@ -500,7 +500,7 @@ fn decrement_refuses_at_zero() {
     );
 }
 
-/// [`uvrr::configuration::SystemOperation::Leave`] at any positive weight refuses (R12): the member still votes.
+/// [`uvr::configuration::SystemOperation::Leave`] at any positive weight refuses (R12): the member still votes.
 #[test]
 fn leave_refuses_at_positive_weight() {
     let genesis = fold_genesis();
@@ -528,7 +528,7 @@ fn weights_never_leave_the_domain() {
 // R15: genesis is not plannable
 // ---------------------------------------------------------------------------
 
-/// [`uvrr::configuration::SystemOperation::Void`] and [`uvrr::configuration::SystemOperation::Init`] never appear in a batch, a batch never nests a batch, and
+/// [`uvr::configuration::SystemOperation::Void`] and [`uvr::configuration::SystemOperation::Init`] never appear in a batch, a batch never nests a batch, and
 /// an empty batch is not an era. The planner refuses genesis in the stream.
 #[test]
 fn genesis_and_nested_batches_are_refused() {
@@ -735,7 +735,7 @@ fn snapshot_inflates_to_the_configuration_it_serialized() {
 #[test]
 fn tampered_snapshots_are_refused_at_inflation() {
     // A weight outside {0, 1, 2}.
-    let over = uvrr::configuration::Snapshot {
+    let over = uvr::configuration::Snapshot {
         era: Era(1),
         order: vec![Member {
             node: n(0),
@@ -751,7 +751,7 @@ fn tampered_snapshots_are_refused_at_inflation() {
     );
 
     // A duplicated identity.
-    let duplicate = uvrr::configuration::Snapshot {
+    let duplicate = uvr::configuration::Snapshot {
         era: Era(1),
         order: vec![
             Member {
@@ -767,7 +767,7 @@ fn tampered_snapshots_are_refused_at_inflation() {
     assert_eq!(duplicate.inflate(), Err(ConfigError::DuplicateNode(n(0))));
 
     // A positive era with no members.
-    let empty = uvrr::configuration::Snapshot {
+    let empty = uvr::configuration::Snapshot {
         era: Era(1),
         order: vec![],
     };
@@ -777,7 +777,7 @@ fn tampered_snapshots_are_refused_at_inflation() {
     );
 
     // Era 0 carrying members: the void is empty by definition.
-    let void_with_members = uvrr::configuration::Snapshot {
+    let void_with_members = uvr::configuration::Snapshot {
         era: Era(0),
         order: vec![Member {
             node: n(0),
@@ -790,7 +790,7 @@ fn tampered_snapshots_are_refused_at_inflation() {
     );
 
     // A positive era whose total is 0: quorum-impossible after commitment.
-    let zero_total = uvrr::configuration::Snapshot {
+    let zero_total = uvr::configuration::Snapshot {
         era: Era(1),
         order: vec![Member {
             node: n(0),
@@ -803,7 +803,7 @@ fn tampered_snapshots_are_refused_at_inflation() {
     );
 
     // The void itself inflates: era 0, empty, total 0.
-    let void = uvrr::configuration::Snapshot {
+    let void = uvr::configuration::Snapshot {
         era: Era(0),
         order: vec![],
     };
@@ -823,7 +823,7 @@ fn snapshot_serde_round_trip_and_tamper() {
     let snapshot = with_learner.to_snapshot();
 
     let encoded = serde_json::to_string(&snapshot).expect("the snapshot serializes");
-    let decoded: uvrr::configuration::Snapshot =
+    let decoded: uvr::configuration::Snapshot =
         serde_json::from_str(&encoded).expect("the snapshot deserializes");
     assert_eq!(decoded, snapshot);
     assert_eq!(decoded.inflate(), Ok(with_learner));

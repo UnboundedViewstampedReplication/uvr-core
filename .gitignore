@@ -4,6 +4,9 @@
 /.state/
 # Scratch and item ledger. Never committed (decision P1).
 .tmp/
+# Unreferenced or copyright-sensitive corpus material parked out of the tracked
+# tree; see study/README.md.
+study/agent366-papers-offline/
 
 .DS_Store
 .claude
@@ -29,7 +32,7 @@ docs/animation/podcast.mp3
 docs/animation/cues.json
 docs/animation/cues.js
 docs/animation/audit.log
-docs/animation/uvrr_educational_explainer.mp4
+docs/animation/uvr_educational_explainer.mp4
 docs/slides/renders/
 docs/slides/*.pptx
 docs/slides/*.pdf

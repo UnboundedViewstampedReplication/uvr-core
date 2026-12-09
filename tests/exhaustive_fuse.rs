@@ -1,4 +1,4 @@
-//! Exhaustive per-message properties: the [`uvrr::wire::Tag::Fuse`] envelope an acceptor folds
+//! Exhaustive per-message properties: the [`uvr::wire::Tag::Fuse`] envelope an acceptor folds
 //! (`docs/uvr-fuse.md` §1, §3).
 //!
 //! One message over the cross product of the dimensions the handler branches
@@ -9,7 +9,7 @@
 //! unique and never recycled, so the minted identity the schedule names is
 //! outside the configuration for the life of the test, which is what makes
 //! the illegal schedule's fold refuse), the boot-gate marker states (the
-//! receiver was never halted, so it holds its assembled [`uvrr::progress::Status::Normal`] life), and
+//! receiver was never halted, so it holds its assembled [`uvr::progress::Status::Normal`] life), and
 //! the quorum gate fixed at construction (Q1). The envelope is atomic (§2):
 //! the packed schedule folds whole or the whole envelope is refused, never a
 //! partial fold and never a wire nack, so the one named outcome covers every
@@ -24,11 +24,11 @@ mod common;
 use common::{REL_ALL, Rel, assembled, n, rel, released, view};
 
 use harness::{StepOutcome, mint_id, mint_pair};
-use uvrr::configuration::SystemOperation;
-use uvrr::ids::{NodeId, OperationId, Slot};
-use uvrr::message::{Body, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::wire::{Header, Tag};
+use uvr::configuration::SystemOperation;
+use uvr::ids::{NodeId, OperationId, Slot};
+use uvr::message::{Body, Message};
+use uvr::observe::Diagnostic;
+use uvr::wire::{Header, Tag};
 
 /// The packed schedule's legality against the configuration fold.
 #[rustfmt::skip]
@@ -49,7 +49,7 @@ fn route(v: Rel, s: Rel, ops: Ops) -> Route {
     }
 }
 
-/// A three-node cluster at view 1, the receiver a [`uvrr::progress::Status::Normal`] backup.
+/// A three-node cluster at view 1, the receiver a [`uvr::progress::Status::Normal`] backup.
 #[rustfmt::skip]
 fn run_case(v: Rel, s: Rel, ops: Ops) {
     let (system, crash) = mint_pair();
@@ -91,7 +91,7 @@ fn run_case(v: Rel, s: Rel, ops: Ops) {
                 released(&outcome));
             let held = h.journal_entry(receiver, first_slot).expect("the entry is journaled");
             assert!(
-                matches!(&held.payload, uvrr::journal::Payload::System(op) if *op == packed),
+                matches!(&held.payload, uvr::journal::Payload::System(op) if *op == packed),
                 "the folded entry carries the packed op: {:?}", held.payload
             );
         }

@@ -4,14 +4,14 @@
 \usepackage[hidelinks]{hyperref}
 \usepackage{fancyhdr,tikz,graphicx}
 \usetikzlibrary{arrows.meta}
-\hypersetup{pdftitle={Diskless Viewstamped Replication with Unbounded Crash-Stop Reincarnation},pdfauthor={Simon Massey}}
-\newcommand{\paperrevision}{RESEARCH CHECKPOINT --- 28 SEPTEMBER 2026}
-\newcommand{\paperversion}{DRAFT}
+\hypersetup{pdftitle={Unbounded Viewstamped Replication for Diskless Crash Recovery},pdfauthor={Simon J. Massey}}
+\newcommand{\paperrevision}{RESEARCH CHECKPOINT, 28 SEPTEMBER 2026}
+\newcommand{\paperversion}{}
 \IfFileExists{version.tex}{\input{version.tex}}{}
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[R]{\footnotesize\thepage}
-\fancyfoot[C]{\scriptsize\paperrevision\ --- \paperversion}
+\fancyfoot[C]{\scriptsize\paperrevision\ -- \paperversion}
 \renewcommand{\headrulewidth}{0pt}
 \setlength{\emergencystretch}{1em}
 \raggedbottom
@@ -30,191 +30,305 @@
   #1
   \bottomrule
   \end{tabular}}
-\title{DRAFT --- Diskless Viewstamped Replication\\with Unbounded Crash-Stop Reincarnation}
-\author{Simon Massey\thanks{Author draft. Correspondence: simon.massey@stenographer.cloud.}}
+\title{Unbounded Viewstamped Replication\\for Diskless Crash Recovery}
+\author{Simon J. Massey\thanks{Correspondence: simon.massey@stenographer.cloud}}
 \begin{document}
 \maketitle
 \thispagestyle{fancy}
 
 \begin{abstract}
-Small replicated metadata should not require a disk flush on the critical path.
-Unbounded Viewstamped Replication Revisited is a protocol design for embedding
-strong consistency with volatile normal-path replication and crash-stop
-reincarnation.
-A cleanly stopped process restarts with its identity and flushed state.
-A crashed process permanently retires its old identity and rejoins under a fresh
-identity, obtaining state and voting authority through reconfiguration.
-Its organising mechanism is leader overlap: where the leader is the sole
-intersection of the active decision quorum and the next prepare quorum, it
-withholds its own promise so that preparation can proceed while the active
-quorum remains usable.
-Five-voter replacement uses six committed batches, including exact doubling
-and halving. A constructive Rust solver also computes paths between arbitrary
-weighted-majority configurations with an available majority at each endpoint.
-The Lean development proves weighted reachability and a phantom-identity
-casting-vote construction, alongside agreement and identity exclusion for a
-three-node schedule and its five-voter extension. The addendum published
-with the code separates the proof contracts and executable checks.
+Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm for
+clusters whose membership changes while client operations continue. It retains
+Viewstamped Replication Revisited (VRR) for normal operation and leader
+failover, but replaces VRR's stop-the-world reconfiguration with an
+era-chained, non-stop protocol. There is no fixed bound on the number of
+outstanding client operations during a reconfiguration.
+
+The algorithm replaces a crashed voter rather than recovering its volatile
+protocol state. Its old identity is crash-stopped permanently; a fresh,
+never-reused incarnation joins as a zero-weight standby and acquires voting
+authority only through committed configuration changes. A process with
+amnesia therefore never resumes voting in order to rediscover promises it has
+forgotten. This Crash-Stop-Reincarnation (CSR) lifecycle maintains
+crash-consistent quorums without exchanging crash vectors. Durable storage
+still classifies clean shutdowns and records operational evidence:
+``diskless'' means that agreement, reconfiguration and the first announcement
+require no synchronous local disk flush.
+
+A runtime solver constructs the replacement as a sequence of weighted
+configuration transitions. Every transition is checked before emission, and
+every committed intermediate configuration preserves the quorum-intersection
+invariants. A fused envelope then carries the sequence in one datagram per
+recipient. Acceptors apply its operations at consecutive slots through the
+ordinary accept path and finish at the tail ballot. The three-voter replacement
+requires one consensus round trip from the leader to the surviving replicas.
+The joining node's startup announcement is an admission trigger, not a second
+consensus round among those replicas.
+
+The contribution is the composition of identity fencing, constructive
+reconfiguration and fused execution. The accompanying artefact includes the
+Rust implementation, its solver, exhaustive transition and property tests,
+Lean safety proofs, TLA+ models and Maelstrom fault-injection harness.
 \end{abstract}
 
 \begin{IEEEkeywords}
-Crash-stop, leader overlap, reconfiguration, strong consistency, Viewstamped Replication.
+consensus, strong consistency, crash-stop reincarnation, diskless recovery,
+reconfiguration, state machine replication, leader overlap, fault tolerance,
+Viewstamped Replication.
 \end{IEEEkeywords}
 
-\section{Introduction}\label{sec:intro}
-Oki and Liskov introduced Viewstamped Replication in 1988~\cite{vr}.
-Liskov and Cowling's 2012 Viewstamped Replication Revisited (VRR) eliminated
-disk writes during normal processing and view changes~\cite{vrr}.
-Replication therefore retained the state needed for agreement without adding a
-local disk flush to each update. The remaining difficulty was how to bring a
-replica back after loss of that state.
+\section{Introduction}
+Viewstamped Replication (VSR), introduced by Oki and Liskov, organised
+primary-copy replication around a primary and a view~\cite{vr}. Liskov and Cowling's
+Viewstamped Replication Revisited (VRR) retained that organisation while
+removing the stable-storage write from leader failover~\cite{vrr}. Normal
+replication and quorum reads can consequently proceed without synchronous
+local disk writes. VRR's reconfiguration protocol, however, suspends client
+processing while the new configuration receives a complete state transfer.
 
-Michael \emph{et al.} exposed a safety failure in VRR's recovery mechanism in
-2016~\cite[Sec.~4.2 and Appendix~A.1]{diskless}.
-A replica can send a view-change commitment, crash, and return in an older view
-having forgotten the commitment.
-It can then help commit an operation that a later leader loses when delayed
-view-change messages arrive.
-Their counterexample breaks linearizability, including when channels preserve
-message order.
-The authors provide a virtual stable storage construction to support diskless
-crash recovery.
-Their result makes the problem precise: restoring a replica's data must also
-preserve the commitments made by its identity.
+Michael \emph{et al.} showed that removing stable storage from crash recovery
+introduces a distinct safety problem~\cite{diskless,diskless-tr}. A process
+that has forgotten its promises can answer messages from an earlier life,
+making a quorum unstable even though every individual response appears valid.
+Their Diskless Crash-Recovery (DCR) construction detects this condition with
+crash vectors. Each process obtains a fresh incarnation identifier at startup,
+tracks the latest identifiers of its peers, and attaches that vector to
+protocol messages. The leader can then reject responses from superseded
+incarnations.
 
-Unbounded Viewstamped Replication Revisited (uVRR) repairs this failure by
-making a crash final for the protocol identity.
-The crashed identity never resumes execution.
-The process that replaces it joins under a fresh identity, receives state from
-the cluster, and acquires voting authority through committed membership changes.
-Messages sent before the crash remain messages of the old identity; the new
-process cannot add fresh votes to that identity's history.
-A cleanly stopped process can instead restart under its existing identity because
-it has preserved its protocol state.
-Startup fencing and clean shutdown use durable writes, keeping those writes
-outside normal replication. Loss of volatile state therefore leads to replacement
-of a member: crash recovery becomes crash-stop reincarnation.
+UVR takes a different approach. A crashed identity is never recovered as a
+voter. Its replacement starts with a fresh, never-reused identity and no
+voting weight. It receives replicated state as a standby, while the leader
+uses committed reconfiguration to reduce the old identity's weight and admit
+the new one. Once the replacement has voting authority, the old identity is
+excluded. The operation is therefore the same as adding any other new member,
+followed by removing an old one. The crash changes which identity may vote;
+it does not create a special recovery path inside the agreement protocol.
 
-\begin{figure*}[t]
-\centering
-\begin{tikzpicture}[x=1cm,y=1cm,>=Stealth,font=\small]
-\node at (0,0.45) {$n_1$ (primary of $v$)};
-\node at (5,0.45) {$n_2$};
-\node at (10,0.45) {$n_3$};
-\foreach \x in {0,5,10} {\draw[gray] (\x,0)--(\x,-7.1);}
-\draw[->] (0,-0.25)--node[above,sloped]{commit $o$ at $v$ (quorum $\{n_1,n_2\}$)}(5,-0.9);
-\draw[->] (0,-1.05)--node[above,sloped]{\textsc{DoViewChange} $v{+}1$ (volatile commitment)}(10,-1.7);
-\node[draw,fill=white,align=center,inner sep=4pt] at (0,-2.3) {$n_1$ crashes:\\volatile state lost};
-\draw[->] (0,-2.85)--node[above,sloped]{\textsc{Recovery} $x$ (\S4.3: no disk record)}(5,-3.5);
-\draw[->] (0,-3.65)--node[above,sloped]{\textsc{Recovery} $x$}(10,-4.3);
-\draw[->] (5,-4.45)--node[above,sloped]{\textsc{RecoveryResponse} $v,x$}(0,-5.1);
-\draw[->] (10,-4.85)--node[above,sloped]{\textsc{RecoveryResponse} $v,x$}(0,-5.5);
-\node[draw,fill=white,align=center,inner sep=4pt] at (0,-6.1) {$n_1$ re-enters \emph{as $n_1$}, status normal:\\the $v{+}1$ commitment is forgotten};
-\draw[->,very thick] (0,-6.65)--node[above,sloped]{\textbf{bad vote}: helps fence/commit in $v{+}1$ with stale state}(10,-7.0);
-\end{tikzpicture}
-\caption{The diskless-recovery amnesia of VRR, after Michael \emph{et al.}~\cite[Sec.~4.2 and Appendix~A.1]{diskless}. A replica sends a view-change commitment, crashes, and returns in an older view having forgotten the commitment; it can then help commit an operation that a later leader loses when delayed view-change messages arrive. The counterexample breaks linearizability, including when channels preserve message order. Three voters, $f{=}1$; acceptance replies and unrelated traffic omitted.}
-\label{fig:amnesia}
-\end{figure*}
+This simplification leaves a hard problem. The replacement may require several
+configuration changes, client traffic must continue throughout them, and a
+leader may fail at any boundary. Every committed intermediate configuration
+must therefore preserve the quorum relationships needed by the agreement
+protocol. UVR obtains those relationships from Turner's era-based quorum
+construction and leader casting vote~\cite{turner}. During a non-stop
+transition the leader belongs to the overlap of the old decision quorum and
+the prospective phase-one quorum. It solicits the new promises while
+withholding its own, so ordinary decisions can continue under the old ballot
+until the new ballot is ready.
 
-\begin{figure*}[t]
-\centering
-\begin{tikzpicture}[x=1cm,y=1cm,>=Stealth,font=\small]
-\node at (0,0.45) {$n_1$ (primary of $v$)};
-\node at (5,0.45) {$n_2$};
-\node at (10,0.45) {$n_3$};
-\foreach \x in {0,5,10} {\draw[gray] (\x,0)--(\x,-7.35);}
-\draw[->] (0,-0.25)--node[above,sloped]{commit $o$ at $v$ (quorum $\{n_1,n_2\}$)}(5,-0.9);
-\draw[->] (0,-1.05)--node[above,sloped]{\textsc{DoViewChange} $v{+}1$ (volatile commitment)}(10,-1.7);
-\node[draw,fill=white,align=center,inner sep=4pt] at (0,-2.3) {$n_1$ crashes: final for the\\protocol identity --- $n_1$ never resumes};
-\node[draw,fill=white,align=center,inner sep=4pt] at (0,-3.15) {process reincarnates as $n_1'$:\\fresh identity, weight $0$, non-voting};
-\draw[->,dashed] (5,-3.75)--node[above,sloped]{witness stream / state transfer to the standby}(0,-4.4);
-\draw[->,dashed] (10,-4.0)--node[above,sloped]{join gossip answered}(0,-4.75);
-\node[draw,fill=white,align=center,inner sep=4pt] at (0,-5.35) {$n_1'$ caught up at the current era:\\still no vote --- the quorum read ran\\outside the voting protocol};
-\draw[->] (5,-6.0)--node[above,sloped]{committed \textsc{Increment}: $n_1'$ walks $0\!\to\!1$}(0,-6.65);
-\node[draw,fill=white,align=center,inner sep=4pt] at (0,-7.15) {$n_1'$ votes for the first time ---\\nothing of $n_1$'s history can be re-voted};
-\end{tikzpicture}
-\caption{Crash-stop reincarnation on the same prefix. The crashed identity never resumes; the replacement joins as a weight-0 standby, and its quorum read and state transfer complete while it cannot vote, so the amnesia's bad vote is unrepresentable rather than filtered. Promotion to voting weight is itself a committed membership change. Time runs downwards without a scale; acceptance replies omitted.}
-\label{fig:reincarnation-fix}
-\end{figure*}
+The first contribution is the CSR lifecycle: crash recovery becomes committed
+replacement through dynamic membership, with no crash-vector exchange and no
+agreement-path flush. The second is a constructive reconfiguration solver.
+Given a committed configuration and a target, it emits a sequence of joins,
+leaves, unit weight changes and exact scaling operations. Each sequence is
+validated before it is proposed. Its operations form a machine-verifiable
+certificate: every intermediate era is legal, adjacent quorum families
+intersect, and the nomination rider preserves the intended leader where the
+schedule requires it. An interrupted schedule leaves only configurations that
+passed those checks.
 
-Turner supplies the construction that connects this lifecycle to continued
-replication~\cite{turner}.
-Where the leader is the sole intersection of an active decision quorum and the
-next prepare quorum, it can withhold its own promise while collecting the others.
-The active quorum remains usable during that preparation; the leader completes
-the handover with its own local promise.
-We use this leader overlap to organise reincarnation.
-For three unit-weight voters, replacement takes two committed batches.
-For five, the weighted schedule has six, including exact doubling and halving.
-The addendum published with the code~\cite{artifact} gives the proof ladder,
-a general configuration-path constructor and an abstract casting-vote
-completion using fresh identities. Turner's agreement argument supplies the
-basis for composing safe adjacent configuration boundaries.
+The third contribution is Fuse, a wire envelope that packs the per-slot
+operations of a certified schedule into one datagram per recipient. Fuse does
+not add a second accept protocol. Each acceptor applies the operations in
+order through the ordinary guards and configuration fold. The head guard
+admits or rejects the envelope, the per-slot fold preserves the protocol
+invariants, and acceptance of the tail establishes the tail promise. The
+result is a finite induction over the packed operations, expressed here as a
+repetitive construct in the style of Hoare and Dijkstra~\cite{hoare1969,ewd720}.
+For the three-voter replacement this requires one consensus round trip from
+the leader to the surviving replicas. The joining node announces itself on
+startup to trigger admission; that host-to-leader request is not another
+consensus round among the survivors.
 
-Together, these ideas retain VRR's diskless normal path while giving failed
-members a route back through fresh identities.
-The intended setting is agreement over small amounts of metadata embedded in a
-distributed application~\cite{motivation}.
-Such a service can coordinate membership or advisory-lock metadata without
-putting synchronous persistence on every update's critical path.
-Its normal replication need not wait for a disk flush or batch updates to
-amortise one.
-The design objective is strong consistency deployable on commodity cloud
-infrastructure: stock virtual machines, stock load balancing, and no custom
-networking hardware.
+The implementation is part of the contribution. The sans-I/O Rust core uses
+immutable configurations, total transition functions, exhaustive matches and
+named refusals. The same functions validate proposed transitions and execute
+committed ones. Exhaustive transition matrices and generated reconfiguration
+streams exercise those public paths; Maelstrom exercises the integrated
+replicated key-value node under faults. Lean proves arithmetic and agreement
+lemmas, while TLA+ checks finite safety models. Each layer states and checks
+its properties through the accompanying public artefacts. The
+accompanying advisory-lock service demonstrates crash reincarnation in a
+fixed five-host topology. A failed host restarts under a fresh logical
+identity and is admitted while its old identity is retired; fixed physical
+topology does not imply fixed protocol membership.
 
-Section~\ref{sec:method} develops the lifecycle and leader-overlap construction.
-Section~\ref{sec:results} starts with three-voter Crash-Stop-Reincarnation
-and extends the argument to five voters, stating the history invariants needed
-for agreement, exclusion of the evicted voter and identity nonreuse.
-Section~\ref{sec:solver} states the machinery that executes such a schedule as
-one fused message round: the solver that computes and certifies it, and the
-repetitive construct that telescopes its verification onto the head and tail
-commands of the packed batch.
-Section~\ref{sec:discussion} develops the metadata applications; the accompanying
-addendum gives the mathematical working and verification evidence.
-The name ``unbounded'' follows Turner's treatment of pipelining through
-reconfiguration: agreement does not depend on a fixed bound on outstanding slots.
+Section~\ref{sec:background} states the system model, and
+Section~\ref{sec:protocol} defines dynamic membership, identity and quorum
+obligations. Sections~\ref{sec:csr} and~\ref{sec:five-node-reincarnation}
+develop three- and five-voter replacement schedules.
+Section~\ref{sec:solver} presents the solver, Fuse and the repetitive
+construct. Section~\ref{sec:rejoin-gossip} describes state acquisition before
+voting. Section~\ref{sec:discussion} discusses deployment and scope, and
+Section~\ref{sec:demo} describes the running lock service and the
+implementation results it demonstrates.
 
-\section{Method}\label{sec:method}
-\subsection{Processes, state and identity}
-The agreement model is asynchronous and non-Byzantine. Messages may be delayed, and an old message retains the identity that issued it. Each incarnation has a logical identity distinct from its physical host. The lifecycle must ensure that an identity never produces new protocol actions after a replacement incarnation takes over.
+\section{Background}\label{sec:background}
 
-A node identity is universally unique and never recycled, and it is durable before any startup emission. This is the obligation Paxos places on proposal numbers~\cite{pms}, applied to node identity: a bump assigns a value that no life of any node has used or will use. The boot marker carries the identity as the durable pair \{system identifier, counter\}, the packing of a unique per-processor identifier with an increasing counter that Disk Paxos describes for ballot numbers~\cite{diskpaxos}. The identity write is amortised into the single small boot-fence write of the following paragraph, so no flush is added to any critical path.
+\subsection{Assumptions}
+Processes are non-Byzantine and crash-stop: while up, a process follows the
+protocol; after a crash it produces no new protocol action until restarted.
+The network is asynchronous. Messages may be lost, delayed, duplicated and
+reordered, and retransmission is required while an acknowledgement is absent.
+Messages are not modified in transit; transport authentication and integrity
+checks reject corruption and messages from outside the deployment. A process
+can obtain an incarnation identifier distinct from every identifier it has
+used before. Progress requires sufficiently long periods in which a quorum and
+its would-be leader can exchange messages; safety does not require those
+periods.
 
-A clean stop first quiesces protocol processing, then flushes the state required for restart, and finally records a durable stopped marker. On startup, a valid stopped marker permits the process to reload that state and enter \emph{Restarting} with the same identity. Before sending protocol messages it durably records that it is running again. This boot fence prevents a later crash from being mistaken for another clean restart. A restarting process retains its promises and accepted state, so ordinary timeout processing is permitted by the design.
+\subsection{System Model}
+At any era, a cluster has a finite configuration of logical identities and
+integer voting weights. Membership may change at an era boundary, so the set is
+not fixed for the lifetime of the deployment. A logical identity is distinct
+from the physical host on which it happens to run.
 
-Without a valid clean-stop marker, startup enters \emph{Joining} under a fresh identity. The old identity is crash-stopped. Cached state may reduce transfer work, but it provides no voting authority. The joiner asks the leader to evict the old incarnation and admit the new one; the leader can send missing state while coordinating the change. A joiner does not vote or initiate a view change. Its authority comes from the committed configuration, never from the fact that it shares a host with a former voter.
+An execution proceeds through discrete input, message, crash and restart
+steps. A crashed process loses its volatile protocol state and stops receiving
+inputs. On restart it can classify the stop as clean or dirty, recover the
+configuration metadata needed to contact the cluster, and obtain a fresh
+incarnation identifier. A dirty start does not inherit voting authority from
+the identity previously running on that host. Configuration membership
+determines whose messages may contribute to a quorum in each era.
 
-The implementation design uses replicated superblock markers and majority interpretation of valid marker copies. This paper abstracts that mechanism as correct clean-stop classification and durable identity fencing. The Lean result concerns the resulting lifecycle; it does not model the storage protocol itself.
+Under ordinary operation the positive-weight members have a stable order and
+the leader is selected by the view number modulo their count. Dynamic
+membership changes that sequence, so Section~\ref{sec:solver} introduces a
+committed nomination rider that preserves the intended leader across a
+reconfiguration boundary.
 
-\subsection{Quorums across eras}
-An era determines the quorum families for a suffix of log slots. Write $\QI_e$ for its phase-one family and $\QII_e$ for its phase-two family. The history model requires the following within-era and adjacent-era intersections:
+\section{The UVR Protocol}\label{sec:protocol}
+UVR retains VRR's normal message processing and view-change protocol. The
+material differences are dynamic membership, identity fencing and the
+execution of a reconfiguration schedule. Presenting those differences against
+the complete system model, rather than as isolated optimisations, makes the
+host's obligations explicit~\cite{howard2020}.
+
+\subsection{Dynamic Membership}
+A configuration history is
+\begin{equation*}
+\langle\QI_0,\QII_0\rangle,\langle\QI_1,\QII_1\rangle,\ldots
+\end{equation*}
+where the integer subscript is the \emph{era}. Each era supplies phase-one
+and phase-two quorum families for a suffix of the replicated log. A
+reconfiguration request is itself replicated and committed; it does not
+bypass consensus to install membership directly.
+
+The leader evaluates a proposed operation against a clone of its committed
+configuration before proposing it. The fold checks the operation's boundary,
+and the quorum gate checks the resulting era and its relationship with the
+current one. The same rules are applied when committed operations take effect.
+A stale or illegal plan is refused without partially applying its operations.
+Administrative reconfiguration plans have a dedicated ingress so they need not
+wait behind ordinary client traffic.
+
+The command alphabet adds or removes members and changes integer voting
+weights. Joining always occurs at weight zero and leaving requires weight zero.
+Unit increments and decrements change one unit of voting mass; exact doubling
+and halving preserve the strict-majority family. Section~\ref{sec:solver}
+defines how these operations compose into a certified schedule.
+
+\subsection{Processes, State and Identity}\label{sec:lifecycle}
+A delayed message retains the identity under which it was sent. The lifecycle
+must therefore prevent an old identity from producing new protocol actions
+after its replacement has started. An incarnation identifier must never be
+reused. A host can pair a stable per-host component with a high-resolution clock, random data
+or another fresh value; it need not commit that identifier durably before
+announcing it. Michael \emph{et al.} explicitly permit randomness or the local
+processor clock to supply the fresh incarnation~\cite{diskless,diskless-tr}.
+This applies the nonreuse obligation on Paxos proposal numbers to process
+identity~\cite{pms}. The implementation's durable pair \{system identifier,
+counter\} follows Disk Paxos ballot numbering~\cite{diskpaxos}, but persistence
+of that pair is an implementation choice, not a safety prerequisite.
+
+A clean stop quiesces protocol processing, records the state required for
+restart, and finally records a durable stopped marker. A valid marker permits
+a clean restart under the same identity. Before that process emits protocol
+messages, a boot fence records that it is running again, preventing a later
+dirty stop from being mistaken for the earlier clean shutdown. Persisting the
+identity and state is useful for observability, logging and avoiding an
+unnecessary replacement; it is not what makes reincarnation safe.
+
+Without a valid clean-stop marker, startup enters \emph{Joining} under a fresh
+identity. The old identity is crash-stopped. Cached data may reduce transfer
+work but carries no voting authority. The joiner neither votes nor initiates a
+view change. It receives state as a standby while committed reconfiguration
+retires the old identity and admits its replacement. Authority follows the
+committed configuration, not physical continuity of a host.
+
+The marker implementation uses replicated, checksummed superblock copies and
+majority interpretation rather than trusting one flag. It follows
+TigerBeetle's spaced-write and double-write patterns. These writes concern
+clean-stop classification and operational evidence, not the agreement path.
+Real storage can lose acknowledged writes or return a successful flush for
+data that never reached durable media~\cite{par,norris2024}; production
+systems have lost large numbers of acknowledged operations under such
+faults~\cite{jepsen-nats,ebsglory}. The formal model therefore assumes correct
+classification and identity nonreuse as host obligations rather than claiming
+to prove a storage device correct.
+
+\subsection{Quorums Across Eras}
+Write $\QI_e$ and $\QII_e$ for the phase-one and phase-two quorum families of
+era $e$. The phase distinction follows Turner's use of Vertical
+Paxos~\cite{vertical-paxos,turner}. The history model requires within-era and
+adjacent-era intersections:
 \begin{align}
 q\cap r&\ne\varnothing
 && (q\in\QII_e,\ r\in\QI_e),\label{eq:same}\\
 q\cap r&\ne\varnothing
 && (q\in\QI_e,\ r\in\QII_{e+1}).\label{eq:adjacent}
 \end{align}
-The direction in~\eqref{eq:adjacent} matters: the earlier phase-one quorum must meet the later decision quorum. These conditions are part of Turner's era-based agreement argument~\cite{turner}.
+The earlier phase-one quorum must meet the later decision quorum. The
+executable gate also checks the reverse boundary,
+$\QII_e\cap\QI_{e+1}\ne\varnothing$: evidence gathered under either era must
+meet a decision quorum of the other. This is an operational strengthening of
+the minimum needed by the abstract agreement theorem.
 
-Our concrete schedule uses the same strict weighted-majority family for both phases. If $w_e(n)$ is a nonnegative integer weight on a finite support, a quorum $q$ satisfies
+The concrete schedules use the same strict weighted-majority family for both
+phases. If $w_e(n)$ is a nonnegative integer weight on a finite support, a
+quorum $q$ satisfies
 \begin{equation}
 2\sum_{n\in q}w_e(n)>\sum_n w_e(n).
 \label{eq:majority}
 \end{equation}
-The weighted proof establishes the requisite intersections when successive configurations differ by at most one unit of total absolute weight. Membership records for zero-weight nodes may change in the same batch without altering~\eqref{eq:majority}. A crash itself does not change any weight; only committed configuration commands do.
+Strict majorities of the same configuration intersect. Two strict majorities
+of successive configurations also intersect when their total per-node
+absolute weight change is at most one; exact positive scaling preserves the
+family. Joining or leaving a zero-weight standby moves no voting mass and may
+therefore accompany a unit change. A crash alone changes no weight: only a
+committed configuration command changes the quorum family.
 
+\subsection{The Conditional Agreement Theorem}\label{sec:agreement}
+The formal core is the per-slot agreement theorem. Suppose ballots form a
+well-founded strict total order and every decision quorum is nonempty. The history
+conditions are the within-era and adjacent-era intersections
+\eqref{eq:same}--\eqref{eq:adjacent}, together with P2--P7: promises fence
+lower acceptances, reports retain the greatest earlier acceptance, proposals
+are backed by phase-one quorums and select the greatest reported value,
+acceptances refer to proposals, and choices carry phase-two evidence at the
+slot's era. Era order is monotone, a proposal's ballot era does not exceed its
+slot's era, and a choice's slot era does not exceed its ballot's era plus one.
 
-\section{Three-node Crash-Stop-Reincarnation}\label{sec:results}
+\begin{theorem}[Era-indexed agreement]
+Under those conditions, any two values chosen for one slot are equal.
+\end{theorem}
+
+The Lean development proves the single-configuration Synod form first and
+then instantiates it for era-indexed histories. Weighted-majority overlap is
+proved separately: strict majorities intersect within one configuration, at a
+boundary whose total absolute per-node weight change is at most one, and under
+exact positive scaling. The distance-two example proves that the bound is
+sharp. The theorem applies where the Rust transition path preserves these
+history conditions and the host preserves the identity and crash boundaries.
+
+\section{Three-Node Crash-Stop-Reincarnation}\label{sec:csr}
 Suppose a leader $\ell$ uses ballot $b$ with an active decision quorum $q$. To prepare ballot $b'>b$ for the next era, it chooses a prospective phase-one quorum $q'$ with
 \begin{equation}
 q\in\QII_e,\qquad q'\in\QI_{e+1},\qquad q\cap q'=\{\ell\}.
-\label{eq:leader}
 \end{equation}
-This is Turner's casting-vote condition~\cite{turner}. The leader first sends prepare requests only to $q'\setminus\{\ell\}$. Their promises do not disable an acceptor in $q$. The leader withholds its own promise and may continue proposing at $b$, provided no other event invalidates the old ballot's guards.
+This is Turner's casting-vote condition. The leader first sends prepare requests only to $q'\setminus\{\ell\}$. Their promises do not disable an acceptor in $q$. The leader withholds its own promise and may continue proposing at $b$, provided no other event invalidates the old ballot's guards.
 
-After receiving those promises, the leader chooses the suffix boundary $k$ and makes its own promise locally. Phase one is then complete without another network exchange for the leader's response. Proposals at $b'$ must still obey the normal rule for preserving values reported by phase one. Figure~\ref{fig:overlap} shows the message order.
+After receiving those promises, the leader chooses the suffix boundary $k$ and makes its own promise locally. Phase one is then complete without another network exchange for the leader's response. Figure~\ref{fig:overlap} shows the message order.
 
 Decision quorums follow the era of the \emph{slot}, not simply the era associated with a ballot. Consequently, continuing to decide later-era slots at $b$ also requires a quorum valid for those slots. A value accepted under a leader that has failed is committed at the same slot by the new leader's per-slot install; it is not a new value at the slot and not a violation. In the concrete pivot below, the active quorum is a majority in both adjoining eras.
 
@@ -232,7 +346,7 @@ Decision quorums follow the era of the \emph{slot}, not simply the era associate
 \node[draw,fill=white,align=center,inner sep=4pt] at (5,-3.95) {choose suffix $k$; promise locally\\phase one complete};
 \draw[->] (5,-4.5)--node[above,sloped]{proposals at $b'$}(10,-5.15);
 \end{tikzpicture}
-\caption{Three-voter leader overlap at $E_1\rightarrow E_2$: $q=\{n_1,n_2\}$ and $q'=\{n_1,n_3\}$. Each side outside the leader is a one-node minority. Original schematic of Turner's casting-vote construction~\cite{turner}. Time runs downwards without a scale; acceptance replies, state transfer and unrelated traffic are omitted.}
+\caption{Three-voter leader overlap at $E_1\rightarrow E_2$: $q=\{n_1,n_2\}$ and $q'=\{n_1,n_3\}$. Each side outside the leader is a one-node minority. Original schematic of Turner's casting-vote construction. Time runs downwards without a scale; acceptance replies, state transfer and unrelated traffic are omitted.}
 \label{fig:overlap}
 \end{figure*}
 
@@ -255,30 +369,29 @@ $(1,1,1,\textendash)$; era~1 drives the leader's batch
 \code{INCREMENT(D)}~+~\code{LEAVE(C)}, reaching $(1,1,\textendash,1)$. In the
 table a \textendash{} is not a weight: it marks an identity that is not a member
 of the configuration in that era, whereas $0$ is the weight of a standby member
-that the cluster still holds in its order --- which the reincarnated node is
-between the two eras while it is streamed preemptively. The old identity $C$ is
+that the cluster still holds in its order, which is what the reincarnated
+node is between the two eras while it is streamed pre-emptively. The old identity $C$ is
 evicted by reincarnation, never a recovered amnesiac. If the sequence
 runs in the doubled scale of a weight-doubling
 plan, the return halve is integral only when all weights are even, so the corner
 sequence inserts one extra unit increment on the new identity before the halve. The
-leader streams the first reconfiguration, then client traffic, and preemptively
+leader streams the first reconfiguration, then client traffic, and pre-emptively
 streams to the reincarnated node as a weight-0 standby; messages to it are fine and
 messages from it are discarded by the standard membership check. If the leader crashes,
 the cluster must reach a stable leader before the reincarnated node forces its old
 identity's eviction.
 
 Fig.~\ref{fig:reincarnation} shows this forced sequence as a space-time chart
-drawn in the grammar of Turner's message diagrams \cite{turner}: four
+drawn in the grammar of Turner's message diagrams: four
 lifelines $A$, $B$ (the leader), $C$, and $D$, time flowing down; a numbered
 diagonal vector per step; the bold cross where $C$ crashes and is fenced,
 with its dead segment dashed below; the open circle where $D$'s lifeline
 begins; the dashed era-1 separator carrying \code{DECREMENT(C)}~+~\code{JOIN(D)},
 with $D$ joining at weight 0 as a standby and receiving the dashed
-preemptive stream; the era-2 separator carrying \code{INCREMENT(D)}~+~\code{LEAVE(C)},
+pre-emptive stream; the era-2 separator carrying \code{INCREMENT(D)}~+~\code{LEAVE(C)},
 with $D$ promoted to weight 1 and $C$ leaving at weight 0; and the forming
 quorum $\{A,B\}$ promised in both eras, so no casting-vote pivot is
-exercised on this path. The chart is rendered from the tracked source
-\code{reincarnation.svg}.
+exercised on this path.
 
 \begin{figure}[t]
 \centering
@@ -288,8 +401,8 @@ exercised on this path. The chart is rendered from the tracked source
 \end{figure}
 
 \begin{table}[t]
-\centering\small
-\caption{Reincarnation forced weight sequence, the leader $B$ held stable throughout. The leader-view column records the serving view at each era, counted from view 1, the least view electing $B$ under the opening arithmetic. The parenthesised increment at a boundary is the nomination rider's offset: the least positive offset re-electing the leader under the new arithmetic (Section~\ref{sec:solver}).}
+\centering\scriptsize
+\caption{Three-voter reincarnation with leader $B$ stable. Views start at 1, the least view electing $B$. Parentheses give the nomination rider's leader-preserving offset (Section~\ref{sec:solver}).}
 \label{tab:reincarnationweights}
 \uwrweightstable{%
   \uwrweightrow{start}{1}{1}{1}{-}{1}
@@ -297,9 +410,9 @@ exercised on this path. The chart is rendered from the tracked source
   \uwrweightrow{era 2: \code{INCREMENT(D)}~+~\code{LEAVE(C)}}{1}{1}{-}{1}{4 (+1)}}
 \end{table}
 
-The addendum published with the code~\cite{artifact} provides a Lean theorem that composes an era-based agreement theorem with replacement weights and an abstract identity lifecycle. The work builds upon Turner's P2--P7~\cite{turner}: promises preserve their fences, reports identify prior acceptances, proposals preserve the selected history, and chosen values have quorum evidence. A well-founded total ballot order and the ballot/slot era conditions complete the contract. The addendum states each hypothesis and the exercise that connects operational executions to it.
+The addendum published with the code~\cite{artifact} provides a Lean theorem that composes an era-based agreement theorem with replacement weights and an abstract identity lifecycle. The work builds upon Turner's P2--P7: promises preserve their fences, reports identify prior acceptances, proposals preserve the selected history, and chosen values have quorum evidence. A well-founded total ballot order and the ballot/slot era conditions complete the contract. The addendum states each hypothesis and the exercise that connects operational executions to it.
 
-\begin{theorem}[Three-voter Crash-Stop-Reincarnation]\label{thm:three}
+\begin{theorem}[Three-voter Crash-Stop-Reincarnation]
 For a history using Table~\ref{tab:reincarnationweights}, under the stated order, era and history conditions, any two values chosen for the same slot are equal. The first batch reduces the failed identity to zero voting weight and admits the fresh identity at zero; the second grants the fresh identity unit weight. The retired identity remains without voting authority when subsequent configurations preserve its exclusion. Along the stipulated identity lifecycle, a superseded identity never becomes current again. In a unit-weight three-voter configuration, any leader has a casting vote between two equal one-node minorities; at the promotion boundary, the surviving leader is the singleton overlap shown in Figure~\ref{fig:overlap}.
 \end{theorem}
 
@@ -307,15 +420,15 @@ For a history using Table~\ref{tab:reincarnationweights}, under the stated order
 The totals in Table~\ref{tab:reincarnationweights} are $3,2,3$, so the majority thresholds are $2,2,2$. Each boundary changes one weight by one; the integral weighted-overlap argument gives the within-era and adjacent-era intersections. Turner's agreement theorem applies to those intersections and P2--P7. The two commands establish the stated weights, and identity fencing supplies nonreuse. At the promotion boundary, $\{n_1,n_2\}$ and $\{n_1,n_3\}$ meet only at leader $n_1$; their nonleader members form the two minorities. The leader can collect the replacement's promise while withholding its own. The addendum gives the complete three-node working, including the abstract witness at the first boundary and the state-acquisition obligation.
 \end{proof}
 
-\section{Five-node Crash-Stop-Reincarnation}\label{sec:five-node-reincarnation}
+\section{Five-Node Crash-Stop-Reincarnation}\label{sec:five-node-reincarnation}
 For five original voters, $n_0$ is replaced by $n_5$ while $n_1,\ldots,n_4$ survive. Table~\ref{tab:weights} gives the complete six-batch weighted schedule, including exact doubling and halving.
 
 \begin{table}[t]
 \centering
-\caption{Five-node Crash-Stop-Reincarnation: six committed batches, the leader $n_1$ held stable throughout. Zero denotes voting weight, including identities absent from membership. The leader-view column records the serving view at each stage, counted from view 1, the least view electing $n_1$ under the opening arithmetic. The parenthesised increment at a boundary is the nomination rider's offset at a moving boundary, and the full voter cycle of the leader-preserving view change at a scaling boundary (Double, Halve) (Section~\ref{sec:solver}).}
+\caption{Five-voter reincarnation in six batches with leader $n_1$ stable. Views start at 1. Parentheses give the nomination rider's offset, or the full voter cycle at a scaling boundary (Section~\ref{sec:solver}).}
 \label{tab:weights}
-\small
-\begin{tabular}{l*{7}{r}}
+\scriptsize
+\begin{tabular}{@{}l*{7}{r}@{}}
 \toprule
 Stage & $n_0$ & $n_1$ & $n_2$ & $n_3$ & $n_4$ & $n_5$ & leader view\\
 \midrule
@@ -334,118 +447,207 @@ Both schedules are exercised by the Rust tests, and the addendum~\cite{artifact}
 
 With all five unit voters responding, a leader has the casting pair $\{\ell,a,b\}$ and $\{\ell,c,d\}$. After one voter fails, obtaining the corresponding responding split requires more care. The mechanical transformations in Table~\ref{tab:weights} organise the weighted replacement while preserving the agreement invariant; the addendum supplies their safety argument and the distinction between abstract witnesses and protocol receipts.
 
-\begin{theorem}[Five-voter Crash-Stop-Reincarnation]\label{thm:replacement}
+\begin{theorem}[Five-voter Crash-Stop-Reincarnation]
 For a history using Table~\ref{tab:weights}, under the same order, era and P2--P7 conditions, any two values chosen for the same slot are equal. After the fourth batch the old identity has zero weight; after the sixth the replacement and all four survivors have unit weight. Preserving exclusion in subsequent configurations and enforcing the identity lifecycle retain the old identity's retirement.
 \end{theorem}
 \begin{proof}
 Doubling and exact halving preserve the majority family. Each of the four intervening boundaries changes one unit of voting mass. The same local intersection argument therefore applies six times. Induction over these boundaries establishes the era intersection invariant, and Turner's theorem gives agreement. Evaluation of the commands gives the stated final weights.
 \end{proof}
 
-\section{Reconfiguration as a repetitive construct}\label{sec:solver}
-The replacement schedules of Sections~\ref{sec:results} and~\ref{sec:five-node-reincarnation} are stated longhand: one committed batch per era, the leader streaming the reincarnated standby between batches. This section states the machinery that executes such a schedule as one fused message round: the solver that computes and certifies the schedule before anything is sent, the wire encoding that packs it, and the repetitive construct that reduces its verification to the inspection of the head and the tail of the packed batch. The formalism is the present work's. The quorum geometry and the era-based agreement argument it preserves are Turner's~\cite{turner}; the underlying consensus invariants are those of Lamport~\cite{pms}.
+\section{Reconfiguration as a Repetitive Construct}\label{sec:solver}
+The schedules of Sections~\ref{sec:csr} and~\ref{sec:five-node-reincarnation}
+were presented as separate committed eras. This section shows how the solver
+constructs such a schedule, how Fuse transports it, and why the fused accept
+path preserves the same invariants as the sequence of individual operations.
+The quorum geometry and era-based agreement argument are Turner's; the
+constructive solver, identity lifecycle and fused execution presented here are
+the present work's.
 
-\subsection{The repetitive construct}
-The repetitive construct --- the name and the guarded notation are due to Dijkstra~\cite{ewd720,ewd1215} --- is a pattern of assertions over a repetition $\code{do}\ B \to S\ \code{od}$:
+\subsection{The Repetitive Construct}
+Dijkstra's repetitive construct states a loop by an invariant $P$, a guard $B$
+and a body $S$~\cite{ewd720,ewd1215}:
 \begin{align}
-\{P\} &\quad \text{established before entry,}\label{eq:loop-entry}\\
-\{P \wedge B\}\, S\, \{P\} &\quad \text{the body, the induction step,}\label{eq:loop-body}\\
-\{P \wedge \neg B\} &\quad \text{at the exit.}\label{eq:loop-exit}
+\{P\} &\quad \text{before entry,}\label{eq:loop-entry}\\
+\{P \wedge B\}\, S\, \{P\} &\quad \text{after each body step,}\label{eq:loop-body}\\
+\{P \wedge \neg B\} &\quad \text{at exit.}\label{eq:loop-exit}
 \end{align}
-$P$ is the invariant, $B$ the guard and $S$ the statement: the same statement carries $P$ from each iteration into the next, which is what makes the repetition one induction rather than a sequence of unrelated steps. The pattern is the Rule of Iteration of Hoare~\cite{hoare1969}, D3 of the axiomatic basis: from $\vdash P \wedge B\ \{S\}\ P$ conclude $\vdash P\ \{\code{while}\ B\ \code{do}\ S\}\ \neg B \wedge P$. The discipline is that of the 1979 lecture: correctness is a mathematical concern, and one precise argument settles an unbounded number of cases~\cite{ewd720}. Two obligations stand apart in the pattern. Preservation is the body's: where $B$ holds and $S$ completes, $P$ holds again. Termination is what supplies $\neg B$ at the exit, and it is a separate proof: an invariant that holds at every step is consistent with a repetition that never ends, so the termination argument stands apart from the preservation argument~\cite{ewd1215}. Here termination is the finite count the envelope carries.
+This is the Rule of Iteration stated by Hoare~\cite{hoare1969}. Preservation and termination
+are separate obligations: an invariant can hold forever around a loop that
+never exits. Here the termination argument is immediate because the envelope
+carries a finite operation count. The interesting obligation is preservation
+at each accept step.
 
-\subsection{The mapping: one message step per iteration}
-A node processes a message through one partial function
-\begin{equation*}
-\mathit{message} \times \mathit{state} \to \mathit{state}' \times \mathit{list}(\mathit{messages}),
-\end{equation*}
-decomposed as one clause per (node role, message type) pair, with guards on the invariants and an exhaustive match; the sans-IO core of Section~\ref{sec:demo} is this function, made total by its host loop. The fuse is a wire encoding of a schedule over that function, not a new protocol type: $\code{fuse}(c_1, c_2, c_3, \ldots)$ hydrates logically to the phase-2 sequence $\code{phase-2}(c_1), \code{phase-2}(c_2), \code{phase-2}(c_3), \ldots$ at consecutive slots, the envelope carrying the shared ballot once and the first slot once. Read against the construct, the three names instantiate as follows.
+\subsection{One Message Step per Iteration}
+The sans-I/O core maps an input and the published state to a new state and a
+list of effects. An exhaustive match selects the clause for each input class;
+guards reject inputs that would violate the protocol's preconditions. Fuse is
+a wire encoding over that function, not a second consensus protocol:
+$\code{fuse}(c_1,\ldots,c_n)$ denotes the phase-two operations
+$\code{phase-2}(c_1),\ldots,\code{phase-2}(c_n)$ at consecutive slots.
+
+The envelope carries the first slot and the head ballot. It does not assign
+one shared ballot to every packed slot. The solver folds the schedule before
+transmission and computes each slot's ballot from the configuration history;
+the acceptor performs the same fold and arrives at the same tail ballot. An
+era advances at each establishing operation, while a nomination rider shares
+its carrier's era.
+
+The construct maps directly onto the implementation:
 \begin{itemize}
-\item $S$ is one message step: the application of the next fused phase two. Each application folds one command through the ordinary accept path at its own slot, exactly as though the commands had arrived as separate datagrams with nothing between them: the per-slot guards --- the next slot is consecutive, the command is legal in the configuration the fold has established, the promise still permits the ballot, the slot's era permits the proposal --- are evaluated against the in-memory state the preceding applications produced.
-\item $B$ is the loop over the packed slots: the iteration continues while commands of the envelope remain.
-\item $P$ is the strong-consistency invariant set: the within-era and adjacent-era intersections~\eqref{eq:same}--\eqref{eq:adjacent}, the promise fence of the ballot and the commit frontier's advance, together with the two operational facts the solver is constructed to preserve at every slot of the schedule --- that the leader holds, and that the overlap holds.
+\item $S$ applies the next packed operation through the ordinary accept path.
+The next-slot guard, operation legality, ballot promise and era guard are
+evaluated against the state produced by the preceding operations.
+\item $B$ says that another packed operation remains.
+\item $P$ includes consecutive slots, non-retreating ballots, the operation
+fold's legality, the within-era and adjacent-era quorum
+intersections~\eqref{eq:same}--\eqref{eq:adjacent}, and any leader-assignment
+condition carried by the schedule.
 \end{itemize}
-The entry assertion~\eqref{eq:loop-entry} is the head guard. The envelope arrives whole or not at all --- one datagram of cache-line scale under the transport's checksum --- so the first command decides the whole batch: when $\code{head.ballot} < \code{state.promise}$ or $\code{head.slot} \le \code{state.commit\_frontier}$, the whole envelope is refused, the loop never runs, and there is no partial acceptance and no negative acknowledgement on the wire. The exit assertion~\eqref{eq:loop-exit} is the tail adoption: on completion the node adopts the tail's ballot as its promise,
+The entry assertion is the head guard. A datagram arrives whole or not at all,
+so there is no network interleaving inside the envelope. If the head ballot or
+slot is stale, the entire envelope is refused without applying a prefix. The
+exit assertion is the tail promise:
 \begin{equation*}
-\code{state.promise} \leftarrow \code{tail.ballot},
+\code{state.promise} \leftarrow \code{tail.ballot}.
 \end{equation*}
-one fence covering every packed slot, exactly as if a prepare at that ballot had arrived first: per Lamport, a promise at a ballot covers every lower ballot~\cite{pms}.
+An acceptor has accepted at every packed ballot up to the tail and must not
+subsequently accept below it, just as a promise at that ballot covers every
+lower ballot~\cite{pms}.
 
-\subsection{Telescoping to the head and the tail}
-Read against the construct, verifying a fused reconfiguration reduces to its ends: the head admits or refuses the envelope whole, and the tail fixes the exit assertion, while the body~\eqref{eq:loop-body} is the per-slot fold. The mechanised ladder carries the three pieces of this reading, each with its stated scope~\cite{artifact}. The accept direction is finite response-quorum telescoping: a fixed response set eligible at one era is eligible at the next under the preservation hypothesis, and with every responder acknowledging all the packed slots, every slot holds quorum-backed evidence; the concrete eligibility of every row of both replacement schedules --- the three rows of the three-voter schedule and the seven rows of the five-voter one --- is mechanised beside it. The first transition telescopes the rest: for the three-node two-transition schedule, a base quorum at the first era and a preservation step across the first boundary give quorum eligibility at every slot through the last era, and the equal-total swap $(1,2,1,2) \to (2,1,2,1)$ is the negative control --- the response set $\{B,D\}$ is a majority at the first era and a minority at the second, so the preservation hypothesis is load-bearing rather than decorative. That theorem assumes the quorum family is preserved across the boundaries; it does not perform phase one, and it is not a refinement of the executable system. The commit direction runs from the tail: the accept path admits an entry only as the next slot, so per-node acceptance is downward closed, and under a fixed configuration --- the stable-leader setting of no view change and no era change inside the range, one quorum family, the preservation step the identity --- a quorum's acceptance of the range's last slot is already its acceptance of every slot in the range, so a commit naming the last slot decides them all; the next-slot guard is load-bearing, since a responder that accepted slot 1 while skipping slot 0 defeats the argument even with the last slot unanimous.
-Phase-one authority for every packed slot is the header ballot itself: the distinguished leader executes phase one once for all future instances at one proposal number until interrupted~\cite{pms}. The telescoping records that induction at the envelope's granularity --- one header ballot that is both phase one and phase two for every packed command, the batch processed as a slab whose only interruption point is the envelope boundary --- and the quorum telescoping alone performs no phase one.
+\subsection{Telescoping to the Head and the Tail}
+The head fixes the entry assertion, the body performs the per-slot fold, and
+the tail fixes the exit assertion. Two evidence-composition results make the
+network consequence explicit~\cite{artifact}.
 
-\subsection{The solver: a runtime proof assistant}
-The schedule is computed, not configured. A constructive solver --- Rust code embedded in the engine, as in the demonstration of Section~\ref{sec:demo} --- answers the demand: get from configuration $A$ to configuration $B$ without a violation of the rules. Given the serving configuration and the target, concretely the crashed identity evicted and the fresh identity seated, the solver emits the series of operations that takes one into the other: joins and leaves at weight zero, unit increments and decrements, and exact doubling and halving~\cite{votingweights}. Each emitted batch changes at most one unit of total absolute weight or scales every weight exactly, so every intermediate era satisfies the intersections~\eqref{eq:same}--\eqref{eq:adjacent} on its own (Section~\ref{sec:method}). For a response set $R$ that is a strict majority at both endpoints, writing $M_w(R) = \sum_{n \in R} w(n)$ and $T(w) = \sum_n w(n)$, the construction keeps the margin
+In the accept direction, suppose a fixed response set is a quorum at the first
+era and remains eligible across each boundary. If every member acknowledges
+the whole envelope, every packed slot has quorum-backed evidence. The
+preservation premise is necessary: a response set can be a majority before an
+equal-total swap and a minority afterwards. The Lean theorem establishes this
+finite accept-direction induction under that premise, and the Rust acceptor
+executes the corresponding per-slot fold.
+
+In the commit direction, the next-slot guard makes acceptance by one acceptor
+downward closed: accepting the last slot of a contiguous range implies having
+accepted every earlier slot in that range. Under a fixed quorum family, a
+quorum's acceptance of the tail therefore supplies chosen evidence for every
+slot, and the commit of the tail can advance the whole range. A responder
+with a gap is the negative control.
+
+Neither result replaces the leader's phase-one authority. The ordinary leader
+obtains that authority before issuing the packed proposals; Fuse only changes
+how their phase-two messages are transported. The atomic behaviour under
+analysis is the envelope boundary, not an assumption that a leader or network
+cannot fail elsewhere.
+
+\subsection{The Solver: Constructing a Certificate}
+The schedule is computed rather than hand-configured. Given the serving
+configuration and a target, the constructive solver emits joins and leaves at
+weight zero, unit increments and decrements, and exact doubling or halving.
+For reincarnation, the target evicts the crashed identity and seats its fresh
+replacement. Each emitted batch changes at most one unit of total absolute
+weight or performs an exact scaling, so every intermediate era satisfies the
+intersection obligations~\eqref{eq:same}--\eqref{eq:adjacent}.
+
+For a response set $R$ that is a strict majority at both endpoints, write
+$M_w(R)=\sum_{n\in R}w(n)$ and $T(w)=\sum_n w(n)$. The construction preserves
+the positive majority margin
 \begin{equation*}
-\mu_w(R) = 2 M_w(R) - T(w) > 0
+\mu_w(R)=2M_w(R)-T(w)>0
 \end{equation*}
-at every row: the edits move only towards their targets, so the margin never falls below the strictly positive final margin, each unit edit preserves the cross-era intersection, exact scaling preserves the quorum families, and zero-weight membership edits touch neither. The plan the solver emits is its own certificate, the invariants verified against every boundary before a single message is sent: a formal proof assistant embedded in the running system, and no prior system does this. Plans arrive on the leader's dedicated admin ingress, which the host polls before the regular client queue at every selection, so a reincarnation request never waits behind client traffic. A step the gates refuse, because the cluster changed underneath the plan, aborts the execution and the operator re-plans from the configuration that committed; a leader dying mid-sequence leaves only safe eras that a new leader can continue (Section~\ref{sec:results}).
+as edits move towards their targets. Exact scaling preserves the quorum
+family, and zero-weight membership edits do not change the margin.
 
-\subsection{Holding the leader: the view increment}
+The emitted path is a machine-verifiable certificate that the runtime can
+replay and check. Before sending anything, the leader replays the path
+against a clone of the committed configuration and checks every operation and
+boundary. The plan is accepted only if the whole fold succeeds. Plans arrive
+on the leader's dedicated administrative ingress, ahead of ordinary client
+traffic. If the committed configuration changes underneath a plan, its gate
+refuses the stale step and the operator computes a new plan from the new
+committed state. A leader failure mid-sequence leaves only configurations
+whose transitions passed these checks, from which another leader can compute
+the remaining path.
+
+\subsection{Holding the Leader: The View Increment}
 A ballot is the pair $(\mathit{era}, \mathit{view})$ under the lexicographic order; a host may carry it as one scalar wherever the encoding is strictly monotone into a well-founded strict total order, and the agreement proof does not know which representation the wire carried~\cite{artifact}. Under the view's era configuration the leader is a ballot outcome, not a function of membership:
 \begin{equation*}
 \ell(v) = \mathit{voters}[\,v \bmod |\mathit{voters}|\,],
 \end{equation*}
-the positive-weight sequence in membership order. A boundary that changes that sequence moves the arithmetic mid-plan: at an unmoved view number the new arithmetic may name a different node, and no node can independently compute a stable leader through the transition. The nomination rider settles the assignment at the committed slot itself. The command $\code{Nominate}\{\mathit{from}, u\}$ rides as the last sub-operation of every establishing batch that carries no scaling operation --- a solitary nomination is refused, and a zero offset is refused --- and a node applies it as a compare-and-swap: serving the view $\mathit{from}$, it publishes $\code{Ballot}\{\mathit{era}', \mathit{from} + u\}$, the era component being the era the batch's own fold established, so at a wrap the bump is the era-boundary crossing and no view-change message is owed there. The emission names the least positive offset re-electing the serving leader,
+the positive-weight sequence in membership order. A boundary that changes that sequence moves the arithmetic mid-plan: at an unmoved view number the new arithmetic may name a different node, and no node can independently compute a stable leader through the transition. The nomination rider settles the assignment at the committed slot itself. The command $\code{Nominate}\{\mathit{from}, u\}$ rides as the last sub-operation of every establishing batch that carries no scaling operation (a solitary nomination is refused, and a zero offset is refused), and a node applies it as a compare-and-swap: serving the view $\mathit{from}$, it publishes $\code{Ballot}\{\mathit{era}', \mathit{from} + u\}$, the era component being the era the batch's own fold established, so at a wrap the bump is the era-boundary crossing and no view-change message is owed there. The emission names the least positive offset re-electing the serving leader,
 \begin{equation*}
 u = \min\{\,u' > 0 : \ell_{\mathit{next}}(v + u') = \ell_{\mathit{prev}}(v)\,\}.
 \end{equation*}
-The rider shares the wrap's establishing slot, so there is no era in which the modulo rule names the wrong leader and none in which the bump has not yet landed. A new leader committing an old leader's nomination finds the compare-and-swap stale and commits it as a no-op. A step that evicts the serving leader cannot re-elect it, and names the era-entering increment alone. The jump's safety licence is the view-jump lemma: a view may jump by more than one during a reconfiguration, because no hypothesis of the agreement argument quantifies over intermediate ballots; eras may not jump, the adjacency discipline of the era map~\cite{artifact}. Scaling boundaries are the remaining case: doubling and halving preserve every entry of the positive-weight sequence, so the leader never moves at one, and the era crossing is the leader-preserving view change to the least view past the running one that selects the same leader. Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} record the increment at each boundary of the two replacement schedules, the leader held stable throughout --- $B$ for the three-voter schedule, $n_1$ for the five-voter one, each counted from serving view 1, the least view electing the leader under the opening arithmetic. At a moving boundary the parenthesised figure is the rider's offset; at a scaling boundary it is the full voter cycle of the leader-preserving view change.
+The rider shares the wrap's establishing slot, so there is no era in which the modulo rule names the wrong leader and none in which the bump has not yet landed. A new leader committing an old leader's nomination finds the compare-and-swap stale and commits it as a no-op. A step that evicts the serving leader cannot re-elect it, and names the era-entering increment alone. Agreement does not require consecutive view numbers, because the abstract agreement theorem quantifies over no intermediate ballots. The executable nomination rider supplies the operational leader assignment, and the era map supplies the adjacency discipline~\cite{artifact}. Scaling boundaries are the remaining case: doubling and halving preserve every entry of the positive-weight sequence, so the leader never moves at one, and the era crossing is the leader-preserving view change to the least view past the running one that selects the same leader. Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} record the increment at each boundary of the two replacement schedules, the leader held stable throughout: $B$ for the three-voter schedule, $n_1$ for the five-voter one, each counted from serving view 1, the least view electing the leader under the opening arithmetic. At a moving boundary the parenthesised figure is the rider's offset; at a scaling boundary it is the full voter cycle of the leader-preserving view change.
 
-\subsection{The reincarnation budget}
-The packing and the construct together remove the per-message round trips. The solver computes the whole schedule before anything is emitted; the leader packs it as one envelope per recipient; one request--reply round collects the fused acknowledgements; one batch-commit broadcast follows, and the reincarnated node learns of its membership on the push of the telescoped reconfiguration. The three-voter replacement carries no scaling operation, so both of its boundaries cross on their riders inside the same commits: the whole reincarnation completes in one round trip. The five-voter schedule packs the same way, its two scaling boundaries crossed by the leader-preserving view change between the envelopes of its unit-mass batches. End to end the rejoin is the classic two round trips, the theoretical Paxos optimum~\cite{pms}: the gossip answer of Section~\ref{sec:rejoin-gossip} and the reconfiguration round. No forced flush stands anywhere on the path --- the boot fence is written only at a clean shutdown and asynchronously at startup, so neither reconfiguration nor reincarnation pays a disk flush (Section~\ref{sec:method}) --- the deferred-flush economics that make the round affordable at all~\cite{netdisk}. A crashed node therefore reads only a trivial amount of state at startup: the demonstration process boots in double-digit milliseconds including the fence reads, the node rejoins in two round trips, and the cluster returns to full capacity in dozens of milliseconds on commodity hardware.
+\subsection{The Reincarnation Budget}
+The solver computes the schedule before emission and the leader packs one
+envelope per recipient. One request--response round collects the fused
+acknowledgements, after which the leader broadcasts the commit. The
+three-voter schedule has no scaling boundary: its nomination riders carry both
+era transitions inside that reconfiguration round. The five-voter schedule
+also uses fused unit-mass batches, but its exact scaling boundaries require
+the leader-preserving view changes described above.
 
-\section{Rejoin gossip and witnesses}\label{sec:rejoin-gossip}
-The replacement schedules of Sections~\ref{sec:results}
+The joining node announces itself on startup to request admission. That
+request is the client-side trigger for the protocol, not an additional
+consensus round among the surviving replicas. The protocol budget claimed
+here is therefore one consensus round trip from the leader to those replicas,
+just as ordinary consensus counts the leader's replication round separately
+from the client's request.
+
+No forced flush occurs on either path. The boot may persist identity and
+state for the operational reasons of Section~\ref{sec:lifecycle}, but no such
+write is a synchronous agreement, announcement or reconfiguration barrier.
+
+\section{Rejoin Announcements and Witnesses}\label{sec:rejoin-gossip}
+The replacement schedules of Sections~\ref{sec:csr}
 and~\ref{sec:five-node-reincarnation} return a failed member to voting
 weight through committed batches. They presume the replacement can reach a
 fence: it must know an era the cluster has committed before its engine sees
 a message. A node whose durable state is lost returns blank; a node that
 reincarnates under a fresh identity holds no roster entry at all. Neither
 can guess an era, and the one-era window drops what it cannot
-span. The rejoin path closes this with a gossip layer outside the voting
-protocol; the addendum~\cite{artifact} gives its full construction, its
+span. The rejoin path closes this with startup announcements outside the
+voting protocol; the addendum~\cite{artifact} gives its full construction, its
 worked scenarios and the kernel-checked safety conditions. Three properties
 carry the design, none of which touches a quorum rule.
 
-\paragraph{The join gossip}
-A node outside the cluster never assumes the cluster will come to it. It
-broadcasts a join request to every node it knows, carrying its frontiers,
-under the deployment's authenticated transport. Any node that hears the
+\paragraph{The Join Announcement}
+A node outside the cluster never assumes the cluster will come to it. On
+startup it announces that it wishes to join, carrying its frontiers under the
+deployment's authenticated transport. The announcement is an admission
+request, not a consensus round or an epidemic protocol. It is sent to the
+known members needed to reach the current leader. Any node that hears the
 request answers with the (era, membership) pair it has committed locally;
 era advances only when a committed batch is applied, so no honest response
 names an era the cluster has not committed. The joiner adopts the maximum
 reported era with that response's membership, flushes the pair to durable
 storage whenever the adoption changes, and keeps its own retransmission
 loop: a request lost in flight is re-sent naming the current frontiers, and
-the resend loop is the gossip's own reliability rather than a separate
-discovery path. The joiner never assumes it has heard the latest era, so it
+the announcement's retransmission loop supplies reliability rather than a
+separate discovery protocol. The joiner never assumes it has heard the latest era, so it
 always sends to all nodes it knows.
 
-\paragraph{The gossip-witness list}
-Every node that hears a join request records the sender on an operator
-visible witness list; the leader alone acts on the list. It replays the
+\paragraph{The Rejoin-Witness List}
+Every node that hears a join request records the sender on an operator-visible witness list; the leader alone acts on the list. It replays the
 contiguous suffix of its journal from the advertised frontier, in order,
-each entry through the ordinary accept path --- there is no
-witness-specific accept path --- and then streams every subsequent phase-2
+each entry through the ordinary accept path (there is no
+witness-specific accept path), and then streams every subsequent phase-2
 and commit to the witness. The witness never votes: quorum membership is
-decided by the configuration alone. Because the list rides at every node,
-a successor leader resumes the stream on election without waiting for a
-re-announcement, so failover does not interrupt keep-up. When a committed
-batch makes the witness a member, every node removes the entry; delivery
-as both voter and witness in the window between the commit and the removal
-is covered by deduplication and merely wastes IO. A node registered as a
-witness in the startup configuration is never purged: it is an append-only
-audit tape of everything the cluster committed, and a disaster-recovery
-sink in another region costs exactly the stream that reincarnation already
-needs, under every leader in turn.
+decided by the configuration alone. The witness list is volatile, so a
+successor leader needs a fresh announcement; the joiner's own retransmission
+supplies it and keeps acquisition moving. When a committed batch makes the
+witness a member, every node removes the entry; delivery as both voter and
+witness in the window between the commit and the removal is covered by
+deduplication and merely wastes I/O.
 
-\paragraph{Why the stream is safe}
+\paragraph{Why the Stream Is Safe}
 The stream telescopes a promise: per Lamport, a promise at ballot $b$
 covers every lower ballot, so a phase-2 accepted at view $v$ raises the
 witness's promise floor to $v$ exactly as if a prepare at $v$ had arrived
-first. The witness forfeits nothing by raising the floor --- its promises
-are counted in no quorum --- and the leader's right to send at $v$ was
+first. The witness forfeits nothing by raising the floor, its promises
+are counted in no quorum, and the leader's right to send at $v$ was
 earned from members by the ordinary phase one. The addendum states this
 as five construction rules, H1--H5, and proves the consequence in Lean:
 the adopted era never exceeds the committed era; once the leader answers,
@@ -453,7 +655,7 @@ it equals it; a journal extended by the in-order contiguous suffix
 reconstructs the leader's prefix; the promoted witness's committed
 prefix is indistinguishable from a member that caught up by ordinary state
 transfer; and the telescoped promise is itself an equivalence over the
-witness's accept history --- promised at the induced floor, the witness
+witness's accept history: promised at the induced floor, the witness
 forbids every later acceptance below it, carries the promise state of a
 member that processed the phase-1 at that view, and promotes with its
 floor equal to the leader's view. A node that rejoins through this path arrives at its first fence
@@ -461,10 +663,64 @@ at the cluster's current era, having seen a commit, which makes the
 one-era window gate unreachable by construction rather than widened.
 
 \section{Evidence}\label{sec:evidence}
-The addendum~\cite{artifact} maps these arguments to Lean~4~\cite{lean4}, bounded exhaustive enumeration, Rust property tests and protocol tests. It includes the existing specialised machine theorem's precise scope, the general lemmas used above, and the reproduction commands. Configuration reachability, abstract casting witnesses and the operational history contract are stated separately so each result can be checked at its own layer.
+The implementation is the primary artefact. Configuration operations are pure
+folds with explicit refusal values; the leader's pre-proposal gate and the
+committed fold use the same rules. Exhaustive Rust transition matrices cross
+the finite relations that select each message-handling branch and assert the
+resulting state, messages, effects and safety conditions. Every branch in
+those declared relations is exercised. Generated reconfiguration streams add
+hundreds of legal and illegal operation sequences, including an independent
+arithmetic check of the mass rule and checks through the production quorum
+gate and fold.
+
+The solver has separate exhaustive tests over its three- and five-member
+weight grids. With weights in $\{1,2\}$, three fixed identities give 8
+configurations and all 64 ordered pairs, while five fixed identities give 32
+configurations and all 1,024 ordered pairs. Each pair's emitted path must be
+legal, reach its target and preserve the required leader and era conditions.
+Both entire finite grids must satisfy those properties.
+
+Lean~4 supplies kernel-checked arithmetic and agreement
+results~\cite{lean4}: weighted-majority intersection, sharpness of the
+distance-two counterexample, Synod and era-indexed agreement, and
+reincarnation and telescoping lemmas. Each theorem states its hypotheses
+explicitly. The TLA+ models map protocol-visible state and actions to the Rust
+modules and check prefix agreement, frontier ordering and committed-log
+obligations over the encoded finite configurations.
+
+Maelstrom supplies integrated fault-injection experiments for the replicated
+key-value node, including linearizability checking under partitions, process
+kills and pauses. Every reported run carries its checker verdict, successful
+operation count and exact fault profile. The addendum~\cite{artifact} states
+the theorem and test hypotheses and gives reproduction commands. Source,
+tests, models and harnesses are published together so that the claims can be
+checked directly against executable behaviour.
 
 \section{Discussion}\label{sec:discussion}
-\subsection{Deployment without custom ordering hardware}
+
+The agreement path of this design never touches a disk, and the motivation
+is evidence, not elegance. Production telemetry over fleets of millions of
+drives finds that ``as the storage density of SSDs increases, the durability
+and reliability are decreasing''~\cite{zhang2024}; the failures that result
+surface as instability, jitter and long-tail latency, not merely data loss.
+Newer storage is no rescue: byte-addressable non-volatile memory presents
+opportunities to cut storage latency, yet brings its own failure
+models, a production-grade persistent caching layer built on it ``fails to
+maintain crash consistency and returns bad data to the user due to system
+crashes''~\cite{duan2025}. Nor is the flush itself to be trusted: OpenZFS is
+built so that \code{fsync} cannot fail, yet it has returned success for
+writes that never reached the disk~\cite{norris2024}; and the device can
+misdirect a write into the wrong block without ever detecting
+it~\cite{par}.
+Michael \emph{et al.} reached the same conclusion from the protocol side:
+``because disk failures are common and because having a disk on a
+protocol's critical path is often [a] performance concern, diskless
+recovery protocols are needed''~\cite{diskless}. This design therefore keeps
+the agreement path free of local persistence entirely; its only durable
+writes happen at clean shutdown and boot, quad-written and checksummed, off
+the critical path (\S\ref{sec:lifecycle}).
+
+\subsection{Deployment Without Custom Ordering Hardware}
 The latency literature contains two shorter client paths than the one taken
 here, and both buy their round trips with infrastructure this design
 deliberately does not require.
@@ -493,72 +749,60 @@ the leader and answers the commit itself, so the client observes one round
 trip plus a one-way forwarding leg. No leader-aware routing is required for
 correctness; a load balancer that learns the leader's identity trades a
 fraction of a round trip for the availability of random assignment.
-\{TODO: measure the follower path's forwarding leg against leader-aware
-routing in the cloud campaign.\}
-
-\{TODO: situate against the transport direction of the industry. QUIC and
-HTTP/3~\cite{rfc9000,rfc9114} move applications away from in-order,
-in-path queuing toward connectionless datagrams; fragmentation and
-reassembly are handled below the application. The replicated state here is
-small metadata, so messages stay small and contention-driven drops and
-resends are the cost to avoid, not head-of-line blocking.\}
-
-\{TODO: large-payload pattern. Where an application's values are large ---
-agent logs, whose user inputs are small and tool responses large --- the
-client writes the bulk value to object storage and consensus runs over the
-returned locator. State the pattern and its durability hand-off.\}
 
 \subsection{Applications}
 An application of strong consistency is the replication of small state by
 consensus: the configuration authority Lamport, Malkhi and Zhou
 describe~\cite{reconfig-sm}, and Vertical Paxos's auxiliary configuration
 master~\cite{vertical-paxos}, are the precedents. This design embeds such an
-authority in the application --- for small metadata, with ordinary replication
+authority in the application, for small metadata, with ordinary replication
 performed in memory.
 
-\paragraph{Short-lived advisory locks and leader leases}
-A replicated state machine can order acquisition, renewal and expiry decisions over a small record containing an owner, generation and expiry policy. An expiry command for an old generation must not revoke a newer grant. If a client uses ownership to control an external resource, that resource may also need to reject stale generations. A real-time leader lease additionally needs explicit clock and timing assumptions.
-
-\paragraph{A membership authority for another algorithm}
+\paragraph{A Membership Authority for Another Algorithm}
 An application whose bulk algorithm uses gossip or another weaker consistency model may still need one agreed version of cluster membership, ownership assignments or configuration changes. An embedded replicated state machine can supply that authority, while the bulk algorithm disseminates or consumes its decisions.
 
-\paragraph{The configuration as replicated state}
+\paragraph{The Configuration as Replicated State}
 In the Paxos family the configuration itself is replicated consensus state: Lamport, Malkhi and Zhou define a reconfigurable state machine whose configuration is a state component changed only by an executed reconfiguration command~\cite{reconfig-sm}, and Vertical Paxos instead commits each new configuration to an auxiliary configuration master, which determines the set of acceptors of every configuration~\cite{vertical-paxos}. This design keeps that commitment inside the application: reconfiguration batches commit in the same slot stream as client values.
 
-\paragraph{The CORFU precedent}
+\paragraph{The CORFU Precedent}
 CORFU provides a concrete precedent for compact configuration metadata alongside a larger storage system~\cite{corfu}. Its reconfiguration is patterned after Vertical Paxos; Section 2.5 describes storage units acting as acceptors in a Paxos-like protocol. Section 2.6 estimates that adding 0.1\% writes keeps projection metadata below 25 MB for a 1 TB cluster under an adversarial workload. The described implementation uses a shared network drive for agreed projections.
 
-\paragraph{External coordination services}
+\paragraph{External Coordination Services}
 ZooKeeper and etcd are established ways to supply coordination separately from an application. ZooKeeper offers linearizable state changes and per-client ordering, while local reads have weaker semantics~\cite{zookeeper}. etcd documents strict serializability for its key-value operations and distinguishes default linearizable reads from optional serializable reads~\cite{etcd-guarantees}. An application must choose the operation semantics it actually needs.
 
 A separately operated service also brings deployment and resource costs. For scale, etcd's version 3.6 hardware guide gives a small-cluster example with dedicated two-vCPU, 8 GB AWS machines~\cite{etcd-hardware}. etcd can itself be embedded in a Go application~\cite{etcd-embed}. The proposed combination here is small application-owned state, volatile normal-path replication, and replacement through fresh identities and overlapping quorums.
 
-\subsection{The host's obligations}
-Discoverability, addressability, identity, and durability are first-class
-obligations of the host. Each is stated over happens-before relations of the
-host's input and output to the network, to the boot fence, and to the durable
-state: no protocol message leaves before the boot fence records that the
-process runs, and no announcement names a new identity before that identity is
-flushed. A cold stop of all replicas followed by a cold start resumes in the
-same era, because the era is durable in the marker. These relations rest on the
-behaviour of the storage layer: a single flushed flag is not reliable enough on
-real file systems~\cite{allfs,optimistic-crash}, which is why the marker is a
-quorum of copies rather than a flag.
+\subsection{The Host's Obligations}
+Identity and durability are first-class obligations of the host. No protocol
+message leaves before the boot fence classifies the start, and every announced
+incarnation identifier is fresh and never reused. After a cold stop of all
+replicas, a cold start can resume in the same era when the stopped marker and
+view record were persisted. That persistence aids observability and avoids
+unnecessary replacement; it is not an announcement-safety requirement. The
+marker is a quorum of copies because a single flushed flag is unreliable on
+real file systems~\cite{allfs,optimistic-crash}.
 
 \subsection{Scope}
-\paragraph{Implementation correspondence}
-The theorems assume protocol-history invariants. Their composition with the era-changing operational model is left as an exercise to the reader. The addendum~\cite{artifact} makes that exercise verifiable by stating its mapping, base case and preservation obligations, including clean-stop classification, identity fencing and state transfer before voting.
+\paragraph{Implementation Correspondence}
+The theorems state their protocol-history invariants explicitly. The
+addendum~\cite{artifact} maps those invariants onto the era-changing
+operational model, with base-case and preservation obligations for clean-stop
+classification, identity fencing and state transfer before voting. The
+executable tests exercise the corresponding public transitions.
 
-\paragraph{Scope and availability}
+\paragraph{Scope and Availability}
 Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} replace one voter among three and five respectively. The addendum constructs paths between arbitrary weighted-majority endpoints with available majorities. Agreement follows from the history contract; progress additionally uses available recipients and a stable leader. Fresh identities permit repeated replacement while each committed boundary preserves the invariant.
 
-\paragraph{Meaning of strong consistency}
-The mechanised result is per-slot agreement. A complete service-level linearizability argument also needs ordered execution, appropriate read semantics and a mapping between client operations and log entries. Lease guarantees require the additional conditions stated above.
+\paragraph{Meaning of Strong Consistency}
+The mechanised result is per-slot agreement. Service-level linearizability
+combines that result with ordered execution, appropriate read semantics and a
+mapping between client operations and log entries. Lease guarantees use the
+additional expiry and clock conditions stated above.
 
-\section{The demonstration: lunet-locks}\label{sec:demo}
-The demonstration is \code{lunet-locks}, a runnable, fixed-membership
-advisory-lock service. It orders lock requests with \code{vrr-core}, the
-sans-IO Viewstamped Replication Revisited core that accompanies this
+\section{The Demonstration: lunet-locks}\label{sec:demo}
+The demonstration is \code{lunet-locks}, a runnable advisory-lock service
+using a fixed five-host topology with crash reincarnation. It orders lock requests with \code{uvr-core}, the
+sans-I/O Viewstamped Replication Revisited core that accompanies this
 formalisation: one total function maps a tick, an input message, and a state
 to a new state and the messages to send, and the host owns time, transport,
 storage, packetisation, threading, and naming. Clients speak
@@ -570,66 +814,59 @@ the core and owns the lock state machine.
 \subsection{Components}
 The adapter instantiates the concrete core replica over a segmented log with
 weighted-majority quorums, running volatile stability: protocol state lives
-in quorum memory, an empty journal is provisioned at boot, and the only bytes
-the service ever fsyncs locally are the recovery nonce file. The adapter
-retains the tick clock (a monotonic value clamped against wall-clock
-regression), exactly-once reply correlation keyed by the client's message
-identifier, and guard checks that re-validate every replicated operation
-entry --- in Prepare, DoViewChange, StartView, RecoveryResponse, and NewState
-messages --- against the lock service before the entry reaches the core. The
+in quorum memory, an empty journal is provisioned or rebuilt at boot, and
+the prototype's optional durable writes are confined to the lifecycle identity
+marker and the clean-stop view record. The adapter retains a monotonic wall-clock tick
+clamped against regression, exactly-once reply correlation keyed by the
+client's message identifier, and guard checks that re-validate every
+replicated operation entry (in Prepare, DoViewChange, StartView and NewState
+messages) against the lock service before the entry reaches the core. The
 Teal/Lunet wrapper owns sockets, TCP framing, peer source validation, and
 forwarding; a UDP peer envelope carrying a membership fingerprint guards the
-fixed membership at the transport boundary, so differently configured
-clusters cannot merge.
-\{TODO: upcall-at-any-node latency check. The wrapper forwards a client
-operation to the leader when the contacted node is a follower, and the
-contacted node answers the commit; measure the leader path against the
-follower path, and record the availability--latency trade of leader-aware
-load-balancer routing. The demonstration's connectionless datagram
-transport makes the forwarding leg a single hop with no connection state.\} An append-only lock-event journal, a REST/WebSocket
+current configuration at the transport boundary, so differently configured
+clusters cannot merge. An append-only lock-event journal, a REST/WebSocket
 feed, and a console are observability only: the journal never participates in
 replication or recovery, and a journal error disables journaling without
 affecting the service path.
 
-\subsection{The rejoin path implemented}
-Every boot enters fenced recovery stamped with a fresh durable nonce. The
-nonce file is updated atomically --- write, fsync, rename, parent-directory
-sync --- and the new value is used as the recovery input's tick, so
-per-node monotonicity holds across the two clock sources. Recovery needs a
-live quorum: a restarted node rejoins from quorum memory, installing the
-latest fenced view's history and re-applying its committed suffix. A rolling
-single-node restart therefore recovers from the surviving members, while a
-simultaneous full-cluster loss forfeits whatever the quorum held, and an
-operator re-bootstrapping a lost cluster must do so only after all
-outstanding leases can no longer be valid.
+\subsection{Recovery and Rejoin Paths}
+Every boot enters a fenced startup. A clean stop resumes under the same
+identity after its clean latch and may restore the durable view record. A
+dirty start derives a fresh, never-reused identity. The prototype chooses to
+commit that pair through its emission gate before announcing, which is
+stronger than the protocol requires; the later running latch still waits for
+the seated observation. The recovery drive re-announces that pair until the
+node seats. The tick is a monotonic wall-clock value clamped against
+regression, not the identity counter. A rolling restart can then rejoin from
+quorum memory by installing the latest fenced view's history and replaying
+its committed suffix. Simultaneous loss of the whole cluster forfeits the
+state held only in quorum memory; an operator must not bootstrap an empty
+replacement while old leases could still be live.
 
-A node outside the cluster --- a lost durable state or a fresh identity ---
-rejoins through the gossip path of
-Section~\ref{sec:rejoin-gossip}: the join gossip to every known node, the
-witness list acted on by the leader, and the streamed keep-up to the first
-fence. The wire carries the gossip as its own message type, and the
-explicit-message tests pin the whole exchange; the section's safety
-argument is the contract those tests hold the implementation to.
+A node with lost durable state or a fresh identity announces its intent to
+join through the path of Section~\ref{sec:rejoin-gossip}. It obtains committed
+membership, receives the contiguous journal suffix, and is streamed through
+the first fence without voting. This startup announcement is an admission
+request, not an epidemic state-synchronisation protocol. Explicit-message
+tests pin the exchange.
 
-Membership is fixed for one process lifetime, so the reincarnation eviction
-of Section~\ref{sec:method} --- the forced weight sequence that
-replaces the crashed identity with a new one --- is not exercised by this
-service. What the demonstration implements is the classic recovery boundary
-whose amnesia exposure motivates reincarnation, hardened with durable-nonce
-fencing: the fresh nonce is exactly the freshness ingress that the
-reincarnation design's stale-episode rule realises, and a restarting node can
-never complete recovery with a stale identity stamp. Converting the eviction
-sequence into this service is the next integration step.
+The demonstrated scenario contains five physical hosts, but their logical
+identities are not fixed for the process lifetime. A crashed host restarts
+immediately, obtains a fresh identity and rejoins while its old identity is
+retired. This is the five-host CSR scenario: an administrator sees the same
+machine return after a power cycle, while the protocol sees a new member
+replace an old one. Fixed host count must therefore not be read as fixed
+logical membership. Arbitrary cluster resizing is a separate scenario.
 
-\subsection{The lock and lease API}
+\subsection{The Lock and Lease API}
 The client protocol has three operations, one JSON object per line over TCP.
 Every request carries a message identifier, a stable client identifier, an
 increasing request number, and a lock identifier; retries reuse the exact
 envelope, and replication deduplicates by (client, request number), replaying
 the prior reply.
 \code{get} returns the live lease on a lock, or null.
-\code{set} grants or renews a lease --- a lease identifier, a holder
-identifier, and an expiry --- and a lease is live only when its expiry is
+\code{set} grants or renews a lease (a lease identifier, a holder
+identifier, and an expiry), and a lease is live only when its expiry is
 later than the execution time; an expired candidate is rejected, an absent or
 expired incumbent is free, and a live incumbent may be renewed or replaced
 only by the same holder.
@@ -639,366 +876,85 @@ expiry is what makes the diskless design safe to operate: a crashed holder's
 locks free themselves when the lease lapses, without any recovery path
 trusting the holder's lost state.
 
-\subsection{Test and hardening status}
-The service is exercised from several directions: a pure-Teal test suite and
-an FFI-boundary test suite for the lock service and cluster configuration; a
-Cerulean format gate and Cyan type checks; the Rust adapter's checks, tests,
-and release build, which depend on the exact pinned \code{vrr-core} git
-revision fetched over HTTPS; a three-process smoke test covering acquire,
-read, contention, release, reacquisition, expiry takeover, and a one-replica
-restart with a live quorum; and a thirty-second, three-datacentre
-lease-failover simulation that kills the observed lease holder every three
-seconds and verifies takeover within five seconds, exiting nonzero on a
-conflicting holder. The same simulation runs against a stable Docker
-cluster. CI runs on Linux for regular changes and a full platform matrix
-with packaged releases for tagged versions.
+\subsection{What the Demonstration Shows}
+The running service demonstrates that a useful replicated application can
+keep protocol state in quorum memory and perform no agreement-path
+\code{fsync}. It also demonstrates host-side identity fencing, application
+validation of replicated entries, exactly-once reply correlation and a real
+client API. Those are implementation results. Its crash-reincarnation scenario
+uses a fixed five-host topology with changing logical identities, while the
+core's solver and public-path tests cover the wider reconfiguration schedules.
 
-It is a working implementation under active hardening and testing, not a
-finished demonstration of the reincarnation protocol.
+\section{Related Work}
+Viewstamped Replication introduced the organisation of replication around
+views and a primary~\cite{vr}; VRR revisited that organisation and separated
+normal operation, view change, recovery and reconfiguration~\cite{vrr}.
+Michael \emph{et al.} formalised the diskless setting and identified the
+unstable quorum at its centre: a majority can acknowledge an operation whose
+knowledge is subsequently lost through crash and recovery~\cite{diskless}.
+Their construction emulates stable storage with crash vectors and
+crash-consistent quorums. UVR instead makes the crash final for the old
+identity and admits the replacement through committed reconfiguration. The
+two approaches address the same failure with different state: incarnation
+history carried in messages versus identity and voting authority carried by
+the committed configuration.
 
-\section{Experimental results: designs, not measurements}\label{sec:experiments}
+Turner's \emph{Unbounded Pipelining in Dynamically Reconfigurable Paxos
+Clusters} supplies the era-based agreement argument, quorum geometry and
+casting-vote construction~\cite{turner}. Withholding the leader's own promise
+is Turner's mechanism. The present work applies that machinery to identity
+replacement and supplies the constructive solver, nomination rider and fused
+wire execution needed to run it as one replacement schedule. The formal
+results here preserve those origins explicitly: Turner's agreement theorem is
+instantiated under stated history invariants rather than replaced by a new
+normal-case consensus argument.
 
-The claim under test is diskless low latency: rejoin through reincarnation
-is faster than paying a forced disk flush at the reincarnation boundary. The
-decision rule for the campaign: if the measured rejoin latency of E1 is
-slower than the forced-flush baseline of E2 at the same sample count, the
-diskless claim collapses --- if rejoining is slower than doing disk flushes,
-nothing has been achieved. The system under test for all four designs is the
-\code{lunet-locks} demonstration of Section~\ref{sec:demo}. Every number
-below is a placeholder of the form X.XX, showing the significant figures and
-decimal places the run will report --- latencies in milliseconds with two
-decimals for the local rig and one decimal at tens of milliseconds, counts
-as integers --- to be filled at run time from the lab book, one figure per
-lab-book row.
+The explanation of Fuse uses the iteration rule of Hoare and Dijkstra's
+repetitive construct as organising language~\cite{hoare1969,ewd720,ewd1215}. Their role
+is precise: the head establishes the invariant, each ordinary accept-path
+fold preserves it, and the finite operation count gives exit at the tail.
+The technique is used to explain the executable induction, not to claim that
+the loop invariant alone proves every property of the distributed system.
 
-\subsection{E1: node-kill rejoin latency}
-The design kills one voting node that is not the leader, rotated across all
-non-leader voting nodes of the three-datacentre \code{lunet-locks} cluster,
-for $k=\mathrm{XXX}$ kill/rejoin cycles, with continuous competing lock
-traffic at the lease cadence throughout. Each iteration begins only after
-the previous rejoin has completed serving and a soak interval has elapsed,
-so no measurement is contaminated by the previous one. For each iteration
-the harness waits for steady state, kills the node's process --- Crash-Stop:
-volatile state lost, the node is by construction a different node on reopen
---- and the iteration ends when the reincarnated node has rejoined as a
-weight-0 standby, been walked back to voting weight by the leader's forced
-sequence, and is again a voting, serving replica. The metric is the
-kill-to-rejoin-serving latency, one sample per iteration: p50
-X.XX~ms, p90 X.XX~ms, p99 XX.X~ms, max
-XX.X~ms, mean X.XX~ms, and the count of eras and view
-changes consumed per rejoin, X. Fig.~\ref{fig:e1} shows the
-designed chart: kill iteration on the horizontal axis, rejoin-serving
-latency on the vertical axis, one series per milestone of the forced
-sequence (standby rejoin at weight 0, voting again at weight 1). No data
-points exist yet; the chart is watermarked ``dummy''.
-
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[x=1cm,y=0.9cm]
-\draw[gray!45,opacity=0.85,rotate around={38:(1.9,1.4)}] (1.9,1.4)
- node[font=\fontsize{26}{26}\selectfont\bfseries,text=gray]{dummy};
-\draw[-{Stealth},thick] (0,0) -- (4.1,0) node[anchor=west,font=\scriptsize]{kill iteration $1\ldots k$};
-\draw[-{Stealth},thick] (0,0) -- (0,3.1) node[anchor=south,font=\scriptsize,rotate=90]{rejoin-serving latency (ms)};
-\foreach \xx in {0.8,1.6,2.4,3.2}{\draw (\xx,0.05) -- (\xx,-0.05) node[anchor=north,font=\tiny,text=gray]{xxxx};}
-\foreach \yy in {0.8,1.6,2.4}{\draw (0.05,\yy) -- (-0.05,\yy) node[anchor=east,font=\tiny,text=gray]{xxxx};}
-\draw[thick,black!60,dash pattern=on 3pt off 2pt] (0.6,2.7) -- (1.4,2.7);
-\node[anchor=west,font=\scriptsize] at (1.45,2.7) {standby rejoin (weight 0)};
-\draw[thick,black!60] (0.6,2.35) -- (1.4,2.35);
-\node[anchor=west,font=\scriptsize] at (1.45,2.35) {voting again (weight 1)};
-\end{tikzpicture}
-\caption{E1: node-kill rejoin latency.}
-\label{fig:e1}
-\end{figure}
-
-\subsection{E2: disk modes at the reincarnation boundary}
-What does the diskless default save, in latency, against paying a forced
-flush at the reincarnation boundary? The design builds custom \code{lunet-locks}
-binaries, identical in every respect other than the durability behaviour at
-the reincarnation boundary --- the point at which a reincarnating node durably
-records state before rejoining serving:
-\begin{itemize}
-\item \emph{Diskless (the default).} No durable writes at the reincarnation
-boundary; quorum memory is the only protocol state, and the recovery nonce
-file remains as shipped.
-\item \emph{Naive single write (the latency baseline).} One 4~KiB block
-write followed by \code{fsync} at the reincarnation boundary. Per the FAST'18
-finding \cite{par}, stock consensus systems lose committed data under a
-single storage fault despite \code{fsync}; the variant is the latency baseline
-only, never a safety claim.
-\item \emph{Double-ring write.} A TigerBeetle-style double write at the
-reincarnation boundary: one 4~KiB block of data plus a checksum header to the
-first WAL ring, then the header and checksum with no payload to the second
-WAL ring, the two rings spaced apart in separate 4~KiB-sector-aligned zones
-so the two checksum copies sit in different erasure blocks. Both flush
-variants carry fake data only, with no read-back: they measure
-write-and-flush latency and never reconstruct state from what was written.
-\end{itemize}
-Each variant runs E1's procedure exactly, $k=\mathrm{XXX}$ iterations per
-variant, cold counts. The metrics are the kill-to-rejoin-serving
-distribution per variant (percentiles as in E1) and, for the flush
-variants, the reincarnation-boundary flush latency itself per iteration. The
-planned report is the rejoin-latency delta: diskless median
-X.XX~ms, naive-flush median XX.X~ms, double-ring
-median XX.X~ms, with tail figures XX.X~ms at the ninth
-decile. The delta is the utility test: if reincarnation is slower than the
-forced flush, the diskless design has achieved nothing.
-Fig.~\ref{fig:e2} shows the designed chart: node restart event on the
-horizontal axis, rejoin-serving latency on the vertical axis, one series per
-build (diskless default, naive single write, double-ring write). No data
-points exist yet; the chart is watermarked ``dummy''.
-
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[x=1cm,y=0.9cm]
-\draw[gray!45,opacity=0.85,rotate around={38:(1.9,1.4)}] (1.9,1.4)
- node[font=\fontsize{26}{26}\selectfont\bfseries,text=gray]{dummy};
-\draw[-{Stealth},thick] (0,0) -- (4.1,0) node[anchor=west,font=\scriptsize]{node restart event};
-\draw[-{Stealth},thick] (0,0) -- (0,3.1) node[anchor=south,font=\scriptsize,rotate=90]{rejoin-serving latency (ms)};
-\foreach \xx in {0.8,1.6,2.4,3.2}{\draw (\xx,0.05) -- (\xx,-0.05) node[anchor=north,font=\tiny,text=gray]{xxxx};}
-\foreach \yy in {0.8,1.6,2.4}{\draw (0.05,\yy) -- (-0.05,\yy) node[anchor=east,font=\tiny,text=gray]{xxxx};}
-\draw[thick,black!60,dash pattern=on 3pt off 2pt] (0.6,2.75) -- (1.4,2.75);
-\node[anchor=west,font=\scriptsize] at (1.45,2.75) {diskless default};
-\draw[thick,black!60,dotted] (0.6,2.45) -- (1.4,2.45);
-\node[anchor=west,font=\scriptsize] at (1.45,2.45) {naive single write};
-\draw[thick,black!60] (0.6,2.15) -- (1.4,2.15);
-\node[anchor=west,font=\scriptsize] at (1.45,2.15) {double-ring write};
-\end{tikzpicture}
-\caption{E2: disk modes at the reincarnation boundary.}
-\label{fig:e2}
-\end{figure}
-
-\subsection{E3: Maelstrom brute force at three and five nodes}
-Does reincarnation hold consistency under brute-force fault injection? Jepsen's Maelstrom drives the cluster under its fault
-profile with reincarnation as the failure model: node crashes with
-volatile-state loss --- the crashed node reincarnates rather than
-crash-recovers --- plus partitions, with a Maelstrom adapter fronting the
-lock service as a compare-and-set register and competing lock clients at
-the lease cadence. The design runs the fault profile at three nodes, then
-at five, $\mathrm{XXX}$ runs per cluster size. Three checks decide each
-run: Maelstrom's linearizability check passes over the register --- no
-committed operation is lost, and no node rejoins under its old identity to
-overwrite a newer decision; every killed node reincarnates and rejoins
-serving, with no run ending in a permanently lost node; and no read ever
-reports two holders, expiry being judged only in the leader's clock. All
-figures X.XX (medians, milliseconds) and $\mathrm{XXX}$ (run counts). A passing campaign supports the case that
-reincarnation eliminates the diskless-recovery weakness \cite{diskless}:
-consistency under crash with
-successful rejoin, by construction rather than by recovery.
-
-\subsection{E4: cloud repetition}
-E1 and E2 are repeated on commodity cloud virtual machines, the six-node
-cluster laid out over three regions, two machines each --- the
-correlated-infrastructure setting that weighted configurations address.
-Variables, procedure, metrics, and sample counts are E1's and E2's
-unchanged; only the environment differs. The planned report records
-$\mathrm{XXX}$ kills per configuration and zone-crossing medians of
-XX.X~ms (E1) and XX.X~ms (E2), with $\mathrm{XX}$
-availability incidents. Fig.~\ref{fig:e4} shows the designed chart:
-experiment on the horizontal axis (E1 rejoin, E2 flush delta), latency on
-the vertical axis, one series per deployment (local cluster, cloud
-machines). No data points exist yet; the chart is watermarked ``dummy''.
-
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[x=1cm,y=0.9cm]
-\draw[gray!45,opacity=0.85,rotate around={38:(1.9,1.4)}] (1.9,1.4)
- node[font=\fontsize{26}{26}\selectfont\bfseries,text=gray]{dummy};
-\draw[-{Stealth},thick] (0,0) -- (4.1,0) node[anchor=west,font=\scriptsize]{experiment (E1 rejoin, E2 flush delta)};
-\draw[-{Stealth},thick] (0,0) -- (0,3.1) node[anchor=south,font=\scriptsize,rotate=90]{latency (ms)};
-\foreach \xx in {1.0,2.2,3.4}{\draw (\xx,0.05) -- (\xx,-0.05) node[anchor=north,font=\tiny,text=gray]{xxxx};}
-\foreach \yy in {0.8,1.6,2.4}{\draw (0.05,\yy) -- (-0.05,\yy) node[anchor=east,font=\tiny,text=gray]{xxxx};}
-\draw[thick,black!60,dash pattern=on 3pt off 2pt] (0.6,2.7) -- (1.4,2.7);
-\node[anchor=west,font=\scriptsize] at (1.45,2.7) {local cluster};
-\draw[thick,black!60] (0.6,2.35) -- (1.4,2.35);
-\node[anchor=west,font=\scriptsize] at (1.45,2.35) {cloud machines, three regions};
-\end{tikzpicture}
-\caption{E4: cloud repetition of E1 and E2.}
-\label{fig:e4}
-\end{figure}
-
-\subsection{E5: the failover budget --- $N$ round trips, no disk flush}
-The design claim is that view failover costs $N$ network round trips and
-\emph{no} forced disk flush, where the classic diskful alternatives pay at
-least one flush on the fence path. The budget is measured, not assumed: the
-view change is decomposed into its wire segments and each segment timed.
-For the three-node cluster the segments are: suspicion (the phi-accrued
-suspect interval, floored by the host's election knob),
-\textsc{StartViewChange} dissemination ($1$~RTT), \textsc{DoViewChange}
-collection at the next view's primary (pipelined with dissemination:
-$0$ extra RTT when the messages cross), and \textsc{StartView} installation
-($1$~RTT): the designed expectation is failover $=$ suspicion floor $+$
-$2$~RTT $+$ $0$ flushes. The counterfactual arm pays the same suspicion
-floor and round trips \emph{plus} a forced flush before fencing (the
-VSR-1988-class stable-storage barrier) and a further flush before the new
-primary may serve installed state: suspicion floor $+$ flush $+$ $2$~RTT
-$+$ flush. Both arms are measured on the same hardware, the same run.
-The counterfactual is built by the forced-write rig of the campaign plan:
-a custom test build of the demonstration performs one 4~KiB write and
-\code{fsync} \emph{outside} the algorithm --- before the fenced node emits
-its view-change traffic and again before the new primary answers
-\textsc{StartView} --- so the rig prices the diskful barrier without any
-uVRR code being made unsafe or rewritten to resemble the compared systems.
-The reported numbers are the per-segment medians and the totals: suspicion
-floor X.XX~ms; per-RTT X.XX~ms; total failover, ours, X.XX~ms; total
-failover, forced-flush arm, XX.X~ms; flush cost per boundary X.XX~ms,
-expressed also in units of the same-run RTT, X.X~RTTs. The last ratio is
-the hardware-agnostic headline: it should survive moving between loopback,
-local virtual machines, and cloud machines, where the absolute latencies
-will not. Fig.~\ref{fig:e5} shows the designed stacked budget chart, one
-bar per arm; no data points exist yet; the chart is watermarked ``dummy''.
-
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[x=1cm,y=0.9cm]
-\draw[gray!45,opacity=0.85,rotate around={38:(2.6,1.2)}] (2.6,1.2)
- node[font=\fontsize{26}{26}\selectfont\bfseries,text=gray]{dummy};
-\draw[->,thick] (0,0) -- (5.6,0) node[anchor=west,font=\scriptsize]{latency (ms)};
-\draw[->,thick] (0,0) -- (0,2.4);
-% our bar
-\fill[black!25] (0.0,1.35) rectangle (0.9,1.7);
-\fill[black!55] (0.9,1.35) rectangle (2.1,1.7);
-\fill[black!85] (2.1,1.35) rectangle (3.3,1.7);
-\node[anchor=east,font=\scriptsize] at (-0.05,1.52) {uVRR (diskless)};
-\node[font=\tiny,anchor=west] at (3.4,1.52) {floor $+ 2\,\times$ RTT: X.XX ms};
-% counterfactual bar
-\fill[black!25] (0.0,0.45) rectangle (0.9,0.8);
-\fill[white,draw=black!60] (0.9,0.45) rectangle (2.4,0.8);
-\fill[black!55] (2.4,0.45) rectangle (3.6,0.8);
-\fill[white,draw=black!60] (3.6,0.45) rectangle (5.1,0.8);
-\node[anchor=east,font=\scriptsize] at (-0.05,0.62) {forced-flush arm};
-\node[font=\tiny,anchor=west] at (5.2,0.62) {floor $+$ flush $+ 2\,\times$ RTT $+$ flush: XX.X ms};
-% legend
-\fill[black!25] (0.5,2.15) rectangle (0.8,2.35);
-\node[anchor=west,font=\tiny] at (0.9,2.25) {suspicion floor (phi)};
-\fill[black!55] (2.2,2.15) rectangle (2.5,2.35);
-\node[anchor=west,font=\tiny] at (2.6,2.25) {$2\times$ RTT (SVC + SV)};
-\fill[white,draw=black!60] (4.2,2.15) rectangle (4.5,2.35);
-\node[anchor=west,font=\tiny] at (4.6,2.25) {forced flush (4 KiB + fsync)};
-\end{tikzpicture}
-\caption{E5: the failover budget. Stacked segments per arm; the forced-flush
-arm prices the classic diskful barrier on identical hardware in the same
-run, via the custom test build's out-of-algorithm flush.}
-\label{fig:e5}
-\end{figure}
-
-\subsection{E6: suspicion calibration under jitter --- what phi actually saw}
-The campaign owes an explanation of the detection floor, because the first
-rig runs showed the phi accumulator firing early: its estimate sat far
-below the true round-trip time, and under reconfiguration jitter its
-variance exploded. The runtime is LuaJIT plus FFI driving a Rust core with
-small messages, so the noise budget is genuinely small; the open question
-is whether the residual variance is garbage collection, scheduler jitter,
-or the estimator's window shape, and E6 decides it by attribution rather
-than by guess. The rig samples, per heartbeat, the measured RTT, the phi
-estimate, the estimator window's mean and variance, the LuaJIT allocation
-counter (\code{collectgarbage("count")}) before and after each window, and
-the Rust-side tick gap distribution; reconfiguration epochs are marked on
-the same axis. The designed report is the phi estimate against the measured
-RTT distribution with GC-attributed pauses marked: median estimate X.XX~ms
-against median RTT X.XX~ms, ninth-decile estimate XX.X~ms against
-ninth-decile RTT XX.X~ms, GC-attributed share of outlier windows XX.X
-percent, scheduler-attributed share XX.X percent, unexplained share
-XX.X percent. The decision rule: if the GC share explains the outlier
-windows, the estimator gets a variance-capped window and a stated floor;
-if scheduler jitter dominates, the floor moves to the measured jitter
-percentile and the paper says which. Fig.~\ref{fig:e6} shows the designed
-chart; no data points exist yet; the chart is watermarked ``dummy''.
-
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[x=1cm,y=0.9cm]
-\draw[gray!45,opacity=0.85,rotate around={38:(1.9,1.4)}] (1.9,1.4)
- node[font=\fontsize{26}{26}\selectfont\bfseries,text=gray]{dummy};
-\draw[-{Stealth},thick] (0,0) -- (4.1,0) node[anchor=west,font=\scriptsize]{heartbeat window};
-\draw[-{Stealth},thick] (0,0) -- (0,3.1) node[anchor=south,font=\scriptsize,rotate=90]{latency (ms)};
-\foreach \xx in {0.8,1.6,2.4,3.2}{\draw (\xx,0.05) -- (\xx,-0.05) node[anchor=north,font=\tiny,text=gray]{xxxx};}
-\foreach \yy in {0.8,1.6,2.4}{\draw (0.05,\yy) -- (-0.05,\yy) node[anchor=east,font=\tiny,text=gray]{xxxx};}
-\draw[thick,black!60] (0.6,2.7) -- (1.4,2.7);
-\node[anchor=west,font=\scriptsize] at (1.45,2.7) {measured RTT};
-\draw[thick,black!60,dash pattern=on 3pt off 2pt] (0.6,2.4) -- (1.4,2.4);
-\node[anchor=west,font=\scriptsize] at (1.45,2.4) {phi estimate};
-\draw[thick,black!60,dotted] (0.6,2.1) -- (1.4,2.1);
-\node[anchor=west,font=\scriptsize] at (1.45,2.1) {GC-attributed outlier};
-\end{tikzpicture}
-\caption{E6: phi estimate against measured RTT, GC-attributed outliers marked.}
-\label{fig:e6}
-\end{figure}
-
-\subsection{Cross-checks: the figures must be self-consistent}
-Every placeholder above carries an implicit order of magnitude, and the
-campaign checks the consistency before any number is quoted. The rules the
-lab book enforces: no loopback-harness figure may be quoted beside a cloud
-claim (loopback round trips are tens of microseconds; intra-zone cloud
-round trips are not); every failover figure must be at least the suspicion
-floor plus two measured round trips of the same rig --- a failover quoted
-an order of magnitude faster than that rig's RTT is a measurement error,
-not a result; every flush figure must be at least the device class's write
-latency --- a flush quoted an order of magnitude below the block device's
-measured \code{fsync} is the same class of error; and ratios may only be
-formed within one rig and one run. Table~\ref{tab:consistency} lists the
-checks; the lab-book template carries one row per figure and no figure may
-enter the paper with its row blank.
-
-\begin{table}[t]
-\centering\small
-\begin{tabular}{@{}llll@{}}
-\toprule
-figure & rig & lower bound & check \\
-\midrule
-E1 rejoin p50 & local & X.XX ms (2 RTT $+$ floor) & $\ge$ bound \\
-E1 rejoin p50 & cloud & XX.X ms (2 RTT $+$ floor) & $\ge$ bound \\
-E2 flush delta & local & X.XX ms (device fsync) & $\ge$ bound \\
-E2 flush delta & cloud & XX.X ms (device fsync) & $\ge$ bound \\
-E5 failover total & local & X.XX ms & $=$ floor $+2$ RTT \\
-E5 failover total & cloud & XX.X ms & $=$ floor $+2$ RTT \\
-E6 phi median & local & X.XX ms (RTT median) & $\approx$ RTT \\
-\bottomrule
-\end{tabular}
-\caption{Consistency checks: each figure's rig, its physical lower bound,
-and the arithmetic identity it must satisfy. X.XX marks the placeholder
-showing the significant figures the run will report; no figure enters the
-paper without its row completed in the lab book.}
-\label{tab:consistency}
-\end{table}
-
-\section{Related Work}\label{sec:related}
-Viewstamped Replication introduced the organisation of replication around views and a primary~\cite{vr}; VRR revisits that organisation and separates normal operation, view change, recovery and reconfiguration~\cite{vrr}. Michael \emph{et al.} identify the failure of diskless recovery to preserve view-change commitments and construct virtual stable storage~\cite{diskless}. uVRR takes a different route: it makes a crash final for the old identity, then brings the process back as a new member through reconfiguration. The replacement schedule connects that lifecycle to agreement across configurations.
-
-Turner's \emph{Unbounded Pipelining in Dynamically Reconfigurable Paxos Clusters} supplies the central quorum geometry, era-based agreement argument and casting-vote construction~\cite{turner}. Withholding the leader's own promise is Turner's mechanism. The present work applies it to reincarnation, proves weighted configuration reachability and an abstract casting-vote completion, and proves agreement for a concrete replacement instantiation from the protocol's history invariants. The application discussion places this design alongside coordination services and CORFU, using their stated semantics and resource context.
+Finally, the artefact is part of the method. The repository contains the
+implementation, solver, public-path tests, Lean sources, TLA+ models and
+fault-injection harness with their reproduction commands. This permits a
+reader to compare each stated invariant with executable behaviour.
 
 
 \begin{thebibliography}{10}
 \bibitem{vr} B. M. Oki and B. H. Liskov, ``Viewstamped replication: A new primary copy method to support highly-available distributed systems,'' in \emph{ACM PODC}, 1988, pp. 8--17.
 \bibitem{vrr} B. Liskov and J. Cowling, ``Viewstamped replication revisited,'' MIT CSAIL, Tech. Rep. MIT-CSAIL-TR-2012-021, 2012. [Online]. Available: \url{https://hdl.handle.net/1721.1/71763}
-\bibitem{diskless} E. Michael, D. R. K. Ports, N. Kr. Sharma, and A. Szekeres, ``Providing stable storage for the diskless crash-recovery failure model,'' University of Washington, Tech. Rep. UW-CSE-16-08-02, Aug. 25, 2016. [Online]. Available: \url{https://syslab.cs.washington.edu/papers/diskless-tr16.pdf}
+\bibitem{diskless} E. Michael, D. R. K. Ports, N. Kr. Sharma, and A. Szekeres, ``Recovering shared objects without stable storage,'' in \emph{Int. Symp. on Distributed Computing (DISC)}, 2017. [Online]. Available: \url{https://doi.org/10.4230/LIPIcs.DISC.2017.36}
+\bibitem{diskless-tr} E. Michael, D. R. K. Ports, N. Kr. Sharma, and A. Szekeres, ``Recovering shared objects without stable storage [extended version],'' University of Washington, Tech. Rep. UW-CSE-17-08-01, Aug. 2017. [Online]. Available: \url{https://syslab.cs.washington.edu/papers/recovering-tr17.pdf}
 \bibitem{par} R. Alagappan, A. Ganesan, E. Lee, A. Albarghouthi, V. Chidambaram, A. C. Arpaci-Dusseau, and R. H. Arpaci-Dusseau, ``Protocol-aware recovery for consensus-based storage,'' in \emph{USENIX FAST}, 2018. [Online]. Available: \url{https://www.usenix.org/system/files/conference/fast18/fast18-alagappan.pdf}
 \bibitem{pms} L. Lamport, ``Paxos made simple,'' \emph{ACM SIGACT News}, vol. 32, no. 4, pp. 51--58, 2001.
+\bibitem{howard2020} H. Howard and R. Mortier, ``Paxos vs Raft: Have we reached consensus on distributed consensus?'' in \emph{Proc. 7th Workshop on Principles and Practice of Consistency for Distributed Data}, 2020, pp. 1--9, doi: \href{https://doi.org/10.1145/3380787.3393681}{10.1145/3380787.3393681}.
 \bibitem{diskpaxos} E. Gafni and L. Lamport, ``Disk Paxos,'' \emph{Distributed Computing}, vol. 16, no. 1, pp. 1--20, 2003. [Online]. Available: \url{https://lamport.azurewebsites.net/pubs/disk-paxos-disc.pdf}
 \bibitem{allfs} T. S. Pillai, V. Chidambaram, R. Alagappan, A. C. Arpaci-Dusseau, and R. H. Arpaci-Dusseau, ``All file systems are not created equal: On the complexity of crafting crash consistent applications,'' in \emph{USENIX OSDI}, 2014. [Online]. Available: \url{https://www.usenix.org/system/files/conference/osdi14/osdi14-paper-pillai.pdf}
 \bibitem{optimistic-crash} V. Chidambaram, T. S. Pillai, A. C. Arpaci-Dusseau, and R. H. Arpaci-Dusseau, ``Optimistic crash consistency: Application-aware fully-extensible crash consistency,'' in \emph{ACM SOSP}, 2013, doi: \href{https://doi.org/10.1145/2517349.2522726}{10.1145/2517349.2522726}.
 \bibitem{turner} D. Turner, ``Unbounded pipelining in dynamically reconfigurable Paxos clusters,'' revision 1A9DBA37, Aug. 14, 2017. [Online]. Available: \url{https://github.com/DaveCTurner/paxos-membership}. The proof artifact includes the consulted PDF and its digest.
 \bibitem{nopaxos} J. Li, E. Michael, N. K. Sharma, A. Szekeres, and D. R. K. Ports, ``Just say NO to Paxos overhead: Replacing consensus with network ordering,'' in \emph{USENIX OSDI}, 2016, pp. 467--483. [Online]. Available: \url{https://www.usenix.org/system/files/conference/osdi16/osdi16-li.pdf}
 \bibitem{curp} S. J. Park and J. Ousterhout, ``Exploiting commutativity for practical fast replication,'' in \emph{USENIX NSDI}, 2019, pp. 47--64. [Online]. Available: \url{https://www.usenix.org/system/files/nsdi19-park.pdf}
-\bibitem{rfc9000} J. Iyengar and M. Thomson, ``QUIC: A UDP-based multiplexed and secure transport,'' RFC 9000, May 2021, doi: \href{https://doi.org/10.17487/RFC9000}{10.17487/RFC9000}.
-\bibitem{rfc9114} M. Bishop, ``HTTP/3,'' RFC 9114, June 2022, doi: \href{https://doi.org/10.17487/RFC9114}{10.17487/RFC9114}.
-\bibitem{motivation} S. Massey, ``Viewstamped replication revisited,'' Aug. 12, 2026. [Online]. Available: \url{https://simbo1905.wordpress.com/2026/08/12/viewstamped-replication-revisited/}
 \bibitem{corfu} M. Balakrishnan, D. Malkhi, J. D. Davis, V. Prabhakaran, M. Wei, and T. Wobber, ``CORFU: A Distributed Shared Log,'' \emph{ACM Trans. Comput. Syst.}, vol. 31, no. 4, Art. 10, Dec. 2013, doi: \href{https://doi.org/10.1145/2535930}{10.1145/2535930}.
 \bibitem{zookeeper} P. Hunt, M. Konar, F. P. Junqueira, and B. Reed, ``ZooKeeper: Wait-free coordination for Internet-scale systems,'' in \emph{USENIX ATC}, 2010. [Online]. Available: \url{https://www.usenix.org/events/usenix10/tech/full_papers/Hunt.pdf}
 \bibitem{etcd-guarantees} etcd authors, ``etcd API guarantees,'' documentation v3.6, accessed Sep. 11, 2026. [Online]. Available: \url{https://etcd.io/docs/v3.6/learning/api_guarantees/}
 \bibitem{etcd-hardware} etcd authors, ``Hardware recommendations,'' documentation v3.6, accessed Sep. 11, 2026. [Online]. Available: \url{https://etcd.io/docs/v3.6/op-guide/hardware/}
 \bibitem{etcd-embed} etcd authors, ``Embedding etcd in a Go application,'' documentation v3.6, accessed Sep. 11, 2026. [Online]. Available: \url{https://etcd.io/docs/v3.6/dev-guide/golang_embed_pkg/}
-\bibitem{netdisk} simbo1905, ``The network is faster than the disk,'' 12 April
-2024, accessed 7 September 2026.
-\url{https://simbo1905.wordpress.com/2024/04/12/the-network-is-faster-than-the-disk/}
 \bibitem{votingweights} simbo1905, ``Paxos Voting Weights,'' 16 March 2017,
 accessed 7 September 2026.
 \url{https://simbo1905.wordpress.com/2017/03/16/paxos-voting-weights/}
 \bibitem{reconfig-sm} L. Lamport, D. Malkhi, and L. Zhou, ``Reconfiguring a state machine,'' \emph{ACM SIGACT News}, vol. 41, no. 1, pp. 63--73, 2010, doi: \href{https://doi.org/10.1145/1753171.1753191}{10.1145/1753171.1753191}.
 \bibitem{vertical-paxos} L. Lamport, D. Malkhi, and L. Zhou, ``Vertical Paxos and primary-backup replication,'' in \emph{Proc. 28th ACM Symp. Principles of Distributed Computing (PODC)}, 2009, pp. 312--313, doi: \href{https://doi.org/10.1145/1582716.1582783}{10.1145/1582716.1582783}.
-\bibitem{artifact} S. Massey, ``uVRR code and proof addendum,'' 2026. [Online]. Available: \url{https://github.com/lua-lunet/uvrr-core}
+\bibitem{artifact} S. Massey, ``UVR code and proof addendum,'' 2026. [Online]. Available: \url{https://github.com/lua-lunet/uvr-core}
 \bibitem{lean4} L. de Moura and S. Ullrich, ``The Lean 4 theorem prover and programming language,'' in \emph{Automated Deduction -- CADE 28}, 2021, pp. 625--635, doi: \href{https://doi.org/10.1007/978-3-030-79876-5_37}{10.1007/978-3-030-79876-5\_37}.
 \bibitem{ewd720} E. W. Dijkstra, ``Why correctness must be a mathematical concern,'' inaugural lecture, Nov. 18, 1979. [Online]. Available: \url{https://www.cs.utexas.edu/~EWD/transcriptions/EWD07xx/EWD720.html}
 \bibitem{ewd1215} E. W. Dijkstra, ``Courtesy Dr. Birgit Schieder,'' EWD1215, Austin, Sep. 17, 1995. [Online]. Available: \url{https://www.cs.utexas.edu/~EWD/transcriptions/EWD12xx/EWD1215.html}
 \bibitem{hoare1969} C. A. R. Hoare, ``An axiomatic basis for computer programming,'' \emph{Communications of the ACM}, vol. 12, no. 10, pp. 576--580, 1969, doi: \href{https://doi.org/10.1145/363235.363237}{10.1145/363235.363237}.
+\bibitem{zhang2024} Y. Zhang \emph{et al.}, ``MSFRD: Mutation similarity based SSD failure rating and diagnosis for complex and volatile production environments,'' in \emph{USENIX ATC}, 2024, pp. 869--884. [Online]. Available: \url{https://www.usenix.org/conference/atc24/presentation/zhang-yuqi}
+\bibitem{duan2025} S. Duan and Y. Chen, ``Crash consistency in block-level caching systems: An Open CAS case study,'' in \emph{USENIX ATC}, 2025, pp. 749--764. [Online]. Available: \url{https://www.usenix.org/conference/atc25/presentation/duan-shaohua}
+\bibitem{norris2024} R. Norris, ``Why fsync() on OpenZFS can't fail (and what happens when it does),'' in \emph{AsiaBSDCon}, 2024. [Online]. Available: \url{https://papers.freebsd.org/2024/asiabsdcon/norris_openzfs-fsync-failure/}
+\bibitem{jepsen-nats} K. Kingsbury, ``NATS 2.12.1,'' Jepsen, Dec. 8, 2025. [Online]. Available: \url{https://jepsen.io/analyses/nats-2.12.1}
+\bibitem{ebsglory} W. Zhang \emph{et al.}, ``What's the story in EBS glory: Evolutions and lessons in building a block store,'' in \emph{USENIX FAST}, 2024. [Online]. Available: \url{https://www.usenix.org/conference/fast24/presentation/zhang-weidong}
 \end{thebibliography}
 \end{document}

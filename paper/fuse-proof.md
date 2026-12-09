@@ -10,8 +10,8 @@ the repository; nothing here requires trust in the drafting process.
   kernel-checked"). The branch head it was drafted and committed at:
   `d0812c3`.
 - **Statement**: `Fuse.Telescope.telescope_pass` in
-  `formal/uvrr-lean/UVRR/Fuse.lean:174` (namespace `Fuse.Telescope`).
-- **Rung transcript**: `formal/uvrr-lean/ladder/28-fuse-telescoping.md`
+  `formal/uvr-lean/UVR/Fuse.lean:174` (namespace `Fuse.Telescope`).
+- **Rung transcript**: `formal/uvr-lean/ladder/28-fuse-telescoping.md`
   (rung 28, Showboat-verified, source hash `b0bf2f9`).
 
 ## The theorem (verbatim)
@@ -43,8 +43,8 @@ interrupted), quoted verbatim in the paper's addendum.
 
 1. **The module's own vocabulary.** `ScheduleFamily nodes eraWeight e` is the
    weighted strict majority family of era `e`'s configuration, defined from
-   the module's `QSys`/`majority` machinery in `UVRR/Fuse.lean`.
-2. **The atomic batch property** (`docs/uvrr-fuse.md` §2, the governing
+   the module's `QSys`/`majority` machinery in `UVR/Fuse.lean`.
+2. **The atomic batch property** (`docs/uvr-fuse.md` §2, the governing
    design statement). A fuse envelope is one checksummed datagram of
    cache-line scale; the host processes the whole datagram before reading any
    other node's message, so loss or interruption inside a batch is
@@ -63,7 +63,7 @@ interrupted), quoted verbatim in the paper's addendum.
 5. **Turner's weighted reconfiguration setting** (bibitem `turner`), the
    era-based agreement frame the paper builds on.
 6. **The negative control** (what the second premise buys). `swap_control` in
-   `UVRR/Fuse.lean` enacts the addendum's equal-total swap
+   `UVR/Fuse.lean` enacts the addendum's equal-total swap
    `(1,2,1,2) → (2,1,2,1)`: `{B,D}` is a majority at `E0` and a minority at
    `E1`. Without boundary preservation the conclusion fails — the necessity
    of `hstep` is visible, not decorative.
@@ -92,17 +92,17 @@ the premises; their drafts are checked the same way.
 ## How to check it (repeatable, for any model)
 
 1. Checkout the tag `v0.6.0` (or any commit ≥ `68e44f1`).
-2. `cd formal/uvrr-lean && lake build` — green, 27 jobs.
+2. `cd formal/uvr-lean && lake build` — green, 27 jobs.
 3. `python3 check_axioms.py` — PASS, 450 declarations, only
    `propext`/`Quot.sound`/`Classical.choice`.
 4. Direct audit: append `#print axioms Fuse.Telescope.telescope_pass` to
-   `UVRR/Fuse.lean` and `lake env lean UVRR/Fuse.lean` — the output is
+   `UVR/Fuse.lean` and `lake env lean UVR/Fuse.lean` — the output is
    `[propext, Classical.choice, Quot.sound]`.
-5. Confirm the bar: `rg -n 'sorry|native_decide' UVRR/Fuse.lean` finds
-   nothing; `rg -n 'theorem telescope_pass' UVRR/Fuse.lean` finds the
+5. Confirm the bar: `rg -n 'sorry|native_decide' UVR/Fuse.lean` finds
+   nothing; `rg -n 'theorem telescope_pass' UVR/Fuse.lean` finds the
    statement above.
 6. Read the rung transcript `ladder/28-fuse-telescoping.md` for the recorded
    evidence blocks and the scope statement.
 
 No external dependencies exist: the ladder's `lake-manifest.json` has
-`"packages": []`; all imports are internal (`UVRR.*` only).
+`"packages": []`; all imports are internal (`UVR.*` only).

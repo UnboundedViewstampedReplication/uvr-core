@@ -1,6 +1,6 @@
 # The paper-writing process
 
-The process the uVRR paper is written under. Each stage produces one
+The process the UVR paper is written under. Each stage produces one
 artefact; the author drives every gate and holds the pen on every decision.
 The stages run in order, but the artefacts survive: a stage can be re-run
 against its artefact without re-doing the stages before it.
@@ -86,6 +86,3 @@ is written last, from the finished paper, as the paper's lede.
 - **Zotero is the database of record** for citations. The repository
   holds one auto-export snapshot per worktree and no other copies; the
   snapshot is replaced wholesale from the export, never hand-edited.
-- **Placeholders are honest.** Experiment scaffolding stays visibly
-  watermarked until measured data lands; the headline experiment leads
-  and closes each experiment's write-up.

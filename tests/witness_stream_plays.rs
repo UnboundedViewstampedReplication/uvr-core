@@ -23,9 +23,9 @@ use common::{
     op_id, snap, status_of,
 };
 use harness::{Harness, StepOutcome};
-use uvrr::ids::{Era, NodeId, Slot, View};
-use uvrr::observe::Diagnostic;
-use uvrr::progress::Status;
+use uvr::ids::{Era, NodeId, Slot, View};
+use uvr::observe::Diagnostic;
+use uvr::progress::Status;
 
 /// The weight the node's current configuration gives `member`, if present.
 fn weight_of(h: &Harness, id: NodeId, member: NodeId) -> Option<u64> {

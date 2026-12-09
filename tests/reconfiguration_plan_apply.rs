@@ -10,12 +10,12 @@ mod common;
 
 use common::op_id;
 use harness::{Harness, StepOutcome, provisioned_id as n, provisioned_member as member};
-use uvrr::configuration::{SystemOperation, Weight};
-use uvrr::effects::{Effect, PlanVerdict};
-use uvrr::ids::{Ballot, Era, Slot, View};
-use uvrr::journal::Payload;
-use uvrr::observe::Diagnostic;
-use uvrr::plan::{Plan, PlanRejection};
+use uvr::configuration::{SystemOperation, Weight};
+use uvr::effects::{Effect, PlanVerdict};
+use uvr::ids::{Ballot, Era, Slot, View};
+use uvr::journal::Payload;
+use uvr::observe::Diagnostic;
+use uvr::plan::{Plan, PlanRejection};
 
 /// A three-node unit cluster whose view-change machinery is inert: the
 /// era-boundary view changes these scripts drive are the host's say-so

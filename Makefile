@@ -1,4 +1,4 @@
-# uvrr-core: the Rust suite, and the Maelstrom node the core is checked with.
+# uvr-core: the Rust suite, and the Maelstrom node the core is checked with.
 #
 # Prerequisites for the Maelstrom targets: `mise install` (JDK 25 + Leiningen
 # 2.11.2) and `gnuplot` on PATH for Jepsen's latency/rate plots. Without gnuplot
@@ -72,7 +72,7 @@ check:
 	cargo test --features maelstrom
 
 # The lanes run the node's volatile default: no state dir, no file I/O.
-# Persistence is opt-in — `MAELSTROM_UVRR_STATE_DIR`, set per invocation.
+# Persistence is opt-in — `MAELSTROM_UVR_STATE_DIR`, set per invocation.
 define run_maelstrom
 	cd maelstrom && $(LEIN) run test \
 		-w $(WORKLOAD) --bin $(BIN) \
@@ -101,13 +101,21 @@ RESURRECT_STATE ?= $(CURDIR)/.tmp/state-resurrect
 test-resurrect: build
 	rm -rf $(RESURRECT_STATE)
 	mkdir -p $(RESURRECT_STATE)
-	cd maelstrom && MAELSTROM_UVRR_STATE_DIR=$(RESURRECT_STATE) $(LEIN) run test \
+	cd maelstrom && MAELSTROM_UVR_STATE_DIR=$(RESURRECT_STATE) $(LEIN) run test \
 		-w $(WORKLOAD) --bin $(BIN) \
 		--node-count $(NODES) --time-limit $(TIME_LIMIT) \
 		--rate $(RATE) --concurrency 2n --nemesis kill --nemesis-interval $(INTERVAL)
 
+# The combined lane is written out rather than run through run_maelstrom's
+# `call`: call splits its arguments on commas, so a comma-separated nemesis
+# list inside a call argument is torn into pieces and only the first piece
+# reaches the command line, silently degrading the lane to partition-only.
 test-all: build
-	$(call run_maelstrom,--nemesis partition,kill,pause --nemesis-interval $(INTERVAL))
+	cd maelstrom && $(LEIN) run test \
+		-w $(WORKLOAD) --bin $(BIN) \
+		--node-count $(NODES) --time-limit $(TIME_LIMIT) \
+		--rate $(RATE) --concurrency 2n \
+		--nemesis partition,kill,pause --nemesis-interval $(INTERVAL)
 
 serve:
 	cd maelstrom && $(LEIN) run serve
@@ -118,7 +126,7 @@ labbook:
 # Docker targets - no local JDK/Leiningen required
 # Works with Colima (no BuildKit, no volume mounts).
 # The image architecture matches the Docker daemon's native architecture.
-DOCKER_IMAGE ?= uvrr-core-maelstrom
+DOCKER_IMAGE ?= uvr-core-maelstrom
 DOCKER_FILE   ?= Dockerfile.maelstrom
 
 docker-build:
@@ -137,7 +145,7 @@ e2e: docker-build docker-run
 
 # TLA+ command-line model checking. The image contains the models, so the run
 # path works with Colima/classic Docker and deliberately uses no volume mount.
-TLA_IMAGE     ?= uvrr-core-tla
+TLA_IMAGE     ?= uvr-core-tla
 TLA_FILE      ?= Dockerfile.tla
 TLA_PLATFORM  ?= linux/arm64
 TLA_ARCH      ?= arm64
@@ -154,7 +162,7 @@ tla-build:
 # failing obligation cannot masquerade as the expected defect.
 define TLA_EXPECT_FAILURE_DOCKER
 expect_failure() { \
-	cfg="$$1"; needle="$$2"; shift 2; output="$$(mktemp -t uvrr-tla.XXXXXX)"; \
+	cfg="$$1"; needle="$$2"; shift 2; output="$$(mktemp -t uvr-tla.XXXXXX)"; \
 	if docker run --rm --platform $(TLA_PLATFORM) $(TLA_IMAGE) -workers $(TLA_WORKERS) "$$@" -config "$$cfg" VrrCoreEras.tla >"$$output" 2>&1; then \
 		cat "$$output"; rm -f "$$output"; echo "expected $$cfg to fail"; exit 1; \
 	fi; \
@@ -201,7 +209,7 @@ tla-local:
 	cd formal && java -XX:+UseParallelGC -jar "$(TLA2TOOLS_JAR)" -workers $(TLA_WORKERS) -config VrrCoreErasEven.cfg VrrCoreEras.tla
 	@cd formal && \
 	expect_failure() { \
-		cfg="$$1"; needle="$$2"; output="$$(mktemp -t uvrr-tla-local.XXXXXX)"; \
+		cfg="$$1"; needle="$$2"; output="$$(mktemp -t uvr-tla-local.XXXXXX)"; \
 		if java -XX:+UseParallelGC -jar "$(TLA2TOOLS_JAR)" -workers $(TLA_WORKERS) -config "$$cfg" VrrCoreEras.tla >"$$output" 2>&1; then \
 			cat "$$output"; rm -f "$$output"; echo "expected $$cfg to fail"; exit 1; \
 		fi; \

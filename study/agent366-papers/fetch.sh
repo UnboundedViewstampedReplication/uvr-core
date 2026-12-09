@@ -3,6 +3,10 @@
 # paper/* (plus Raft, per user instruction) into study/agent366-papers/.
 # Append-only log of what was fetched lives in ../log.md.
 set -u
+# Parked (unreferenced third-party), not kept in the tracked tree:
+#   smaug-2017-gorke-armknecht.pdf, lampson-sturgis-1979.pdf,
+#   corfu-nsdi12.pdf, oki-dissertation-tr423.pdf, chimera-2026-liu.pdf
+# -> study/agent366-papers-offline/ (gitignored).
 cd "$(dirname "$0")"
 
 fetch() { # $1 = output name, $2 = url

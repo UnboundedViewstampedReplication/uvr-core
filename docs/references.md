@@ -75,7 +75,7 @@ S. Massey. *One More Frown Please: UPaxos Quorum Overlaps*: the frown
 operator and the quorum-overlap chain. 2020.
 <https://simbo1905.wordpress.com/2020/05/23/one-more-frown-please-upaxos-quorum-overlaps/>
 
-## [UVRR-2026]
+## [UVR-2026]
 
 S. Massey. *Viewstamped Replication Revisited*: the UVR motivation and the
 TigerBeetle-style durability framing. 2026.

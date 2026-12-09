@@ -11,7 +11,7 @@
 //! new identities name a pair no lawful life has held, and the mint check at
 //! the flow's end verifies the halves never moved, reverted or read as zero),
 //! the boot-gate marker states (the receiver was never halted, so it holds
-//! its assembled [`uvrr::progress::Status::Normal`] life), and the quorum gate fixed at construction
+//! its assembled [`uvr::progress::Status::Normal`] life), and the quorum gate fixed at construction
 //! (Q1). Every node that hears the announcement records the sender as a
 //! gossip witness, whatever its own transition's outcome.
 
@@ -24,10 +24,10 @@ mod common;
 use common::{REL_ALL, Rel, assembled, n, rel, released};
 
 use harness::{StepOutcome, mint_pair};
-use uvrr::ids::{Ballot, Era, NodeId, OperationId, Slot, View};
-use uvrr::message::{Body, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::wire::{Header, Tag};
+use uvr::ids::{Ballot, Era, NodeId, OperationId, Slot, View};
+use uvr::message::{Body, Message};
+use uvr::observe::Diagnostic;
+use uvr::wire::{Header, Tag};
 
 /// The receiver's role against the current view's primary.
 #[rustfmt::skip]
@@ -71,7 +71,7 @@ fn route(role: Role, sender: Sender, pair: Pair, r: Rel) -> Route {
     }
 }
 
-/// A three-node cluster at view 1, every node [`uvrr::progress::Status::Normal`].
+/// A three-node cluster at view 1, every node [`uvr::progress::Status::Normal`].
 #[rustfmt::skip]
 fn run_case(role: Role, sender: Sender, pair: Pair, r: Rel) {
     let (old_system, old_crash) = mint_pair();
@@ -126,10 +126,10 @@ fn run_case(role: Role, sender: Sender, pair: Pair, r: Rel) {
                 "the memo stream's first beat rides the establishing prepare: {sent:?}");
             assert_eq!(after.accepted, 3, "the first forced step is proposed");
             let held = h.journal_entry(receiver, Slot(3)).expect("the entry is journaled");
-            let joins = matches!(&held.payload, uvrr::journal::Payload::System(
-                uvrr::configuration::SystemOperation::Batch(ops))
+            let joins = matches!(&held.payload, uvr::journal::Payload::System(
+                uvr::configuration::SystemOperation::Batch(ops))
                 if matches!(ops.as_slice(),
-                    [uvrr::configuration::SystemOperation::Join { node, .. }] if *node == new));
+                    [uvr::configuration::SystemOperation::Join { node, .. }] if *node == new));
             assert!(joins, "the joining identity joins at weight zero: {:?}", held.payload);
         }
     }

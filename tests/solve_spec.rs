@@ -5,9 +5,9 @@
 //! exhaustive; the fold computes the era and the view per slot and mints the
 //! `Nominate` rider that keeps the leader stable across the reconfiguration.
 
-use uvrr::configuration::{Configuration, INIT_SLOT, SystemOperation};
-use uvrr::ids::{CrashCounter, Era, NodeId, Slot, SystemId, View};
-use uvrr::solve::{self, Step};
+use uvr::configuration::{Configuration, INIT_SLOT, SystemOperation};
+use uvr::ids::{CrashCounter, Era, NodeId, Slot, SystemId, View};
+use uvr::solve::{self, Step};
 
 /// A lawful identity: system id in the high half, the first life.
 fn node(system: u16) -> NodeId {
@@ -161,6 +161,23 @@ fn the_exhaustive_grid_over_three_members_is_sound() {
                     }
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn the_exhaustive_grid_over_five_members_is_sound() {
+    let configurations: Vec<Configuration> = (0..32)
+        .map(|bits| {
+            let members: Vec<(u16, u32)> = (1..=5)
+                .map(|system| (system, 1 + ((bits >> (system - 1)) & 1)))
+                .collect();
+            configuration(&members)
+        })
+        .collect();
+    for current in &configurations {
+        for target in &configurations {
+            assert_legal_path(current, target);
         }
     }
 }

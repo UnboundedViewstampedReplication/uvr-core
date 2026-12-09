@@ -12,7 +12,7 @@
 //!
 //! For unweighted threshold quorums the cardinality rule is `|qI| + |qII| =
 //! N + 1`. A leader that finds no split falls back to stop-the-world without
-//! fault. A valid pivot never weakens the closed [`uvrr::quorum::validate_transition`] gate.
+//! fault. A valid pivot never weakens the closed [`uvr::quorum::validate_transition`] gate.
 
 mod harness;
 
@@ -21,12 +21,12 @@ mod common;
 
 use common::{TIMEOUT, bootstrap, n, three_node_cluster};
 use harness::StepOutcome;
-use uvrr::configuration::{Configuration, SystemOperation};
-use uvrr::effects::Stability;
-use uvrr::ids::NodeId;
-use uvrr::journal::{Journal, SegmentedLog};
-use uvrr::quorum::{QuorumStrategy, Role, WeightedMajority};
-use uvrr::replica::{Input, Pivot, PlanRefusal, Replica, ViewChangeKnobs};
+use uvr::configuration::{Configuration, SystemOperation};
+use uvr::effects::Stability;
+use uvr::ids::NodeId;
+use uvr::journal::{Journal, SegmentedLog};
+use uvr::quorum::{QuorumStrategy, Role, WeightedMajority};
+use uvr::replica::{Input, Pivot, PlanRefusal, Replica, ViewChangeKnobs};
 
 // ---------------------------------------------------------------------
 // Construction: the W/X/Y/Z membership sequence from §8.7.6
@@ -35,17 +35,17 @@ use uvrr::replica::{Input, Pivot, PlanRefusal, Replica, ViewChangeKnobs};
 /// Builds a configuration by applying a sequence of operations to genesis.
 fn config_with_weights(order: &[NodeId], weights: &[(NodeId, u32)]) -> Configuration {
     let void = Configuration::void()
-        .apply(&SystemOperation::Void, uvrr::configuration::VOID_SLOT)
+        .apply(&SystemOperation::Void, uvr::configuration::VOID_SLOT)
         .expect("Void at slot 1");
     let mut config = void
         .apply(
             &SystemOperation::Init {
                 order: order.to_vec(),
             },
-            uvrr::configuration::INIT_SLOT,
+            uvr::configuration::INIT_SLOT,
         )
         .expect("Init at slot 2");
-    let mut slot = uvrr::configuration::INIT_SLOT;
+    let mut slot = uvr::configuration::INIT_SLOT;
     for &(node, target_weight) in weights {
         let current = config.weight_of(node).expect("member exists").0;
         for _ in current..target_weight {
@@ -73,7 +73,7 @@ fn construction_finds_pivot_in_wxyz_sequence() {
     let next = config_with_weights(&[w, x, y, z], &[(y, 2)]);
 
     // The construction must find a pivot for leader W.
-    let pivot = uvrr::replica::construct_pivot(&WeightedMajority, &current, &next, w)
+    let pivot = uvr::replica::construct_pivot(&WeightedMajority, &current, &next, w)
         .expect("a pivotal leader finds a split");
 
     // qI ∩ qII = {W}
@@ -124,8 +124,8 @@ fn construction_is_deterministic() {
     let current = config_with_weights(&[w, x, y, z], &[(w, 2)]);
     let next = config_with_weights(&[w, x, y, z], &[(y, 2)]);
 
-    let first = uvrr::replica::construct_pivot(&WeightedMajority, &current, &next, w);
-    let second = uvrr::replica::construct_pivot(&WeightedMajority, &current, &next, w);
+    let first = uvr::replica::construct_pivot(&WeightedMajority, &current, &next, w);
+    let second = uvr::replica::construct_pivot(&WeightedMajority, &current, &next, w);
     assert_eq!(first, second, "same inputs produce the same pivot");
 }
 
@@ -142,7 +142,7 @@ fn construction_falls_back_without_fault() {
     let current = config_with_weights(&[w, x, y, z], &[]);
     let next = config_with_weights(&[w, x, y, z], &[(y, 2)]);
 
-    let pivot = uvrr::replica::construct_pivot(&WeightedMajority, &current, &next, w);
+    let pivot = uvr::replica::construct_pivot(&WeightedMajority, &current, &next, w);
     assert_eq!(pivot, None, "a non-pivotal leader falls back");
 }
 
@@ -160,7 +160,7 @@ fn valid_wxyz_pivot() -> (Configuration, Configuration, Pivot) {
 
     let current = config_with_weights(&[w, x, y, z], &[(w, 2)]);
     let next = config_with_weights(&[w, x, y, z], &[(y, 2)]);
-    let pivot = uvrr::replica::construct_pivot(&WeightedMajority, &current, &next, w)
+    let pivot = uvr::replica::construct_pivot(&WeightedMajority, &current, &next, w)
         .expect("construction succeeds");
     (current, next, pivot)
 }
@@ -171,11 +171,11 @@ fn validation_rejects_duplicate_members() {
     let (current, next, mut pivot) = valid_wxyz_pivot();
     pivot.q_i.push(w); // duplicate the leader in qI
 
-    let refusal = uvrr::replica::validate_pivot(&WeightedMajority, &current, &next, w, &pivot)
+    let refusal = uvr::replica::validate_pivot(&WeightedMajority, &current, &next, w, &pivot)
         .expect_err("duplicate members are refused");
     assert_eq!(
         refusal,
-        uvrr::replica::PivotError::DuplicateMember(w),
+        uvr::replica::PivotError::DuplicateMember(w),
         "named by the duplicated member"
     );
 }
@@ -189,11 +189,11 @@ fn validation_rejects_intersection_not_exactly_leader() {
     pivot.q_i.push(y);
 
     let w = n(0);
-    let refusal = uvrr::replica::validate_pivot(&WeightedMajority, &current, &next, w, &pivot)
+    let refusal = uvr::replica::validate_pivot(&WeightedMajority, &current, &next, w, &pivot)
         .expect_err("an intersection past the leader is refused");
     assert_eq!(
         refusal,
-        uvrr::replica::PivotError::IntersectionNotLeader,
+        uvr::replica::PivotError::IntersectionNotLeader,
         "named by the violation"
     );
 }
@@ -204,11 +204,11 @@ fn validation_rejects_leader_absent_from_qi() {
     let w = n(0);
     pivot.q_i.retain(|&node| node != w);
 
-    let refusal = uvrr::replica::validate_pivot(&WeightedMajority, &current, &next, w, &pivot)
+    let refusal = uvr::replica::validate_pivot(&WeightedMajority, &current, &next, w, &pivot)
         .expect_err("leader absent from qI is refused");
     assert_eq!(
         refusal,
-        uvrr::replica::PivotError::LeaderAbsent,
+        uvr::replica::PivotError::LeaderAbsent,
         "named by the violation"
     );
 }
@@ -219,11 +219,11 @@ fn validation_rejects_leader_absent_from_qii() {
     let w = n(0);
     pivot.q_ii.retain(|&node| node != w);
 
-    let refusal = uvrr::replica::validate_pivot(&WeightedMajority, &current, &next, w, &pivot)
+    let refusal = uvr::replica::validate_pivot(&WeightedMajority, &current, &next, w, &pivot)
         .expect_err("leader absent from qII is refused");
     assert_eq!(
         refusal,
-        uvrr::replica::PivotError::LeaderAbsent,
+        uvr::replica::PivotError::LeaderAbsent,
         "named by the violation"
     );
 }
@@ -235,11 +235,11 @@ fn validation_rejects_qi_not_legal_under_current() {
     let w = n(0);
     pivot.q_i = vec![w];
 
-    let refusal = uvrr::replica::validate_pivot(&WeightedMajority, &current, &next, w, &pivot)
+    let refusal = uvr::replica::validate_pivot(&WeightedMajority, &current, &next, w, &pivot)
         .expect_err("a qI that is not a view quorum is refused");
     assert_eq!(
         refusal,
-        uvrr::replica::PivotError::QiNotLegal,
+        uvr::replica::PivotError::QiNotLegal,
         "named by the violation"
     );
 }
@@ -251,11 +251,11 @@ fn validation_rejects_qii_not_legal_under_current() {
     let w = n(0);
     pivot.q_ii = vec![w];
 
-    let refusal = uvrr::replica::validate_pivot(&WeightedMajority, &current, &next, w, &pivot)
+    let refusal = uvr::replica::validate_pivot(&WeightedMajority, &current, &next, w, &pivot)
         .expect_err("a qII that is not a commit quorum under config(e) is refused");
     assert_eq!(
         refusal,
-        uvrr::replica::PivotError::QiiNotLegalCurrent,
+        uvr::replica::PivotError::QiiNotLegalCurrent,
         "named by the violation"
     );
 }
@@ -271,11 +271,11 @@ fn validation_rejects_qii_not_legal_under_next() {
     // Fix qI to keep the intersection exactly {W}: qI = (members \ qII) ∪ {W}
     pivot.q_i = vec![n(2), n(3), w];
 
-    let refusal = uvrr::replica::validate_pivot(&WeightedMajority, &current, &next, w, &pivot)
+    let refusal = uvr::replica::validate_pivot(&WeightedMajority, &current, &next, w, &pivot)
         .expect_err("a qII that is not a commit quorum under config(e+1) is refused");
     assert_eq!(
         refusal,
-        uvrr::replica::PivotError::QiiNotLegalNext,
+        uvr::replica::PivotError::QiiNotLegalNext,
         "named by the violation"
     );
 }
@@ -349,8 +349,8 @@ fn valid_pivot_does_not_bypass_transition_gate() {
     // promotes itself on the first tick.
     let promoted = replica
         .plan(
-            &uvrr::replica::TimedInput {
-                at: uvrr::ids::Tick(1),
+            &uvr::replica::TimedInput {
+                at: uvr::ids::Tick(1),
                 event: Input::Tick,
             },
             &replica.journal().view(),
@@ -374,8 +374,8 @@ fn valid_pivot_does_not_bypass_transition_gate() {
     let view = replica.journal().view();
     let refusal = replica
         .plan(
-            &uvrr::replica::TimedInput {
-                at: uvrr::ids::Tick(2),
+            &uvr::replica::TimedInput {
+                at: uvr::ids::Tick(2),
                 event: Input::Reconfigure {
                     op: SystemOperation::Increment(n(0)),
                     pivot: Some(pivot),
@@ -489,7 +489,7 @@ fn five_node_weighted_replacement_checks_safety_and_live_pivots_at_every_boundar
     let new = n(5);
     let survivors = [n(0), n(1), n(2), n(3)];
     let initial = config_with_weights(&[n(0), n(1), n(2), n(3), old], &[]);
-    let steps = uvrr::replica::forced_steps(&initial, old, new);
+    let steps = uvr::replica::forced_steps(&initial, old, new);
     assert_eq!(
         steps.len(),
         6,
@@ -497,19 +497,19 @@ fn five_node_weighted_replacement_checks_safety_and_live_pivots_at_every_boundar
     );
 
     let mut current = initial.clone();
-    let mut slot = uvrr::configuration::INIT_SLOT;
+    let mut slot = uvr::configuration::INIT_SLOT;
     let expected_failed_overlap = [2, 2, 2, 2, 1, 1];
     for (boundary, step) in steps.iter().enumerate() {
         slot = slot.next().expect("slot space");
         let next = current.apply(step, slot).expect("the weighted step folds");
-        uvrr::quorum::validate_transition(&WeightedMajority, &current, &next)
+        uvr::quorum::validate_transition(&WeightedMajority, &current, &next)
             .expect("every weighted boundary preserves agreement safety");
         let pairs = legal_boundary_quorum_pairs(&current, &next);
         for leader in survivors {
             let valid_count = pairs
                 .iter()
                 .filter(|pivot| {
-                    uvrr::replica::validate_pivot(&WeightedMajority, &current, &next, leader, pivot)
+                    uvr::replica::validate_pivot(&WeightedMajority, &current, &next, leader, pivot)
                         .is_ok()
                 })
                 .count();
@@ -537,10 +537,10 @@ fn five_node_weighted_replacement_checks_safety_and_live_pivots_at_every_boundar
                     position: 4,
                 },
             ]),
-            uvrr::configuration::INIT_SLOT.next().expect("slot space"),
+            uvr::configuration::INIT_SLOT.next().expect("slot space"),
         )
         .expect("the shortened first boundary folds");
-    uvrr::quorum::validate_transition(&WeightedMajority, &initial, &shortened)
+    uvr::quorum::validate_transition(&WeightedMajority, &initial, &shortened)
         .expect("the shortened first boundary preserves agreement safety");
     assert_eq!(
         minimum_overlap_without(&legal_boundary_quorum_pairs(&initial, &shortened), old),

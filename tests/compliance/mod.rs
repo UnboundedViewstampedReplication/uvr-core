@@ -31,4 +31,4 @@
 //! behaviour, so the reference is what an edit belongs in.
 
 #[allow(unused_imports)]
-pub use uvrr::conformance::corpus::*;
+pub use uvr::conformance::corpus::*;

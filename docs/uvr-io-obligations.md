@@ -88,18 +88,18 @@ before the first message is processed, so that a later crash can never be
 mistaken for this clean start. The process reads its era from the vouched
 state and runs.
 
-**Dirty fast start, one round now, the latch later.** The read shows no
-`FLUSHED` quorum: the previous process never reached its drain point, the
-identity is crashed, and this process is uninitialised. Two durable writes
-now separate. The identity write is paid at the boundary, before any
-emission: the boot increments the crash counter, commits the bumped pair,
-and only then speaks (§5). The state flush is not paid at the boundary:
-the process finds the cluster, catches up, and rejoins first
-(`docs/uvr-protocols.md`, the rejoin chapter §2); the `RUNNING` latch write is
-deferred until the rejoin completes. A second crash before the deferred
-latch still reads no `FLUSHED` quorum and classifies crashed again, and
-because the bumped identity was already flushed, the second life increments
-again: no value is ever served twice.
+**Dirty fast start: announce fresh, latch later.** The read shows no
+`FLUSHED` quorum: the previous process never reached its drain point and the
+old identity is crashed. The replacement needs a fresh, never-reused
+identifier, which a host can derive from a stable per-host component and
+a high-resolution clock, random data, or another fresh value. It need not commit that
+identifier before the first announcement. The `RUNNING` latch and state flush
+wait until the process has found the cluster, caught up, and rejoined
+(`docs/uvr-protocols.md`, the rejoin chapter §2). Persisting identity and
+state is useful operational evidence and can avoid unnecessary replacement,
+but it is not a crash-safety prerequisite. A crash before that later write
+classifies crashed again, and the next start must again announce a fresh
+identity.
 
 ### 4. The era rule
 
@@ -111,61 +111,36 @@ durable state and re-synchronises in-cluster from that era; a blank or dirty
 start adopts the cluster's era through the gossip before its engine sees
 traffic.
 
-### 5. The identity law: universally unique, durable before emission
+### 5. The identity law: unique and never recycled
 
-A node identity carries the obligation that Paxos Made Simple puts on
-ballots: an identity is **universally unique, durable before use, and never
-recycled**. A bump assigns a value that no life of any node has ever used
-or will ever use; a value is burnt once and serves one life.
+A node identity is **unique and never recycled**. That is the obligation
+Paxos Made Simple puts on ballots, applied to incarnations. Michael et al.
+require a fresh incarnation identifier, not a durable write before startup
+emission: a host may combine a stable per-host component with a high-resolution clock,
+random data, or another fresh value. The only prohibition is reuse.
 
-The marker names the identity as the explicit pair
-`{systemIdentifier, crashCounter}`:
+One implementation can name that identity by the pair
+`{systemIdentifier, crashCounter}`, both one-indexed and never read as zero.
+The system identifier separates deployments and the counter separates lives;
+the wire carries the packed pair in `u32`. This is a construction, not a
+requirement to flush it before announcing. A crashed boot may therefore
+announce a freshly computed pair immediately. Persisting the pair is a
+stronger implementation policy that helps observability and can avoid an
+unnecessary reconfiguration, not a protocol prerequisite.
 
-- the `systemIdentifier` is assigned by the sysadmin and burnt into the
-  marker before first boot. It is one-indexed and never read as zero: a
-  boot that reads zero asserts, because zero is not an identity but a
-  corrupt marker.
-- the `crashCounter` is durable in the same file, one-indexed and never
-  read as zero; the life the disk last saw is the counter it read.
+A clean stop is different: its durable stopped marker and view record let a
+process resume under the old identity because it preserved protocol state.
+The boot's running latch then records that the process is up before its first
+message, so a later crash cannot be mistaken for that clean stop. This is
+optional clean-shutdown persistence, not a requirement to make a dirty start
+durable before it speaks.
 
-The wire identifier stays `u32`, the transport (paxe) and the descriptor
-table demand it, and the durable pair in the marker is the truth the wire
-name stands for.
-
-**The emission gate: no announcement until the incremented counter is
-flushed.** A crashed classification increments the counter, commits the
-bumped pair, and only then emits its first message, identity before
-emission, not emission before seat, unconditionally, seated or not. The
-gate owes nothing to the rejoin, the witness, or any later seat: the
-cluster must be able to distinguish lives, and a life that never reached
-the disk is indistinguishable from its predecessor.
-
-The deferral of §3 is untouched, because the two durable facts differ: the
-`RUNNING` latch vouches for the *state* beneath the marker, and its
-deferral is safe exactly as §3 argues; the identity pair vouches for the
-*life* itself, and it never defers.
-
-The re-crash replay under the law: a crash after the flush leaves the
-marker at the bumped identity; the next boot reads it, classifies crashed
-again, and increments again. Each life is one counter advance past the
-last identity the disk saw, and no value is revisited.
-
-The identity write is absorbed into the single small boot-fence write: no
-new flush is paid on any critical path. The §3 dirty fast start separates
-two durable writes at the boundary, and the identity commit is the first of
-them; the deferred `RUNNING` latch and the state flush remain off the
-boundary exactly as §3 argues.
-
-The gate rules two roles, once. A pure witness is a passive data sink
-outside the roster (`docs/uvr-protocols.md`, the rejoin chapter §3): it owes the
-boot gate nothing, no identity, no latch, no announcements. A weight-0
-member is inside the roster, a learner and not an acceptor, and it owes the
-boot gate everything, the identity law of this section included. The latch
-mints at the engine's seated observation; for a weight-0 member that
-observation is `Normal` at weight 0, which is sound because a weight-0
-member is invisible to every majority. The ruling is discharged in the
-formalization as `IdentityLaw.weight0_majority_irrelevant`
-(`formal/uvr-lean/`).
+A pure witness is a passive data sink outside the roster
+(`docs/uvr-protocols.md`, the rejoin chapter §3): it owes no identity, latch or
+announcement. A weight-0 member is a learner, not an acceptor, and follows the
+same nonreuse law. The seated observation may be `Normal` at weight 0 because
+a weight-0 member is invisible to every majority, discharged as
+`IdentityLaw.weight0_majority_irrelevant` (`formal/uvr-lean/`).
 
 ### 6. The construction the schedules assume
 
@@ -203,18 +178,17 @@ writes plain marker files. The driver calls the three operations in the
 legal order only: a controlled halt is `begin_stop` (round one), `drain`,
 `finish_stop` (round two), `finish_stop` is unreachable without the
 intervening drain because the drain is what the flushed marker vouches
-for. A clean start is one round: `latch` before the first message. A
-dirty fast start commits the bumped pair before the driver releases the
-first announcement, and `latch` stays unreachable until the node presents
-the engine's own seated observation (`Replica::rejoined`, `Normal` at any
-weight): the identity gate of §5 and the deferral of §3 are both
-enforced by the driver, not recommended. A crash models as the
-absence of transitions, no write, no state, nothing.
+for. A clean start is one round: `latch` before the first message. The
+prototype may additionally commit the bumped pair before the first
+announcement as an optional observability policy; that stronger behaviour is
+not required by the protocol. The running `latch` stays unreachable until
+the node presents the engine's own seated observation (`Replica::rejoined`,
+`Normal` at any weight). A crash models as the absence of transitions, no
+write, no state, nothing.
 
 The classification's verdict is carried in **proof tokens** that no host
 can construct: a stopped-quorum read mints `Vouched`, the crashed branch
-mints the `Bumped` pair once its commit is durable (§5), and the seated
-observation mints `Rejoined`.
+mints the `Bumped` pair, and the seated observation mints `Rejoined`.
 The replica constructors take the tokens: `Replica::resume` requires
 `Vouched` and is the only same-identity path; `Replica::reincarnate`
 requires the `Bumped` pair. A blank or dirty boot holds no `Vouched`, and
@@ -222,12 +196,12 @@ no function exists from a crashed classification to a same-identity
 replica: the amnesiac blank boot is unrepresentable by construction, not
 refused by a runtime check.
 
-The deferral's safety argument is the re-crash replay: a crash before the
-deferred latch leaves the marker at the bumped identity, flushed before
-the first announcement (§5), and the next boot re-reads it, re-classifies
-crashed, and increments again; no replayed value is ever announced. The
-latch lands after the rejoin, off the critical path; the identity write
-never does.
+The deferral's safety argument is the fresh-identity rule: a crash before
+the running latch requires another start with a fresh identity. The
+prototype's optional marker policy may instead replay its deterministic pair
+to make the retry observable as one logical reincarnation, but no durable
+commit is required to announce either form of safe retry. The running latch
+lands after the rejoin, off the critical path.
 
 ### 8. The test harness obligation
 
@@ -237,9 +211,9 @@ directory, no superblock writes are required of a test host, and routes
 every restart through the driver: `halt` drives the controlled halt;
 `restart_with` is the clean classification, the driver's `Vouched` token
 constructs the same-identity resume; `restart_as` is the crashed
-classification, the driver's `Bumped` pair constructs the reincarnation,
-the bumped commit is observed durable before the harness network sees any
-announcement (the §5 gate), and the deferred latch fires when the seated
+classification, the driver's `Bumped` pair constructs the reincarnation, and
+the harness applies the prototype's optional durable emission policy before
+observing any announcement. The deferred running latch fires when the seated
 observation mints `Rejoined`.
 What the harness must never do is restart a crashed node silently as a
 clean one, error-on-crashed is the contract

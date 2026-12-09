@@ -53,7 +53,7 @@ class DriverTests(unittest.TestCase):
         processes = []
         for name in ('Alpha', 'Beta'):
             path = cls.tmp / (name + '.lean')
-            source = 'import UVRR.ReincarnationAgreement\ntheorem ' + name + ' : 1 = 1 := by sorry\n'
+            source = 'import UVR.ReincarnationAgreement\ntheorem ' + name + ' : 1 = 1 := by sorry\n'
             path.write_text(source)
             cls.sources[path] = source.replace('sorry', 'rfl')
             processes.append(subprocess.Popen(

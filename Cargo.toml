@@ -1,5 +1,5 @@
 [package]
-name = "uvrr-core"
+name = "uvr-core"
 version = "0.16.0"
 edition = "2024"
 # One toolchain rule, recorded beside the fields it governs: CI builds with
@@ -13,7 +13,7 @@ edition = "2024"
 # lints enforce it, so a newer API cannot creep in unnoticed.
 rust-version = "1.96"
 description = "Sans-io Viewstamped Replication Revisited core (normal operation, view change, recovery, state transfer) with a C ABI for LuaJIT FFI."
-repository = "https://github.com/lua-lunet/uvrr-core"
+repository = "https://github.com/lua-lunet/uvr-core"
 license = "MIT"
 readme = "README.md"
 keywords = ["consensus", "replication", "viewstamped", "vsr", "raft"]
@@ -26,12 +26,12 @@ categories = [
 ]
 exclude = ["maelstrom/", "store/", ".state/", "mise.toml", ".gitmodules"]
 
-# `name = "uvrr"` deliberately differs from the package name. The cdylib and
+# `name = "uvr"` deliberately differs from the package name. The cdylib and
 # staticlib artifacts are named after the lib target, and the C ABI symbol
-# prefix and the shared-object name a LuaJIT host dlopens are `uvrr`, not
-# `uvrr_core`.
+# prefix and the shared-object name a LuaJIT host dlopens are `uvr`, not
+# `uvr_core`.
 [lib]
-name = "uvrr"
+name = "uvr"
 crate-type = ["rlib", "cdylib", "staticlib"]
 
 # The Maelstrom node. A binary, not a second crate: it needs the library and
@@ -49,8 +49,8 @@ required-features = ["maelstrom"]
 # path as a per-slot plan (era and view each slot establishes, riders
 # included). The solver is the library's own code, ungated and std-only.
 [[bin]]
-name = "uvrr-solve"
-path = "src/bin/uvrr-solve/main.rs"
+name = "uvr-solve"
+path = "src/bin/uvr-solve/main.rs"
 
 # The flavoured-timeout policy tool. A binary, not a second crate: it is living
 # documentation for the timeout model, printing the matcher's opinion for a
@@ -60,15 +60,15 @@ path = "src/bin/uvrr-solve/main.rs"
 name = "timeout-policy"
 path = "src/bin/timeout-policy/main.rs"
 
-# The TigerBeetle-superblock durability demo (examples/uvrr-reincarnation/).
+# The TigerBeetle-superblock durability demo (examples/uvr-reincarnation/).
 # It links the static library extracted from TigerBeetle's own superblock
 # source, which build.sh in that directory compiles with TigerBeetle's pinned
 # Zig. Feature-gated so the default build, `make check`, and consumers never
 # need the Zig toolchain; it carries no dependencies.
 [[example]]
-name = "uvrr-reincarnation"
-path = "examples/uvrr-reincarnation/main.rs"
-required-features = ["uvrr"]
+name = "uvr-reincarnation"
+path = "examples/uvr-reincarnation/main.rs"
+required-features = ["uvr"]
 
 # Every entry is optional, so a consumer's non-optional dependency set is empty
 # and `default-features = false` pulls in zero transitive crates. Enforced by
@@ -92,8 +92,8 @@ paxe-core = { git = "https://github.com/lua-lunet/paxe-core.git", rev = "a92242e
 # Maelstrom node binary. The `serde` lane also carries the plan codec: the
 # JSONL plan artefact the leader's admin ingress accepts.
 [features]
-# Gates examples/uvrr-reincarnation only; no dependencies behind it.
-uvrr = []
+# Gates examples/uvr-reincarnation only; no dependencies behind it.
+uvr = []
 # Compile-time trace logging of the protocol's internal state at the top and
 # the bottom of processing (the step boundary and every planner decision
 # path). When the feature is off the macro expands to nothing — zero
@@ -102,7 +102,7 @@ trace = []
 default = []
 serde = ["dep:serde", "dep:serde_json"]
 maelstrom = ["serde", "dep:serde_json"]
-# The locks demo (`src/demo/`): the advisory locks over uVRR with the least
+# The locks demo (`src/demo/`): the advisory locks over UVR with the least
 # environment. It rides the `serde` lane for the lock table's application
 # payload codec, and the `paxe-core` lane for the real socket transport in
 # `src/demo/paxe_transport.rs`, the one place this crate opens a socket or
@@ -111,7 +111,7 @@ locks = ["serde"]
 demo = ["locks", "dep:paxe-core"]
 
 # Build-time tooling for `cargo test`, not a consumer's supply chain: nothing here
-# reaches a crate that depends on `uvrr-core`, and the [dependencies] gate above is
+# reaches a crate that depends on `uvr-core`, and the [dependencies] gate above is
 # what protects the consumer. Bounded by an explicit allowlist rather than left open
 # — tests/manifest_contract.rs asserts this table names exactly {proptest,
 # serde_json}, so a further entry requires a P3 amendment rather than a quiet commit.

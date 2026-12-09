@@ -1,11 +1,15 @@
 ----------------------------- MODULE VrrCore -----------------------------
 (******************************************************************************
- * Executable safety model for the protocol implemented by vrr-core.
+ * Executable safety model of normal operation and ordinary view change.
  *
- * This is a correspondence model, not a transcription of VRR-2012.  Its
- * variables match the protocol-visible state in docs/vrr-durability-model.md:
- * currentView, retainedView, status, accepted (= Len(logs[r])), committed,
- * applied, volatile quorum evidence, and an asynchronous network.
+ * The checked configuration is a correspondence model, not a transcription
+ * of VRR-2012.  Its variables match the protocol-visible state in
+ * docs/uvr-durability-model.md: currentView, retainedView, status, accepted
+ * (= Len(logs[r])), committed, applied, volatile quorum evidence, and an
+ * asynchronous network.  Init is the post-bootstrap abstract state, not
+ * Replica::provision.  The classic crash-recovery declarations below are an
+ * experiment outside the shipped Crash-Stop-Self-Evict protocol and are
+ * unreachable when MaxEpoch = 0, as in VrrCore.cfg.
  *
  * The network is a set that never removes messages.  An action may therefore
  * ignore a message forever (loss), consume it after arbitrary delay
@@ -330,19 +334,21 @@ ReceiveStartView(r, m) ==
     /\ UNCHANGED <<applied, epochs, recoveryNonces>>
 
 (******************************************************************************
- * Crash and recovery: two durability profiles.  Crash always fences the
- * identity and forgets the volatile protocol state (status, views, quorum
- * evidence, recovery attempt); it then either forgets the durable records
- * as well (volatile deployment: in-memory journal strategy) or retains
- * them (the persisted Progress record and journal of §5).  Recovery
- * excludes the recovering replica from its quorum, chooses the greatest
- * reported currentView, and installs history only from that view's
- * primary.  An attempt is a bounded set of nonces, one per solicitation,
- * so a delayed response to a remembered nonce still counts and responses
- * across in-set nonces combine by sender.  An accepted response whose
- * committed exceeds the local frontier fast-forwards it over the locally
- * held contiguous prefix.  This is src/replica/recovery.rs at
- * full-history abstraction.
+ * Classic crash-recovery experiment: two durability profiles.  Crash always
+ * fences the identity and forgets the volatile protocol state (status, views,
+ * quorum evidence, recovery attempt); it then either forgets the durable
+ * records as well or retains them.  Recovery excludes the recovering replica
+ * from its quorum, chooses the greatest reported currentView, and installs
+ * history only from that view's primary.  An attempt is a bounded set of
+ * nonces, one per solicitation, so delayed responses to remembered nonces
+ * still count and responses across in-set nonces combine by sender.  An
+ * accepted response whose committed exceeds the local frontier fast-forwards
+ * it over the locally held contiguous prefix.
+ *
+ * The shipped crate has no classic recovery exchange: a crashed identity is
+ * crash-stop and rejoins only under a new incarnation.  These actions are not
+ * a correspondence claim about that implementation and are disabled in the
+ * normative VrrCore.cfg by MaxEpoch = 0.
  *****************************************************************************)
 Unready == {r \in Replicas : status[r] \in {Recovering, Replaying}}
 

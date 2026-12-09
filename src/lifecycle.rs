@@ -122,7 +122,7 @@ pub enum RestartDecision {
 }
 
 impl SuperblockCopies {
-    /// The quorum read (`docs/uvr-io-obligations.md`, the boot-gate chapter §2; the Zig twin's `open`, `zig/uvrr/store.zig`
+    /// The quorum read (`docs/uvr-io-obligations.md`, the boot-gate chapter §2; the Zig twin's `open`, `zig/uvr/store.zig`
     /// lines 116–147). The boot question is *did the transition complete?*,
     /// answered by 2-of-4 copies holding the state to the right of the
     /// transition, the twin's open threshold.

@@ -1,10 +1,10 @@
-//! Contract for [`uvrr::backoff`], the recommended randomized-timeout schedule,
+//! Contract for [`uvr::backoff`], the recommended randomized-timeout schedule,
 //! as pure arithmetic.
 //!
 //! Decision S4 externalises the clock: the host owns the timers and the
 //! randomness, and the schedule is published so every host computes the same
 //! windows from the same inputs. What is pinned here, so the recommendation
-//! (stated on [`uvrr::replica::ViewChangeKnobs`]) and the code cannot drift:
+//! (stated on [`uvr::replica::ViewChangeKnobs`]) and the code cannot drift:
 //!
 //! 1. **Unit sizing is 2×rtt**, exhaustively over a closed rtt domain and at
 //!    the `u64` edge, where doubling saturates instead of wrapping.
@@ -18,7 +18,7 @@
 //!    the cap binds at attempt 8 (20·2^8 = 5120 > 5000), after which every
 //!    attempt count, an absurd one included, saturates at (2500, 2500).
 
-use uvrr::backoff::{CAP_MILLIS, unit_from_rtt, window};
+use uvr::backoff::{CAP_MILLIS, unit_from_rtt, window};
 
 /// The window of `attempt` under `unit`, by iterated doubling with an early
 /// exit at the cap, the schedule stated as a loop rather than the module's

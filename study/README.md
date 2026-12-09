@@ -43,6 +43,16 @@ lives, and the sharp edges of the local API encoded once.
 ## A cold copy of the fragment corpus
 
 The knowledge-base fragment corpus is mirrored, append-only and content
-addressed, to `~/icloud/2026/UVRR/kb`. That
+addressed, to `~/icloud/2026/UVR/kb`. That
 mirror is derived from git, so it is a backup rather than a second source of
 truth; its rules and its deferrals are stated in the README beside it.
+
+## What may live in `agent366-papers/`
+
+The corpus holds referenced works only: every external work cited from
+`paper/*` or `docs/*`, plus anything the study tooling reads
+(`build_reading_folder.py` aliases, `linear_corpus.py` manifest,
+`extract.sh`). Unreferenced third-party material is parked, uncommitted, in
+`study/agent366-papers-offline/` (gitignored), named as it left the corpus.
+A file restored to the corpus must first earn a citation and a manifest entry;
+a returned file without one will be moved out again.

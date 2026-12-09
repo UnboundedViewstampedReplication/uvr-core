@@ -54,16 +54,14 @@ voting configuration. The leader alone acts on the list:
   between the commit and the removal is covered by ingress deduplication
   by (view, slot) and merely wastes IO.
 \end{enumerate}
-Because the list rides at every node from the moment the gossip lands, a
-successor leader resumes the stream on election without waiting for a
-re-announcement: failover does not interrupt keep-up. The guard's
-retransmission loop remains load-bearing as the gossip's own reliability
---- a request lost in flight is re-sent, naming the current frontiers, and
-a node that missed the original learns of the joiner from the resend. A
-witness that is never promoted is an append-only audit tape of everything
-the cluster committed; a statically registered witness is never purged, so
-the disaster-recovery sink costs exactly the stream that reincarnation
-already needs, under every leader in turn.
+The witness list is volatile, so a successor leader needs a fresh
+announcement. The guard's retransmission loop remains load-bearing as the
+gossip's own reliability --- a request lost in flight is re-sent, naming the
+current frontiers, and a node that missed the original learns of the joiner
+from the resend. A witness that is never promoted is an append-only audit
+tape of everything the cluster committed; a statically registered witness is
+never purged, so the disaster-recovery sink costs exactly the stream that
+reincarnation already needs, under every leader in turn.
 
 \subsection{Safety conditions and kernel-checked content}
 The construction is safe under five hypotheses, each of which is a
@@ -82,7 +80,7 @@ construction rule rather than an assumption about timing:
   on a quorum of members.
 \end{description}
 
-Under H1--H5 the following are kernel-checked in \code{UVRR/Witness.lean}
+Under H1--H5 the following are kernel-checked in \code{UVR/Witness.lean}
 (zero external dependencies):
 \begin{description}
 \item[W-era-bound] The adopted era never exceeds the committed era
@@ -121,7 +119,7 @@ accepting at $v$ raises the witness's promise floor to $v$ exactly as if a
 by raising the floor: its prior promises were counted in no quorum (H4),
 and the leader's right to send at $v$ was earned from members (H5). The
 equivalence is mechanised as \code{telescoped\_promise\_equivalence} in
-\code{UVRR/Witness.lean}: over the witness's accept history --- the
+\code{UVR/Witness.lean}: over the witness's accept history --- the
 (view, accepted-prefix) pairs the stream delivered, views strictly
 increasing --- the induced promise floor is the highest accepted view, and
 with the induced promise in force no later acceptance lands below it (the

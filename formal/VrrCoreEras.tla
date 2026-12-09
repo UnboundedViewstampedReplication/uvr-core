@@ -1,11 +1,14 @@
 -------------------------- MODULE VrrCoreEras --------------------------
 (***************************************************************************
- * Executable safety model of the intended uVRR reconfiguration protocol.
+ * Executable safety model of one UVR reconfiguration boundary.
  *
- * This is a design model.  It deliberately does not describe the current
- * implementation state.  One transition crosses one era boundary, which is
- * sufficient for the pairwise R1/R2 and diskless-recovery obligations and
- * keeps the protocol interaction within exhaustive TLC reach.
+ * This is a design model of the ordinary replication, ordinary view-change,
+ * and planned-overlap core, not of the whole shipped implementation.  One
+ * transition crosses one era boundary, which is sufficient for the pairwise
+ * R1/R2 and diskless-recovery obligations and keeps the protocol interaction
+ * within exhaustive TLC reach.  Its era 0 is an abstract already-configured
+ * era, not Rust's empty void configuration, and its one-entry Genesis is not
+ * the two-entry Void/Init history made by Replica::provision.
  *
  * The network is a monotone set.  An enabled receive may be delayed forever,
  * repeated, or ignored, modelling reordering, duplication, and loss without
@@ -750,18 +753,16 @@ CastPlannedVoteFromEvidence(leader, chosen) ==
                    everEnteredViewChange, overlapStreamed>>
 
 (***************************************************************************
- * Crash and operational recovery: two durability profiles.  Crash fences
- * the identity and forgets the volatile protocol state (status, views,
- * evidence, recovery attempt); it then either forgets the durable records
- * as well (volatile deployment: in-memory journal strategy) or retains
- * them (the persisted Progress record and journal).  A recovering identity
- * sends only recovery requests.  An attempt is a bounded set of nonces,
- * one per solicitation, so a delayed response to a remembered nonce still
- * counts and responses across in-set nonces combine by sender.  An
- * accepted response whose committed exceeds the local frontier
- * fast-forwards it over the locally held contiguous prefix that agrees
- * with the response history.  Quorum guards count the recorded evidence
- * itself; a replica's live status gates only what it may SEND.
+ * Crash-stop abstraction: two durability profiles.  Crash fences the old
+ * identity and forgets its volatile protocol state (status, views and
+ * evidence); it then either forgets the durable records as well or retains
+ * them.  Recovering is terminal in this model: there is no classic recovery
+ * exchange and no reincarnation action, and the fenced identity sends
+ * nothing.  The separate reincarnation model and the Rust reincarnation
+ * suite cover admission of the replacement identity.
+ *
+ * Quorum guards count the recorded evidence itself; a replica's live status
+ * gates only what it may SEND.
  *************************************************************************)
 
 Crash(r) ==

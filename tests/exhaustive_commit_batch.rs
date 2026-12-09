@@ -1,4 +1,4 @@
-//! Exhaustive per-message properties: the [`uvrr::wire::Tag::CommitBatch`] a backup receives
+//! Exhaustive per-message properties: the [`uvr::wire::Tag::CommitBatch`] a backup receives
 //! (`docs/uvr-fuse.md` §4).
 //!
 //! One message, applied to a node in an assembled state, over the plain cross
@@ -8,7 +8,7 @@
 //! (a lawful pair is universally unique and never recycled, so the fabricated
 //! batch's frontiers name slots no lawful history could confuse); the
 //! boot-gate marker states (the receiver was never halted, so it holds its
-//! assembled [`uvrr::progress::Status::Normal`] life); and the quorum gate fixed at construction (Q1).
+//! assembled [`uvr::progress::Status::Normal`] life); and the quorum gate fixed at construction (Q1).
 //! The backups already learn commitment through the ordinary commit
 //! announcement, so the batch is the leader's per-era emission, received by
 //! name and dropped at every node, every state.
@@ -22,10 +22,10 @@ mod common;
 use common::{REL_ALL, Rel, assembled, n, view};
 
 use harness::StepOutcome;
-use uvrr::ids::{Ballot, Era, Slot, View};
-use uvrr::message::{Body, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::wire::{Header, Tag};
+use uvr::ids::{Ballot, Era, Slot, View};
+use uvr::message::{Body, Message};
+use uvr::observe::Diagnostic;
+use uvr::wire::{Header, Tag};
 
 /// The receiver's role against the current view's primary.
 #[derive(Clone, Copy)]

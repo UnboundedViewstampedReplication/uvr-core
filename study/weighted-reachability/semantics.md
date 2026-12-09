@@ -71,7 +71,7 @@ The weighted-majority section permits finitely supported natural-number weights
 over identities; its unit-edit and exact-scaling arguments are independent of
 whether a particular identity currently responds.
 
-`formal/uvrr-lean/UVRR/CastingVote.lean` proves that the stipulated singleton
+`formal/uvr-lean/UVR/CastingVote.lean` proves that the stipulated singleton
 witness preserves the old acceptance guards and that received promises cover
 the new phase-one quorum after the leader promises. It does not construct a
 witness from a live-majority hypothesis. Its guard-preservation conclusion is

@@ -29,13 +29,13 @@ mod common;
 
 use common::{op_id, payload_of, view, view_selecting};
 use harness::{Harness, StepOutcome, provisioned_id as n, provisioned_member as member};
-use uvrr::configuration::SystemOperation;
-use uvrr::ids::{Era, NodeId, Slot};
-use uvrr::journal::{LogEntry, Payload};
-use uvrr::message::{Body, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::plan::Plan;
-use uvrr::wire::{Header, Tag};
+use uvr::configuration::SystemOperation;
+use uvr::ids::{Era, NodeId, Slot};
+use uvr::journal::{LogEntry, Payload};
+use uvr::message::{Body, Message};
+use uvr::observe::Diagnostic;
+use uvr::plan::Plan;
+use uvr::wire::{Header, Tag};
 
 /// The two operations the join-and-promote step packs, in plan order:
 /// the learner join and its promotion, one era per establishing slot.

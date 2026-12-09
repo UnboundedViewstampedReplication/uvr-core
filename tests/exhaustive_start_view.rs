@@ -1,4 +1,4 @@
-//! Exhaustive per-message properties: the [`uvrr::wire::Tag::StartView`] a node adopts (§9.1,
+//! Exhaustive per-message properties: the [`uvr::wire::Tag::StartView`] a node adopts (§9.1,
 //! §13.1).
 //!
 //! One message over the cross product of the dimensions the handler branches
@@ -20,14 +20,14 @@ mod common;
 use common::{TIMEOUT, n, released, view};
 
 use harness::{Harness, StepOutcome, mint_pair};
-use uvrr::configuration::{INIT_SLOT, SystemOperation};
-use uvrr::ids::{Era, Fault, NodeId, OperationId, Slot};
-use uvrr::journal::{LogEntry, Payload};
-use uvrr::message::{Body, EraProof, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::progress::Status;
-use uvrr::replica::{PublishRefusal, ViewChangeKnobs};
-use uvrr::wire::{Header, Tag};
+use uvr::configuration::{INIT_SLOT, SystemOperation};
+use uvr::ids::{Era, Fault, NodeId, OperationId, Slot};
+use uvr::journal::{LogEntry, Payload};
+use uvr::message::{Body, EraProof, Message};
+use uvr::observe::Diagnostic;
+use uvr::progress::Status;
+use uvr::replica::{PublishRefusal, ViewChangeKnobs};
+use uvr::wire::{Header, Tag};
 
 const PAYLOAD: &[u8] = b"selected";
 
@@ -69,7 +69,7 @@ fn route(v: Rel, offer: Offer) -> Route {
     }
 }
 
-/// A three-node cluster at view 1, the receiver [`uvrr::progress::Status::Normal`] at the genesis
+/// A three-node cluster at view 1, the receiver [`uvr::progress::Status::Normal`] at the genesis
 /// frontiers, the conflict case's fault declared.
 #[rustfmt::skip]
 fn assembled(offer: Offer) -> Harness {
@@ -83,7 +83,7 @@ fn assembled(offer: Offer) -> Harness {
     h
 }
 
-/// The era-1 proof: the real [`uvrr::configuration::SystemOperation::Init`] at the genesis slot (§8.7.8).
+/// The era-1 proof: the real [`uvr::configuration::SystemOperation::Init`] at the genesis slot (§8.7.8).
 #[rustfmt::skip]
 fn era_proof() -> EraProof {
     EraProof { op: SystemOperation::Init { order: vec![n(0), n(1), n(2)] }, committed_at: INIT_SLOT }

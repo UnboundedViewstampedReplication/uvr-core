@@ -23,10 +23,10 @@ mod common;
 
 use common::n;
 use harness::Harness;
-use uvrr::configuration::SystemOperation;
-use uvrr::ids::{Ballot, Era, Slot, View};
-use uvrr::message::{Body, Message};
-use uvrr::wire::{Header, Tag};
+use uvr::configuration::SystemOperation;
+use uvr::ids::{Ballot, Era, Slot, View};
+use uvr::message::{Body, Message};
+use uvr::wire::{Header, Tag};
 
 fn current_view() -> Ballot {
     Ballot {
