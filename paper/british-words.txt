@@ -280,3 +280,6 @@ reconfiguring
 unamortised
 cryptographic
 CSR
+tbio
+TigerBeetleDB
+TigerBeetleDB's
