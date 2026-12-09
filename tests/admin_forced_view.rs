@@ -32,11 +32,11 @@ use common::{
 };
 
 use harness::{Harness, StepOutcome};
-use uvrr::configuration::SystemOperation;
-use uvrr::ids::{Ballot, Era, View};
-use uvrr::progress::Status;
-use uvrr::replica::PlanRefusal;
-use uvrr::wire::Tag;
+use uvr::configuration::SystemOperation;
+use uvr::ids::{Ballot, Era, View};
+use uvr::progress::Status;
+use uvr::replica::PlanRefusal;
+use uvr::wire::Tag;
 
 // ---------------------------------------------------------------------------
 // Helpers

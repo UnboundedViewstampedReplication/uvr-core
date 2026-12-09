@@ -1,4 +1,4 @@
-# uVRR citation graph
+# UVR citation graph
 
 This page is a read-only view of the graph data in `data.js`. When served from
 the repository root, it loads `paper/papers/references.bib` and
@@ -22,7 +22,7 @@ no source link.
 After loading the files, teal outlines mark graph nodes whose explicit
 Better BibTeX key appears in the selected export. Switch exports with the
 collection dropdown; **Show only graph works in the selected collection**
-hides unmatched nodes and edges. The `uvrrpaper` node stays as context so its
+hides unmatched nodes and edges. The `uvrpaper` node stays as context so its
 outgoing references remain visible. The checkbox starts unchecked so the
 full graph remains available.
 
@@ -61,7 +61,7 @@ whether an entry is actually cited in the paper body.
 
 Use one Zotero library with project collections and topic tags. A reference
 can belong to more than one collection without creating duplicate items.
-For the uVRR paper, keep its Better BibTeX auto-export targeted at the current
+For the UVR paper, keep its Better BibTeX auto-export targeted at the current
 paper bibliography and preserve that path because the TeX source uses it.
 For the software-security research, use a separate collection and a distinct
 export file outside this paper's bibliography path. Load both sources in the

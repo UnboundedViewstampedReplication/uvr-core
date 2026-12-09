@@ -1,6 +1,6 @@
-//! The marker carries the durable identity pair (`docs/uvrr-io-obligations.md`, the boot-gate chapter
+//! The marker carries the durable identity pair (`docs/uvr-io-obligations.md`, the boot-gate chapter
 //! §5): the sysadmin-assigned system identifier as the high half, the crash
-//! counter as the low half, packed into the boundary [`uvrr::ids::NodeId`] the wire, the
+//! counter as the low half, packed into the boundary [`uvr::ids::NodeId`] the wire, the
 //! disk, and the C ABI all see. These tests pin the format contract of the
 //! reference marker files: the lawful pair survives write and read, a zero
 //! half is a corrupt marker and refuses, an old-format marker refuses with
@@ -14,8 +14,8 @@ use std::path::PathBuf;
 mod harness;
 
 use harness::{TmpGate, mint_pair};
-use uvrr::ids::{CrashCounter, NodeId, SystemId};
-use uvrr::lifecycle::{
+use uvr::ids::{CrashCounter, NodeId, SystemId};
+use uvr::lifecycle::{
     CopyState, LifecycleStore, Marker, RestartClass, RestartDecision, RestartRefusal,
     SuperblockCopies,
 };
@@ -23,7 +23,7 @@ use uvrr::lifecycle::{
 /// A fresh gate directory.
 fn gate_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "uvrr-lifecycle-pair-{tag}-{}-{}",
+        "uvr-lifecycle-pair-{tag}-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

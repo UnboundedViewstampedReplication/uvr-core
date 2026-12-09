@@ -118,6 +118,6 @@ cargo doc --no-deps --all-features
 # unreadable, discards the package and re-clones it, and then fails on the
 # checkout it just made. The gate would abort every push for a defect in
 # nothing. The same build passes in an ordinary shell, which is the tell.
-(cd formal/uvrr-lean && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE lake build)
+(cd formal/uvr-lean && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE lake build)
 
 echo "pre-push: the gate is green, the push proceeds"

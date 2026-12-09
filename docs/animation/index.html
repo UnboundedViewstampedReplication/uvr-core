@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>uVRR — The Consistency Ladder</title>
+<title>UVR — The Consistency Ladder</title>
 <style>
 :root {
   --bg: #f6f8fb;
@@ -176,7 +176,7 @@ kbd {
 <div class="wrap">
 
 <header>
-  <div class="kicker">uVRR · Viewstamped replication, from 101 to done</div>
+  <div class="kicker">UVR · Viewstamped replication, from 101 to done</div>
   <h1>The Consistency Ladder</h1>
   <div class="subhead">One node to a replicated brain — mirroring and the
   split brain, the majority and the arithmetic of 2F+1, views and the
@@ -536,8 +536,8 @@ kbd {
 const FALLBACK = { total_duration: 0, clips: [
   {id:"one-node",title:"One node: your data, one machine",start_time:0,end_time:0,text:"Run scripts/generate_podcast.py to synthesise the narration and the cue sheet."},
 ] };
-const CUES = (window.UVRR_CUES && window.UVRR_CUES.clips && window.UVRR_CUES.clips.length > 1)
-  ? window.UVRR_CUES : FALLBACK;
+const CUES = (window.UVR_CUES && window.UVR_CUES.clips && window.UVR_CUES.clips.length > 1)
+  ? window.UVR_CUES : FALLBACK;
 const CLIPS = CUES.clips;
 const TOTAL = CUES.total_duration || CLIPS[CLIPS.length-1].end_time;
 

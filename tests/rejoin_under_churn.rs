@@ -1,7 +1,7 @@
 //! Rejoin under churn: a behind node must converge back into a serving
 //! cluster whose view keeps advancing.
 //!
-//! The live traces named the blocked transition, a [`uvrr::wire::Tag::StartView`] landing
+//! The live traces named the blocked transition, a [`uvr::wire::Tag::StartView`] landing
 //! exactly on the restarted node's current view while it fences, and
 //! `GapDetected` fetches that never complete before the next churn
 //! completion resets the attempt. This corpus strips the phi/jitter host
@@ -20,24 +20,24 @@ use common::{
     status_of, three_node_cluster,
 };
 use harness::{Harness, StepOutcome};
-use uvrr::ids::{Ballot, Era, NodeId, Slot, View};
-use uvrr::message::{Body, Message};
-use uvrr::progress::Status;
-use uvrr::wire::{Header, Pack, Tag};
+use uvr::ids::{Ballot, Era, NodeId, Slot, View};
+use uvr::message::{Body, Message};
+use uvr::progress::Status;
+use uvr::wire::{Header, Pack, Tag};
 
 /// A journal entry as the wire packs it, for budget arithmetic.
-fn operation_entry(slot: u64, lsb: u64, payload: &[u8]) -> uvrr::journal::LogEntry {
-    uvrr::journal::LogEntry {
+fn operation_entry(slot: u64, lsb: u64, payload: &[u8]) -> uvr::journal::LogEntry {
+    uvr::journal::LogEntry {
         slot: Slot(slot),
         era: Era(1),
-        payload: uvrr::journal::Payload::Operation {
+        payload: uvr::journal::Payload::Operation {
             id: op_id(lsb),
             payload: payload.to_vec().into_boxed_slice(),
         },
     }
 }
 
-/// One churn round: silence long enough for every live [`uvrr::progress::Status::Normal`] member to
+/// One churn round: silence long enough for every live [`uvr::progress::Status::Normal`] member to
 /// suspect the primary, then the drain that completes the rotation. The
 /// cluster's view advances by one at a polite, regular cadence, no phi,
 /// no jitter, nothing but the S4 suspicion rule.
@@ -82,7 +82,7 @@ fn serve(h: &mut Harness, all: &[NodeId], ops: &mut u64) {
 }
 
 /// A restarted node rejoins a serving, politely churning cluster: it
-/// adopts the completions, wins its own attempt, and ends [`uvrr::progress::Status::Normal`] at the
+/// adopts the completions, wins its own attempt, and ends [`uvr::progress::Status::Normal`] at the
 /// cluster's current view with the cluster's committed frontier.
 #[test]
 fn a_restarted_node_adopts_completions_while_the_cluster_churns() {
@@ -199,7 +199,7 @@ fn a_restarted_node_converges_under_a_dense_churn_storm() {
 /// polls the §14.2 forced view upward on a timer, `current + 1`, blind to
 /// what the cluster is completing. Every forced view moves the node's
 /// current one past the in-flight attempt, and the adoption rule refuses a
-/// [`uvrr::wire::Tag::StartView`] one view behind (`StartViewFromStaleView`). The node must
+/// [`uvr::wire::Tag::StartView`] one view behind (`StartViewFromStaleView`). The node must
 /// still converge: the host's poll keeps firing while the completions keep
 /// arriving, and something has to give.
 ///
@@ -262,7 +262,7 @@ fn a_forced_view_poll_on_the_restarted_node_still_converges() {
 
 /// The live storm's second dimension: the node is not merely behind in
 /// views but in slots, and the host's `view_change_budget` cuts every
-/// [`uvrr::wire::Tag::StartView`] suffix to a sliver, so every completion the restarted node
+/// [`uvr::wire::Tag::StartView`] suffix to a sliver, so every completion the restarted node
 /// receives starts past its frontier (`GapDetected`) and demands a fetch
 /// that must survive the churn. The node must still converge.
 #[test]
@@ -272,7 +272,7 @@ fn a_frontier_gap_rejoins_through_the_fetch_under_churn() {
     let per_entry = operation_entry(3, 1, b"o").packed_len();
     let mut h = Harness::with_knobs(
         3,
-        uvrr::replica::ViewChangeKnobs {
+        uvr::replica::ViewChangeKnobs {
             primary_timeout: TIMEOUT,
             view_change_budget: per_entry,
         },
@@ -418,7 +418,7 @@ fn a_reincarnated_identity_is_seated_by_the_forced_sequence_then_survives_churn(
     h.assert_safety();
 }
 
-/// A [`uvrr::wire::Tag::StartView`] for the very view a member is fencing into, the delta-0
+/// A [`uvr::wire::Tag::StartView`] for the very view a member is fencing into, the delta-0
 /// case the live traces dropped sixty-four times, installs the offered
 /// history: the adoption rule admits "fencing into this very view"
 /// (§13.1), the offer names the view's primary, and the suffix verifies

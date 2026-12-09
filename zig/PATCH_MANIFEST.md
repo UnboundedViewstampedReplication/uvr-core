@@ -50,12 +50,12 @@ byte-identical to upstream `src/*` except where listed below.
   `CheckpointState` (manifest/FreeSet/client-sessions references) — size 240.
   `monotonic()` patched to the same view/commit_max/log_view rules over the
   slimmed struct.
-- New fields: `uvrr_incarnation: u64` (reincarnation identity, checksummed)
-  and `uvrr_marker: u8` (+ explicit `uvrr_marker_padding [3]u8`) — the
+- New fields: `uvr_incarnation: u64` (reincarnation identity, checksummed)
+  and `uvr_marker: u8` (+ explicit `uvr_marker_padding [3]u8`) — the
   four-state reincarnation marker `stopping`/`stopped`/`restarting`/
-  `joining` of `docs/uvrr-durability-model.md` §5.1, as declared fields
+  `joining` of `docs/uvr-durability-model.md` §5.1, as declared fields
   (`flags` stays zero as TB asserts).
-- `calculate_checksum`: patched to mask `uvrr_marker` before hashing, so all
+- `calculate_checksum`: patched to mask `uvr_marker` before hashing, so all
   copies of one sequence share one checksum (the marker is per-copy
   durability state like `copy`; unmasked, the machine's legal torn marker
   writes — one copyset holding two marker states — would read as a fork in
@@ -63,14 +63,14 @@ byte-identical to upstream `src/*` except where listed below.
 - `set_checksum`: drops `assert(copy == 0)` (TB stamps `copy` at write time
   in its async path; our sync store computes one checksum per copyset);
   keeps every other assert verbatim (flags==0, version, reserved zeroed…).
-- `equal`: patched to also mask `uvrr_marker` (same reason).
+- `equal`: patched to also mask `uvr_marker` (same reason).
 - Layout: `reserved` size computed for our prefix (view_headers_all stays at
   offset 4096 = sector_size; header = 8192 = 2 sectors); copy padding
   removed (no view-change traffic); `data_file_size_min` = superblock zone +
   membership WAL zone + one 4 KiB checkpoint block.
 - Removed: the async `SuperBlockType(Storage)` state machine, manifest /
   client-sessions / FreeSet trailer references, grid references, TB WAL ring
-  buffer references — replaced by the synchronous driver (`uvrr/store.zig`).
+  buffer references — replaced by the synchronous driver (`uvr/store.zig`).
 - Kept verbatim: checksum scheme (AEGIS-128L via vendored `vsr/checksum.zig`),
   `copy_offset = superblock_copy_size * copy_index`, the Quorums import, the
   4/6/8 compile switch, the sequence-progression table.
@@ -96,13 +96,13 @@ byte-identical to upstream `src/*` except where listed below.
   layouts verbatim to TB's `message_header.zig` field order, `Release`,
   `Members`, `root_members`, `member_index`, `Zone` for the three-zone file).
 - `stdx.zig` — module shim to the vendored `stdx/` directory.
-- `uvrr/membership.zig` — ops WAL (`add_one/remove_one/double/halve`, fixed
+- `uvr/membership.zig` — ops WAL (`add_one/remove_one/double/halve`, fixed
   4096-byte extern slots, magic 0x…01, checksum hash-chain via `parent`),
   ONE 4 KiB checkpoint block (compile-time size assert; entries
   {identity u128, weight u16, learner u8}; capacity 12 members), checkpoint
   before WAL wrap or every N ops (N = host param), replay on open.
-- `uvrr/store.zig` — sync driver and the marker transition machine (§5.1 of
-  `docs/uvrr-durability-model.md`; the twin of `src/replica/reincarnation.rs`):
+- `uvr/store.zig` — sync driver and the marker transition machine (§5.1 of
+  `docs/uvr-durability-model.md`; the twin of `src/replica/reincarnation.rs`):
   format (pristine `stopped` copyset), open = the boot (TB's 2-of-4 open
   quorum over the sequence hash-chain, higher-identity-wins inside the
   working quorum, the 2-of-4 `stopped` verdict, and the T2/T3 decision's
@@ -114,7 +114,7 @@ byte-identical to upstream `src/*` except where listed below.
   checkpoint, WAL replay. Tests in-module: the exhaustive 4⁴ marker-
   assignment corpus over the pure machine (modelled on the Rust twin's
   `tests/reincarnation.rs`) plus the T1/T2/T3 disk paths.
-- `uvrr/capi.zig` — `pub export fn … callconv(.C)` surface.
+- `uvr/capi.zig` — `pub export fn … callconv(.C)` surface.
 - `root.zig` — build root. `zig/README.md`.
 
 ## Data-file layout (tiny)

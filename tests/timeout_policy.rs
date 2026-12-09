@@ -7,7 +7,7 @@
 //! and closed, so the pin is the whole domain, and a new variant cannot
 //! enter either enum without this table failing to compile or to pass.
 
-use uvrr::timeout::{Opinion, State, Timeout, UNFLUSHED_RUNBOOK, matcher};
+use uvr::timeout::{Opinion, State, Timeout, UNFLUSHED_RUNBOOK, matcher};
 
 /// The matcher over the full domain, pinned pair by pair.
 #[test]

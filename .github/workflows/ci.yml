@@ -26,7 +26,7 @@ on:
     # `0.*` is the release-series pattern: 0.15.x and every successor
     # carrying the 0.x.y line. The series branches are verified by the
     # same gate as main, never in silence.
-    branches: [main, uVRR, '0.*']
+    branches: [main, UVR, '0.*']
     tags:
       - 'v*'
 
@@ -144,7 +144,7 @@ jobs:
           # boots the harness (the library, not the harness, is the
           # deliverable); the second, slower run is the full feature set,
           # driving the real maelstrom-lin-kv binary end to end and building
-          # the sysadmin_tool operator binary its format tests spawn. The `uvrr`
+          # the sysadmin_tool operator binary its format tests spawn. The `uvr`
           # demo example is excluded from both: it links the vendored
           # TigerBeetle static library, which build.sh builds on the host
           # that packages tagged releases, and no runner checkout carries
@@ -229,12 +229,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          zip --quiet --recurse-paths "uvrr-compliance-${GITHUB_REF_NAME}.zip" \
+          zip --quiet --recurse-paths "uvr-compliance-${GITHUB_REF_NAME}.zip" \
             tests/compliance/corpus
-          unzip -l "uvrr-compliance-${GITHUB_REF_NAME}.zip"
+          unzip -l "uvr-compliance-${GITHUB_REF_NAME}.zip"
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
           body_path: .github/release-body.md
           generate_release_notes: true
-          files: uvrr-compliance-${{ github.ref_name }}.zip
+          files: uvr-compliance-${{ github.ref_name }}.zip

@@ -9,7 +9,7 @@ Fetched 2026-09-05. Output root: `.tmp/blogs/`.
   reconfiguration for VRR-2012 (Liskov & Cowling); contrasts VRR-2012 vs VSR-1988
   vs Paxos Made Simple; notes VRR's disk-flush-free crash safety costs an extra
   network round trip and majority-contact rejoin; TigerBeetle as the only
-  production VRR adopter, without dynamic membership. Positioning for the uVRR
+  production VRR adopter, without dynamic membership. Positioning for the UVR
   proof effort. No diagrams (verified: zero `<img>` in page content).
 - Comments: none.
 

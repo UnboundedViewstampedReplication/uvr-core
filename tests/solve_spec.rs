@@ -5,9 +5,9 @@
 //! exhaustive; the fold computes the era and the view per slot and mints the
 //! `Nominate` rider that keeps the leader stable across the reconfiguration.
 
-use uvrr::configuration::{Configuration, INIT_SLOT, SystemOperation};
-use uvrr::ids::{CrashCounter, Era, NodeId, Slot, SystemId, View};
-use uvrr::solve::{self, Step};
+use uvr::configuration::{Configuration, INIT_SLOT, SystemOperation};
+use uvr::ids::{CrashCounter, Era, NodeId, Slot, SystemId, View};
+use uvr::solve::{self, Step};
 
 /// A lawful identity: system id in the high half, the first life.
 fn node(system: u16) -> NodeId {

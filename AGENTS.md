@@ -200,7 +200,7 @@ This codebase is safety first. This means you will never force push nor do a git
 
 The deliverable crate is sans-I/O with zero runtime dependencies; that
 property belongs to the library, not to the proof or build tooling. The Lean
-formalization (`formal/uvrr-lean/`) pins Mathlib `v4.33.1` (matching the
+formalization (`formal/uvr-lean/`) pins Mathlib `v4.33.1` (matching the
 toolchain) as build-time proof tooling. Per-file imports stay targeted
 (`Mathlib.Tactic.*` modules only, never a full `Mathlib` import); the
 elaboration timing measurements behind that ruling are recorded in the

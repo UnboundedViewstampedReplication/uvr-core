@@ -1,5 +1,5 @@
 //! Witness stream plays: the two exact walk-throughs of
-//! `docs/uvrr-protocols.md`, the reincarnation chapter §7–§8 as message choreography.
+//! `docs/uvr-protocols.md`, the reincarnation chapter §7–§8 as message choreography.
 //!
 //! * **Play A (three nodes)**, n1 isolated, n3 crashes and reincarnates
 //!   as a witness; the leader streams phase-2 but cannot commit; the
@@ -23,9 +23,9 @@ use common::{
     op_id, snap, status_of,
 };
 use harness::{Harness, StepOutcome};
-use uvrr::ids::{Era, NodeId, Slot, View};
-use uvrr::observe::Diagnostic;
-use uvrr::progress::Status;
+use uvr::ids::{Era, NodeId, Slot, View};
+use uvr::observe::Diagnostic;
+use uvr::progress::Status;
 
 /// The weight the node's current configuration gives `member`, if present.
 fn weight_of(h: &Harness, id: NodeId, member: NodeId) -> Option<u64> {

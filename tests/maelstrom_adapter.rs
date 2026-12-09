@@ -71,7 +71,7 @@ impl Node {
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
         match state_dir {
             Some(dir) => {
-                command.env("MAELSTROM_UVRR_STATE_DIR", dir);
+                command.env("MAELSTROM_UVR_STATE_DIR", dir);
                 command.stderr(Stdio::piped());
             }
             None => {
@@ -89,7 +89,7 @@ impl Node {
         // The volatile default, made observable: no state dir reaches the
         // child (an inherited one is removed), and the system temp root the
         // node would fall back to is a private directory the test inspects.
-        command.env_remove("MAELSTROM_UVRR_STATE_DIR");
+        command.env_remove("MAELSTROM_UVR_STATE_DIR");
         command.env("TMPDIR", tmp);
         command.stderr(Stdio::piped());
         Node::start(command, true)
@@ -295,7 +295,7 @@ type PeerSender = (String, Sender<String>);
 
 /// The scripted transport for a small cluster: relays each node's emitted
 /// lines to the addressee, collecting client replies for assertion. A node
-/// the nemesis killed rejoins the transport through [`uvrr::RelayedCluster::relay`]
+/// the nemesis killed rejoins the transport through [`uvr::RelayedCluster::relay`]
 /// under the same label, exactly as Maelstrom re-attaches a restarted node.
 struct RelayedCluster {
     collected: Receiver<Value>,
@@ -399,7 +399,7 @@ fn init_handshake_answers_init_ok() {
 /// full propose/PrepareOk/commit/apply/answer pipeline serves write, read,
 /// compare-and-set, and the definite-failure replies. (One node is not a
 /// serving configuration of the core: the commit cascade is evaluated when
-/// a [`uvrr::wire::Tag::PrepareOk`] lands, and a backup-less cluster never receives one.)
+/// a [`uvr::wire::Tag::PrepareOk`] lands, and a backup-less cluster never receives one.)
 #[test]
 fn cluster_serves_kv_operations() {
     let mut n0 = Node::spawn();
@@ -620,7 +620,7 @@ fn membership_verbs_make_and_unmake_a_member() {
 
 /// A fresh, uniquely named state directory for one test.
 fn state_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("uvrr-maelstrom-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("uvr-maelstrom-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("the state dir creates");
     dir
@@ -715,7 +715,7 @@ fn client_ok(
 
 /// Three nodes, a fresh state dir, a committed write, and then the nemesis:
 /// `n2` is killed mid-life and respawned against the SAME state dir. The
-/// restart must be a dirty [`uvrr::Node::reopen`] (the stderr diagnostic names the
+/// restart must be a dirty [`uvr::Node::reopen`] (the stderr diagnostic names the
 /// bump, reopen, not provision), the core's reincarnation machinery must
 /// walk the forced sequence until the bumped identity is a voter again
 /// (the announcement, the forced batches, the era transitions between
@@ -812,7 +812,7 @@ fn committed_state_survives_a_kill_restart_with_the_same_state_dir() {
 
 /// A state dir that holds no state file for the node: the first life. The
 /// provision path is exactly the unpersisted host's, the same fenced
-/// [`uvrr::progress::Status::Joining`] start, the same bootstrap adoption, the same serving,
+/// [`uvr::progress::Status::Joining`] start, the same bootstrap adoption, the same serving,
 /// and the lifecycle diagnostic names it.
 #[test]
 fn a_fresh_state_dir_provisions_as_today() {
@@ -841,8 +841,8 @@ fn a_fresh_state_dir_provisions_as_today() {
     );
 }
 
-/// A clean stop (stdin EOF) walks the marker machine's T1, [`uvrr::lifecycle::Marker::Stopping`],
-/// the drain, [`uvrr::lifecycle::Marker::Stopped`], so the next init under the same state dir
+/// A clean stop (stdin EOF) walks the marker machine's T1, [`uvr::lifecycle::Marker::Stopping`],
+/// the drain, [`uvr::lifecycle::Marker::Stopped`], so the next init under the same state dir
 /// reads the stopped quorum and reopens CLEANLY, under the same identity
 /// (T2): no bump, no announcement. The committed history survives, and
 /// the reopener rejoins the live cluster's serving.
@@ -901,7 +901,7 @@ fn a_corrupt_state_file_refuses_to_start() {
     let n0 = Node::spawn_with(Some(&dir.to_string_lossy()));
     n0.init("n0", &["n0"]);
     assert_reply(&n0.recv(), 1, "init_ok");
-    let file = dir.join("n0.uvrr-state");
+    let file = dir.join("n0.uvr-state");
     let bytes = std::fs::read(&file).expect("the state file is written at init");
     std::fs::write(&file, &bytes[..bytes.len() / 2]).expect("the file truncates");
 
@@ -924,7 +924,7 @@ fn a_corrupt_state_file_refuses_to_start() {
 }
 
 // ---------------------------------------------------------------------------
-// The volatile default: `MAELSTROM_UVRR_STATE_DIR` unset means no store at
+// The volatile default: `MAELSTROM_UVR_STATE_DIR` unset means no store at
 // all. The node provisions the historical `Stability::Volatile` way and
 // serves lin-kv traffic without one byte of file I/O.
 // ---------------------------------------------------------------------------
@@ -936,7 +936,7 @@ fn a_corrupt_state_file_refuses_to_start() {
 /// opened, written or fsynced anywhere.
 #[test]
 fn the_volatile_default_serves_with_no_file_io() {
-    let tmp = std::env::temp_dir().join(format!("uvrr-maelstrom-volatile-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("uvr-maelstrom-volatile-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).expect("the private temp root creates");
 

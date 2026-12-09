@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use uvrr::configuration::VOID_SLOT;
-use uvrr::ids::Slot;
-use uvrr::journal::{Journal, JournalError, JournalView, LogEntry, RangeOutcome};
+use uvr::configuration::VOID_SLOT;
+use uvr::ids::Slot;
+use uvr::journal::{Journal, JournalError, JournalView, LogEntry, RangeOutcome};
 
 /// Test-local retention control. Slot zero means no drop request because it is
 /// the protocol sentinel and can never be a journal position.
@@ -20,7 +20,7 @@ impl DropControl {
 
 /// A host journal that can let one accepted slot go immediately while keeping
 /// its logical accepted frontier. It exists only to exercise retention paths
-/// through the public [`uvrr::journal::Journal`] contract.
+/// through the public [`uvr::journal::Journal`] contract.
 #[derive(Clone, Debug)]
 pub struct HoleyLog {
     accepted: Option<Slot>,

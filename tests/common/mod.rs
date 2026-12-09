@@ -41,14 +41,14 @@
 
 #![allow(dead_code, unused_imports)]
 
-use uvrr::configuration::Configuration;
-use uvrr::conformance::harness::{Harness, StepOutcome};
-use uvrr::effects::Effect;
-use uvrr::ids::{Ballot, CrashCounter, Era, NodeId, OperationId, Slot, SystemId, View};
-use uvrr::journal::{LogEntry, Payload};
-use uvrr::message::Message;
-use uvrr::progress::{ProgressSnapshot, Status};
-use uvrr::replica::ViewChangeKnobs;
+use uvr::configuration::Configuration;
+use uvr::conformance::harness::{Harness, StepOutcome};
+use uvr::effects::Effect;
+use uvr::ids::{Ballot, CrashCounter, Era, NodeId, OperationId, Slot, SystemId, View};
+use uvr::journal::{LogEntry, Payload};
+use uvr::message::Message;
+use uvr::progress::{ProgressSnapshot, Status};
+use uvr::replica::ViewChangeKnobs;
 
 /// Node id shorthand (the harness's own pattern).
 pub const fn n(id: u32) -> NodeId {
@@ -82,7 +82,7 @@ pub fn status_of(h: &Harness, id: NodeId) -> Status {
     Status::from_word(snap(h, id).status).expect("the word is a status")
 }
 
-/// The node's current view as a [`uvrr::ids::Ballot`].
+/// The node's current view as a [`uvr::ids::Ballot`].
 pub fn current_view(h: &Harness, id: NodeId) -> Ballot {
     let snapshot = snap(h, id);
     Ballot {
@@ -93,7 +93,7 @@ pub fn current_view(h: &Harness, id: NodeId) -> Ballot {
 
 /// Bootstraps the cluster: the genesis primary promotes itself and both
 /// backups adopt view (1, 0) from the promotion's
-/// [`uvrr::wire::Tag::Commit`] announcement.
+/// [`uvr::wire::Tag::Commit`] announcement.
 pub fn bootstrap(h: &mut Harness) {
     h.tick_all();
     h.deliver_all();
@@ -276,8 +276,8 @@ pub fn assembled() -> Harness {
 }
 
 /// The timeout knobs the rejoin scripts share, at [`TIMEOUT`].
-pub fn knobs() -> uvrr::replica::ViewChangeKnobs {
-    uvrr::replica::ViewChangeKnobs {
+pub fn knobs() -> uvr::replica::ViewChangeKnobs {
+    uvr::replica::ViewChangeKnobs {
         primary_timeout: TIMEOUT,
         view_change_budget: usize::MAX,
     }

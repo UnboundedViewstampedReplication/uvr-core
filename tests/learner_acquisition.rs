@@ -8,14 +8,14 @@
 //! the requested era's configuration, and the boot fence never moved the
 //! committed frontier, so a fresh join could never fold its admitting era
 //! and no fresh join converged. The learner acquisition rule
-//! (`docs/uvrr-protocols.md`, the reincarnation chapter §10) closes it with the ordinary state
+//! (`docs/uvr-protocols.md`, the reincarnation chapter §10) closes it with the ordinary state
 //! transfer: the leader serves a member of its current committed
 //! configuration, and the boot-fenced node's own fetch is its qualified
 //! evidence.
 //!
 //! The retention rule's full admission vocabulary: a far-future offer is
-//! retained only when it NAMES the boot-fenced member, through the [`uvrr::configuration::SystemOperation::Join`]
-//! that inserts it, the [`uvrr::configuration::SystemOperation::Increment`] that promotes it, or a batch carrying
+//! retained only when it NAMES the boot-fenced member, through the [`uvr::configuration::SystemOperation::Join`]
+//! that inserts it, the [`uvr::configuration::SystemOperation::Increment`] that promotes it, or a batch carrying
 //! either, and an offer naming nobody (a departure, a scaling op) is
 //! dropped `UnevaluableEra` with the boot fence untouched. The
 //! acquisition's era-window walk re-issues its fetch under the WALKED
@@ -33,12 +33,12 @@ use common::{
     op_id, primary_of, snap, status_of, three_node_cluster,
 };
 use harness::{Harness, StepOutcome};
-use uvrr::configuration::SystemOperation;
-use uvrr::ids::{Ballot, Era, NodeId, View};
-use uvrr::message::{Body, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::progress::Status;
-use uvrr::wire::{Header, Tag};
+use uvr::configuration::SystemOperation;
+use uvr::ids::{Ballot, Era, NodeId, View};
+use uvr::message::{Body, Message};
+use uvr::observe::Diagnostic;
+use uvr::progress::Status;
+use uvr::wire::{Header, Tag};
 
 /// Drives the view change the fence machinery targets, asserting every
 /// node in `live` installs it.
@@ -218,7 +218,7 @@ fn catch_up(h: &mut Harness, learner: NodeId) {
 }
 
 /// A joiner admitted SEVERAL eras past its boot table: boot three genesis voters, admit three joiners across
-/// successive eras, one committed [`uvrr::configuration::SystemOperation::Join`] per era, then promote the
+/// successive eras, one committed [`uvr::configuration::SystemOperation::Join`] per era, then promote the
 /// second joiner. The promoted joiner folds the eras its boot table is
 /// behind on through the reincarnation chapter §10 acquisition, era by era, one fold per
 /// stalled-ruling re-run (the §8.7.3 window caps each round at one era
@@ -333,8 +333,8 @@ fn joined_learner_folds_its_admitting_era_and_catches_up() {
     let leader_committed = snap(&h, n(0)).committed;
     for slot in 1..=leader_committed {
         let (leader, learner) = (
-            h.journal_entry(n(0), uvrr::ids::Slot(slot)),
-            h.journal_entry(n(3), uvrr::ids::Slot(slot)),
+            h.journal_entry(n(0), uvr::ids::Slot(slot)),
+            h.journal_entry(n(3), uvr::ids::Slot(slot)),
         );
         assert_eq!(leader, learner, "slot {slot} matches the leader's");
     }
@@ -356,7 +356,7 @@ fn learner_cannot_influence_until_its_committed_increment_then_participates() {
     // counts against no quorum (R4), even for its own promotion.
     let outcome = h.reconfigure(n(1), SystemOperation::Increment(n(3)), None);
     assert!(matches!(outcome, StepOutcome::Published { .. }));
-    let promotion_slot = uvrr::ids::Slot(snap(&h, n(1)).accepted);
+    let promotion_slot = uvr::ids::Slot(snap(&h, n(1)).accepted);
     h.inject(
         n(3),
         n(1),
@@ -426,10 +426,10 @@ fn the_serving_gate_still_refuses_a_non_member() {
         header: Header {
             tag: Tag::GetState,
             view: current_view(&h, n(0)),
-            slot: uvrr::ids::Slot(3),
+            slot: uvr::ids::Slot(3),
         },
         body: Body::GetState {
-            from: uvrr::ids::Slot(5),
+            from: uvr::ids::Slot(5),
         },
     };
     let before = h.queued_len();
@@ -447,7 +447,7 @@ fn the_serving_gate_still_refuses_a_non_member() {
 /// The live acquisition shape: the responder's committed frontier RUNS
 /// between the retained offer and the answering chunk. The establishing
 /// fan-out reaches members only, so the learner's first sight of its
-/// admitting era is the fence's [`uvrr::wire::Tag::StartView`], one or more eras past its boot
+/// admitting era is the fence's [`uvr::wire::Tag::StartView`], one or more eras past its boot
 /// table, retained with a fetch (§13.1 step 5). Live, the primary keeps
 /// committing while the fetch is in flight, so the answering chunk's
 /// committed frontier runs past the offer's, and the acquisition that takes
@@ -562,7 +562,7 @@ fn the_acquisition_completes_when_the_responder_runs_ahead_of_the_offer() {
 
 /// The serving gate answers a fetch whose requested era the responder's
 /// retention window has moved past. The window spans three eras and at
-/// most two are resident (`current - 1`, `current`, the [`uvrr::configuration::EraTable`]
+/// most two are resident (`current - 1`, `current`, the [`uvr::configuration::EraTable`]
 /// contract): a
 /// reincarnated node, or any boot-fenced learner, fetches under an era of
 /// its OWN choosing, its boot view, and an incumbent that has folded two
@@ -597,10 +597,10 @@ fn the_serving_gate_answers_a_fetch_from_a_past_window_era() {
                 era: Era(1),
                 view: View(0),
             },
-            slot: uvrr::ids::Slot(2),
+            slot: uvr::ids::Slot(2),
         },
         body: Body::GetState {
-            from: uvrr::ids::Slot(3),
+            from: uvr::ids::Slot(3),
         },
     };
     let before = h.queued_len();
@@ -622,16 +622,16 @@ fn the_serving_gate_answers_a_fetch_from_a_past_window_era() {
 /// non-retainable far-future arm): a far-future offer whose establishing
 /// operation does NOT name the boot-fenced member is dropped
 /// `UnevaluableEra` with nothing retained, no stalled offer, no fetch
-/// opened, and the boot fence stands. A scaling era ([`uvrr::configuration::SystemOperation::Double`]) is the
-/// establishing operation that names nobody: not the [`uvrr::configuration::SystemOperation::Join`] that inserts,
-/// not the [`uvrr::configuration::SystemOperation::Increment`] that promotes, not a batch carrying either, so the
+/// opened, and the boot fence stands. A scaling era ([`uvr::configuration::SystemOperation::Double`]) is the
+/// establishing operation that names nobody: not the [`uvr::configuration::SystemOperation::Join`] that inserts,
+/// not the [`uvr::configuration::SystemOperation::Increment`] that promotes, not a batch carrying either, so the
 /// offer is not the recipient's catch-up route.
 ///
 /// The staging: `n(3)` boots over genesis, joins in era 2, and never sees
 /// the era-2 announcement, the script discards it (`drop_queued`), the
 /// same script decision the network's drop is, so its table still holds
 /// only the genesis fold when the era-3 announcement (established by the
-/// [`uvrr::configuration::SystemOperation::Double`]) arrives: three eras past the boot view, one past `next`.
+/// [`uvr::configuration::SystemOperation::Double`]) arrives: three eras past the boot view, one past `next`.
 #[test]
 fn a_far_future_offer_that_names_nobody_is_dropped_at_the_boot_fence() {
     let mut h = three_node_cluster(TIMEOUT);
@@ -715,15 +715,15 @@ fn a_far_future_offer_that_names_nobody_is_dropped_at_the_boot_fence() {
     h.assert_safety();
 }
 
-/// The [`uvrr::configuration::SystemOperation::Increment`] admission arm: a boot-fenced member still waiting on
-/// its own [`uvrr::configuration::SystemOperation::Join`]'s history is ADMITTED by the far-future era whose
-/// establishing operation is the [`uvrr::configuration::SystemOperation::Increment`] that promotes it, the offer
+/// The [`uvr::configuration::SystemOperation::Increment`] admission arm: a boot-fenced member still waiting on
+/// its own [`uvr::configuration::SystemOperation::Join`]'s history is ADMITTED by the far-future era whose
+/// establishing operation is the [`uvr::configuration::SystemOperation::Increment`] that promotes it, the offer
 /// is retained with a fetch under the boot view, the acquisition folds the
 /// admitting eras, and the offer installs on the ordinary tick.
 ///
 /// The staging: `n(3)` boots over genesis, joins in era 2, and the script
 /// discards the era-2 announcement (`drop_queued`) so the learner is still
-/// boot-fenced when the [`uvrr::configuration::SystemOperation::Increment`] promotes it in era 3, the era-3
+/// boot-fenced when the [`uvr::configuration::SystemOperation::Increment`] promotes it in era 3, the era-3
 /// announcement is the learner's first sight, two eras past its boot view.
 #[test]
 fn a_far_future_offer_naming_the_boot_fenced_member_through_its_increment_is_retained() {
@@ -787,11 +787,11 @@ fn a_far_future_offer_naming_the_boot_fenced_member_through_its_increment_is_ret
     h.assert_safety();
 }
 
-/// The [`uvrr::configuration::SystemOperation::Batch`] admission arm: a far-future offer whose establishing
+/// The [`uvr::configuration::SystemOperation::Batch`] admission arm: a far-future offer whose establishing
 /// operation is a batch carrying the admitting operation, a batch whose
 /// first sub-operation names a DIFFERENT member, so the retention decision
 /// must walk the batch's sub-operations, is retained, fetched, and
-/// installed, exactly as a single [`uvrr::configuration::SystemOperation::Join`] or [`uvrr::configuration::SystemOperation::Increment`] offer is.
+/// installed, exactly as a single [`uvr::configuration::SystemOperation::Join`] or [`uvr::configuration::SystemOperation::Increment`] offer is.
 ///
 /// The staging: `n(3)` joins in era 2 with the era-2 announcement staged
 /// away; era 3 is established by `Batch([Join { n(4) }, Increment(n(3))])`
@@ -881,7 +881,7 @@ fn a_far_future_offer_naming_the_boot_fenced_member_through_a_batch_is_retained(
 /// guard that reads it, the acquisition wedged, the offer stranded.
 ///
 /// The staging: `n(3)` joins in era 2 with the announcement staged away;
-/// eras 3 and 4 fold ([`uvrr::configuration::SystemOperation::Double`], then the [`uvrr::configuration::SystemOperation::Increment`] promoting the
+/// eras 3 and 4 fold ([`uvr::configuration::SystemOperation::Double`], then the [`uvr::configuration::SystemOperation::Increment`] promoting the
 /// learner, the era-4 offer's establishing operation names it) before the
 /// learner's first sight: the era-4 announcement, three eras past the
 /// boot view. `n(3)` is inserted at the succession FRONT so the era-4

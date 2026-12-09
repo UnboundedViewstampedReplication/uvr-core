@@ -3,8 +3,8 @@
 //!
 //! Every test drives a three-node cluster whose `primary_timeout` is small
 //! enough for deterministic tick-driven view changes. View arithmetic is
-//! same-era (W1); the quorum decisions under test are [`uvrr::quorum::Role::Fence`] (the
-//! [`uvrr::wire::Tag::StartViewChange`] quorum) and [`uvrr::quorum::Role::ViewChange`] (the [`uvrr::wire::Tag::DoViewChange`]
+//! same-era (W1); the quorum decisions under test are [`uvr::quorum::Role::Fence`] (the
+//! [`uvr::wire::Tag::StartViewChange`] quorum) and [`uvr::quorum::Role::ViewChange`] (the [`uvr::wire::Tag::DoViewChange`]
 //! quorum), both reached only through the strategy (Q1).
 
 mod harness;
@@ -17,21 +17,21 @@ use common::{
     tick_into_view_change, view,
 };
 use harness::{Harness, StepOutcome};
-use uvrr::configuration::{INIT_SLOT, SystemOperation};
-use uvrr::ids::{Ballot, Era, Fault, NodeId, Slot};
-use uvrr::journal::{LogEntry, Payload};
-use uvrr::message::{Body, EraProof, EvidenceKind, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::progress::Status;
-use uvrr::replica::{PlanRefusal, ViewChangeKnobs};
-use uvrr::wire::{Header, Pack, Tag};
+use uvr::configuration::{INIT_SLOT, SystemOperation};
+use uvr::ids::{Ballot, Era, Fault, NodeId, Slot};
+use uvr::journal::{LogEntry, Payload};
+use uvr::message::{Body, EraProof, EvidenceKind, Message};
+use uvr::observe::Diagnostic;
+use uvr::progress::Status;
+use uvr::replica::{PlanRefusal, ViewChangeKnobs};
+use uvr::wire::{Header, Pack, Tag};
 
 /// The primary of a view in era 1 under the genesis order (§1.2).
 fn primary_of(view: Ballot) -> NodeId {
     n(view.view.0 % 3)
 }
 
-/// Executes every pending [`uvrr::effects::Effect::Apply`] at the given nodes (one harness step per
+/// Executes every pending [`uvr::effects::Effect::Apply`] at the given nodes (one harness step per
 /// effect), the way a host would.
 fn apply_all(h: &mut Harness, ids: [u32; 3]) {
     for id in ids {
@@ -40,7 +40,7 @@ fn apply_all(h: &mut Harness, ids: [u32; 3]) {
 }
 
 /// The era-1 proof every fabricated message in this suite carries: the real
-/// [`uvrr::configuration::SystemOperation::Init`] operation committed at the genesis slot (§8.7.8, W1).
+/// [`uvr::configuration::SystemOperation::Init`] operation committed at the genesis slot (§8.7.8, W1).
 fn era_proof() -> EraProof {
     EraProof {
         op: SystemOperation::Init {
@@ -50,7 +50,7 @@ fn era_proof() -> EraProof {
     }
 }
 
-/// A fabricated [`uvrr::wire::Tag::StartViewChange`] envelope (the header slot is the Absent
+/// A fabricated [`uvr::wire::Tag::StartViewChange`] envelope (the header slot is the Absent
 /// sentinel; the body is empty).
 fn svc(view: Ballot) -> Message {
     Message {
@@ -349,7 +349,7 @@ fn start_view_change_stale_ignored_and_ahead_joined() {
     assert!(
         effects.iter().any(|effect| matches!(
             effect,
-            uvrr::effects::Effect::Send { message, .. }
+            uvr::effects::Effect::Send { message, .. }
                 if message.header.tag == Tag::StartViewChange && message.header.view == view(2)
         )),
         "joining the higher view re-broadcasts StartViewChange"
@@ -661,7 +661,7 @@ fn two_view_changes_for_one_view_cannot_both_complete() {
     assert!(
         !effects.iter().any(|effect| matches!(
             effect,
-            uvrr::effects::Effect::Send { message, .. } if message.header.tag == Tag::StartView
+            uvr::effects::Effect::Send { message, .. } if message.header.tag == Tag::StartView
         )),
         "the competing change produces no second StartView"
     );

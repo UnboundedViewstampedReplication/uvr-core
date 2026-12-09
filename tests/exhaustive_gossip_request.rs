@@ -1,5 +1,5 @@
 //! Exhaustive per-message properties: the rejoin gossip request a node hears
-//! (`docs/uvrr-protocols.md`, the rejoin chapter §2 to §3).
+//! (`docs/uvr-protocols.md`, the rejoin chapter §2 to §3).
 //!
 //! One message over the cross product of the dimensions the handler branches
 //! on: the receiver's role (the leader answers, every other node only
@@ -10,7 +10,7 @@
 //! the identity law (universally unique and never recycled, so the minted
 //! foreign sender is outside the configuration for the life of the test and
 //! the witness list names it exactly once), the boot-gate marker states (the
-//! receiver was never halted, so it holds its assembled [`uvrr::progress::Status::Normal`] life), and
+//! receiver was never halted, so it holds its assembled [`uvr::progress::Status::Normal`] life), and
 //! the quorum gate fixed at construction (Q1). Every node that hears the
 //! request records the sender, whatever its own transition's outcome, and
 //! the list never names a voter. The request's frontiers ride the body; the
@@ -25,10 +25,10 @@ mod common;
 use common::{REL_ALL, Rel, assembled, n, rel, released};
 
 use harness::{StepOutcome, mint_id, mint_pair};
-use uvrr::ids::{Ballot, Era, OperationId, Slot, View};
-use uvrr::message::{Body, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::wire::{Header, Tag};
+use uvr::ids::{Ballot, Era, OperationId, Slot, View};
+use uvr::message::{Body, Message};
+use uvr::observe::Diagnostic;
+use uvr::wire::{Header, Tag};
 
 /// The receiver's role against the current view's primary.
 #[rustfmt::skip]
@@ -59,7 +59,7 @@ fn route(role: Role, r: Rel) -> Route {
     }
 }
 
-/// A three-node cluster at view 1, every node [`uvrr::progress::Status::Normal`].
+/// A three-node cluster at view 1, every node [`uvr::progress::Status::Normal`].
 #[rustfmt::skip]
 fn run_case(role: Role, sender: Sender, r: Rel) {
     let (system, crash) = mint_pair();

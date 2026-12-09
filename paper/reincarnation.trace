@@ -1,4 +1,4 @@
-# uVRR reincarnation: the two-era forced weight sequence (unit scale)
+# UVR reincarnation: the two-era forced weight sequence (unit scale)
 actors A B(leader) C D
 
 # Normal operation: B leads, {A, B, C} all voting at unit weight (1, 1, 1).

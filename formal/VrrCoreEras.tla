@@ -1,6 +1,6 @@
 -------------------------- MODULE VrrCoreEras --------------------------
 (***************************************************************************
- * Executable safety model of one uVRR reconfiguration boundary.
+ * Executable safety model of one UVR reconfiguration boundary.
  *
  * This is a design model of the ordinary replication, ordinary view-change,
  * and planned-overlap core, not of the whole shipped implementation.  One

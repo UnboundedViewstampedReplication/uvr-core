@@ -4,4 +4,4 @@
 //! module by path, so the re-export keeps them compiling unchanged.
 
 #[allow(unused_imports)]
-pub use uvrr::conformance::harness::*;
+pub use uvr::conformance::harness::*;

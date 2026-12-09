@@ -1,6 +1,6 @@
-//! The NOMINATE force-feed ladder (`docs/uvrr-protocols.md`, the NOMINATE chapter):
+//! The NOMINATE force-feed ladder (`docs/uvr-protocols.md`, the NOMINATE chapter):
 //! the solver's plans driven through the ordinary pipeline, one establishing
-//! [`uvrr::configuration::SystemOperation::Batch`] entry at one slot, never a [`uvrr::wire::Tag::Fuse`] envelope, with the script
+//! [`uvr::configuration::SystemOperation::Batch`] entry at one slot, never a [`uvr::wire::Tag::Fuse`] envelope, with the script
 //! feeding every released message to its addressee, and the leader asserted
 //! at every committed slot of every scenario.
 //!
@@ -23,8 +23,8 @@ use harness::{Harness, StepOutcome};
 use nominate::{
     assert_constant_leader, committed_config, cross_boundary, member, n, serve_at, solver_steps,
 };
-use uvrr::configuration::{Configuration, Member, Snapshot, SystemOperation, Weight};
-use uvrr::ids::{Ballot, Era, NodeId, Slot, View};
+use uvr::configuration::{Configuration, Member, Snapshot, SystemOperation, Weight};
+use uvr::ids::{Ballot, Era, NodeId, Slot, View};
 
 /// The replacement target: `old`'s seat and weight under the fresh
 /// identity, the order otherwise unchanged.
@@ -39,8 +39,8 @@ fn replacement_target(start: &Configuration, old: NodeId, new: NodeId) -> Config
 }
 
 /// Drives the solver's steps through the ordinary pipeline: the constant
-/// leader proposes each step as ONE establishing [`uvrr::configuration::SystemOperation::Batch`] entry at one
-/// slot (§8.7.4, never a [`uvrr::wire::Tag::Fuse`] envelope), the script feeds every released
+/// leader proposes each step as ONE establishing [`uvr::configuration::SystemOperation::Batch`] entry at one
+/// slot (§8.7.4, never a [`uvr::wire::Tag::Fuse`] envelope), the script feeds every released
 /// message to its addressee, the leader is asserted at each committed
 /// slot, and the era boundary where no rider landed is crossed by the
 /// leader-preserving forced change.

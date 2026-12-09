@@ -1,4 +1,4 @@
-# Unbounded Viewstamped Replication Revisited (uVRR)
+# Unbounded Viewstamped Replication Revisited (UVR)
 
 A **sans-io** [Viewstamped Replication Revisited](https://dspace.mit.edu/server/api/core/bitstreams/9f8c52b3-ea46-4fde-9dc9-354ed6d9c7d9/content)
 core library in Rust, with unbounded cluster reconfigurations, that replaces
@@ -21,11 +21,11 @@ and drain the outputs it produced. No sockets, no threads, no async runtime, no
 callbacks. The host owns transport, timers, and durability.
 
 ```rust
-use uvrr::effects::Stability;
-use uvrr::ids::{NodeId, Operation, OperationId, Tick};
-use uvrr::journal::{Journal, SegmentedLog};
-use uvrr::quorum::WeightedMajority;
-use uvrr::replica::{Input, Replica, TimedInput, ViewChangeKnobs};
+use uvr::effects::Stability;
+use uvr::ids::{NodeId, Operation, OperationId, Tick};
+use uvr::journal::{Journal, SegmentedLog};
+use uvr::quorum::WeightedMajority;
+use uvr::replica::{Input, Replica, TimedInput, ViewChangeKnobs};
 
 let mut replica = Replica::provision(
     NodeId(0),
@@ -69,7 +69,7 @@ The demo binary in this repo implements a trivial key-value store protocol so th
 
 ## Why this exists
 
-The concept of an external strong consistency service is one that has very sharp edges. It splits responsibility for quality, legitimacy, and performance across two product teams. Every client connected to the core is part of the full distributed system and must experience consistency. When there are silos of responsibility on the critical path then often no-ones hold themselves accountable the removal of every single source of outages. Crash safety is Crash-Stop-Self-Evict ("reincarnation"): see [docs/uvrr-protocols.md](docs/uvrr-protocols.md) (the reincarnation chapter).
+The concept of an external strong consistency service is one that has very sharp edges. It splits responsibility for quality, legitimacy, and performance across two product teams. Every client connected to the core is part of the full distributed system and must experience consistency. When there are silos of responsibility on the critical path then often no-ones hold themselves accountable the removal of every single source of outages. Crash safety is Crash-Stop-Self-Evict ("reincarnation"): see [docs/uvr-protocols.md](docs/uvr-protocols.md) (the reincarnation chapter).
 
 If you are curious to see if embedding strong consistency directly into your application reduces the complexity, costs and latencies of your system then try this crate.
 
@@ -120,7 +120,7 @@ on every runner rather than only where the cipher happens to exist.
 ### The compliance corpus
 
 The protocol's obligations are a corpus of test cases stated as data
-(`docs/uvrr-host-compliance.md`), replayed in process by the reference
+(`docs/uvr-host-compliance.md`), replayed in process by the reference
 runner. The committed corpus is generated from the reference behaviour:
 `make corpus-export` regenerates it, and the sync gate fails when the
 committed bytes drift from what the reference produces.
@@ -177,7 +177,7 @@ Or manually:
 
 ```bash
 make docker-build
-docker run --rm -e NODES=5 -e TIME_LIMIT=180 -e RATE=20 -e INTERVAL=10 uvrr-core-maelstrom test-all
+docker run --rm -e NODES=5 -e TIME_LIMIT=180 -e RATE=20 -e INTERVAL=10 uvr-core-maelstrom test-all
 ```
 
 See `Dockerfile.maelstrom` for the build definition.
@@ -209,7 +209,7 @@ path: the per-slot `Prepare` acceptance perimeter judged a system entry against
 the committed configuration alone, so the accepted-but-uncommitted predecessors
 the `Fuse` envelope folds whole were invisible to it, and a schedule the envelope
 accepted and committed entire was dropped entry by entry when it arrived as
-individual `Prepare`s (`docs/uvrr-fuse.md` §6). Fixed in 0.13.1.
+individual `Prepare`s (`docs/uvr-fuse.md` §6). Fixed in 0.13.1.
 
 Pre-alpha: the API is not stable. The protocol is covered by the tests above
 and by Maelstrom. The codebase is intended to stay small and has adversarial

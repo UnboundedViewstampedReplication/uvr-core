@@ -4,7 +4,7 @@
  *
  * The checked configuration is a correspondence model, not a transcription
  * of VRR-2012.  Its variables match the protocol-visible state in
- * docs/uvrr-durability-model.md: currentView, retainedView, status, accepted
+ * docs/uvr-durability-model.md: currentView, retainedView, status, accepted
  * (= Len(logs[r])), committed, applied, volatile quorum evidence, and an
  * asynchronous network.  Init is the post-bootstrap abstract state, not
  * Replica::provision.  The classic crash-recovery declarations below are an

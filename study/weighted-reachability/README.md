@@ -76,7 +76,7 @@ python3 -m venv .tmp/weighted-proof-venv
 .tmp/weighted-proof-venv/bin/python -m pip install matplotlib==3.11.2
 .tmp/weighted-proof-venv/bin/python study/weighted-reachability/check.py \
   --max-n 10 --pair-max-n 6 --render
-cd formal/uvrr-lean
+cd formal/uvr-lean
 lake build
 python3 check_axioms.py
 ```
@@ -109,4 +109,4 @@ to find one specific pair of live quorums in one fixed replacement table is not 
 impossibility result over the configuration space.
 
 See [the full mathematical proof](proof-analysis.md), [the source-semantics comparison](semantics.md),
-and [the Lean module](../../formal/uvrr-lean/UVRR/WeightedReachability.lean).
+and [the Lean module](../../formal/uvr-lean/UVR/WeightedReachability.lean).

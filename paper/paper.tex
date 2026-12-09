@@ -37,7 +37,7 @@
 \thispagestyle{fancy}
 
 \begin{abstract}
-Unbounded Viewstamped Replication (uVRR) is a replicated-log algorithm for
+Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm for
 clusters whose membership changes while client operations continue. It retains
 Viewstamped Replication Revisited (VRR) for normal operation and leader
 failover, but replaces VRR's stop-the-world reconfiguration with an
@@ -45,14 +45,15 @@ era-chained, non-stop protocol. There is no fixed bound on the number of
 outstanding client operations during a reconfiguration.
 
 The algorithm replaces a crashed voter rather than recovering its volatile
-protocol state. Its old identity is crash-stopped permanently; a fresh
-incarnation joins as a zero-weight standby and acquires voting authority only
-through committed configuration changes. A process with amnesia therefore
-never resumes voting in order to rediscover promises it has forgotten. This
-Crash-Stop-Reincarnation (CSR) lifecycle maintains crash-consistent quorums
-without exchanging crash vectors. Durable storage still fences identities and
-classifies clean shutdowns: ``diskless'' means that agreement and
-reconfiguration require no synchronous local disk flush.
+protocol state. Its old identity is crash-stopped permanently; a fresh,
+never-reused incarnation joins as a zero-weight standby and acquires voting
+authority only through committed configuration changes. A process with
+amnesia therefore never resumes voting in order to rediscover promises it has
+forgotten. This Crash-Stop-Reincarnation (CSR) lifecycle maintains
+crash-consistent quorums without exchanging crash vectors. Durable storage
+still classifies clean shutdowns and records operational evidence:
+``diskless'' means that agreement, reconfiguration and the first announcement
+require no synchronous local disk flush.
 
 A runtime solver constructs the replacement as a sequence of weighted
 configuration transitions. Every transition is checked before emission, and
@@ -95,21 +96,20 @@ tracks the latest identifiers of its peers, and attaches that vector to
 protocol messages. The leader can then reject responses from superseded
 incarnations.
 
-uVRR takes a different approach. A crashed identity is never recovered as a
-voter. Its replacement starts with a fresh, durably fenced cluster identity
-and no voting weight. It receives replicated state as a standby, while the
-leader uses committed reconfiguration to reduce the old identity's weight and
-admit the new one. Once the replacement has voting authority, the old identity
-is excluded. The operation is therefore the same as adding any other new
-member, followed by removing an old one. The crash changes which identity may
-vote; it does not create a special recovery path inside the agreement
-protocol.
+UVR takes a different approach. A crashed identity is never recovered as a
+voter. Its replacement starts with a fresh, never-reused identity and no
+voting weight. It receives replicated state as a standby, while the leader
+uses committed reconfiguration to reduce the old identity's weight and admit
+the new one. Once the replacement has voting authority, the old identity is
+excluded. The operation is therefore the same as adding any other new member,
+followed by removing an old one. The crash changes which identity may vote;
+it does not create a special recovery path inside the agreement protocol.
 
 This simplification leaves a hard problem. The replacement may require several
 configuration changes, client traffic must continue throughout them, and a
 leader may fail at any boundary. Every committed intermediate configuration
 must therefore preserve the quorum relationships needed by the agreement
-protocol. uVRR obtains those relationships from Turner's era-based quorum
+protocol. UVR obtains those relationships from Turner's era-based quorum
 construction and leader casting vote~\cite{turner}. During a non-stop
 transition the leader belongs to the overlap of the old decision quorum and
 the prospective phase-one quorum. It solicits the new promises while
@@ -197,8 +197,8 @@ membership changes that sequence, so Section~\ref{sec:solver} introduces a
 committed nomination rider that preserves the intended leader across a
 reconfiguration boundary.
 
-\section{The uVRR Protocol}\label{sec:protocol}
-uVRR retains VRR's normal message processing and view-change protocol. The
+\section{The UVR Protocol}\label{sec:protocol}
+UVR retains VRR's normal message processing and view-change protocol. The
 material differences are dynamic membership, identity fencing and the
 execution of a reconfiguration schedule. Presenting those differences against
 the complete system model, rather than as isolated optimisations, makes the
@@ -231,18 +231,23 @@ defines how these operations compose into a certified schedule.
 \subsection{Processes, State and Identity}\label{sec:lifecycle}
 A delayed message retains the identity under which it was sent. The lifecycle
 must therefore prevent an old identity from producing new protocol actions
-after its replacement has started. Node identities are unique, never recycled,
-and recorded durably before startup may emit a protocol message. This applies
-the uniqueness obligation on Paxos proposal numbers to process
-identity~\cite{pms}. The implementation uses the durable pair \{system
-identifier, counter\}, following the identity construction used for Disk Paxos
-ballot numbers~\cite{diskpaxos}.
+after its replacement has started. An incarnation identifier must never be
+reused. A host can pair a stable per-host component with a high-resolution clock, random data
+or another fresh value; it need not commit that identifier durably before
+announcing it. Michael \emph{et al.} explicitly permit randomness or the local
+processor clock to supply the fresh incarnation~\cite{diskless,diskless-tr}.
+This applies the nonreuse obligation on Paxos proposal numbers to process
+identity~\cite{pms}. The implementation's durable pair \{system identifier,
+counter\} follows Disk Paxos ballot numbering~\cite{diskpaxos}, but persistence
+of that pair is an implementation choice, not a safety prerequisite.
 
 A clean stop quiesces protocol processing, records the state required for
 restart, and finally records a durable stopped marker. A valid marker permits
 a clean restart under the same identity. Before that process emits protocol
 messages, a boot fence records that it is running again, preventing a later
-dirty stop from being mistaken for the earlier clean shutdown.
+dirty stop from being mistaken for the earlier clean shutdown. Persisting the
+identity and state is useful for observability, logging and avoiding an
+unnecessary replacement; it is not what makes reincarnation safe.
 
 Without a valid clean-stop marker, startup enters \emph{Joining} under a fresh
 identity. The old identity is crash-stopped. Cached data may reduce transfer
@@ -254,13 +259,13 @@ committed configuration, not physical continuity of a host.
 The marker implementation uses replicated, checksummed superblock copies and
 majority interpretation rather than trusting one flag. It follows
 TigerBeetle's spaced-write and double-write patterns. These writes concern
-clean-stop classification and identity fencing, not the agreement path. Real
-storage can lose acknowledged writes or return a successful flush for data
-that never reached durable media~\cite{par,norris2024}; production systems
-have lost large numbers of acknowledged operations under such
+clean-stop classification and operational evidence, not the agreement path.
+Real storage can lose acknowledged writes or return a successful flush for
+data that never reached durable media~\cite{par,norris2024}; production
+systems have lost large numbers of acknowledged operations under such
 faults~\cite{jepsen-nats,ebsglory}. The formal model therefore assumes correct
-clean-stop classification and identity fencing as host obligations rather than
-claiming to prove a storage device correct.
+classification and identity nonreuse as host obligations rather than claiming
+to prove a storage device correct.
 
 \subsection{Quorums Across Eras}
 Write $\QI_e$ and $\QII_e$ for the phase-one and phase-two quorum families of
@@ -293,6 +298,28 @@ family. Joining or leaving a zero-weight standby moves no voting mass and may
 therefore accompany a unit change. A crash alone changes no weight: only a
 committed configuration command changes the quorum family.
 
+\subsection{The Conditional Agreement Theorem}\label{sec:agreement}
+The formal core is the per-slot agreement theorem. Suppose ballots form a
+well-founded strict total order and every decision quorum is nonempty. The history
+conditions are the within-era and adjacent-era intersections
+\eqref{eq:same}--\eqref{eq:adjacent}, together with P2--P7: promises fence
+lower acceptances, reports retain the greatest earlier acceptance, proposals
+are backed by phase-one quorums and select the greatest reported value,
+acceptances refer to proposals, and choices carry phase-two evidence at the
+slot's era. Era order is monotone, a proposal's ballot era does not exceed its
+slot's era, and a choice's slot era does not exceed its ballot's era plus one.
+
+\begin{theorem}[Era-indexed agreement]
+Under those conditions, any two values chosen for one slot are equal.
+\end{theorem}
+
+The Lean development proves the single-configuration Synod form first and
+then instantiates it for era-indexed histories. Weighted-majority overlap is
+proved separately: strict majorities intersect within one configuration, at a
+boundary whose total absolute per-node weight change is at most one, and under
+exact positive scaling. The distance-two example proves that the bound is
+sharp. The theorem applies where the Rust transition path preserves these
+history conditions and the host preserves the identity and crash boundaries.
 
 \section{Three-Node Crash-Stop-Reincarnation}\label{sec:csr}
 Suppose a leader $\ell$ uses ballot $b$ with an active decision quorum $q$. To prepare ballot $b'>b$ for the next era, it chooses a prospective phase-one quorum $q'$ with
@@ -569,9 +596,9 @@ here is therefore one consensus round trip from the leader to those replicas,
 just as ordinary consensus counts the leader's replication round separately
 from the client's request.
 
-No forced flush occurs on either path. The durable boot and identity writes of
-Section~\ref{sec:lifecycle} still occur, but they do not form a synchronous
-agreement or reconfiguration barrier.
+No forced flush occurs on either path. The boot may persist identity and
+state for the operational reasons of Section~\ref{sec:lifecycle}, but no such
+write is a synchronous agreement, announcement or reconfiguration barrier.
 
 \section{Rejoin Announcements and Witnesses}\label{sec:rejoin-gossip}
 The replacement schedules of Sections~\ref{sec:csr}
@@ -608,12 +635,12 @@ contiguous suffix of its journal from the advertised frontier, in order,
 each entry through the ordinary accept path (there is no
 witness-specific accept path), and then streams every subsequent phase-2
 and commit to the witness. The witness never votes: quorum membership is
-decided by the configuration alone. Because the list rides at every node,
-a successor leader resumes the stream on election without waiting for a
-re-announcement, so failover does not interrupt keep-up. When a committed
-batch makes the witness a member, every node removes the entry; delivery
-as both voter and witness in the window between the commit and the removal
-is covered by deduplication and merely wastes I/O.
+decided by the configuration alone. The witness list is volatile, so a
+successor leader needs a fresh announcement; the joiner's own retransmission
+supplies it and keeps acquisition moving. When a committed batch makes the
+witness a member, every node removes the entry; delivery as both voter and
+witness in the window between the commit and the removal is covered by
+deduplication and merely wastes I/O.
 
 \paragraph{Why the Stream Is Safe}
 The stream telescopes a promise: per Lamport, a promise at ballot $b$
@@ -746,16 +773,14 @@ ZooKeeper and etcd are established ways to supply coordination separately from a
 A separately operated service also brings deployment and resource costs. For scale, etcd's version 3.6 hardware guide gives a small-cluster example with dedicated two-vCPU, 8 GB AWS machines~\cite{etcd-hardware}. etcd can itself be embedded in a Go application~\cite{etcd-embed}. The proposed combination here is small application-owned state, volatile normal-path replication, and replacement through fresh identities and overlapping quorums.
 
 \subsection{The Host's Obligations}
-Identity and durability are first-class obligations of the host. Each is
-stated over happens-before relations of the host's input and output to the
-network, to the boot fence, and to the durable state: no protocol message
-leaves before the boot fence records that the process runs, and no
-announcement names a new identity before that identity is recorded in
-durable state. After a cold stop of all replicas, a cold start resumes
-in the same era, because the era is durable in the marker. These relations
-rest on the behaviour of the storage layer: a single flushed flag is not
-reliable enough on real file systems~\cite{allfs,optimistic-crash}, which is
-why the marker is a quorum of copies rather than a flag.
+Identity and durability are first-class obligations of the host. No protocol
+message leaves before the boot fence classifies the start, and every announced
+incarnation identifier is fresh and never reused. After a cold stop of all
+replicas, a cold start can resume in the same era when the stopped marker and
+view record were persisted. That persistence aids observability and avoids
+unnecessary replacement; it is not an announcement-safety requirement. The
+marker is a quorum of copies because a single flushed flag is unreliable on
+real file systems~\cite{allfs,optimistic-crash}.
 
 \subsection{Scope}
 \paragraph{Implementation Correspondence}
@@ -776,7 +801,7 @@ additional expiry and clock conditions stated above.
 
 \section{The Demonstration: lunet-locks}\label{sec:demo}
 The demonstration is \code{lunet-locks}, a runnable advisory-lock service
-using a fixed five-host topology with crash reincarnation. It orders lock requests with \code{uvrr-core}, the
+using a fixed five-host topology with crash reincarnation. It orders lock requests with \code{uvr-core}, the
 sans-I/O Viewstamped Replication Revisited core that accompanies this
 formalisation: one total function maps a tick, an input message, and a state
 to a new state and the messages to send, and the host owns time, transport,
@@ -789,12 +814,12 @@ the core and owns the lock state machine.
 \subsection{Components}
 The adapter instantiates the concrete core replica over a segmented log with
 weighted-majority quorums, running volatile stability: protocol state lives
-in quorum memory, an empty journal is provisioned at boot, and the only bytes
-the service ever fsyncs locally are the recovery nonce file. The adapter
-retains the tick clock (a monotonic value clamped against wall-clock
-regression), exactly-once reply correlation keyed by the client's message
-identifier, and guard checks that re-validate every replicated operation
-entry (in Prepare, DoViewChange, StartView, RecoveryResponse, and NewState
+in quorum memory, an empty journal is provisioned or rebuilt at boot, and
+the prototype's optional durable writes are confined to the lifecycle identity
+marker and the clean-stop view record. The adapter retains a monotonic wall-clock tick
+clamped against regression, exactly-once reply correlation keyed by the
+client's message identifier, and guard checks that re-validate every
+replicated operation entry (in Prepare, DoViewChange, StartView and NewState
 messages) against the lock service before the entry reaches the core. The
 Teal/Lunet wrapper owns sockets, TCP framing, peer source validation, and
 forwarding; a UDP peer envelope carrying a membership fingerprint guards the
@@ -805,13 +830,18 @@ replication or recovery, and a journal error disables journaling without
 affecting the service path.
 
 \subsection{Recovery and Rejoin Paths}
-Every boot enters fenced recovery stamped with a fresh durable nonce. The
-nonce file is updated atomically, including file and parent-directory
-synchronisation, and supplies the recovery input's tick. A rolling restart
-can then rejoin from quorum memory by installing the latest fenced view's
-history and replaying its committed suffix. Simultaneous loss of the whole
-cluster forfeits the state held only in quorum memory; an operator must not
-bootstrap an empty replacement while old leases could still be live.
+Every boot enters a fenced startup. A clean stop resumes under the same
+identity after its clean latch and may restore the durable view record. A
+dirty start derives a fresh, never-reused identity. The prototype chooses to
+commit that pair through its emission gate before announcing, which is
+stronger than the protocol requires; the later running latch still waits for
+the seated observation. The recovery drive re-announces that pair until the
+node seats. The tick is a monotonic wall-clock value clamped against
+regression, not the identity counter. A rolling restart can then rejoin from
+quorum memory by installing the latest fenced view's history and replaying
+its committed suffix. Simultaneous loss of the whole cluster forfeits the
+state held only in quorum memory; an operator must not bootstrap an empty
+replacement while old leases could still be live.
 
 A node with lost durable state or a fresh identity announces its intent to
 join through the path of Section~\ref{sec:rejoin-gossip}. It obtains committed
@@ -863,7 +893,7 @@ Michael \emph{et al.} formalised the diskless setting and identified the
 unstable quorum at its centre: a majority can acknowledge an operation whose
 knowledge is subsequently lost through crash and recovery~\cite{diskless}.
 Their construction emulates stable storage with crash vectors and
-crash-consistent quorums. uVRR instead makes the crash final for the old
+crash-consistent quorums. UVR instead makes the crash final for the old
 identity and admits the replacement through committed reconfiguration. The
 two approaches address the same failure with different state: incarnation
 history carried in messages versus identity and voting authority carried by
@@ -916,7 +946,7 @@ accessed 7 September 2026.
 \url{https://simbo1905.wordpress.com/2017/03/16/paxos-voting-weights/}
 \bibitem{reconfig-sm} L. Lamport, D. Malkhi, and L. Zhou, ``Reconfiguring a state machine,'' \emph{ACM SIGACT News}, vol. 41, no. 1, pp. 63--73, 2010, doi: \href{https://doi.org/10.1145/1753171.1753191}{10.1145/1753171.1753191}.
 \bibitem{vertical-paxos} L. Lamport, D. Malkhi, and L. Zhou, ``Vertical Paxos and primary-backup replication,'' in \emph{Proc. 28th ACM Symp. Principles of Distributed Computing (PODC)}, 2009, pp. 312--313, doi: \href{https://doi.org/10.1145/1582716.1582783}{10.1145/1582716.1582783}.
-\bibitem{artifact} S. Massey, ``uVRR code and proof addendum,'' 2026. [Online]. Available: \url{https://github.com/lua-lunet/uvrr-core}
+\bibitem{artifact} S. Massey, ``UVR code and proof addendum,'' 2026. [Online]. Available: \url{https://github.com/lua-lunet/uvr-core}
 \bibitem{lean4} L. de Moura and S. Ullrich, ``The Lean 4 theorem prover and programming language,'' in \emph{Automated Deduction -- CADE 28}, 2021, pp. 625--635, doi: \href{https://doi.org/10.1007/978-3-030-79876-5_37}{10.1007/978-3-030-79876-5\_37}.
 \bibitem{ewd720} E. W. Dijkstra, ``Why correctness must be a mathematical concern,'' inaugural lecture, Nov. 18, 1979. [Online]. Available: \url{https://www.cs.utexas.edu/~EWD/transcriptions/EWD07xx/EWD720.html}
 \bibitem{ewd1215} E. W. Dijkstra, ``Courtesy Dr. Birgit Schieder,'' EWD1215, Austin, Sep. 17, 1995. [Online]. Available: \url{https://www.cs.utexas.edu/~EWD/transcriptions/EWD12xx/EWD1215.html}

@@ -35,15 +35,15 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use uvrr::demo::{
+use uvr::demo::{
     Applied, ClientId, CommitHook, DemoDisk, DemoNode, FileBootFence, FileStateStore, Lease,
     NoOpHook, PaxeConfig, PaxePeer, PaxeRefusal, PaxeTransport, Response, StateLoad, Transport,
 };
-use uvrr::ids::{CrashCounter, Era, NodeId, Operation, OperationId, Slot, SystemId};
-use uvrr::message::Message;
-use uvrr::progress::Status;
-use uvrr::replica::ViewChangeKnobs;
-use uvrr::wire::{Pack, Unpack};
+use uvr::ids::{CrashCounter, Era, NodeId, Operation, OperationId, Slot, SystemId};
+use uvr::message::Message;
+use uvr::progress::Status;
+use uvr::replica::ViewChangeKnobs;
+use uvr::wire::{Pack, Unpack};
 
 /// The suspicion budget in ticks: a node fences into the next view after
 /// more than three ticks of primary silence (S4). Logical, never a clock.
@@ -203,7 +203,7 @@ static ROOT_SEQ: AtomicU64 = AtomicU64::new(0);
 /// A fresh temporary directory: the process id plus a counter is unique.
 fn temp_dir() -> PathBuf {
     let unique = ROOT_SEQ.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("uvrr-demo-paxe-{}-{unique}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("uvr-demo-paxe-{}-{unique}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("the test directory creates");
     dir
 }
@@ -901,7 +901,7 @@ fn a_datagram_on_the_wire_is_a_sealed_frame_that_only_its_link_key_opens() {
     .expect("the transport mounts");
 
     // A message of the core's own, sealed and sent as one datagram.
-    let plaintext = uvrr::demo::gossip_datagram(2, 7);
+    let plaintext = uvr::demo::gossip_datagram(2, 7);
     let message = Message::unpack_from(&plaintext).expect("the core's frame decodes");
     sender.send(n(1), Era(2), &message);
     assert_eq!(sender.sent(), 1, "one datagram left");

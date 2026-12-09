@@ -7,19 +7,19 @@
 //!   * the hash-chained `parent` across sequence numbers
 //!
 //! Patches (all listed in PATCH_MANIFEST.md):
-//!   * sizes/shapes for the tiny UVRR data file: no TB WAL ring buffers, no
+//!   * sizes/shapes for the tiny UVR data file: no TB WAL ring buffers, no
 //!     512KiB LSM grid, no client-replies zone; VSRState slimmed to the
 //!     membership fields the reincarnation protocol needs.
-//!   * `uvrr_incarnation` (u64) and `uvrr_marker` (u8, the four-state
+//!   * `uvr_incarnation` (u64) and `uvr_marker` (u8, the four-state
 //!     reincarnation marker `stopping`/`stopped`/`restarting`/`joining` of
-//!     `docs/uvrr-durability-model.md` §5.1) as declared fields; the marker
+//!     `docs/uvr-durability-model.md` §5.1) as declared fields; the marker
 //!     is masked out of the checksum like `copy` (torn marker writes must
 //!     not fork the checksum; see calculate_checksum).
 //!   * the identity bump and the marker transitions live in the synchronous
-//!     store (zig/uvrr/store.zig), the twin of
+//!     store (zig/uvr/store.zig), the twin of
 //!     `src/replica/reincarnation.rs`.
 //!   * the async SuperBlockType(Storage) state machine is replaced by the
-//!     synchronous store in zig/uvrr/store.zig (callbacks remain in quorums).
+//!     synchronous store in zig/uvr/store.zig (callbacks remain in quorums).
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -62,9 +62,9 @@ const SuperBlockHeaderFixedPrefix = extern struct {
     parent_padding: u128 = 0,
     vsr_state: VSRState,
     flags: u64 = 0,
-    uvrr_incarnation: u64 = 0,
-    uvrr_marker: u8 = 0,
-    uvrr_marker_padding: [3]u8 = @splat(0),
+    uvr_incarnation: u64 = 0,
+    uvr_marker: u8 = 0,
+    uvr_marker_padding: [3]u8 = @splat(0),
     view_headers_count: u32,
 };
 
@@ -162,18 +162,18 @@ pub const SuperBlockHeader = extern struct {
     /// PATCH: the reincarnation identity. Bumped at a boot that reads no
     /// stopped quorum; among copies with the same sequence, the highest
     /// identity wins on read.
-    uvrr_incarnation: u64 = 0,
+    uvr_incarnation: u64 = 0,
 
     /// PATCH: the reincarnation marker (§5.1 of
-    /// `docs/uvrr-durability-model.md`; the Rust twin
+    /// `docs/uvr-durability-model.md`; the Rust twin
     /// `src/replica/reincarnation.rs`): one of the four ordered states
     /// `stopping`, `stopped`, `restarting`, `joining`. The marker is
     /// per-copy durability state like `copy` — masked out of the checksum
     /// so the four copies of one copyset share one checksum even when a
     /// torn marker write leaves them holding different states.
-    uvrr_marker: u8 = 0,
+    uvr_marker: u8 = 0,
     /// Explicit alignment padding (declared, to keep no_padding honest).
-    uvrr_marker_padding: [3]u8 = @splat(0),
+    uvr_marker_padding: [3]u8 = @splat(0),
 
     /// The number of headers in view_headers_all.
     view_headers_count: u32 = 0,
@@ -209,14 +209,14 @@ pub const SuperBlockHeader = extern struct {
 
         const ignore_size = checksum_size + checksum_padding_size + copy_size;
 
-        // PATCH: `uvrr_marker` is excluded from the checksum by masking (all
+        // PATCH: `uvr_marker` is excluded from the checksum by masking (all
         // copies of one sequence share one checksum; the marker is a
         // per-copy durability state, like `copy`). Without the mask, a torn
         // marker write — the machine's legal crash points, one copyset
         // holding two marker states — would form a second checksum at the
         // same sequence, and TB's quorum logic reports that as a fork.
         var masked: SuperBlockHeader = superblock.*;
-        masked.uvrr_marker = 0;
+        masked.uvr_marker = 0;
         return vsr.checksum(std.mem.asBytes(&masked)[ignore_size..]);
     }
 
@@ -254,10 +254,10 @@ pub const SuperBlockHeader = extern struct {
         var y = b.*;
         x.copy = 0;
         y.copy = 0;
-        // PATCH: uvrr_marker is per-copy durability state (not covered by the
+        // PATCH: uvr_marker is per-copy durability state (not covered by the
         // checksum), so copies of one sequence may differ in it.
-        x.uvrr_marker = 0;
-        y.uvrr_marker = 0;
+        x.uvr_marker = 0;
+        y.uvr_marker = 0;
         return std.mem.eql(u8, std.mem.asBytes(&x), std.mem.asBytes(&y));
     }
 };
@@ -279,7 +279,7 @@ comptime {
     assert(superblock_copy_size % constants.sector_size == 0);
 }
 
-/// PATCH: the tiny UVRR data file: superblock zone + membership WAL zone +
+/// PATCH: the tiny UVR data file: superblock zone + membership WAL zone +
 /// one 4KiB checkpoint block (see vsr.Zone for offsets).
 pub const data_file_size_min =
     vsr.Zone.superblock_zone_size +
@@ -297,14 +297,14 @@ comptime {
 /// quorum is 3/4).
 ///
 /// PATCH (the marker transition machine, §5.1 of
-/// `docs/uvrr-durability-model.md`; the Rust twin
+/// `docs/uvr-durability-model.md`; the Rust twin
 /// `src/replica/reincarnation.rs`): every marker transition is a new
 /// copyset — sequence advanced, `parent` hash-chained — written to all four
 /// copies. `begin_stop` writes `stopping`, the host drains strictly between,
 /// `finish_stop` writes `stopped`; the boot reads the working quorum and
 /// writes `restarting` (a 2-of-4 `stopped` quorum continues under the same
 /// identity) or `joining` (anything else bumps the identity). Among copies
-/// with the same sequence, the highest `uvrr_incarnation` wins on read.
+/// with the same sequence, the highest `uvr_incarnation` wins on read.
 pub fn copy_offset(copy_index: u32) u64 {
     assert(copy_index < constants.superblock_copies);
     return superblock_copy_size * copy_index;

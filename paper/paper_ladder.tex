@@ -21,7 +21,7 @@
 \newtheorem{proposition}{Proposition}
 \newtheorem{remark}{Remark}
 \newtheorem{example}{Example}
-\newcommand{\systemname}{uVRR}
+\newcommand{\systemname}{UVR}
 \newcommand{\QI}{\mathcal{Q}^{\mathrm I}}
 \newcommand{\QII}{\mathcal{Q}^{\mathrm {II}}}
 \newcommand{\code}[1]{\texttt{#1}}
@@ -40,7 +40,7 @@ five-node reincarnation; and the notational appendices for weighted
 reconfiguration, the casting-vote completion with fresh identities, and the
 operator solver. The parent paper supplies the method, the five-voter
 schedule and the agreement result; nothing here modifies them. A companion
-addendum, \emph{Experimental results}, reports the measured findings.
+addendum records the reproduction and validation commands.
 \end{abstract}
 
 \input{fuse_ladder.tex}
@@ -68,7 +68,7 @@ crash recovery.
 Their result makes the problem precise: restoring a replica's data must also
 preserve the commitments made by its identity.
 
-Unbounded Viewstamped Replication Revisited (uVRR) repairs this failure by
+Unbounded Viewstamped Replication Revisited (UVR) repairs this failure by
 making a crash final for the protocol identity.
 The crashed identity never resumes execution.
 The process that replaces it joins under a fresh identity, receives state from
@@ -250,9 +250,9 @@ The strict-majority construction and one-unit boundaries establish the within-er
 The leader-overlap lemmas establish that preparing members outside the active quorum preserves that quorum's guards, and that adding the leader's promise completes the prospective phase-one quorum.
 
 \subsection{Evidence and reproduction}
-The Lean 4 project is archived at repository commit \code{352b0bf}~\cite{artifact}, extended here by adding the existing eviction invariant to the final conjunction. It uses Lean~4 version~4.33.1~\cite{lean4} without Mathlib. The source directory is \path{formal/uvrr-lean/UVRR/}. The weighted intersection, era agreement, casting-vote and simplified five-voter modules supply the components of Theorem~\ref{thm:replacement}. Its final statement is \path{ReincarnationSafety.five_safe}, in \path{ReincarnationSafety.lean}, importing \path{ReincarnationAgreement.lean}.
+The Lean 4 project is archived at repository commit \code{352b0bf}~\cite{artifact}, extended here by adding the existing eviction invariant to the final conjunction. It uses Lean~4 version~4.33.1~\cite{lean4} without Mathlib. The source directory is \path{formal/uvr-lean/UVR/}. The weighted intersection, era agreement, casting-vote and simplified five-voter modules supply the components of Theorem~\ref{thm:replacement}. Its final statement is \path{ReincarnationSafety.five_safe}, in \path{ReincarnationSafety.lean}, importing \path{ReincarnationAgreement.lean}.
 
-From \code{formal/uvrr-lean}, run \code{lake build} and \code{python3 check\_axioms.py}. The checked baseline's axiom audit covers 355 declarations and permits only Lean's standard logical axioms; it rejects proof holes and custom axioms. The recorded rung-26 evidence also exercises a negative control that tries to give the replacement voting weight in $E_1$. Its failure checks that particular erroneous claim. The repository contains the proof-generation transcript; generated proof terms are checked by Lean, and the generator is not part of the trusted proof checker.
+From \code{formal/uvr-lean}, run \code{lake build} and \code{python3 check\_axioms.py}. The checked baseline's axiom audit covers 355 declarations and permits only Lean's standard logical axioms; it rejects proof holes and custom axioms. The recorded rung-26 evidence also exercises a negative control that tries to give the replacement voting weight in $E_1$. Its failure checks that particular erroneous claim. The repository contains the proof-generation transcript; generated proof terms are checked by Lean, and the generator is not part of the trusted proof checker.
 
 Theorem~\ref{thm:replacement} covers the simplified two-batch instantiation with its final configuration retained thereafter. Appendix~\ref{app:solver} supplies the general weighted reachability result and the runtime solver contract. The general weighted-intersection lemmas have broader scope than this instantiation.
 
@@ -285,7 +285,7 @@ Table~\ref{tab:weights} replaces one unit-weight voter among five. Appendix~\ref
 The mechanised result is per-slot agreement. A complete service-level linearizability argument also needs ordered execution, appropriate read semantics and a mapping between client operations and log entries. Lease guarantees require the additional conditions stated above.
 
 \section{Related Work}\label{sec:related}
-Viewstamped Replication introduced the organisation of replication around views and a primary~\cite{vr}; VRR revisits that organisation and separates normal operation, view change, recovery and reconfiguration~\cite{vrr}. Michael \emph{et al.} identify the failure of diskless recovery to preserve view-change commitments and construct virtual stable storage~\cite{diskless}. uVRR takes a different route: it makes a crash final for the old identity, then brings the process back as a new member through reconfiguration. The replacement schedule connects that lifecycle to agreement across configurations.
+Viewstamped Replication introduced the organisation of replication around views and a primary~\cite{vr}; VRR revisits that organisation and separates normal operation, view change, recovery and reconfiguration~\cite{vrr}. Michael \emph{et al.} identify the failure of diskless recovery to preserve view-change commitments and construct virtual stable storage~\cite{diskless}. UVR takes a different route: it makes a crash final for the old identity, then brings the process back as a new member through reconfiguration. The replacement schedule connects that lifecycle to agreement across configurations.
 
 Turner's \emph{Unbounded Pipelining in Dynamically Reconfigurable Paxos Clusters} supplies the central quorum geometry, era-based agreement argument and casting-vote construction~\cite{turner}. Withholding the leader's own promise is Turner's mechanism. The present work applies it to reincarnation, proves weighted configuration reachability and an abstract casting-vote completion, and proves agreement for a concrete replacement instantiation from the protocol's history invariants. The application discussion places this design alongside coordination services and CORFU, using their stated semantics and resource context.
 
@@ -352,7 +352,7 @@ First, apply Lemma~\ref{lem:scaled} to each adjacent pair in Table~\ref{tab:agre
 Zero voting authority is a configuration property. Delayed old messages retain their old identity. The separate identity and configuration runs are abstract components; the exercise above supplies their relationship to a single executable protocol. The concrete leader-overlap witness is the $E_1/E_2$ pivot in Figure~\ref{fig:overlap}.
 
 \subsection{Commands and observed checks}
-From \path{formal/uvrr-lean}, the checks are:
+From \path{formal/uvr-lean}, the checks are:
 \begin{quote}\raggedright\ttfamily\small
 lake build\\
 python3 check\_axioms.py\\
@@ -363,28 +363,6 @@ ladder/26-reincarnation-safety.md
 The extended build completes 25 jobs. The axiom audit covers 412 declarations; the final theorem depends only on \path{propext}, \path{Classical.choice} and \path{Quot.sound}. The mutation suite checks rejection of an existential quorum checker, an unsafe decision family, an omitted next-slot guard, append after a view-change fence, and cross-view prepare receipt. It also checks detection of \path{sorryAx}, even when the compiler returns success. Rung 26 checks that promoting the replacement prematurely in $E_1$ is rejected.
 
 The Leanstral driver has two offline regressions, run from the repository root with \code{python3} applied to \path{tests/test_leanstral_driver.py}. A mock API forces two concurrent proof loops to finish writing their candidates before either can copy its result, exposing a shared-file race deterministically. A second assertion checks that the prompt preserves project imports. Both failed on the original driver and pass with private per-invocation scratch directories and an import-preserving prompt.
-
-\subsection{Reported adversarial repair experiment}
-Table~\ref{tab:repair} records the externally supplied Fable 5.1 report, not a fresh experiment executed for this revision. The report used Leanstral 1.5, a five-round budget per loop, isolated directories, and byte-identical statement checks on passing repairs. Its initial shared-directory batch was discarded because candidates crossed between jobs. The raw repair transcripts were not supplied with the report, so the table should be read with that provenance.
-\begin{table}[t]
-\centering
-\caption{Reported isolated Leanstral repair outcomes. Failure means no accepted repair within the stated budget.}
-\label{tab:repair}
-\small
-\begin{tabular}{p{0.65\columnwidth}p{0.24\columnwidth}}
-\toprule
-Mutation and supplied context & Outcome\\
-\midrule
-M1: delete final proof; file only & Fail\\
-M2: M1 plus four lemma signatures & Pass, round 4\\
-M3: wrong conjunction projection & Fail\\
-M4: delete sequence P1 proof; signatures supplied & Pass, round 2; repeat failed\\
-M5: false claim $c_1(5)=1$ & Fail, as required\\
-\bottomrule
-\end{tabular}
-\end{table}
-The contrast between M1 and M2 suggests that supplying library signatures helped composition in these runs. M5 supplies a useful false-statement control. 
-
 
 \section{Constructive weighted reconfiguration and operator solver}\label{app:solver}
 This second appendix gives the general construction. Its universe is a finite set of logical identities, including identities at weight zero. A configuration is a function $w:N\to\{0,1,2\}$. Let $L\subseteq N$ be the identities available to answer protocol messages, $A=w(L)$, and $D=w(N\setminus L)$. Availability means $A>D$. Correctness concerns intersection of quorum families; tolerance of a further host or datacentre failure is a separate property of each configuration.
@@ -447,7 +425,7 @@ The independent Python checker and generated figures are in \path{study/weighted
 \bibitem{etcd-guarantees} etcd authors, ``etcd API guarantees,'' documentation v3.6, accessed Sep. 11, 2026. [Online]. Available: \url{https://etcd.io/docs/v3.6/learning/api_guarantees/}
 \bibitem{etcd-hardware} etcd authors, ``Hardware recommendations,'' documentation v3.6, accessed Sep. 11, 2026. [Online]. Available: \url{https://etcd.io/docs/v3.6/op-guide/hardware/}
 \bibitem{etcd-embed} etcd authors, ``Embedding etcd in a Go application,'' documentation v3.6, accessed Sep. 11, 2026. [Online]. Available: \url{https://etcd.io/docs/v3.6/dev-guide/golang_embed_pkg/}
-\bibitem{artifact} S. Massey, ``uVRR proof artifact,'' commit 352b0bf, 2026. [Online]. Available: \url{https://github.com/lua-lunet/uvrr-core/tree/352b0bf/formal/uvrr-lean}
+\bibitem{artifact} S. Massey, ``UVR proof artifact,'' commit 352b0bf, 2026. [Online]. Available: \url{https://github.com/lua-lunet/uvr-core/tree/352b0bf/formal/uvr-lean}
 \bibitem{lean4} L. de Moura and S. Ullrich, ``The Lean 4 theorem prover and programming language,'' in \emph{Automated Deduction -- CADE 28}, 2021, pp. 625--635, doi: \href{https://doi.org/10.1007/978-3-030-79876-5_37}{10.1007/978-3-030-79876-5\_37}.
 \end{thebibliography}
 \end{document}

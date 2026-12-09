@@ -1,4 +1,4 @@
-//! Exhaustive per-message properties: the [`uvrr::wire::Tag::DoViewChange`] evidence the
+//! Exhaustive per-message properties: the [`uvr::wire::Tag::DoViewChange`] evidence the
 //! designated new primary collects (§9.1, §8.7.7, §13.1).
 //!
 //! One message over the cross product of the dimensions the handler branches
@@ -24,14 +24,14 @@ mod common;
 use common::{REL_ALL, Rel, TIMEOUT, n, rel, released, view};
 
 use harness::{Harness, StepOutcome, mint_id, mint_pair};
-use uvrr::configuration::SystemOperation;
-use uvrr::ids::{Era, OperationId, Slot};
-use uvrr::journal::{LogEntry, Payload};
-use uvrr::message::{Body, EraProof, EvidenceKind, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::progress::Status;
-use uvrr::replica::ViewChangeKnobs;
-use uvrr::wire::{Header, Tag};
+use uvr::configuration::SystemOperation;
+use uvr::ids::{Era, OperationId, Slot};
+use uvr::journal::{LogEntry, Payload};
+use uvr::message::{Body, EraProof, EvidenceKind, Message};
+use uvr::observe::Diagnostic;
+use uvr::progress::Status;
+use uvr::replica::ViewChangeKnobs;
+use uvr::wire::{Header, Tag};
 
 const PAYLOAD: &[u8] = b"reported";
 
@@ -86,7 +86,7 @@ fn assembled() -> Harness {
     h
 }
 
-/// The era-1 proof every fabricated evidence carries: the real [`uvrr::configuration::SystemOperation::Init`]
+/// The era-1 proof every fabricated evidence carries: the real [`uvr::configuration::SystemOperation::Init`]
 /// operation committed at the genesis slot (§8.7.8).
 #[rustfmt::skip]
 fn era_proof() -> EraProof {

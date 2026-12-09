@@ -1,11 +1,11 @@
-//! The equivalence claim (`docs/uvrr-fuse.md` §8) under the per-slot era
+//! The equivalence claim (`docs/uvr-fuse.md` §8) under the per-slot era
 //! law: a fused slab of N ops produces the same accepts, journal entries —
 //! the same slot, the same era stamp, the same value at every packed slot —
 //! and the same promise as the same N ops arriving as N individual
-//! [`uvrr::wire::Tag::Prepare`]s at consecutive slots, only the datagram
+//! [`uvr::wire::Tag::Prepare`]s at consecutive slots, only the datagram
 //! count differing. The test drives one reconfiguration schedule twice over
 //! identical clusters, once slot by slot as individual `Prepare`s with
-//! nothing between them, once as a single [`uvrr::wire::Tag::Fuse`]
+//! nothing between them, once as a single [`uvr::wire::Tag::Fuse`]
 //! envelope, and asserts the acceptor's post-state is identical: the
 //! promise (era AND view), the installed value and era stamp at every slot,
 //! and both frontiers. Nothing is presumed about whether the batch is
@@ -38,11 +38,11 @@
 mod harness;
 
 use harness::{Harness, provisioned_id as n};
-use uvrr::configuration::SystemOperation;
-use uvrr::ids::{Ballot, Era, NodeId, Slot, View};
-use uvrr::journal::{LogEntry, Payload};
-use uvrr::message::{Body, Message};
-use uvrr::wire::{Header, Tag};
+use uvr::configuration::SystemOperation;
+use uvr::ids::{Ballot, Era, NodeId, Slot, View};
+use uvr::journal::{LogEntry, Payload};
+use uvr::message::{Body, Message};
+use uvr::wire::{Header, Tag};
 
 /// The view every node here bootstraps into: era 1, view 0, primary `n(0)`
 /// under the genesis order (§1.2).
@@ -54,7 +54,7 @@ fn current_view() -> Ballot {
 }
 
 /// The schedule: join a fresh learner at the succession end, then promote
-/// it, one era per establishing slot (`docs/uvrr-fuse.md` §1).
+/// it, one era per establishing slot (`docs/uvr-fuse.md` §1).
 fn schedule(size: u32) -> Vec<SystemOperation> {
     let learner = n(usize::try_from(size).expect("the size fits"));
     vec![

@@ -64,7 +64,7 @@ SOURCES = {
     "votingweights": "study/sources/votingweights.md",
     "reconfig-sm": "study/sources/reconfig-sm.md",
     "vertical-paxos": "study/sources/vertical-paxos.md",
-    "artifact": "formal/uvrr-lean/README.md",
+    "artifact": "formal/uvr-lean/README.md",
     "lean4": "study/sources/lean4.md",
     "nopaxos": "study/sources/nopaxos.md",
     "curp": "study/sources/curp.md",

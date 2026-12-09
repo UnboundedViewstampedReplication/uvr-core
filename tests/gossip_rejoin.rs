@@ -1,12 +1,12 @@
 //! Rejoin gossip: the anti-wedge design as explicit message-level tests.
 //!
-//! The brief this corpus pins (`docs/uvrr-protocols.md`, the rejoin chapter):
+//! The brief this corpus pins (`docs/uvr-protocols.md`, the rejoin chapter):
 //! a node outside the cluster gossips to find it, the join gossip carries
 //! its frontiers, every node that hears it lists the sender as a
 //! gossip-witness, and the leader, only the leader, streams all phase-2s
 //! and commits to that list, push-first, until the joiner promotes (and is
 //! then dropped from the list) or forever (a statically registered witness
-//! is never purged). The [`uvrr::wire::Tag::GossipRequest`] is the gap half of the same
+//! is never purged). The [`uvr::wire::Tag::GossipRequest`] is the gap half of the same
 //! gossip: any node that cannot commit in order fires it at every node,
 //! and only the node that believes itself leader answers with the missing
 //! range and a fresh commit, a cluster member is pushed but never listed.
@@ -25,10 +25,10 @@ use common::{
     three_node_cluster,
 };
 use harness::Harness;
-use uvrr::ids::{Ballot, Era, NodeId, Slot, View};
-use uvrr::message::{Body, Message};
-use uvrr::progress::Status;
-use uvrr::wire::{Header, Tag};
+use uvr::ids::{Ballot, Era, NodeId, Slot, View};
+use uvr::message::{Body, Message};
+use uvr::progress::Status;
+use uvr::wire::{Header, Tag};
 
 /// The cluster with a statically registered witness: out of the roster,
 /// seeded into every node's gossip-witness list at startup, never purged.
@@ -67,7 +67,7 @@ fn serve(h: &mut Harness, ops: &mut u64) {
 }
 
 /// Rotates the primary after a crash: silence long enough for the live
-/// [`uvrr::progress::Status::Normal`] members to suspect, then the drain that completes the fence.
+/// [`uvr::progress::Status::Normal`] members to suspect, then the drain that completes the fence.
 fn rotate(h: &mut Harness) {
     for _ in 0..=TIMEOUT {
         h.tick_all();
@@ -214,7 +214,7 @@ fn a_successor_leader_resumes_the_witness_stream() {
 }
 
 /// The gap half of the gossip: a member that cannot commit in order fires
-/// a [`uvrr::wire::Tag::GossipRequest`] at every node; the node that believes itself leader
+/// a [`uvr::wire::Tag::GossipRequest`] at every node; the node that believes itself leader
 /// answers with the missing range, and no node lists a cluster member as
 /// a witness (the push, not the list, is the answer). The same one message
 /// from a cold node IS the join: pushed and listed everywhere.

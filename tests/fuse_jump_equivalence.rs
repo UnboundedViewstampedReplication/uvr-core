@@ -1,6 +1,6 @@
 //! The fused jump and the per-slot step-through land in the same state:
 //! the equivalence proof of the per-slot view-jump law
-//! (`docs/uvrr-protocols.md`, the NOMINATE chapter).
+//! (`docs/uvr-protocols.md`, the NOMINATE chapter).
 //!
 //! The Repetitive Construct, made mechanical: the same solver schedule is
 //! driven through one cluster twice. The stepped run proposes one
@@ -9,7 +9,7 @@
 //! establishing slot's worth — the rule honoured step by step, observed
 //! on the library's own numbers. The fused run submits the same steps as
 //! the leader's armed plan, whose batches travel as
-//! [`uvrr::wire::Tag::Fuse`] envelopes; the cluster commits the same
+//! [`uvr::wire::Tag::Fuse`] envelopes; the cluster commits the same
 //! slots and the nomination riders walk the serving view. If both runs
 //! end in the same final state — the same journal whole, the same
 //! committed configuration, the same serving view — then the fused jump
@@ -29,12 +29,12 @@ mod nominate;
 
 use harness::{Harness, StepOutcome};
 use nominate::{committed_config, cross_boundary, member, n, serve_at, solver_steps};
-use uvrr::configuration::{Configuration, Snapshot, SystemOperation};
-use uvrr::ids::{Ballot, Era, NodeId, Slot, View};
-use uvrr::journal::{LogEntry, Payload};
-use uvrr::message::{Body, Message};
-use uvrr::plan::Plan;
-use uvrr::wire::{Header, Tag};
+use uvr::configuration::{Configuration, Snapshot, SystemOperation};
+use uvr::ids::{Ballot, Era, NodeId, Slot, View};
+use uvr::journal::{LogEntry, Payload};
+use uvr::message::{Body, Message};
+use uvr::plan::Plan;
+use uvr::wire::{Header, Tag};
 
 /// One run's final observation, named whole so the two runs' equality is
 /// asserted in one step and a divergence prints both states entire.

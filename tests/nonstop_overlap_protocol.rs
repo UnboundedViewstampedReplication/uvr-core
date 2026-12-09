@@ -16,13 +16,13 @@ use common::{
     three_node_cluster, view,
 };
 use harness::{DeliveryOutcome, Harness, StepOutcome};
-use uvrr::configuration::SystemOperation;
-use uvrr::ids::{Ballot, Era, NodeId, Slot};
+use uvr::configuration::SystemOperation;
+use uvr::ids::{Ballot, Era, NodeId, Slot};
 
-use uvrr::message::{Body, Message};
-use uvrr::progress::Status;
-use uvrr::replica::{Pivot, PlanRefusal};
-use uvrr::wire::Tag;
+use uvr::message::{Body, Message};
+use uvr::progress::Status;
+use uvr::replica::{Pivot, PlanRefusal};
+use uvr::wire::Tag;
 
 /// The pivot the scripts run (§8.7.6): `qI = {n0, n2}` is a view-change
 /// quorum under the genesis configuration, `qII = {n0, n1}` is a commit
@@ -42,7 +42,7 @@ fn transition_view() -> Ballot {
     era2_view(3)
 }
 
-/// The [`uvrr::effects::Effect::Send`] effects of a published step as `(to, route era, message)`.
+/// The [`uvr::effects::Effect::Send`] effects of a published step as `(to, route era, message)`.
 fn sends(outcome: &StepOutcome) -> Vec<(NodeId, Era, Message)> {
     let StepOutcome::Published { effects, .. } = outcome else {
         panic!("the step published: {outcome:?}");
@@ -50,7 +50,7 @@ fn sends(outcome: &StepOutcome) -> Vec<(NodeId, Era, Message)> {
     effects
         .iter()
         .filter_map(|effect| match effect {
-            uvrr::effects::Effect::Send { to, era, message } => Some((*to, *era, message.clone())),
+            uvr::effects::Effect::Send { to, era, message } => Some((*to, *era, message.clone())),
             _ => None,
         })
         .collect()
@@ -173,7 +173,7 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
     let Body::DoViewChange { evidence: kind, .. } = &evidence.2.body else {
         panic!("the answer is a DoViewChange");
     };
-    assert_eq!(*kind, uvrr::message::EvidenceKind::Planned);
+    assert_eq!(*kind, uvr::message::EvidenceKind::Planned);
     let fetch = sent
         .iter()
         .find(|(_, _, message)| message.header.tag == Tag::GetState)
@@ -342,7 +342,7 @@ fn solicitation_duplicate_and_evidence_duplicate_are_idempotent() {
     // its view.
     deliver(&mut h, n(2), Tag::PlannedViewChange);
     let solicitation = Message {
-        header: uvrr::wire::Header {
+        header: uvr::wire::Header {
             tag: Tag::PlannedViewChange,
             view: transition_view(),
             slot: Slot::NONE,

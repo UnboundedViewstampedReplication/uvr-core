@@ -1,12 +1,12 @@
-//! The NOMINATE ladder's shared machinery (`docs/uvrr-protocols.md`, the
+//! The NOMINATE ladder's shared machinery (`docs/uvr-protocols.md`, the
 //! NOMINATE chapter): the solver's schedules driven through the ordinary
 //! pipeline with the constant-leader assertion, shared by the suites that
 //! step or fuse the same schedules.
 
 use crate::harness::Harness;
-use uvrr::configuration::{Configuration, Member, SystemOperation, Weight};
-use uvrr::ids::{Ballot, Era, NodeId, Slot, View, next_view_selecting};
-use uvrr::solve;
+use uvr::configuration::{Configuration, Member, SystemOperation, Weight};
+use uvr::ids::{Ballot, Era, NodeId, Slot, View, next_view_selecting};
+use uvr::solve;
 
 /// The harness's provisioned identity by index.
 pub fn n(id: usize) -> NodeId {

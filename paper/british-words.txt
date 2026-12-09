@@ -234,9 +234,9 @@ upcall
 uring
 USENIX
 UseParallelGC
-uvrr
-uVRR
-uVRR's
+uvr
+UVR
+UVR's
 vCPU
 vendored
 ViewFence

@@ -2,10 +2,10 @@
 //! `lin-kv` workload, so Knossos can check the protocol for linearizability
 //! under Maelstrom's partition / kill / pause nemeses.
 //!
-//! The core is used as a Rust library ([`uvrr::replica::Replica`]), planner
-//! architecture: every event becomes a [`uvrr::replica::TimedInput`], [`uvrr::replica::Replica::plan`]
+//! The core is used as a Rust library ([`uvr::replica::Replica`]), planner
+//! architecture: every event becomes a [`uvr::replica::TimedInput`], [`uvr::replica::Replica::plan`]
 //! computes a transition against the published state and a journal view, and
-//! this host publishes it with [`uvrr::replica::Replica::publish`] and executes the released
+//! this host publishes it with [`uvr::replica::Replica::publish`] and executes the released
 //! effects. The host owns time, transport, storage and the application,
 //! exactly the split the core is written against.
 //!
@@ -18,17 +18,17 @@
 //! The bench host has two durability modes, fixed by the environment at
 //! init:
 //!
-//! - **Volatile, the default.** `MAELSTROM_UVRR_STATE_DIR` unset or
+//! - **Volatile, the default.** `MAELSTROM_UVR_STATE_DIR` unset or
 //!   empty: no store at all, no file is opened, written or fsynced, and
-//!   every construction takes the [`uvrr::effects::Stability::Volatile`] provision path:
+//!   every construction takes the [`uvr::effects::Stability::Volatile`] provision path:
 //!   first boot or kill-nemesis restart alike provisions fenced
-//!   [`uvrr::lifecycle::Marker::Joining`] (the genesis ruling, §1.3), and a node becomes [`uvrr::progress::Status::Normal`]
+//!   [`uvr::lifecycle::Marker::Joining`] (the genesis ruling, §1.3), and a node becomes [`uvr::progress::Status::Normal`]
 //!   only through the bootstrap adoption (the reincarnation chapter §4). A voter whose volatile
 //!   state vanished while retaining authority is unrepresentable in this
 //!   host: a restarted node rejoins fenced, and the next view change
 //!   deposes any stale primary. A kill loses the process's state; the
 //!   survivors inside the fault bound keep serving.
-//! - **Persisted, opt-in.** `MAELSTROM_UVRR_STATE_DIR` set: the state dir
+//! - **Persisted, opt-in.** `MAELSTROM_UVR_STATE_DIR` set: the state dir
 //!   is the persistence home, and the write-through barrier and the
 //!   marker machine below govern it. The state file carries exactly
 //!   what the core considers durable: the §5 persisted progress record,
@@ -39,17 +39,17 @@
 //!
 //! # The persisted mode's write-through (§7)
 //!
-//! In both modes the node runs [`uvrr::effects::Stability::Volatile`], the core's
+//! In both modes the node runs [`uvr::effects::Stability::Volatile`], the core's
 //! statement that effects release at `publish`. In the persisted mode the
 //! host enforces the durability ordering itself, between publish and
 //! observability: after every published transition the host rewrites the
 //! node's state file (temp file, fsync, atomic rename, fsync of the
-//! directory, the §7 [`uvrr::effects::Stability::Forced`] barrier shape) and only then routes any
+//! directory, the §7 [`uvr::effects::Stability::Forced`] barrier shape) and only then routes any
 //! released effect.
 //!
-//! The stability handshake stays [`uvrr::effects::Stability::Volatile`] because it is the only level
+//! The stability handshake stays [`uvr::effects::Stability::Volatile`] because it is the only level
 //! whose contract this host can discharge honestly: every other level parks
-//! each transition behind an [`uvrr::effects::Effect::Persist`] intent, and the parked
+//! each transition behind an [`uvr::effects::Effect::Persist`] intent, and the parked
 //! transition, the would-be durable state the host would have to write,
 //! is not observable through the core's public surface (the plan's candidate
 //! and journal mutation are consumed by `publish`; PublishOutcome::Parked
@@ -68,22 +68,22 @@
 //! where the machine puts them (startup and shutdown only; the
 //! write-through below carries them untouched in between):
 //!
-//! - **T1, a clean stop (stdin EOF):** [`uvrr::lifecycle::SuperblockCopies::begin_stop`]
-//!   writes [`uvrr::lifecycle::Marker::Stopping`] 4x, durable; the host then drains, flushes the
+//! - **T1, a clean stop (stdin EOF):** [`uvr::lifecycle::SuperblockCopies::begin_stop`]
+//!   writes [`uvr::lifecycle::Marker::Stopping`] 4x, durable; the host then drains, flushes the
 //!   WALs and grids, this store's one state file its own WAL and grid,
 //!   so the drain is the file's fsync, strictly between the marker
-//!   writes; [`uvrr::lifecycle::SuperblockCopies::finish_stop`] writes [`uvrr::lifecycle::Marker::Stopped`] 4x. The
-//!   marker order is the drain's proof: a [`uvrr::lifecycle::Marker::Stopped`] copy vouches for the
+//!   writes; [`uvr::lifecycle::SuperblockCopies::finish_stop`] writes [`uvr::lifecycle::Marker::Stopped`] 4x. The
+//!   marker order is the drain's proof: a [`uvr::lifecycle::Marker::Stopped`] copy vouches for the
 //!   WAL under it.
 //! - **T2, a clean restart.** A boot whose quorum read (the lifecycle
-//!   gate's classification) sees 2-of-4 [`uvrr::lifecycle::Marker::Stopped`] has the transition's
+//!   gate's classification) sees 2-of-4 [`uvr::lifecycle::Marker::Stopped`] has the transition's
 //!   proof, the drain completed, no amnesiac risk, so the node
-//!   continues under the same identity and the gate latches [`uvrr::lifecycle::Marker::Restarting`]
-//!   4x; the [`uvrr::lifecycle::Vouched`] token it mints is the only same-identity resume.
+//!   continues under the same identity and the gate latches [`uvr::lifecycle::Marker::Restarting`]
+//!   4x; the [`uvr::lifecycle::Vouched`] token it mints is the only same-identity resume.
 //! - **T3, a resurrect.** No stopped quorum, a crash, a torn marker
 //!   set, or death mid-join, means the identity is dead: the gate's
 //!   `Bumped` pair is the commitment and the host reopens under the
-//!   bumped identity through [`uvrr::replica::Replica::reincarnate`], reporting
+//!   bumped identity through [`uvr::replica::Replica::reincarnate`], reporting
 //!   `Input::Reincarnate { old }`,
 //!   from which point the core's reincarnation machinery owns the
 //!   restart: the announcement (the reincarnation chapter §4), the leader's forced weight
@@ -91,31 +91,31 @@
 //!   re-drives on every tick until the identity is a voting member
 //!   again (the reincarnation chapter §8).
 //!
-//! A first life writes its boot markers ([`uvrr::lifecycle::Marker::Joining`], the genesis
+//! A first life writes its boot markers ([`uvr::lifecycle::Marker::Joining`], the genesis
 //! incarnation) before `init_ok` is answered, and a running node's
 //! markers hold its boot write until the next clean stop, so a kill
 //! leaves exactly the no-controlled-shutdown evidence the next boot
 //! needs.
 //!
-//! The bump's durable [`uvrr::lifecycle::Marker::Joining`] write DEFERS to the engine's seated
-//! observation (`docs/uvrr-io-obligations.md`, the boot-gate chapter §3, the flush is never paid at
+//! The bump's durable [`uvr::lifecycle::Marker::Joining`] write DEFERS to the engine's seated
+//! observation (`docs/uvr-io-obligations.md`, the boot-gate chapter §3, the flush is never paid at
 //! the boundary of an uninitialised start): the announcement carries the
 //! pair while the markers still hold the state as loaded, and the latch
 //! fires, over the then-current running state, once the reincarnated
-//! identity is [`uvrr::progress::Status::Normal`] at voting weight. The re-crash replay makes the
+//! identity is [`uvr::progress::Status::Normal`] at voting weight. The re-crash replay makes the
 //! deferral safe: a crash before the latch re-reads the old markers,
 //! re-classifies crashed, and re-decides the same pair (the bump is a
 //! pure function of the quorum-resolved identity), and the announcement
 //! is idempotent at the leader (the reincarnation chapter §4), so the replay is absorbed.
 //!
 //! Torn or corrupt state files are crash artifacts, not inputs: the host
-//! refuses the reopen by name (the core's [`uvrr::replica::LifecycleRefusal`] path),
+//! refuses the reopen by name (the core's [`uvr::replica::LifecycleRefusal`] path),
 //! answers `error`, and exits nonzero so Jepsen restarts the node. Never
 //! a panic.
 //!
 //! # Identity mapping (host-side, transparent to Maelstrom)
 //!
-//! The core's [`uvrr::ids::NodeId`] is the durable pair (`docs/uvrr-io-obligations.md`, the boot-gate chapter §5):
+//! The core's [`uvr::ids::NodeId`] is the durable pair (`docs/uvr-io-obligations.md`, the boot-gate chapter §5):
 //! the system half names the node, the crash-counter half names the life;
 //! the Maelstrom transport names a fixed roster. The host maps between
 //! them ([`Identity`]): a genesis identity is the sorted-roster position
@@ -133,28 +133,28 @@
 //!
 //! The core reads no clock; the host owns time. This host's clock is a
 //! single `u64` counter, bumped once per driven input and carried as
-//! [`uvrr::replica::TimedInput::at`].
+//! [`uvr::replica::TimedInput::at`].
 //!
 //! # Membership verbs (§8.7)
 //!
 //! Four Maelstrom message kinds drive cluster making through the core's
-//! public [`uvrr::replica::Input::Reconfigure`] path, the §8.7.2 pre-proposal gates are
+//! public [`uvr::replica::Input::Reconfigure`] path, the §8.7.2 pre-proposal gates are
 //! the core's, and every core refusal becomes a named Maelstrom `error`,
 //! never a crash:
 //!
 //! - `join {node_id}`, admit an already-running bench node at weight 0
-//!   ([`uvrr::configuration::SystemOperation::Join`], stop-the-world). The bench roster is fixed
+//!   ([`uvr::configuration::SystemOperation::Join`], stop-the-world). The bench roster is fixed
 //!   by `node_ids`, so a join naming an id outside the roster is refused by
 //!   the host (`malformed-request`, code 12) before the core is touched; a
 //!   join of a member the configuration already holds is refused by the
 //!   fold itself.
 //! - `promote {node_id}`, one weight step toward voting
-//!   ([`uvrr::configuration::SystemOperation::Increment`]); takes the §8.7.6 pivot when one
+//!   ([`uvr::configuration::SystemOperation::Increment`]); takes the §8.7.6 pivot when one
 //!   exists for this leader, and falls back to stop-the-world when the
 //!   leader is non-pivotal, a latency outcome, not an error.
-//! - `demote {node_id}`, one weight step down ([`uvrr::configuration::SystemOperation::Decrement`],
+//! - `demote {node_id}`, one weight step down ([`uvr::configuration::SystemOperation::Decrement`],
 //!   stop-the-world).
-//! - `leave {node_id}`, remove a weight-0 member ([`uvrr::configuration::SystemOperation::Leave`],
+//! - `leave {node_id}`, remove a weight-0 member ([`uvr::configuration::SystemOperation::Leave`],
 //!   stop-the-world); the canonical departure is `demote` to 0 then `leave`
 //!   of the same node.
 //!
@@ -178,22 +178,22 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use serde_json::Value;
-use uvrr::configuration::{SystemOperation, VOID_SLOT};
-use uvrr::effects::{Effect, Stability};
-use uvrr::ids::{CrashCounter, SystemId};
-use uvrr::ids::{Era, NodeId, Operation, OperationId, Slot, Tick};
-use uvrr::journal::{Journal, LogEntry, Payload, SegmentedLog};
-use uvrr::lifecycle::{
+use uvr::configuration::{SystemOperation, VOID_SLOT};
+use uvr::effects::{Effect, Stability};
+use uvr::ids::{CrashCounter, SystemId};
+use uvr::ids::{Era, NodeId, Operation, OperationId, Slot, Tick};
+use uvr::journal::{Journal, LogEntry, Payload, SegmentedLog};
+use uvr::lifecycle::{
     BootError, BootOutcome, Clean, CopyState, Crashed, LifecycleStore, Marker, Running,
     SuperblockCopies, boot,
 };
-use uvrr::message::{Body, Message};
-use uvrr::progress::Status;
-use uvrr::quorum::WeightedMajority;
-use uvrr::replica::{
+use uvr::message::{Body, Message};
+use uvr::progress::Status;
+use uvr::quorum::WeightedMajority;
+use uvr::replica::{
     Input, PlanRefusal, PublishOutcome, Replica, TimedInput, ViewChangeKnobs, construct_pivot,
 };
-use uvrr::wire::{Pack, Unpack};
+use uvr::wire::{Pack, Unpack};
 
 use crate::kv::Kv;
 use crate::proto::{Incoming, KvRequest, KvResponse, Outgoing, error, from_hex, to_hex};
@@ -201,11 +201,11 @@ use crate::store::{NodeState, Store};
 
 /// Scheduler granularity. Everything below is expressed in ticks.
 const TICK: Duration = Duration::from_millis(100);
-/// Ticks of primary silence a [`uvrr::progress::Status::Normal`] backup tolerates before fencing into
+/// Ticks of primary silence a [`uvr::progress::Status::Normal`] backup tolerates before fencing into
 /// the next view (W5: the knob is host policy, uniform across the cluster).
-/// With client traffic flowing, the primary's [`uvrr::wire::Tag::Prepare`]/[`uvrr::wire::Tag::Commit`] stream is
+/// With client traffic flowing, the primary's [`uvr::wire::Tag::Prepare`]/[`uvr::wire::Tag::Commit`] stream is
 /// the activity evidence and suspicion never fires; the knob only decides
-/// how quickly a genuinely dead primary is deposed. A [`uvrr::lifecycle::Marker::Restarting`] node,
+/// how quickly a genuinely dead primary is deposed. A [`uvr::lifecycle::Marker::Restarting`] node,
 /// the marker machine's clean-reopen boot, suspects through the same
 /// knob like any backup (the core's plan-tick ruling), so the host arms
 /// no first fence of its own.
@@ -274,7 +274,7 @@ fn main() {
 }
 
 /// The host-side identity map: a core identity is the durable pair
-/// (`docs/uvrr-io-obligations.md`, the boot-gate chapter §5), the roster position naming the system
+/// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5), the roster position naming the system
 /// half and the life naming the crash-counter half; the Maelstrom transport
 /// names a fixed roster. Transparent to Maelstrom: a bumped identity
 /// resolves to the same Maelstrom node string it reincarnated under, and
@@ -392,18 +392,18 @@ struct NodeRunner {
     kv: Kv,
     next_msg_id: u64,
     /// The host clock (S4): bumped once per driven input, carried as
-    /// [`uvrr::replica::TimedInput::at`].
+    /// [`uvr::replica::TimedInput::at`].
     tick: u64,
     /// `(client_id, request_num)` of an in-flight op -> where its answer
     /// goes. The operation identity the core carries opaque (§11.1) is
-    /// exactly this pair, so an [`uvrr::effects::Effect::Apply`] correlates back to the
+    /// exactly this pair, so an [`uvr::effects::Effect::Apply`] correlates back to the
     /// Maelstrom client that is waiting.
     waiting: HashMap<(u64, u64), Waiter>,
     /// Membership verbs proposed but not yet committed: the establishing
     /// operation's slot and the era to watch for its fold.
     pending: Vec<PendingMembership>,
     /// The persistence home, when the node opts in:
-    /// `MAELSTROM_UVRR_STATE_DIR` set at init. `None` is the volatile
+    /// `MAELSTROM_UVR_STATE_DIR` set at init. `None` is the volatile
     /// default, no store, no file I/O; the provision path is the
     /// historical one, and no write is ever issued. The store moves into
     /// the boot gate at init and rides inside the marker session for the
@@ -415,7 +415,7 @@ struct NodeRunner {
     session: Option<Running<Gate>>,
     /// A reincarnation's deferred latch: the crashed session held until
     /// the engine's seated observation mints the witness, at which point
-    /// the bumped [`uvrr::lifecycle::Marker::Joining`] markers become durable (`docs/uvrr-io-obligations.md`, the boot-gate chapter
+    /// the bumped [`uvr::lifecycle::Marker::Joining`] markers become durable (`docs/uvr-io-obligations.md`, the boot-gate chapter
     /// §3, the flush is never paid at the boundary of an uninitialised
     /// start; the re-crash replay re-decides the same pair).
     deferred: Option<Crashed<Gate>>,
@@ -492,11 +492,11 @@ impl NodeRunner {
             }
             return;
         };
-        // The mode selection: a set, non-empty `MAELSTROM_UVRR_STATE_DIR`
+        // The mode selection: a set, non-empty `MAELSTROM_UVR_STATE_DIR`
         // opts the node into the persisted mode; unset or empty is the
         // volatile default, no store, no file I/O, the provision path
         // below.
-        self.store = match std::env::var("MAELSTROM_UVRR_STATE_DIR") {
+        self.store = match std::env::var("MAELSTROM_UVR_STATE_DIR") {
             Ok(dir) if !dir.is_empty() => match Store::open(std::path::Path::new(&dir), &node_id) {
                 Ok(store) => Some(store),
                 Err(reason) => self.refuse_node(
@@ -539,7 +539,7 @@ impl NodeRunner {
                 ) {
                     Ok(replica) => {
                         eprintln!(
-                            "uvrr-init: node {node_id} provisions a fresh identity (volatile mode)"
+                            "uvr-init: node {node_id} provisions a fresh identity (volatile mode)"
                         );
                         self.replica = Some(replica);
                     }
@@ -565,12 +565,12 @@ impl NodeRunner {
                     ) {
                         Ok(replica) => {
                             eprintln!(
-                                "uvrr-init: node {node_id} provisions a fresh identity (first life)"
+                                "uvr-init: node {node_id} provisions a fresh identity (first life)"
                             );
                             let gate = first.store();
                             gate.stage_create(
                                 members.clone(),
-                                uvrr::replica::PersistedProgress::from(replica.progress()),
+                                uvr::replica::PersistedProgress::from(replica.progress()),
                                 replica.journal().view(),
                             );
                             let anchored = Identity::genesis(index);
@@ -641,8 +641,8 @@ impl NodeRunner {
 
     /// The clean start (T2): the stopped quorum proved the drain, the
     /// same identity continues, complete state, no amnesia. The gate
-    /// latches [`uvrr::lifecycle::Marker::Restarting`] 4x over the loaded state (the boot-gate
-    /// latch, before the first message), the [`uvrr::lifecycle::Vouched`] token constructs
+    /// latches [`uvr::lifecycle::Marker::Restarting`] 4x over the loaded state (the boot-gate
+    /// latch, before the first message), the [`uvr::lifecycle::Vouched`] token constructs
     /// the resume, and no announcement runs.
     fn reopen_clean(
         &mut self,
@@ -704,7 +704,7 @@ impl NodeRunner {
         ) {
             Ok(replica) => {
                 eprintln!(
-                    "uvrr-init: node {} reopens cleanly (the stopped quorum proved the drain; identity {})",
+                    "uvr-init: node {} reopens cleanly (the stopped quorum proved the drain; identity {})",
                     self.id, own
                 );
                 self.replica = Some(replica);
@@ -717,9 +717,9 @@ impl NodeRunner {
 
     /// The reincarnation (T3): no stopped quorum, the identity is dead,
     /// the gate's pair is the commitment, and the announcement follows.
-    /// The bumped [`uvrr::lifecycle::Marker::Joining`] markers are NOT written here: the latch
+    /// The bumped [`uvr::lifecycle::Marker::Joining`] markers are NOT written here: the latch
     /// defers to the engine's seated observation
-    /// (`docs/uvrr-io-obligations.md`, the boot-gate chapter §3). A crash before the latch re-reads
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3). A crash before the latch re-reads
     /// the old markers, re-classifies crashed, and re-decides the same
     /// pair, the announcement is idempotent at the leader (§4), so the
     /// replay is absorbed.
@@ -746,11 +746,11 @@ impl NodeRunner {
         }
         let pair = match crashed.pair() {
             Ok(pair) => pair,
-            Err(uvrr::lifecycle::RestartRefusal::Exhausted(identity)) => self.refuse_node(
+            Err(uvr::lifecycle::RestartRefusal::Exhausted(identity)) => self.refuse_node(
                 message,
                 format!("the identity space is spent at identity {identity}"),
             ),
-            Err(uvrr::lifecycle::RestartRefusal::QuorumLost) => self.refuse_node(
+            Err(uvr::lifecycle::RestartRefusal::QuorumLost) => self.refuse_node(
                 message,
                 "the marker set is torn: no identity cohort reaches the open threshold".into(),
             ),
@@ -792,7 +792,7 @@ impl NodeRunner {
         ) {
             Ok(replica) => {
                 eprintln!(
-                    "uvrr-init: node {} reopens dirty: identity bumps {} -> {} (the latch defers to the seated witness)",
+                    "uvr-init: node {} reopens dirty: identity bumps {} -> {} (the latch defers to the seated witness)",
                     self.id, crashed_identity, own
                 );
                 self.replica = Some(replica);
@@ -819,7 +819,7 @@ impl NodeRunner {
         &mut self,
         state: &NodeState,
         message: &Incoming,
-    ) -> Option<(SegmentedLog, std::sync::Arc<uvrr::configuration::EraTable>)> {
+    ) -> Option<(SegmentedLog, std::sync::Arc<uvr::configuration::EraTable>)> {
         let mut journal = SegmentedLog::new();
         if let Some(first) = state.entries.first() {
             if first.slot != VOID_SLOT {
@@ -862,7 +862,7 @@ impl NodeRunner {
     /// the diagnostic on stderr, `error` to the init request, nonzero exit
     /// so Jepsen restarts the node. Never a panic.
     fn refuse_node(&mut self, message: &Incoming, why: String) -> ! {
-        eprintln!("uvrr-init: node {} refuses to start: {why}", self.id);
+        eprintln!("uvr-init: node {} refuses to start: {why}", self.id);
         if let Some(msg_id) = message.msg_id() {
             self.reply(
                 &message.src,
@@ -888,7 +888,7 @@ impl NodeRunner {
             return;
         }
         if let Err(reason) = self.write_state() {
-            eprintln!("uvrr-init: the state file failed write-through: {reason}");
+            eprintln!("uvr-init: the state file failed write-through: {reason}");
             std::process::exit(1);
         }
     }
@@ -906,7 +906,7 @@ impl NodeRunner {
         let Some(copies) = self.copies else {
             return Ok(());
         };
-        let progress = uvrr::replica::PersistedProgress::from(replica.progress());
+        let progress = uvr::replica::PersistedProgress::from(replica.progress());
         let view = replica.journal().view();
         let roster = self.identity.roster.clone();
         let write = |store: &mut Store| {
@@ -929,15 +929,15 @@ impl NodeRunner {
         Ok(())
     }
 
-    /// A clean stop, the marker machine's T1: [`uvrr::lifecycle::SuperblockCopies::begin_stop`]
-    /// writes [`uvrr::lifecycle::Marker::Stopping`] 4x, the drain flushes the WALs and grids
+    /// A clean stop, the marker machine's T1: [`uvr::lifecycle::SuperblockCopies::begin_stop`]
+    /// writes [`uvr::lifecycle::Marker::Stopping`] 4x, the drain flushes the WALs and grids
     /// strictly between the marker writes, and
-    /// [`uvrr::lifecycle::SuperblockCopies::finish_stop`] writes [`uvrr::lifecycle::Marker::Stopped`] 4x, the
-    /// drain's proof, so a [`uvrr::lifecycle::Marker::Stopped`] copy vouches for the WAL under it.
+    /// [`uvr::lifecycle::SuperblockCopies::finish_stop`] writes [`uvr::lifecycle::Marker::Stopped`] 4x, the
+    /// drain's proof, so a [`uvr::lifecycle::Marker::Stopped`] copy vouches for the WAL under it.
     /// Any failure is logged, not fatal: the markers keep the honest
     /// reading (the boot write, no stopped quorum) and the next init
-    /// resurrects (T3), never a [`uvrr::lifecycle::Marker::Stopped`] claim the drain did not earn
-    /// (`docs/uvrr-io-obligations.md`, the boot-gate chapter §3).
+    /// resurrects (T3), never a [`uvr::lifecycle::Marker::Stopped`] claim the drain did not earn
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
     /// The volatile mode carries no markers; EOF is just exit.
     fn clean_shutdown(&mut self) {
         if self.replica.is_none() {
@@ -952,7 +952,7 @@ impl NodeRunner {
             self.session = Some(session);
             return;
         };
-        let progress = uvrr::replica::PersistedProgress::from(replica.progress());
+        let progress = uvr::replica::PersistedProgress::from(replica.progress());
         let view = replica.journal().view();
         session.store_mut().stage_state(progress, view);
         // T1, the two-round halt: `Stopping` 4x, the drain, `Stopped` 4x,
@@ -965,24 +965,24 @@ impl NodeRunner {
                 Ok(draining) => {
                     if let Err((_, reason)) = draining.finish_stop() {
                         eprintln!(
-                            "uvrr-init: the clean stop did not write the stopped marker: {reason}"
+                            "uvr-init: the clean stop did not write the stopped marker: {reason}"
                         );
                     }
                 }
                 Err((_, reason)) => {
-                    eprintln!("uvrr-init: the clean stop did not drain: {reason}");
+                    eprintln!("uvr-init: the clean stop did not drain: {reason}");
                 }
             },
             Err((session, reason)) => {
-                eprintln!("uvrr-init: the clean stop did not write the stopping marker: {reason}");
+                eprintln!("uvr-init: the clean stop did not write the stopping marker: {reason}");
                 self.session = Some(session);
             }
         }
     }
 
     /// Fires the deferred latch when the engine's seated observation
-    /// arrives: the bumped [`uvrr::lifecycle::Marker::Joining`] markers become durable over the
-    /// current running state (`docs/uvrr-io-obligations.md`, the boot-gate chapter §3).
+    /// arrives: the bumped [`uvr::lifecycle::Marker::Joining`] markers become durable over the
+    /// current running state (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
     fn settle_deferred(&mut self) {
         let Some(crashed) = self.deferred.take() else {
             return;
@@ -995,21 +995,21 @@ impl NodeRunner {
             self.deferred = Some(crashed);
             return;
         };
-        let progress = uvrr::replica::PersistedProgress::from(replica.progress());
+        let progress = uvr::replica::PersistedProgress::from(replica.progress());
         let view = replica.journal().view();
         crashed.store().stage_state(progress, view);
         match crashed.latch(witness) {
             Ok(session) => {
                 let new = session.identity();
                 eprintln!(
-                    "uvrr-init: the deferred latch fired (identity {} seated; markers Joining)",
+                    "uvr-init: the deferred latch fired (identity {} seated; markers Joining)",
                     new.0
                 );
                 self.copies = Some(lifecycle_markers(new, Marker::Joining));
                 self.session = Some(session);
             }
             Err((crashed, error)) => {
-                eprintln!("uvrr-init: the deferred latch refused: {error:?}");
+                eprintln!("uvr-init: the deferred latch refused: {error:?}");
                 self.deferred = Some(crashed);
             }
         }
@@ -1218,8 +1218,8 @@ impl NodeRunner {
     /// pre-gates run before the core is touched: a verb without a
     /// `node_id`, or naming an id outside the bench roster (fixed by
     /// `node_ids`), is a definite malformed request. At the primary the
-    /// verb becomes [`uvrr::replica::Input::Reconfigure`], [`uvrr::configuration::SystemOperation::Join`]/[`uvrr::configuration::SystemOperation::Decrement`]/[`uvrr::configuration::SystemOperation::Leave`] stop
-    /// the world (`pivot: None`), [`uvrr::configuration::SystemOperation::Increment`] takes the §8.7.6 pivot when
+    /// verb becomes [`uvr::replica::Input::Reconfigure`], [`uvr::configuration::SystemOperation::Join`]/[`uvr::configuration::SystemOperation::Decrement`]/[`uvr::configuration::SystemOperation::Leave`] stop
+    /// the world (`pivot: None`), [`uvr::configuration::SystemOperation::Increment`] takes the §8.7.6 pivot when
     /// one exists for this leader. The reply is not the proposal's: it
     /// leaves at the era fold (§8.7.1), so a primary death or a view
     /// change that drops the uncommitted establishing operation leaves
@@ -1330,7 +1330,7 @@ impl NodeRunner {
     /// The concrete pivot for this leader under the fold of `operation`,
     /// when one exists (§8.7.6). A leader with no legal split gets `None`:
     /// the stop-the-world fallback is a latency outcome, not an error.
-    fn pivot_for(&self, operation: &SystemOperation) -> Option<uvrr::replica::Pivot> {
+    fn pivot_for(&self, operation: &SystemOperation) -> Option<uvr::replica::Pivot> {
         let replica = self.replica.as_ref()?;
         let progress = replica.progress();
         let current = progress.config().current();
@@ -1471,7 +1471,7 @@ impl NodeRunner {
         }
     }
 
-    /// Whether this node is the [`uvrr::progress::Status::Normal`] primary of its current view, the
+    /// Whether this node is the [`uvr::progress::Status::Normal`] primary of its current view, the
     /// only node a client op may be proposed to (§4).
     fn leads(&self) -> bool {
         match &self.replica {
@@ -1510,8 +1510,8 @@ impl NodeRunner {
     /// write-through barrier: the published state reaches the state file
     /// (fsynced) BEFORE the released effects are returned for routing, so
     /// no effect, a peer datagram, an applied answer to a client, is
-    /// observable before what supports it is durable. [`uvrr::effects::Stability::Volatile`] always
-    /// publishes; the parked outcome cannot arise at [`uvrr::effects::Stability::Volatile`]
+    /// observable before what supports it is durable. [`uvr::effects::Stability::Volatile`] always
+    /// publishes; the parked outcome cannot arise at [`uvr::effects::Stability::Volatile`]
     /// and is refused loudly rather than absorbed.
     fn step(&mut self, input: Input) -> Result<Vec<Effect>, PlanRefusal> {
         let Some(replica) = &mut self.replica else {
@@ -1539,8 +1539,8 @@ impl NodeRunner {
         }
     }
 
-    /// Executes released effects, including the [`uvrr::replica::Input::Applied`] feedback each
-    /// [`uvrr::effects::Effect::Apply`] cascades into (§11.1): the acknowledgement carries no
+    /// Executes released effects, including the [`uvr::replica::Input::Applied`] feedback each
+    /// [`uvr::effects::Effect::Apply`] cascades into (§11.1): the acknowledgement carries no
     /// result, the boundary is one-way, and the core never answers a
     /// proposal (B2), so the waiting client is answered here, at apply
     /// time, by the host.
@@ -1724,7 +1724,7 @@ fn lifecycle_markers(identity: NodeId, marker: Marker) -> SuperblockCopies {
     }
 }
 
-/// The bench host's [`LifecycleStore`] (`docs/uvrr-io-obligations.md`, the boot-gate chapter §6):
+/// The bench host's [`LifecycleStore`] (`docs/uvr-io-obligations.md`, the boot-gate chapter §6):
 /// the state file lent to the marker machine for a life. The host plugs
 /// in the writes, the quorum read is the store's load, the 4x marker
 /// write is the store's commit, the drain is the file's fsync, and the
@@ -1751,14 +1751,14 @@ enum StagedBeneath {
         /// The genesis roster the file is born with.
         roster: Vec<String>,
         /// The genesis progress record.
-        progress: uvrr::replica::PersistedProgress,
+        progress: uvr::replica::PersistedProgress,
         /// The (empty) journal the file is born with.
         view: <SegmentedLog as Journal>::View,
     },
     /// A boot's or a halt's marker rewrite over this durable state.
     State {
         /// The progress record written beneath the markers.
-        progress: uvrr::replica::PersistedProgress,
+        progress: uvr::replica::PersistedProgress,
         /// The journal written beneath the markers.
         view: <SegmentedLog as Journal>::View,
     },
@@ -1784,7 +1784,7 @@ impl Gate {
     fn stage_create(
         &self,
         roster: Vec<String>,
-        progress: uvrr::replica::PersistedProgress,
+        progress: uvr::replica::PersistedProgress,
         view: <SegmentedLog as Journal>::View,
     ) {
         *self.staged.borrow_mut() = StagedBeneath::Create {
@@ -1797,7 +1797,7 @@ impl Gate {
     /// Stages the durable state a marker rewrite lands over.
     fn stage_state(
         &self,
-        progress: uvrr::replica::PersistedProgress,
+        progress: uvr::replica::PersistedProgress,
         view: <SegmentedLog as Journal>::View,
     ) {
         *self.staged.borrow_mut() = StagedBeneath::State { progress, view };
@@ -1880,13 +1880,13 @@ impl LifecycleStore for Gate {
 fn fold_table(
     entries: &[LogEntry],
     committed: Slot,
-) -> Result<uvrr::configuration::EraTable, String> {
-    let mut table = uvrr::configuration::EraTable::genesis();
+) -> Result<uvr::configuration::EraTable, String> {
+    let mut table = uvr::configuration::EraTable::genesis();
     for entry in entries {
         if entry.slot > committed {
             break;
         }
-        if let uvrr::journal::Payload::System(operation) = &entry.payload {
+        if let uvr::journal::Payload::System(operation) = &entry.payload {
             table = table.extend(operation, entry.slot).map_err(|reason| {
                 format!(
                     "the persisted history does not fold at slot {}: {reason:?}",

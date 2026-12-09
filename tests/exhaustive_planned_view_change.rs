@@ -1,4 +1,4 @@
-//! Exhaustive per-message properties: the [`uvrr::wire::Tag::PlannedViewChange`] solicitation a
+//! Exhaustive per-message properties: the [`uvr::wire::Tag::PlannedViewChange`] solicitation a
 //! member answers (§8.7.7 step 2, step 3).
 //!
 //! One message over the cross product of the dimensions the handler branches
@@ -8,9 +8,9 @@
 //! by construction under the host obligations: the identity law (universally
 //! unique and never recycled, so a minted foreign sender is outside the
 //! configuration for the life of the test), the boot-gate marker states (a
-//! halt classifies `Clean` and reopens fenced [`uvrr::progress::Status::Restarting`] at its retained
+//! halt classifies `Clean` and reopens fenced [`uvr::progress::Status::Restarting`] at its retained
 //! view), and the quorum gate fixed at construction (Q1). The solicitation
-//! is not a fence: a [`uvrr::progress::Status::Normal`] recipient retains its view, stays [`uvrr::progress::Status::Normal`],
+//! is not a fence: a [`uvr::progress::Status::Normal`] recipient retains its view, stays [`uvr::progress::Status::Normal`],
 //! and answers from its own bounded suffix with planned evidence, which
 //! fences nothing and counts toward no ordinary quorum.
 
@@ -23,12 +23,12 @@ mod common;
 use common::{TIMEOUT, n, released};
 
 use harness::{Harness, StepOutcome, mint_id};
-use uvrr::ids::{Ballot, Era, Slot, View};
-use uvrr::message::{Body, EvidenceKind, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::progress::Status;
-use uvrr::replica::ViewChangeKnobs;
-use uvrr::wire::{Header, Tag};
+use uvr::ids::{Ballot, Era, Slot, View};
+use uvr::message::{Body, EvidenceKind, Message};
+use uvr::observe::Diagnostic;
+use uvr::progress::Status;
+use uvr::replica::ViewChangeKnobs;
+use uvr::wire::{Header, Tag};
 
 /// The solicitation's era against the successor era.
 #[rustfmt::skip]
@@ -70,7 +70,7 @@ fn route(sender: Sender, era: EraRel, boot: Boot) -> Route {
     }
 }
 
-/// A three-node cluster at view 1, the receiver assembled [`uvrr::progress::Status::Normal`] or
+/// A three-node cluster at view 1, the receiver assembled [`uvr::progress::Status::Normal`] or
 /// reopened fenced from a halt.
 #[rustfmt::skip]
 fn assembled(boot: Boot) -> Harness {

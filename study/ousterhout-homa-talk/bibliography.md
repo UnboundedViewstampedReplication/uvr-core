@@ -147,7 +147,7 @@ Practical Fast Replication* (CURP). NSDI 2019, pp. 47–64.
 > Redis cache into a consistent and durable storage system with only a small
 > performance overhead.
 
-Note: CURP is the closest Ousterhout-line work to uVRR's territory — strong
+Note: CURP is the closest Ousterhout-line work to UVR's territory — strong
 consistency with durability decoupled from ordering, measured in microseconds.
 
 **epaxos-revisited-2021** — S. Tollman, S. J. Park, J. Ousterhout. *EPaxos

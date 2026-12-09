@@ -80,7 +80,7 @@ once committed remains present in at least one current replica history.
 
 ## Era-transition design model
 
-`VrrCoreEras.tla` verifies the one-transition uVRR design. It corresponds to
+`VrrCoreEras.tla` verifies the one-transition UVR design. It corresponds to
 the ordinary replication, ordinary view-change, and planned-overlap core in
 `src/replica/{normal,view_change,reconfiguration}.rs`; it is not a model of the
 whole shipped implementation. In particular, its initial era 0 is an abstract
@@ -107,7 +107,7 @@ The action correspondence is deliberately to the design statement:
 |---|---|---|
 | `ProposeCommand`, `ReceivePrepare`, `CommitNext`, `ReceiveCommit` | base, era-generalized | normal replication; slot routing by `EraOfSlot` |
 | `EnterViewChange` through `ReceiveStartView` | base, era-generalized | view fencing, retained-history provenance, establishing-entry certification |
-| `Crash` | base, era-generalized | the crash event fences the identity and forgets the volatile protocol state; the fenced replica sends nothing (uVRR's Crash-Stop-Self-Evict reincarnation replaces the classic recovery exchange) |
+| `Crash` | base, era-generalized | the crash event fences the identity and forgets the volatile protocol state; the fenced replica sends nothing (UVR's Crash-Stop-Self-Evict reincarnation replaces the classic recovery exchange) |
 | `ProposeReconfig` | new | one establishing operation and one consecutive era boundary |
 | `SendPlannedViewChange`, `AnswerPlannedViewChange` | new | planned evidence that does not fence its sender |
 | `CastPlannedVote` | new | the leader remains `Normal`, installs its own retained log, and changes `currentView` and `retainedView` atomically |
@@ -151,7 +151,7 @@ The eras model makes these state-space cuts:
 8. A crash always fences and forgets the volatile protocol state. Whether the
    durable records (journal and committed frontier) also survive is fixed per
    configuration by the `CrashRetainsDurable` constant rather than explored
-   nondeterministically. uVRR replaces the classic quorum-recovery exchange
+   nondeterministically. UVR replaces the classic quorum-recovery exchange
    with Crash-Stop-Self-Evict reincarnation (a dirty node reopens under a new
    incarnation and rejoins as a weight-0 standby — a **standby** is
    TigerBeetle's term for its non-voting cluster members: standby nodes have a
@@ -288,7 +288,7 @@ bound is asserted, not assumed. Each commit records its quorum in `quorums[e]`
 and its committing leader in `leaders[e]`. The commit actions assign their
 effects from current state rather than accumulate, so after a leader crash the
 remaining era is recomputed idempotently by the successor through the same
-guarded actions — the §8 leader-crash rule of `docs/uvrr-reincarnation.md`.
+guarded actions — the §8 leader-crash rule of `docs/uvr-reincarnation.md`.
 
 A stall is a legitimate terminal state, not a defect: when the live voters no
 longer hold a strict majority, no commit is enabled and the sequence waits.
@@ -379,7 +379,7 @@ nondeterministic point after the first violation, so only the violated
 invariant is compared). All runs used the hash-pinned TLC 2.19 jar
 (`sha256 936a2620…`), 2g heap; green and liveness searches with 2 workers,
 mutations with 1. Evidence logs and digests are in
-`formal/uvrr-lean/evidence/tlc/`.
+`formal/uvr-lean/evidence/tlc/`.
 
 `InitialLeader = "a"` and `Reborn = "d"` are fixed definitions, so the fifth
 voter is `f` (`a` starts in the leader role, `d` remains outside the voter set

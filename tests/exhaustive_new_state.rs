@@ -1,4 +1,4 @@
-//! Exhaustive per-message properties: the [`uvrr::wire::Tag::NewState`] chunk a node installs
+//! Exhaustive per-message properties: the [`uvr::wire::Tag::NewState`] chunk a node installs
 //! (§4, §10, §13.1 step 5).
 //!
 //! One message over the cross product of the dimensions the handler branches
@@ -21,12 +21,12 @@ mod common;
 use common::{REL_ALL, Rel, TIMEOUT, n, rel, released, view};
 
 use harness::{Harness, StepOutcome, mint_pair};
-use uvrr::ids::{Era, OperationId, Slot};
-use uvrr::journal::{LogEntry, Payload};
-use uvrr::message::{Body, Message};
-use uvrr::observe::Diagnostic;
-use uvrr::replica::ViewChangeKnobs;
-use uvrr::wire::{Header, Tag};
+use uvr::ids::{Era, OperationId, Slot};
+use uvr::journal::{LogEntry, Payload};
+use uvr::message::{Body, Message};
+use uvr::observe::Diagnostic;
+use uvr::replica::ViewChangeKnobs;
+use uvr::wire::{Header, Tag};
 
 const PAYLOAD: &[u8] = b"fetched";
 
@@ -64,7 +64,7 @@ fn route(sender: Sender, v: Rel, t: Rel, more: More) -> Route {
 }
 
 /// A three-node cluster at view 1 with the receiver holding an open fetch:
-/// a gap [`uvrr::wire::Tag::Prepare`] from the primary opened it, cursor at slot 3.
+/// a gap [`uvr::wire::Tag::Prepare`] from the primary opened it, cursor at slot 3.
 #[rustfmt::skip]
 fn assembled() -> Harness {
     let knobs = ViewChangeKnobs { primary_timeout: TIMEOUT, view_change_budget: usize::MAX };

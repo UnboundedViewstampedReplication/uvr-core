@@ -8,8 +8,8 @@
 
 #![cfg(feature = "demo")]
 
-use uvrr::demo::relay::{Datagram, Ledger};
-use uvrr::wire::Tag;
+use uvr::demo::relay::{Datagram, Ledger};
+use uvr::wire::Tag;
 
 fn prepare(to: u32, slot: u64) -> Datagram {
     Datagram {

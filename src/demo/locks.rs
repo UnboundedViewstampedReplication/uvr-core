@@ -50,7 +50,7 @@ use serde::{Deserialize, Serialize};
 /// as the keeper record's holder, and a keeper record is never live.
 ///
 /// ```
-/// use uvrr::demo::ClientId;
+/// use uvr::demo::ClientId;
 ///
 /// assert!(ClientId::new(0, 0).is_none(), "the nil identity is not a client");
 /// assert!(ClientId::new(7, 1).is_some(), "a client is a pair the client named");
@@ -60,7 +60,7 @@ use serde::{Deserialize, Serialize};
 /// the doctest below is the compile-time half of the claim the mint states:
 ///
 /// ```compile_fail
-/// use uvrr::demo::ClientId;
+/// use uvr::demo::ClientId;
 ///
 /// let nil = ClientId::nil();
 /// let parts = ClientId { msb: 0, lsb: 0 };

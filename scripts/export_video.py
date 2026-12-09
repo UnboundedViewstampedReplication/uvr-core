@@ -18,7 +18,7 @@ ANIM_DIR = ROOT / "docs/animation"
 FRAMES_DIR = ANIM_DIR / "video_frames"
 CUES_JSON = ANIM_DIR / "cues.json"
 AUDIO_MP3 = ANIM_DIR / "podcast.mp3"
-OUTPUT_MP4 = ANIM_DIR / "uvrr_educational_explainer.mp4"
+OUTPUT_MP4 = ANIM_DIR / "uvr_educational_explainer.mp4"
 
 W, H = 1280, 720
 FPS = 30
