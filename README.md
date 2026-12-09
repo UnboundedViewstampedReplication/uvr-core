@@ -140,16 +140,24 @@ git submodule update
 `maelstrom-lin-kv` runs the core as a [Maelstrom](https://github.com/jepsen-io/maelstrom)
 node so Jepsen's Knossos checker verifies **linearizability**, strictly
 stronger than [sequential consistency](https://jepsen.io/consistency/models/sequential),
-under partition, process kill, and process pause. The K=5 configuration runs
-under all three nemeses with `:valid? true` and no failures on recent runs.
+under partition, process kill, and process pause. `make test-all` runs the
+K=5 configuration under all three nemeses at once; on recent runs the
+verdict is `:valid? true` with an empty `:failures` set. The lane's exit
+status follows the verdict: 0 for `:valid? true`, 1 for `:valid? false`
+and 2 for `:valid? :unknown`.
 
 ```bash
 mise install          # JDK 25 + Leiningen 2.11.2
-brew install gnuplot  # only for Jepsen's plots; checkers work without it
+brew install gnuplot  # required: without it the verdict degrades to :unknown
 make test             # the Rust suite
 make test-all         # lin-kv under partition + kill + pause
 make serve            # browse results at http://localhost:8080
 ```
+
+Gnuplot is a hard prerequisite of a green lane, not an optional extra:
+Jepsen's perf checkers throw when they cannot render their plots, every
+other checker still runs and reports in the run's store directory, but
+the composed verdict degrades to `:valid? :unknown` and the lane exits 2.
 
 `make help` lists the tunables (`NODES`, `TIME_LIMIT`, `RATE`, `INTERVAL`).
 
@@ -180,6 +188,16 @@ progress *by construction*, you get `ok-count 0`, `:valid? false`, and a
 vacuously true `:linearizable`. Safety still held; liveness was impossible. The
 default here is `NODES=5` (f=2) for that reason. Read `ok-count` before reading
 the verdict.
+
+**The verdict and the workload.** `:valid? true` states that every composed
+checker (linearizability, availability, stats, the net checker) found no
+violation; it is not a claim that the cluster served. Jepsen gates
+availability only on an explicit `--availability` request, which these lanes
+do not make, so a run that served almost nothing still reports `:valid? true`.
+Under the combined partition, kill and pause nemesis the cluster spends much
+of each interval without a serving primary, so low availability is expected;
+read the run's `ok-count` before trusting a green verdict, and treat a
+near-zero `ok-count` as a vacuous pass.
 
 ## Status
 

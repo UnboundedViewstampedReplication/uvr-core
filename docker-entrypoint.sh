@@ -1,6 +1,10 @@
 #!/bin/bash
 # Docker entrypoint for uvrr-core Maelstrom tests
-# Supports: test-all, test-clean, test-partition, test-kill, serve, build, check
+# Supports: test-all, test-clean, test-partition, test-kill, serve, help
+#
+# The runtime image carries the compiled node binary and the Maelstrom
+# checkout but no Rust toolchain and no source tree, so this script runs
+# the prebuilt binary and offers no build or test lanes of its own.
 
 set -euo pipefail
 
@@ -13,12 +17,12 @@ TIME_LIMIT=${TIME_LIMIT:-180}
 RATE=${RATE:-20}
 INTERVAL=${INTERVAL:-10}
 
-# Build the binary (if not already built)
-build_binary() {
+# The image is built with the binary in place; a missing binary is a
+# build defect this script cannot repair, so it is refused by name.
+require_binary() {
     if [ ! -f "$BIN" ]; then
-        echo "Building maelstrom-lin-kv..."
-        cd /usr/src/uvrr-core
-        cargo build --release --bin maelstrom-lin-kv
+        echo "missing $BIN: the image was built without the Maelstrom node" >&2
+        exit 1
     fi
 }
 
@@ -35,61 +39,51 @@ run_maelstrom() {
         $nemesis_args
 }
 
+usage() {
+    echo "Usage: docker-entrypoint.sh [command]"
+    echo ""
+    echo "Commands:"
+    echo "  test-all       - lin-kv under partition + kill + pause (default)"
+    echo "  test-clean     - lin-kv, no faults (baseline linearizability)"
+    echo "  test-partition - lin-kv under network partitions"
+    echo "  test-kill      - lin-kv under process kill/restart"
+    echo "  serve          - browse past results at http://localhost:8080"
+    echo "  help           - this usage"
+    echo ""
+    echo "Environment variables:"
+    echo "  NODES          - number of nodes (default: 5)"
+    echo "  TIME_LIMIT     - time limit in seconds (default: 180)"
+    echo "  RATE           - request rate (default: 20)"
+    echo "  INTERVAL       - nemesis interval (default: 10)"
+}
+
 case "$1" in
     test-clean)
-        build_binary
+        require_binary
         run_maelstrom ""
         ;;
     test-partition)
-        build_binary
+        require_binary
         run_maelstrom "--nemesis partition --nemesis-interval $INTERVAL"
         ;;
     test-kill)
-        build_binary
+        require_binary
         run_maelstrom "--nemesis kill --nemesis-interval $INTERVAL"
         ;;
     test-all)
-        build_binary
+        require_binary
         run_maelstrom "--nemesis partition,kill,pause --nemesis-interval $INTERVAL"
         ;;
     serve)
         cd /usr/src/uvrr-core/maelstrom
         lein run serve
         ;;
-    build)
-        build_binary
-        ;;
-    check)
-        cd /usr/src/uvrr-core
-        cargo fmt -- --check
-        cargo clippy --all-targets -- -D warnings
-        cargo test
-        ;;
-    test)
-        cd /usr/src/uvrr-core
-        cargo test
-        ;;
     help|--help|-h)
-        echo "Usage: docker-entrypoint.sh [command]"
-        echo ""
-        echo "Commands:"
-        echo "  test-all       - lin-kv under partition + kill + pause (default)"
-        echo "  test-clean     - lin-kv, no faults (baseline linearizability)"
-        echo "  test-partition - lin-kv under network partitions"
-        echo "  test-kill      - lin-kv under process kill/restart"
-        echo "  serve          - browse past results at http://localhost:8080"
-        echo "  build          - release-build the cdylib and Maelstrom node"
-        echo "  check          - fmt, clippy and the Rust test suite"
-        echo "  test           - the Rust test suite"
-        echo ""
-        echo "Environment variables:"
-        echo "  NODES          - number of nodes (default: 5)"
-        echo "  TIME_LIMIT     - time limit in seconds (default: 180)"
-        echo "  RATE           - request rate (default: 20)"
-        echo "  INTERVAL       - nemesis interval (default: 10)"
+        usage
         ;;
     *)
-        # Default: run test-all
-        exec "$0" test-all
+        echo "unknown command: $1" >&2
+        usage >&2
+        exit 1
         ;;
 esac

@@ -106,8 +106,16 @@ test-resurrect: build
 		--node-count $(NODES) --time-limit $(TIME_LIMIT) \
 		--rate $(RATE) --concurrency 2n --nemesis kill --nemesis-interval $(INTERVAL)
 
+# The combined lane is written out rather than run through run_maelstrom's
+# `call`: call splits its arguments on commas, so a comma-separated nemesis
+# list inside a call argument is torn into pieces and only the first piece
+# reaches the command line, silently degrading the lane to partition-only.
 test-all: build
-	$(call run_maelstrom,--nemesis partition,kill,pause --nemesis-interval $(INTERVAL))
+	cd maelstrom && $(LEIN) run test \
+		-w $(WORKLOAD) --bin $(BIN) \
+		--node-count $(NODES) --time-limit $(TIME_LIMIT) \
+		--rate $(RATE) --concurrency 2n \
+		--nemesis partition,kill,pause --nemesis-interval $(INTERVAL)
 
 serve:
 	cd maelstrom && $(LEIN) run serve
