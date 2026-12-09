@@ -38,13 +38,13 @@
 
 \begin{abstract}
 Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where
-cluster membership may reconfigure concurrent with non-stop client operations.
+cluster membership may be reconfigured while client operations run concurrently.
 It retains Viewstamped Replication Revisited (VRR) for normal operation and leader
 failover. It replaces VRR stop-the-world reconfiguration with an
-era-chained, non-stop protocol.
+era-chained, non-stop, crash-consistent quorum protocol.
 
-UVR cluster leadership rotates in a predictable manner making it
-is easier to support in production than either Raft or (multi-)Paxos.
+In UVR the cluster leadership rotates in a predictable manner making it
+easier to support in production than either Raft or (multi-)Paxos.
 The absence of synchronous disk flushes outside of scheduled
 shutdown reduces the latency penalty of disk flushes for certain workloads.
 It is more resilient to hardware failures than the alternatives that
@@ -52,16 +52,15 @@ use the traditional crash-recovery with stable storage model.
 
 UVR replaces Crash-Recovery (CR) with a Crash-Stop-Reincarnation (CSR) protocol.
 The old identity is crash-stopped permanently. The reborn identity acquires voting
-authority through batch-committed configuration changes. The configruation batch
-maintain crash-consistent quorums. This allows reincarnated processes to gain voting
-rights under a single replication round-trip.
+authority through batch-committed configuration commands. This allows reincarnated
+processes to gain voting rights under a single replication round-trip.
 
 A runtime solver constructs era-chained reconfiguration commands as a sequence of weighted
 configuration transitions. The solver generates crash-consistent reconfiguration solutions
-via construction. A fused envelope then carries the sequence in one datagram per replica.
-Replicas accept the batch of reconfiguration operations at consecutive slots through the
-ordinary accept path. Optionally solver may be used at every replica verify the crash safety
-of cluster reconfiguration commands.
+through construction. A fused envelope then carries the command sequence in one datagram per replica.
+Replicas then use the ordinary accept path to apply the operations at consecutive slots.
+The solver may optionally use to verify the crash safety of reconfiguration batch before it
+is applied at each replica.
 
 The contribution of Unbounded Viewstamped Replication (UVR) is the composition of identity fencing,
 constructive reconfiguration and fused execution. The accompanying artefacts includes a
