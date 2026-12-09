@@ -164,3 +164,20 @@ fn the_exhaustive_grid_over_three_members_is_sound() {
         }
     }
 }
+
+#[test]
+fn the_exhaustive_grid_over_five_members_is_sound() {
+    let configurations: Vec<Configuration> = (0..32)
+        .map(|bits| {
+            let members: Vec<(u16, u32)> = (1..=5)
+                .map(|system| (system, 1 + ((bits >> (system - 1)) & 1)))
+                .collect();
+            configuration(&members)
+        })
+        .collect();
+    for current in &configurations {
+        for target in &configurations {
+            assert_legal_path(current, target);
+        }
+    }
+}

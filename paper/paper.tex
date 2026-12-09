@@ -160,8 +160,8 @@ develop three- and five-voter replacement schedules.
 Section~\ref{sec:solver} presents the solver, Fuse and the repetitive
 construct. Section~\ref{sec:rejoin-gossip} describes state acquisition before
 voting. Section~\ref{sec:discussion} discusses deployment and scope, and
-Section~\ref{sec:demo} separates what the running lock service demonstrates
-from what remains experimental work.
+Section~\ref{sec:demo} describes the running lock service and the
+implementation results it demonstrates.
 
 \section{Background}\label{sec:background}
 
@@ -567,15 +567,11 @@ request is the client-side trigger for the protocol, not an additional
 consensus round among the surviving replicas. The protocol budget claimed
 here is therefore one consensus round trip from the leader to those replicas,
 just as ordinary consensus counts the leader's replication round separately
-from the client's request. The initial join message and the response that
-returns the node to service remain visible in the measured join-to-serving
-timeline; they are not hidden by this accounting.
+from the client's request.
 
 No forced flush occurs on either path. The durable boot and identity writes of
 Section~\ref{sec:lifecycle} still occur, but they do not form a synchronous
-agreement or reconfiguration barrier. The experimental section measures the
-resulting latency against explicit comparison arms rather than treating that
-architectural budget as a measurement.
+agreement or reconfiguration barrier.
 
 \section{Rejoin Announcements and Witnesses}\label{sec:rejoin-gossip}
 The replacement schedules of Sections~\ref{sec:csr}
@@ -650,11 +646,12 @@ hundreds of legal and illegal operation sequences, including an independent
 arithmetic check of the mass rule and checks through the production quorum
 gate and fold.
 
-The solver has a separate exhaustive test over its three-member weight grid.
-For three fixed identities with weights in $\{1,2\}$, it checks all 64
-ordered configuration pairs and verifies that each emitted path is legal,
-reaches its target and preserves the required leader and era conditions. The
-entire finite grid must satisfy those properties.
+The solver has separate exhaustive tests over its three- and five-member
+weight grids. With weights in $\{1,2\}$, three fixed identities give 8
+configurations and all 64 ordered pairs, while five fixed identities give 32
+configurations and all 1,024 ordered pairs. Each pair's emitted path must be
+legal, reach its target and preserve the required leader and era conditions.
+Both entire finite grids must satisfy those properties.
 
 Lean~4 supplies kernel-checked arithmetic and agreement
 results~\cite{lean4}: weighted-majority intersection, sharpness of the
@@ -858,305 +855,6 @@ client API. Those are implementation results. Its crash-reincarnation scenario
 uses a fixed five-host topology with changing logical identities, while the
 core's solver and public-path tests cover the wider reconfiguration schedules.
 
-\section{Experimental Designs and Decision Rules}\label{sec:experiments}
-This section defines the measurements that establish the performance claims.
-Every X.XX or XXX is an unfilled placeholder and every chart marked ``dummy''
-is a layout template awaiting its result record. E1, E2, E4 and E5 measure
-the lock service's crash-reincarnation path in its fixed five-host topology.
-E3 uses the separate \code{maelstrom-lin-kv} adapter supplied with the core.
-Each experiment names the implementation path it executes.
-
-The central performance question is whether CSR rejoin costs less than paying
-a forced disk flush at the replacement boundary. The decision rule is direct:
-the latency benefit is established when E1's measured rejoin latency beats
-E2's forced-flush baseline under the same conditions and sample count. Each
-completed figure identifies its rig, command, sample count and raw result
-record.
-
-\subsection{E1: Node-Kill Rejoin Latency}
-The design kills one voting node that is not the leader, rotated across all
-non-leader voting nodes of the three-datacentre \code{lunet-locks} cluster,
-for $k=\mathrm{XXX}$ kill/rejoin cycles, with continuous competing lock
-traffic at the lease cadence throughout. Each iteration begins only after
-the previous rejoin has completed serving and a soak interval has elapsed,
-so no measurement is contaminated by the previous one. For each iteration
-the harness waits for steady state, kills the node's process (Crash-Stop:
-volatile state lost, the node is by construction a different node on reopen),
-and the iteration ends when the reincarnated node has rejoined as a
-weight-0 standby, been walked back to voting weight by the leader's forced
-sequence, and is again a voting, serving replica. The metric is the
-kill-to-rejoin-serving latency, one sample per iteration: p50
-X.XX~ms, p90 X.XX~ms, p99 XX.X~ms, max
-XX.X~ms, mean X.XX~ms, and the count of eras and view
-changes consumed per rejoin, X. Fig.~\ref{fig:e1} shows the
-designed chart: kill iteration on the horizontal axis, rejoin-serving
-latency on the vertical axis, one series per milestone of the forced
-sequence (standby rejoin at weight 0, voting again at weight 1). No data
-points exist yet; the chart is watermarked ``dummy''.
-
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[x=1cm,y=0.9cm]
-\draw[gray!45,opacity=0.85,rotate around={38:(1.9,1.4)}] (1.9,1.4)
- node[font=\fontsize{26}{26}\selectfont\bfseries,text=gray]{dummy};
-\draw[-{Stealth},thick] (0,0) -- (4.1,0) node[anchor=west,font=\scriptsize]{kill iteration $1\ldots k$};
-\draw[-{Stealth},thick] (0,0) -- (0,3.1) node[anchor=south,font=\scriptsize,rotate=90]{rejoin-serving latency (ms)};
-\foreach \xx in {0.8,1.6,2.4,3.2}{\draw (\xx,0.05) -- (\xx,-0.05) node[anchor=north,font=\tiny,text=gray]{xxxx};}
-\foreach \yy in {0.8,1.6,2.4}{\draw (0.05,\yy) -- (-0.05,\yy) node[anchor=east,font=\tiny,text=gray]{xxxx};}
-\draw[thick,black!60,dash pattern=on 3pt off 2pt] (0.6,2.7) -- (1.4,2.7);
-\node[anchor=west,font=\scriptsize] at (1.45,2.7) {standby rejoin (weight 0)};
-\draw[thick,black!60] (0.6,2.35) -- (1.4,2.35);
-\node[anchor=west,font=\scriptsize] at (1.45,2.35) {voting again (weight 1)};
-\end{tikzpicture}
-\caption{E1: node-kill rejoin latency.}
-\label{fig:e1}
-\end{figure}
-
-\subsection{E2: Disk Modes at the Reincarnation Boundary}
-What does the diskless default save, in latency, against paying a forced
-flush at the reincarnation boundary? The design builds custom \code{lunet-locks}
-binaries, identical in every respect other than the durability behaviour at
-the reincarnation boundary, the point at which a reincarnating node durably
-records state before rejoining serving:
-\begin{itemize}
-\item \emph{Diskless (the default).} No durable writes at the reincarnation
-boundary; quorum memory is the only protocol state, and the recovery nonce
-file remains as shipped.
-\item \emph{Naive single write (the latency baseline).} One 4~KiB block
-write followed by \code{fsync} at the reincarnation boundary. Per the FAST'18
-finding \cite{par}, stock consensus systems lose committed data under a
-single storage fault despite \code{fsync}; the variant is the latency baseline
-only, never a safety claim.
-\item \emph{Double-ring write.} A TigerBeetle-style double write at the
-reincarnation boundary: one 4~KiB block of data plus a checksum header to the
-first WAL ring, then the header and checksum with no payload to the second
-WAL ring, the two rings spaced apart in separate 4~KiB-sector-aligned zones
-so the two checksum copies sit in different erasure blocks. Both flush
-variants carry fake data only, with no read-back: they measure
-write-and-flush latency and never reconstruct state from what was written.
-\end{itemize}
-Each variant runs E1's procedure exactly, $k=\mathrm{XXX}$ iterations per
-variant, cold counts. The metrics are the kill-to-rejoin-serving
-distribution per variant (percentiles as in E1) and, for the flush
-variants, the reincarnation-boundary flush latency itself per iteration. The
-planned report is the rejoin-latency delta: diskless median
-X.XX~ms, naive-flush median XX.X~ms, double-ring
-median XX.X~ms, with tail figures XX.X~ms at the ninth
-decile. The delta is the utility test: if reincarnation is slower than the
-forced flush, the diskless design has achieved nothing.
-Fig.~\ref{fig:e2} shows the designed chart: node restart event on the
-horizontal axis, rejoin-serving latency on the vertical axis, one series per
-build (diskless default, naive single write, double-ring write). No data
-points exist yet; the chart is watermarked ``dummy''.
-
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[x=1cm,y=0.9cm]
-\draw[gray!45,opacity=0.85,rotate around={38:(1.9,1.4)}] (1.9,1.4)
- node[font=\fontsize{26}{26}\selectfont\bfseries,text=gray]{dummy};
-\draw[-{Stealth},thick] (0,0) -- (4.1,0) node[anchor=west,font=\scriptsize]{node restart event};
-\draw[-{Stealth},thick] (0,0) -- (0,3.1) node[anchor=south,font=\scriptsize,rotate=90]{rejoin-serving latency (ms)};
-\foreach \xx in {0.8,1.6,2.4,3.2}{\draw (\xx,0.05) -- (\xx,-0.05) node[anchor=north,font=\tiny,text=gray]{xxxx};}
-\foreach \yy in {0.8,1.6,2.4}{\draw (0.05,\yy) -- (-0.05,\yy) node[anchor=east,font=\tiny,text=gray]{xxxx};}
-\draw[thick,black!60,dash pattern=on 3pt off 2pt] (0.6,2.75) -- (1.4,2.75);
-\node[anchor=west,font=\scriptsize] at (1.45,2.75) {diskless default};
-\draw[thick,black!60,dotted] (0.6,2.45) -- (1.4,2.45);
-\node[anchor=west,font=\scriptsize] at (1.45,2.45) {naive single write};
-\draw[thick,black!60] (0.6,2.15) -- (1.4,2.15);
-\node[anchor=west,font=\scriptsize] at (1.45,2.15) {double-ring write};
-\end{tikzpicture}
-\caption{E2: disk modes at the reincarnation boundary.}
-\label{fig:e2}
-\end{figure}
-
-\subsection{E3: Maelstrom Fault Injection}
-Jepsen's Maelstrom drives the \code{maelstrom-lin-kv} node as a
-linearizable-register workload. The combined configuration uses five nodes,
-a 180-second run, client rate 20, concurrency $2n$ and a ten-second nemesis
-interval, with partition, kill and pause faults. The separate resurrection
-lane uses a persistent state directory and the kill nemesis to exercise the
-boot and identity path across process replacement.
-
-Each run must report the checker verdict, linearizability result, successful
-operation count, error counts, elapsed time and exact fault profile. A
-linearizability verdict with no successful operations is not accepted as
-evidence of useful progress. A failing checker result is reported as such;
-expected process kills and pauses are not counted as correctness failures.
-This experiment exercises the core's integrated register adapter, not the
-fixed-five-host advisory-lock API or its lease semantics.
-
-\subsection{E4: Cloud Repetition}
-E1 and E2 are repeated on commodity cloud virtual machines to test whether
-the local measurements survive real scheduler and network jitter. One weighted
-configuration is declared before the campaign, including its node identities,
-zone placement, phase-one and phase-two quorum rules, and failure matrix. The
-same configuration is used for both arms; no latency or availability claim is
-made for a configuration that the run did not execute.
-
-The procedure, metrics and sample counts are unchanged from E1 and E2. The
-report distinguishes intra-zone and cross-zone round trips and records the
-E1 rejoin and E2 flush deltas for each deployment. Figure~\ref{fig:e4} is a
-layout for that comparison, not a measured result. Its chart is watermarked
-``dummy'' until the corresponding records exist.
-
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[x=1cm,y=0.9cm]
-\draw[gray!45,opacity=0.85,rotate around={38:(1.9,1.4)}] (1.9,1.4)
- node[font=\fontsize{26}{26}\selectfont\bfseries,text=gray]{dummy};
-\draw[-{Stealth},thick] (0,0) -- (4.1,0) node[anchor=west,font=\scriptsize]{experiment (E1 rejoin, E2 flush delta)};
-\draw[-{Stealth},thick] (0,0) -- (0,3.1) node[anchor=south,font=\scriptsize,rotate=90]{latency (ms)};
-\foreach \xx in {1.0,2.2,3.4}{\draw (\xx,0.05) -- (\xx,-0.05) node[anchor=north,font=\tiny,text=gray]{xxxx};}
-\foreach \yy in {0.8,1.6,2.4}{\draw (0.05,\yy) -- (-0.05,\yy) node[anchor=east,font=\tiny,text=gray]{xxxx};}
-\draw[thick,black!60,dash pattern=on 3pt off 2pt] (0.6,2.7) -- (1.4,2.7);
-\node[anchor=west,font=\scriptsize] at (1.45,2.7) {local cluster};
-\draw[thick,black!60] (0.6,2.35) -- (1.4,2.35);
-\node[anchor=west,font=\scriptsize] at (1.45,2.35) {cloud machines, three regions};
-\end{tikzpicture}
-\caption{E4: cloud repetition of E1 and E2.}
-\label{fig:e4}
-\end{figure}
-
-\subsection{E5: The Failover Budget}
-The experiment decomposes view failover into its wire segments and durable
-barriers, then compares the implementation with an explicit forced-flush
-counterfactual. The budget is measured rather than inferred from the protocol
-shape.
-For the three-node cluster the segments are: suspicion (the phi-accrued
-suspect interval, floored by the host's election knob),
-\textsc{StartViewChange} dissemination ($1$~RTT), \textsc{DoViewChange}
-collection at the next view's primary (pipelined with dissemination:
-$0$ extra RTT when the messages cross), and \textsc{StartView} installation
-($1$~RTT): the designed expectation is failover $=$ suspicion floor $+$
-$2$~RTT $+$ $0$ flushes. The counterfactual arm pays the same suspicion
-floor and round trips \emph{plus} a forced flush before fencing (the
-VSR-1988-class stable-storage barrier) and a further flush before the new
-primary may serve installed state: suspicion floor $+$ flush $+$ $2$~RTT
-$+$ flush. Both arms are measured on the same hardware, the same run.
-The counterfactual is built by the forced-write rig of the campaign plan:
-a custom test build of the demonstration performs one 4~KiB write and
-\code{fsync} \emph{outside} the algorithm, before the fenced node emits
-its view-change traffic and again before the new primary answers
-\textsc{StartView}, so the rig prices the diskful barrier without any
-uVRR code being made unsafe or rewritten to resemble the compared systems.
-The reported numbers are the per-segment medians and the totals: suspicion
-floor X.XX~ms; per-RTT X.XX~ms; total failover, ours, X.XX~ms; total
-failover, forced-flush arm, XX.X~ms; flush cost per boundary X.XX~ms,
-expressed also in units of the same-run RTT, X.X~RTTs. The last ratio is
-the hardware-agnostic headline: it should survive moving between loopback,
-local virtual machines, and cloud machines, where the absolute latencies
-will not. Fig.~\ref{fig:e5} shows the designed stacked budget chart, one
-bar per arm; no data points exist yet; the chart is watermarked ``dummy''.
-
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[x=0.63cm,y=0.9cm]
-\draw[gray!45,opacity=0.85,rotate around={38:(2.6,1.2)}] (2.6,1.2)
- node[font=\fontsize{26}{26}\selectfont\bfseries,text=gray]{dummy};
-\draw[->,thick] (0,0) -- (5.6,0) node[anchor=west,font=\scriptsize]{latency (ms)};
-\draw[->,thick] (0,0) -- (0,2.4);
-% our bar
-\fill[black!25] (0.0,1.35) rectangle (0.9,1.7);
-\fill[black!55] (0.9,1.35) rectangle (2.1,1.7);
-\fill[black!85] (2.1,1.35) rectangle (3.3,1.7);
-\node[anchor=east,font=\scriptsize] at (-0.05,1.52) {uVRR (diskless)};
-\node[font=\tiny,anchor=west] at (3.4,1.52) {floor $+ 2\,\times$ RTT: X.XX ms};
-% counterfactual bar
-\fill[black!25] (0.0,0.45) rectangle (0.9,0.8);
-\fill[white,draw=black!60] (0.9,0.45) rectangle (2.4,0.8);
-\fill[black!55] (2.4,0.45) rectangle (3.6,0.8);
-\fill[white,draw=black!60] (3.6,0.45) rectangle (5.1,0.8);
-\node[anchor=east,font=\scriptsize] at (-0.05,0.62) {forced-flush arm};
-\node[font=\tiny,anchor=west] at (5.2,0.62) {floor $+$ flush $+ 2\,\times$ RTT $+$ flush: XX.X ms};
-% legend
-\fill[black!25] (0.5,2.15) rectangle (0.8,2.35);
-\node[anchor=west,font=\tiny] at (0.9,2.25) {suspicion floor (phi)};
-\fill[black!55] (2.2,2.15) rectangle (2.5,2.35);
-\node[anchor=west,font=\tiny] at (2.6,2.25) {$2\times$ RTT (SVC + SV)};
-\fill[white,draw=black!60] (4.2,2.15) rectangle (4.5,2.35);
-\node[anchor=west,font=\tiny] at (4.6,2.25) {forced flush (4 KiB + fsync)};
-\end{tikzpicture}
-\caption{E5: failover budget with a same-run forced-flush comparison.}
-\label{fig:e5}
-\end{figure}
-
-\subsection{E6: Suspicion Calibration Under Jitter, What Phi Actually Saw}
-The campaign owes an explanation of the detection floor, because the first
-rig runs showed the phi accumulator firing early: its estimate sat far
-below the true round-trip time, and under reconfiguration jitter its
-variance exploded. The runtime is LuaJIT plus FFI driving a Rust core with
-small messages, so the noise budget is genuinely small; the open question
-is whether the residual variance is garbage collection, scheduler jitter,
-or the estimator's window shape, and E6 decides it by attribution rather
-than by guess. The rig samples, per heartbeat, the measured RTT, the phi
-estimate, the estimator window's mean and variance, the LuaJIT allocation
-counter (\code{collectgarbage("count")}) before and after each window, and
-the Rust-side tick gap distribution; reconfiguration eras are marked on
-the same axis. The designed report is the phi estimate against the measured
-RTT distribution with GC-attributed pauses marked: median estimate X.XX~ms
-against median RTT X.XX~ms, ninth-decile estimate XX.X~ms against
-ninth-decile RTT XX.X~ms, GC-attributed share of outlier windows XX.X
-percent, scheduler-attributed share XX.X percent, unexplained share
-XX.X percent. The decision rule: if the GC share explains the outlier
-windows, the estimator gets a variance-capped window and a stated floor;
-if scheduler jitter dominates, the floor moves to the measured jitter
-percentile and the paper says which. Fig.~\ref{fig:e6} shows the designed
-chart; no data points exist yet; the chart is watermarked ``dummy''.
-
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[x=1cm,y=0.9cm]
-\draw[gray!45,opacity=0.85,rotate around={38:(1.9,1.4)}] (1.9,1.4)
- node[font=\fontsize{26}{26}\selectfont\bfseries,text=gray]{dummy};
-\draw[-{Stealth},thick] (0,0) -- (4.1,0) node[anchor=west,font=\scriptsize]{heartbeat window};
-\draw[-{Stealth},thick] (0,0) -- (0,3.1) node[anchor=south,font=\scriptsize,rotate=90]{latency (ms)};
-\foreach \xx in {0.8,1.6,2.4,3.2}{\draw (\xx,0.05) -- (\xx,-0.05) node[anchor=north,font=\tiny,text=gray]{xxxx};}
-\foreach \yy in {0.8,1.6,2.4}{\draw (0.05,\yy) -- (-0.05,\yy) node[anchor=east,font=\tiny,text=gray]{xxxx};}
-\draw[thick,black!60] (0.6,2.7) -- (1.4,2.7);
-\node[anchor=west,font=\scriptsize] at (1.45,2.7) {measured RTT};
-\draw[thick,black!60,dash pattern=on 3pt off 2pt] (0.6,2.4) -- (1.4,2.4);
-\node[anchor=west,font=\scriptsize] at (1.45,2.4) {phi estimate};
-\draw[thick,black!60,dotted] (0.6,2.1) -- (1.4,2.1);
-\node[anchor=west,font=\scriptsize] at (1.45,2.1) {GC-attributed outlier};
-\end{tikzpicture}
-\caption{E6: phi estimate against measured RTT, GC-attributed outliers marked.}
-\label{fig:e6}
-\end{figure}
-
-\subsection{Cross-Checks: The Figures Must Be Self-Consistent}
-Every placeholder above carries an implicit order of magnitude, and the
-campaign checks the consistency before any number is quoted. The rules the
-lab book enforces: no loopback-harness figure may be quoted beside a cloud
-claim (loopback round trips are tens of microseconds; intra-zone cloud
-round trips are not); every failover figure must be at least the suspicion
-floor plus two measured round trips of the same rig (a failover quoted
-an order of magnitude faster than that rig's RTT is a measurement error,
-not a result); every flush figure must be at least the device class's write
-latency (a flush quoted an order of magnitude below the block device's
-measured \code{fsync} is the same class of error); and ratios may only be
-formed within one rig and one run. Table~\ref{tab:consistency} lists the
-checks; the lab-book template carries one row per figure and no figure may
-enter the paper with its row blank.
-
-\begin{table}[t]
-\centering\scriptsize
-\begin{tabular}{@{}llll@{}}
-\toprule
-figure & rig & lower bound & check \\
-\midrule
-E1 rejoin p50 & local & X.XX ms (join $+$ 1 RTT $+$ floor) & $\ge$ bound \\
-E1 rejoin p50 & cloud & XX.X ms (join $+$ 1 RTT $+$ floor) & $\ge$ bound \\
-E2 flush delta & local & X.XX ms (device fsync) & $\ge$ bound \\
-E2 flush delta & cloud & XX.X ms (device fsync) & $\ge$ bound \\
-E5 failover total & local & X.XX ms & $=$ floor $+2$ RTT \\
-E5 failover total & cloud & XX.X ms & $=$ floor $+2$ RTT \\
-E6 phi median & local & X.XX ms (RTT median) & $\approx$ RTT \\
-\bottomrule
-\end{tabular}
-\caption{Consistency checks for each figure and rig. X.XX marks an unfilled measurement.}
-\label{tab:consistency}
-\end{table}
-
 \section{Related Work}
 Viewstamped Replication introduced the organisation of replication around
 views and a primary~\cite{vr}; VRR revisited that organisation and separated
@@ -1191,9 +889,7 @@ the loop invariant alone proves every property of the distributed system.
 Finally, the artefact is part of the method. The repository contains the
 implementation, solver, public-path tests, Lean sources, TLA+ models and
 fault-injection harness with their reproduction commands. This permits a
-reader to compare each stated invariant with executable behaviour and to
-separate demonstrated results from experiments whose measurements remain to
-be collected.
+reader to compare each stated invariant with executable behaviour.
 
 
 \begin{thebibliography}{10}
