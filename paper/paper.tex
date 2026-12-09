@@ -715,7 +715,13 @@ protocol's critical path is often [a] performance concern, diskless
 recovery protocols are needed''~\cite{diskless}. This design therefore keeps
 the agreement path free of local persistence entirely; its only durable
 writes happen at clean shutdown and boot, quad-written and checksummed, off
-the critical path (\S\ref{sec:lifecycle}).
+the critical path (\S\ref{sec:lifecycle}). TigerBeetleDB is a financial
+transactions database engineered for mission-critical safety and performance
+that uses Viewstamped Replication with fixed cluster membership and persists
+state through multiple spaced writes to stable storage read back under quorum
+semantics~\cite{tigerbeetle}; it is the pattern this design's durable markers
+follow. The author thanks the TigerBeetleDB community for open-sourcing that
+engineering discipline and its storage subsystem.
 
 \subsection{Deployment Without Custom Ordering Hardware}
 The latency literature contains two shorter client paths than the one taken
@@ -777,7 +783,8 @@ replicas, a cold start can resume in the same era when the stopped marker and
 view record were persisted. That persistence aids observability and avoids
 unnecessary replacement; it is not an announcement-safety requirement. The
 marker is a quorum of copies because a single flushed flag is unreliable on
-real file systems~\cite{allfs,optimistic-crash}.
+real file systems~\cite{allfs,optimistic-crash}; the spaced-write and
+quorum-read-back scheme it follows is TigerBeetleDB's~\cite{tigerbeetle}.
 
 \subsection{Scope}
 \paragraph{Implementation Correspondence}
@@ -824,7 +831,13 @@ current configuration at the transport boundary, so differently configured
 clusters cannot merge. An append-only lock-event journal, a REST/WebSocket
 feed, and a console are observability only: the journal never participates in
 replication or recovery, and a journal error disables journaling without
-affecting the service path.
+affecting the service path. The demonstration also reuses parts of the
+TigerBeetleDB Zig I/O subsystem under its open-source
+licence~\cite{tbio-license}: its spaced-write and quorum-read-back scheme
+backs the boot-fence marker, and its asynchronous I/O support serves the
+service's event loop. The reused code is vendored under the project's
+\code{tbio-core} repository, whose LICENSE-TigerBeetle file reproduces the
+upstream terms and the required attribution~\cite{tbio-license}.
 
 \subsection{Recovery and Rejoin Paths}
 Every boot enters a fenced startup. A clean stop resumes under the same
@@ -953,5 +966,7 @@ accessed 7 September 2026.
 \bibitem{norris2024} R. Norris, ``Why fsync() on OpenZFS can't fail (and what happens when it does),'' in \emph{AsiaBSDCon}, 2024. [Online]. Available: \url{https://papers.freebsd.org/2024/asiabsdcon/norris_openzfs-fsync-failure/}
 \bibitem{jepsen-nats} K. Kingsbury, ``NATS 2.12.1,'' Jepsen, Dec. 8, 2025. [Online]. Available: \url{https://jepsen.io/analyses/nats-2.12.1}
 \bibitem{ebsglory} W. Zhang \emph{et al.}, ``What's the story in EBS glory: Evolutions and lessons in building a block store,'' in \emph{USENIX FAST}, 2024. [Online]. Available: \url{https://www.usenix.org/conference/fast24/presentation/zhang-weidong}
+\bibitem{tigerbeetle} TigerBeetleDB contributors, ``TigerBeetleDB: a financial transactions database for mission-critical safety and performance,'' source repository, accessed Dec. 9, 2026. [Online]. Available: \url{https://github.com/tigerbeetle/tigerbeetle}
+\bibitem{tbio-license} Unbounded Viewstamped Replication, ``tbio-core: TigerBeetleDB-derived I/O subsystem; LICENSE-TigerBeetle reproduces the upstream open-source terms and attribution,'' source repository, accessed Dec. 9, 2026. [Online]. Available: \url{https://github.com/UnboundedViewstampedReplication/tbio-core/blob/main/LICENSE-TigerBeetle}
 \end{thebibliography}
 \end{document}
