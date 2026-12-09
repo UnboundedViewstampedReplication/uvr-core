@@ -36,7 +36,7 @@ the paper for authority.
 | 24 | `diskless-disc2017` | ok | 739 numbered lines, 60398 bytes, sha 28bdfc5c7815b399 |
 | 25 | `duan2025` | ok | 1324 numbered lines, 94802 bytes, sha 170ec22f0411265d |
 | 26 | `fischer1985` | ok | 366 numbered lines, 31911 bytes, sha 01fd97705c935726 |
-| 27 | `howard2016` | ok | 734 numbered lines, 52570 bytes, sha fe28541150427fb1 |
+| 27 | `howard2016` | moved to iCloud uVRR 2026-12-09 | 734 numbered lines, 52570 bytes, sha fe28541150427fb1 |
 | 28 | `hu2026` | ok | 1260 numbered lines, 86667 bytes, sha 18a30d80bbfb86b9 |
 | 29 | `jehl2014` | ok | 594 numbered lines, 48535 bytes, sha ee067e8d57e13f69 |
 | 30 | `kuschewski2026` | ok | 1400 numbered lines, 101630 bytes, sha 9ef688bd6d20aed3 |
