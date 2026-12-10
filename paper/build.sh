@@ -70,16 +70,6 @@ if [ "$DRAFT" -eq 0 ] && ! git diff --quiet HEAD -- .; then
 fi
 
 PUBLISH=1
-if [ "$DRAFT" -eq 0 ] && [ -f "$PUBLISHED_STAMP" ] && [ "$FLOW" -eq 1 ]; then
-    # Flow-only run for an already-published record: reuse the record's id
-    # so the html companion names the same immutable version as the PDF.
-    RECORD_ID=$(cat "$PUBLISHED_STAMP")
-    RECORD_OUT="papers/${RECORD_ID}${OUT_SUFFIX}.pdf"
-    if [ -e "$RECORD_OUT" ]; then
-        ID="$RECORD_ID"
-        OUT="$RECORD_OUT"
-    fi
-fi
 if [ "$DRAFT" -eq 0 ] && [ -e "$OUT" ]; then
     if [ "$FLOW" -eq 1 ]; then
         PUBLISH=0
