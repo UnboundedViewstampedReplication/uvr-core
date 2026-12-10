@@ -772,7 +772,7 @@ authority in the application, for small metadata, with ordinary replication
 performed in memory.
 
 \paragraph{A Membership Authority for Another Algorithm}
-An application whose bulk algorithm uses gossip or another weaker consistency model may still need one agreed version of cluster membership, ownership assignments or configuration changes. An embedded replicated state machine can supply that authority, while the bulk algorithm disseminates or consumes its decisions.
+An application whose bulk algorithm uses gossip or another weaker consistency model may still need to have one agreed version of cluster membership, ownership assignments or configuration changes. An embedded replicated state machine can supply that authority, while the bulk algorithm disseminates or consumes its decisions.
 
 \paragraph{The Configuration as Replicated State}
 In the Paxos family the configuration itself is replicated consensus state: Lamport, Malkhi and Zhou define a reconfigurable state machine whose configuration is a state component changed only by an executed reconfiguration command~\cite{reconfig-sm}, and Vertical Paxos instead commits each new configuration to an auxiliary configuration master, which determines the set of acceptors of every configuration~\cite{vertical-paxos}. This design keeps that commitment inside the application: reconfiguration batches commit in the same slot stream as client values.

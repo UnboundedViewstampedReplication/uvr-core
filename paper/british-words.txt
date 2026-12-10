@@ -294,3 +294,6 @@ Lamport's
 LeaderEarned
 preallocated
 ReincarnationThree
+linearisability
+linearisable
+serialisability
