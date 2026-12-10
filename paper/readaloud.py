@@ -832,18 +832,12 @@ def convert(tex_path, out_path):
     blocks = conv.render_blocks(body)
 
     stem = re.sub(r"\.md$", "", out_path.rsplit("/", 1)[-1])
-    m = re.search(r"(\d{8}-[0-9a-f]{6,})$", stem)
-    note = ("> Read-aloud render of the two-column PDF `" + stem + ".pdf`"
-            + (" (version of record `" + m.group(1) + "`)" if m else "")
-            + ": the same content reflowed to a single column; figures are "
-              "represented by their captions and tables as markdown tables, "
-              "suitable for listening and for later rendering as HTML.")
 
     head = ["# " + conv.render_inline(title)]
     byline = conv.render_inline(author)
     if thanks:
         byline += " — " + conv.render_inline(thanks)
-    head += [byline, note]
+    head += [byline]
 
     out = "\n\n".join(head + blocks) + "\n"
     with open(out_path, "w") as f:
