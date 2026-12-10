@@ -37,36 +37,33 @@
 \thispagestyle{fancy}
 
 \begin{abstract}
-Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm for
-clusters whose membership changes while client operations continue. It retains
-Viewstamped Replication Revisited (VRR) for normal operation and leader
-failover, but replaces VRR's stop-the-world reconfiguration with an
-era-chained, non-stop protocol. There is no fixed bound on the number of
-outstanding client operations during a reconfiguration.
+Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where
+cluster membership may be reconfigured while client operations run concurrently.
+It retains Viewstamped Replication Revisited (VRR) for normal operation and leader
+failover. It replaces VRR stop-the-world reconfiguration with an
+era-chained, non-stop, crash-consistent quorum protocol.
 
-The algorithm replaces a crashed voter rather than recovering its volatile
-protocol state. Its old identity is crash-stopped permanently; a fresh,
-never-reused incarnation joins as a zero-weight standby and acquires voting
-authority only through committed configuration changes. A process with
-amnesia therefore never resumes voting in order to rediscover promises it has
-forgotten. This Crash-Stop-Reincarnation (CSR) lifecycle maintains
-crash-consistent quorums without exchanging crash vectors. Durable storage
-still classifies clean shutdowns and records operational evidence:
-``diskless'' means that agreement, reconfiguration and the first announcement
-require no synchronous local disk flush.
+In UVR the cluster leadership rotates in a predictable manner making it
+easier to support in production than either Raft or (multi-)Paxos.
+The absence of synchronous disk flushes outside of scheduled
+shutdown reduces the latency penalty of disk flushes for certain workloads.
+It is more resilient to hardware failures than the alternatives that
+use the traditional crash-recovery with stable storage model.
 
-A runtime solver constructs the replacement as a sequence of weighted
-configuration transitions. Every transition is checked before emission, and
-every committed intermediate configuration preserves the quorum-intersection
-invariants. A fused envelope then carries the sequence in one datagram per
-recipient. Acceptors apply its operations at consecutive slots through the
-ordinary accept path and finish at the tail ballot. The three-voter replacement
-requires one consensus round trip from the leader to the surviving replicas.
-The joining node's startup announcement is an admission trigger, not a second
-consensus round among those replicas.
+UVR replaces Crash-Recovery (CR) with a Crash-Stop-Reincarnation (CSR) protocol.
+The old identity is crash-stopped permanently. The reborn identity acquires voting
+authority through batch-committed configuration commands. This allows reincarnated
+processes to gain voting rights under a single replication round-trip.
 
-The contribution is the composition of identity fencing, constructive
-reconfiguration and fused execution. The accompanying artefact includes the
+A runtime solver constructs era-chained reconfiguration commands as a sequence of weighted
+configuration transitions. The solver generates crash-consistent reconfiguration solutions
+through construction. A fused envelope then carries the command sequence in one datagram per replica.
+Replicas then use the ordinary accept path to apply the operations at consecutive slots.
+The solver may optionally use to verify the crash safety of reconfiguration batch before it
+is applied at each replica.
+
+The contribution of Unbounded Viewstamped Replication (UVR) is the composition of identity fencing,
+constructive reconfiguration and fused execution. The accompanying artefacts includes a
 Rust implementation, its solver, exhaustive transition and property tests,
 Lean safety proofs, TLA+ models and Maelstrom fault-injection harness.
 \end{abstract}
@@ -410,14 +407,14 @@ exercised on this path.
   \uwrweightrow{era 2: \code{INCREMENT(D)}~+~\code{LEAVE(C)}}{1}{1}{-}{1}{4 (+1)}}
 \end{table}
 
-The addendum published with the code~\cite{artifact} provides a Lean theorem that composes an era-based agreement theorem with replacement weights and an abstract identity lifecycle. The work builds upon Turner's P2--P7: promises preserve their fences, reports identify prior acceptances, proposals preserve the selected history, and chosen values have quorum evidence. A well-founded total ballot order and the ballot/slot era conditions complete the contract. The addendum states each hypothesis and the exercise that connects operational executions to it.
+The extended version published with the code~\cite{artifact} provides a Lean theorem that composes an era-based agreement theorem with replacement weights and an abstract identity lifecycle. The work builds upon Turner's P2--P7: promises preserve their fences, reports identify prior acceptances, proposals preserve the selected history, and chosen values have quorum evidence. A well-founded total ballot order and the ballot/slot era conditions complete the contract. The extended version states each hypothesis and the exercise that connects operational executions to it.
 
 \begin{theorem}[Three-voter Crash-Stop-Reincarnation]
 For a history using Table~\ref{tab:reincarnationweights}, under the stated order, era and history conditions, any two values chosen for the same slot are equal. The first batch reduces the failed identity to zero voting weight and admits the fresh identity at zero; the second grants the fresh identity unit weight. The retired identity remains without voting authority when subsequent configurations preserve its exclusion. Along the stipulated identity lifecycle, a superseded identity never becomes current again. In a unit-weight three-voter configuration, any leader has a casting vote between two equal one-node minorities; at the promotion boundary, the surviving leader is the singleton overlap shown in Figure~\ref{fig:overlap}.
 \end{theorem}
 
 \begin{proof}
-The totals in Table~\ref{tab:reincarnationweights} are $3,2,3$, so the majority thresholds are $2,2,2$. Each boundary changes one weight by one; the integral weighted-overlap argument gives the within-era and adjacent-era intersections. Turner's agreement theorem applies to those intersections and P2--P7. The two commands establish the stated weights, and identity fencing supplies nonreuse. At the promotion boundary, $\{n_1,n_2\}$ and $\{n_1,n_3\}$ meet only at leader $n_1$; their nonleader members form the two minorities. The leader can collect the replacement's promise while withholding its own. The addendum gives the complete three-node working, including the abstract witness at the first boundary and the state-acquisition obligation.
+The totals in Table~\ref{tab:reincarnationweights} are $3,2,3$, so the majority thresholds are $2,2,2$. Each boundary changes one weight by one; the integral weighted-overlap argument gives the within-era and adjacent-era intersections. Turner's agreement theorem applies to those intersections and P2--P7. The two commands establish the stated weights, and identity fencing supplies nonreuse. At the promotion boundary, $\{n_1,n_2\}$ and $\{n_1,n_3\}$ meet only at leader $n_1$; their nonleader members form the two minorities. The leader can collect the replacement's promise while withholding its own. The extended version gives the complete three-node working, including the abstract witness at the first boundary and the state-acquisition obligation.
 \end{proof}
 
 \section{Five-Node Crash-Stop-Reincarnation}\label{sec:five-node-reincarnation}
@@ -443,9 +440,9 @@ Halve & 0&1&1&1&1&1 & 25 (+5)\\
 \end{tabular}
 \end{table}
 
-Both schedules are exercised by the Rust tests, and the addendum~\cite{artifact} gives the arithmetic for both schedules and the general construction of available paths and abstract leader overlaps.
+Both schedules are exercised by the Rust tests, and the extended version~\cite{artifact} gives the arithmetic for both schedules and the general construction of available paths and abstract leader overlaps.
 
-With all five unit voters responding, a leader has the casting pair $\{\ell,a,b\}$ and $\{\ell,c,d\}$. After one voter fails, obtaining the corresponding responding split requires more care. The mechanical transformations in Table~\ref{tab:weights} organise the weighted replacement while preserving the agreement invariant; the addendum supplies their safety argument and the distinction between abstract witnesses and protocol receipts.
+With all five unit voters responding, a leader has the casting pair $\{\ell,a,b\}$ and $\{\ell,c,d\}$. After one voter fails, obtaining the corresponding responding split requires more care. The mechanical transformations in Table~\ref{tab:weights} organise the weighted replacement while preserving the agreement invariant; the extended version supplies their safety argument and the distinction between abstract witnesses and protocol receipts.
 
 \begin{theorem}[Five-voter Crash-Stop-Reincarnation]
 For a history using Table~\ref{tab:weights}, under the same order, era and P2--P7 conditions, any two values chosen for the same slot are equal. After the fourth batch the old identity has zero weight; after the sixth the replacement and all four survivors have unit weight. Preserving exclusion in subsequent configurations and enforcing the identity lifecycle retain the old identity's retirement.
@@ -609,7 +606,7 @@ a message. A node whose durable state is lost returns blank; a node that
 reincarnates under a fresh identity holds no roster entry at all. Neither
 can guess an era, and the one-era window drops what it cannot
 span. The rejoin path closes this with startup announcements outside the
-voting protocol; the addendum~\cite{artifact} gives its full construction, its
+voting protocol; the extended version~\cite{artifact} gives its full construction, its
 worked scenarios and the kernel-checked safety conditions. Three properties
 carry the design, none of which touches a quorum rule.
 
@@ -648,7 +645,7 @@ covers every lower ballot, so a phase-2 accepted at view $v$ raises the
 witness's promise floor to $v$ exactly as if a prepare at $v$ had arrived
 first. The witness forfeits nothing by raising the floor, its promises
 are counted in no quorum, and the leader's right to send at $v$ was
-earned from members by the ordinary phase one. The addendum states this
+earned from members by the ordinary phase one. The extended version states this
 as five construction rules, H1--H5, and proves the consequence in Lean:
 the adopted era never exceeds the committed era; once the leader answers,
 it equals it; a journal extended by the in-order contiguous suffix
@@ -691,7 +688,7 @@ obligations over the encoded finite configurations.
 Maelstrom supplies integrated fault-injection experiments for the replicated
 key-value node, including linearizability checking under partitions, process
 kills and pauses. Every reported run carries its checker verdict, successful
-operation count and exact fault profile. The addendum~\cite{artifact} states
+operation count and exact fault profile. The extended version~\cite{artifact} states
 the theorem and test hypotheses and gives reproduction commands. Source,
 tests, models and harnesses are published together so that the claims can be
 checked directly against executable behaviour.
@@ -718,7 +715,13 @@ protocol's critical path is often [a] performance concern, diskless
 recovery protocols are needed''~\cite{diskless}. This design therefore keeps
 the agreement path free of local persistence entirely; its only durable
 writes happen at clean shutdown and boot, quad-written and checksummed, off
-the critical path (\S\ref{sec:lifecycle}).
+the critical path (\S\ref{sec:lifecycle}). TigerBeetleDB is a financial
+transactions database engineered for mission-critical safety and performance
+that uses Viewstamped Replication with fixed cluster membership and persists
+state through multiple spaced writes to stable storage read back under quorum
+semantics~\cite{tigerbeetle}; it is the pattern this design's durable markers
+follow. The author thanks the TigerBeetleDB community for open-sourcing that
+engineering discipline and its storage subsystem.
 
 \subsection{Deployment Without Custom Ordering Hardware}
 The latency literature contains two shorter client paths than the one taken
@@ -780,18 +783,19 @@ replicas, a cold start can resume in the same era when the stopped marker and
 view record were persisted. That persistence aids observability and avoids
 unnecessary replacement; it is not an announcement-safety requirement. The
 marker is a quorum of copies because a single flushed flag is unreliable on
-real file systems~\cite{allfs,optimistic-crash}.
+real file systems~\cite{allfs,optimistic-crash}; the spaced-write and
+quorum-read-back scheme it follows is TigerBeetleDB's~\cite{tigerbeetle}.
 
 \subsection{Scope}
 \paragraph{Implementation Correspondence}
 The theorems state their protocol-history invariants explicitly. The
-addendum~\cite{artifact} maps those invariants onto the era-changing
+extended version~\cite{artifact} maps those invariants onto the era-changing
 operational model, with base-case and preservation obligations for clean-stop
 classification, identity fencing and state transfer before voting. The
 executable tests exercise the corresponding public transitions.
 
 \paragraph{Scope and Availability}
-Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} replace one voter among three and five respectively. The addendum constructs paths between arbitrary weighted-majority endpoints with available majorities. Agreement follows from the history contract; progress additionally uses available recipients and a stable leader. Fresh identities permit repeated replacement while each committed boundary preserves the invariant.
+Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} replace one voter among three and five respectively. The extended version constructs paths between arbitrary weighted-majority endpoints with available majorities. Agreement follows from the history contract; progress additionally uses available recipients and a stable leader. Fresh identities permit repeated replacement while each committed boundary preserves the invariant.
 
 \paragraph{Meaning of Strong Consistency}
 The mechanised result is per-slot agreement. Service-level linearizability
@@ -827,7 +831,13 @@ current configuration at the transport boundary, so differently configured
 clusters cannot merge. An append-only lock-event journal, a REST/WebSocket
 feed, and a console are observability only: the journal never participates in
 replication or recovery, and a journal error disables journaling without
-affecting the service path.
+affecting the service path. The demonstration also reuses parts of the
+TigerBeetleDB Zig I/O subsystem under its open-source
+licence~\cite{tbio-license}: its spaced-write and quorum-read-back scheme
+backs the boot-fence marker, and its asynchronous I/O support serves the
+service's event loop. The reused code is vendored under the project's
+\code{tbio-core} repository, whose LICENSE-TigerBeetle file reproduces the
+upstream terms and the required attribution~\cite{tbio-license}.
 
 \subsection{Recovery and Rejoin Paths}
 Every boot enters a fenced startup. A clean stop resumes under the same
@@ -946,7 +956,7 @@ accessed 7 September 2026.
 \url{https://simbo1905.wordpress.com/2017/03/16/paxos-voting-weights/}
 \bibitem{reconfig-sm} L. Lamport, D. Malkhi, and L. Zhou, ``Reconfiguring a state machine,'' \emph{ACM SIGACT News}, vol. 41, no. 1, pp. 63--73, 2010, doi: \href{https://doi.org/10.1145/1753171.1753191}{10.1145/1753171.1753191}.
 \bibitem{vertical-paxos} L. Lamport, D. Malkhi, and L. Zhou, ``Vertical Paxos and primary-backup replication,'' in \emph{Proc. 28th ACM Symp. Principles of Distributed Computing (PODC)}, 2009, pp. 312--313, doi: \href{https://doi.org/10.1145/1582716.1582783}{10.1145/1582716.1582783}.
-\bibitem{artifact} S. Massey, ``UVR code and proof addendum,'' 2026. [Online]. Available: \url{https://github.com/lua-lunet/uvr-core}
+\bibitem{artifact} S. Massey, ``Unbounded Viewstamped Replication for Diskless Crash Recovery --- Extended Version,'' 2026. [Online]. Available: \url{https://unboundedviewstampedreplication.github.io/uvr-core/uvr-extended.pdf}
 \bibitem{lean4} L. de Moura and S. Ullrich, ``The Lean 4 theorem prover and programming language,'' in \emph{Automated Deduction -- CADE 28}, 2021, pp. 625--635, doi: \href{https://doi.org/10.1007/978-3-030-79876-5_37}{10.1007/978-3-030-79876-5\_37}.
 \bibitem{ewd720} E. W. Dijkstra, ``Why correctness must be a mathematical concern,'' inaugural lecture, Nov. 18, 1979. [Online]. Available: \url{https://www.cs.utexas.edu/~EWD/transcriptions/EWD07xx/EWD720.html}
 \bibitem{ewd1215} E. W. Dijkstra, ``Courtesy Dr. Birgit Schieder,'' EWD1215, Austin, Sep. 17, 1995. [Online]. Available: \url{https://www.cs.utexas.edu/~EWD/transcriptions/EWD12xx/EWD1215.html}
@@ -956,5 +966,7 @@ accessed 7 September 2026.
 \bibitem{norris2024} R. Norris, ``Why fsync() on OpenZFS can't fail (and what happens when it does),'' in \emph{AsiaBSDCon}, 2024. [Online]. Available: \url{https://papers.freebsd.org/2024/asiabsdcon/norris_openzfs-fsync-failure/}
 \bibitem{jepsen-nats} K. Kingsbury, ``NATS 2.12.1,'' Jepsen, Dec. 8, 2025. [Online]. Available: \url{https://jepsen.io/analyses/nats-2.12.1}
 \bibitem{ebsglory} W. Zhang \emph{et al.}, ``What's the story in EBS glory: Evolutions and lessons in building a block store,'' in \emph{USENIX FAST}, 2024. [Online]. Available: \url{https://www.usenix.org/conference/fast24/presentation/zhang-weidong}
+\bibitem{tigerbeetle} TigerBeetleDB contributors, ``TigerBeetleDB: a financial transactions database for mission-critical safety and performance,'' source repository, accessed Dec. 9, 2026. [Online]. Available: \url{https://github.com/tigerbeetle/tigerbeetle}
+\bibitem{tbio-license} Unbounded Viewstamped Replication, ``tbio-core: TigerBeetleDB-derived I/O subsystem; LICENSE-TigerBeetle reproduces the upstream open-source terms and attribution,'' source repository, accessed Dec. 9, 2026. [Online]. Available: \url{https://github.com/UnboundedViewstampedReplication/tbio-core/blob/main/LICENSE-TigerBeetle}
 \end{thebibliography}
 \end{document}

@@ -22,15 +22,15 @@ if ! command -v pdftotext >/dev/null 2>&1; then
     exit 127
 fi
 
-./spellcheck.sh
-
 DRAFT=0
 OCR=0
 DO_OPEN=0
+EXTENDED=0
 TECTONIC_ARGS=''
 for arg in "$@"; do
     case "$arg" in
         --draft) DRAFT=1 ;;
+        --extended) EXTENDED=1 ;;
         --ocr) OCR=1 ;;
         --open) DO_OPEN=1 ;;
         --only-cached) TECTONIC_ARGS="$TECTONIC_ARGS --only-cached" ;;
@@ -38,12 +38,26 @@ for arg in "$@"; do
     esac
 done
 
+PAPER_SOURCE=paper.tex
+OUT_SUFFIX=''
+PUBLISHED_STAMP=.published-id
+if [ "$EXTENDED" -eq 1 ]; then
+    PAPER_SOURCE=paper_extended.tex
+    OUT_SUFFIX=-extended
+    PUBLISHED_STAMP=.published-extended-id
+    python3 compose_extended.py "$PAPER_SOURCE"
+fi
+./spellcheck.sh "$PAPER_SOURCE"
+
 ROOT=$(git rev-parse --show-toplevel)
 ID="$(date +%Y%m%d)-$(git rev-parse --short HEAD)"
 if [ "$DRAFT" -eq 1 ]; then
     ID="${ID}-draft"
 fi
-OUT="papers/$ID.pdf"
+OUT="papers/$ID$OUT_SUFFIX.pdf"
+if [ "$DRAFT" -eq 1 ]; then
+    OUT="papers/${ID%-draft}$OUT_SUFFIX-draft.pdf"
+fi
 
 if [ "$DRAFT" -eq 0 ] && ! git diff --quiet HEAD -- .; then
     printf 'REFUSED: tracked sources under paper/ differ from HEAD:\n' >&2
@@ -64,13 +78,13 @@ export SOURCE_DATE_EPOCH
 printf '\\renewcommand{\\paperversion}{%s}\n' "${ID%-draft}" > version.tex
 mkdir -p papers
 # shellcheck disable=SC2086
-tectonic --keep-logs $TECTONIC_ARGS paper.tex
-cp paper.pdf "$OUT"
-printf '%s\n' "$ID" > .published-id
+tectonic --keep-logs $TECTONIC_ARGS "$PAPER_SOURCE"
+cp "${PAPER_SOURCE%.tex}.pdf" "$OUT"
+printf '%s\n' "$ID" > "$PUBLISHED_STAMP"
 
 if ! pdftotext "$OUT" - | grep -qF "${ID%-draft}"; then
     printf 'ASSERTION FAILED: footer id %s is missing from the PDF text; the publication is withdrawn.\n' "${ID%-draft}" >&2
-    rm -f "$OUT" .published-id
+    rm -f "$OUT" "$PUBLISHED_STAMP"
     exit 1
 fi
 
@@ -100,7 +114,7 @@ if [ "$DRAFT" -eq 1 ] && [ -n "${UVR_DRAFT_FOLDER:-}" ]; then
     cp "$ABS_OUT" "$UVR_DRAFT_FOLDER/versions/$ID.pdf"
     cp "$ABS_OUT" "$UVR_DRAFT_FOLDER/UVR-2026.pdf"
     if command -v pandoc >/dev/null 2>&1; then
-        if python3 "$SCRIPT_DIR/to_markdown.py" "$SCRIPT_DIR/paper.tex" "$UVR_DRAFT_FOLDER/versions/$ID.md"; then
+        if python3 "$SCRIPT_DIR/to_markdown.py" "$SCRIPT_DIR/$PAPER_SOURCE" "$UVR_DRAFT_FOLDER/versions/$ID.md"; then
             cp "$UVR_DRAFT_FOLDER/versions/$ID.md" "$UVR_DRAFT_FOLDER/UVR-2026.md"
             printf 'draft copied to %s (versions/<id>.pdf/.md, refreshed UVR-2026.pdf/.md)\n' "$UVR_DRAFT_FOLDER"
         else
@@ -156,7 +170,7 @@ PY
         -H 'Content-Type: application/json' \
         -d "{\"model\":\"mistral-ocr-latest\",\"document\":{\"type\":\"file\",\"file_id\":\"$FILE_ID\"}}" \
         -o "$RESP"
-    python3 - "$RESP" "$SCRATCH/ocr-$ID.md" paper.tex <<'PY'
+    python3 - "$RESP" "$SCRATCH/ocr-$ID.md" "$PAPER_SOURCE" <<'PY'
 import json, re, sys
 resp, mdout, texpath = sys.argv[1:4]
 d = json.load(open(resp))

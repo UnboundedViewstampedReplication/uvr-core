@@ -16,7 +16,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-REPO = "https://github.com/lua-lunet/uvr-core"
+REPO = "https://github.com/UnboundedViewstampedReplication/uvr-core"
 
 doc_dir = Path(__file__).resolve().parent
 src_dir = doc_dir / "src"
@@ -55,3 +55,13 @@ for name in ("uvr-boot-gate-states.svg", "uvr-boot-gate-sequence.svg"):
     shutil.copy2(doc_dir / "diagrams" / name, figures / name)
 
 subprocess.run(["zensical", "build"], cwd=doc_dir, check=True)
+
+# The newest immutable publications get stable public filenames. Drafts and
+# older version records never enter the Pages artifact.
+records = sorted((doc_dir.parent / "paper" / "papers").glob("2*.pdf"))
+short_records = [path for path in records if "extended" not in path.stem]
+extended_records = [path for path in records if "extended" in path.stem]
+if short_records:
+    shutil.copy2(short_records[-1], doc_dir / "site" / "paper.pdf")
+if extended_records:
+    shutil.copy2(extended_records[-1], doc_dir / "site" / "uvr-extended.pdf")
