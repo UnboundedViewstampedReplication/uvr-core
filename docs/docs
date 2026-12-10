@@ -4,12 +4,16 @@
 # dependencies = ["zensical"]
 # ///
 
-"""Publish the repository documentation.
+"""Publish the repository documentation and the paper.
 
 Every page is the repository file it publishes: the site never forks a
 document, and docs/src is generated here on every build. Only links that
 leave the published page set are rewritten, so the tree stays the single
 source of the words.
+
+Zensical renders the site, and the paper's three PDFs and three reading copies
+are then generated into the same directory by the one generator that makes
+them, so a site build cannot wipe them.
 """
 
 import shutil
@@ -56,12 +60,7 @@ for name in ("uvr-boot-gate-states.svg", "uvr-boot-gate-sequence.svg"):
 
 subprocess.run(["zensical", "build"], cwd=doc_dir, check=True)
 
-# The newest immutable publications get stable public filenames. Drafts and
-# older version records never enter the Pages artifact.
-records = sorted((doc_dir.parent / "paper" / "target").glob("2*.pdf"))
-short_records = [path for path in records if "extended" not in path.stem]
-extended_records = [path for path in records if "extended" in path.stem]
-if short_records:
-    shutil.copy2(short_records[-1], doc_dir / "site" / "paper.pdf")
-if extended_records:
-    shutil.copy2(extended_records[-1], doc_dir / "site" / "uvr-extended.pdf")
+# Zensical has just written docs/site, so the paper is generated into it
+# afterwards: one code path makes the six artefacts, and the site build
+# cannot wipe what an earlier step produced.
+subprocess.run([str(doc_dir.parent / "paper" / "build.sh"), "docs/site"], check=True)

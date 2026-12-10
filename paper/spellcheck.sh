@@ -1,7 +1,7 @@
 #!/bin/sh
 # Check paper prose with Aspell's British-English dictionary in TeX mode.
 set -eu
-cd "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+cd "$(CDPATH="" cd -- "$(dirname -- "$0")" && pwd)"
 WORDS="$(pwd)/british-words.txt"
 PAPER="${1:-paper.tex}"
 

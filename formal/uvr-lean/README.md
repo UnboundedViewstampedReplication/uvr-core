@@ -19,16 +19,17 @@ reincarnated node under every view schedule.
 
 ## Editing the paper
 
-Edit [../../paper/paper.tex](../../paper/paper.tex), then run `../../paper/build.sh`.
-The [standalone build instructions](../../paper/README.md) require only Tectonic;
-no proof harness or model service is involved. Each run publishes an
-immutable, id-stamped PDF under [../../paper/target/](../../paper/target/).
+Edit [../../paper/paper.tex](../../paper/paper.tex), then run `make paper` at the
+repository root. The [build instructions](../../paper/README.md) require only
+Tectonic and pandoc; no proof harness or model service is involved. Each run
+typesets the directory's three papers and writes the three PDFs and their
+reading copies into `docs/site`.
 
 ## Verified research checkpoint, 6 September 2026
 
-The current [LaTeX manuscript](../../paper/paper.tex) and the published PDFs under
-[../../paper/target/](../../paper/target/) state the results through rung 20 and the
-remaining end-to-end proof obligations.
+The current [LaTeX manuscript](../../paper/paper.tex) and the published PDFs
+`docs/site/paper.pdf`, `docs/site/uvr-extended.pdf` and `docs/site/exceeding.pdf`
+state the results through rung 20 and the remaining end-to-end proof obligations.
 The [laboratory book](LAB-BOOK.md) records commands, failures, bounded Leanstral
 experiments, and commit checkpoints (its counterexample-era entries are dated
 history about the classic crash-recovery attempt that reincarnation removed).

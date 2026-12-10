@@ -4,13 +4,11 @@
 *.synctex.gz
 /paper.pdf
 /version.tex
-/.published-id
 /paper_ladder.pdf
 /paper_results.pdf
 /paper_exceeding.pdf
 /paper_extended.tex
 /paper_extended.pdf
-/.published-extended-id
 
 # Figures: only track rasters that are included in LaTeX
 *.png

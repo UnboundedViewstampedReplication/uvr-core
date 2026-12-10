@@ -3,7 +3,9 @@ name: Documentation
 # The documentation site. Every push to main rebuilds and republishes
 # https://unboundedviewstampedreplication.github.io/uvr-core/ from the repository files: docs
 # docs generates docs/src from the docs the tree already carries, zensical
-# renders it into docs/site, and the Pages artifact lands on the site.
+# renders it into docs/site, and the paper's three PDFs and three reading copies
+# are generated into the same directory afterwards. One target runs that
+# path, the same one a local publish runs.
 
 on:
   push:
@@ -25,17 +27,32 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    # A zensical build and a Pages deploy: minutes of work. The bound is
-    # here so a stuck upload fails the run instead of billing to the cap.
+    # A zensical build, a Tectonic typesetting of three papers and a Pages
+    # deploy: minutes of work. The bound is here so a stuck upload fails the
+    # run instead of billing to the cap.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
         with:
           python-version: "3.13"
+      # The paper's generator requires both tools by name and exits non-zero
+      # without them, so the deploy fails here rather than publishing a site
+      # whose paper links point at nothing.
+      - name: Install the paper toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pandoc
+          tectonic_version=0.15.0
+          curl -fsSL \
+            "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40${tectonic_version}/tectonic-${tectonic_version}-x86_64-unknown-linux-musl.tar.gz" \
+            | sudo tar xz -C /usr/local/bin
+          command -v pandoc tectonic
+          pandoc --version | head -1
+          tectonic --version
       - uses: actions/configure-pages@v6
-      - name: Build documentation
-        run: uv run --script docs/docs
+      - name: Build documentation and paper
+        run: make publish
       - uses: actions/upload-pages-artifact@v5
         with:
           path: docs/site
