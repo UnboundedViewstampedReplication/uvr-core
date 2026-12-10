@@ -44,9 +44,6 @@
 <body>
 <h1 id="unbounded-viewstamped-replication-for-diskless-crash-recovery">Unbounded Viewstamped Replication for Diskless Crash Recovery</h1>
 <p>Simon J. Massey — Correspondence: <a href="mailto:simon.massey@stenographer.cloud">simon.massey@stenographer.cloud</a></p>
-<blockquote>
-<p>Read-aloud render of the two-column PDF <code>reading.pdf</code>: the same content reflowed to a single column; figures are represented by their captions and tables as markdown tables, suitable for listening and for later rendering as HTML.</p>
-</blockquote>
 <h2 id="abstract">Abstract</h2>
 <p>Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where cluster membership may be reconfigured while client operations run concurrently. It retains Viewstamped Replication Revisited (VRR) for normal operation and leader failover. It replaces VRR stop-the-world reconfiguration with an era-chained, non-stop, crash-consistent quorum protocol.</p>
 <p>In UVR the cluster leadership rotates in a predictable manner making it easier to support in production than either Raft or (multi-)Paxos. The absence of synchronous disk flushes outside of scheduled shutdown reduces the latency penalty of disk flushes for certain workloads. It is more resilient to hardware failures than the alternatives that use the traditional crash-recovery with stable storage model.</p>
