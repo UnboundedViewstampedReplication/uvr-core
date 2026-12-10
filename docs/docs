@@ -58,7 +58,7 @@ subprocess.run(["zensical", "build"], cwd=doc_dir, check=True)
 
 # The newest immutable publications get stable public filenames. Drafts and
 # older version records never enter the Pages artifact.
-records = sorted((doc_dir.parent / "paper" / "papers").glob("2*.pdf"))
+records = sorted((doc_dir.parent / "paper" / "target").glob("2*.pdf"))
 short_records = [path for path in records if "extended" not in path.stem]
 extended_records = [path for path in records if "extended" in path.stem]
 if short_records:

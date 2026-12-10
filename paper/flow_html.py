@@ -6,10 +6,11 @@ is strict (an unsupported command is an error, never silently dropped text),
 flattens display maths to spoken symbols, turns figures into their captions
 and tables into markdown tables, and resolves citations to bracket numbers.
 This script renders that markdown to one continuous HTML flow: no columns, no
-running headers or footers, one readable column of text. It is a listening
-copy, never a version of record; the PDF keeps that role.
+running headers or footers, one readable column of text. The output carries the
+paper and nothing else — title, author, body and references — with no note
+about the artefact itself.
 
-Usage: flow_html.py <input.tex> <output.html> [<record-note>]
+Usage: flow_html.py <input.tex> <output.html>
 
 Requires pandoc on PATH. Exits non-zero with a diagnostic when it is absent,
 so the caller can keep the PDF and skip the HTML without failing the build.
@@ -62,13 +63,10 @@ TEMPLATE = """<!DOCTYPE html>
   ol, ul {{ margin: 0.8rem 0; padding-left: 1.6rem; }}
   li {{ margin: 0.3rem 0; }}
   strong {{ font-weight: 600; }}
-  .record {{ font-size: 0.9rem; color: #777; border-top: 1px solid #d8d2c6; margin-top: 3rem; padding-top: 0.8rem; }}
-  @media (prefers-color-scheme: dark) {{ .record {{ color: #8a847a; border-top-color: #4a443c; }} }}
 </style>
 </head>
 <body>
 {body}
-<div class="record">{record}</div>
 </body>
 </html>
 """
@@ -86,9 +84,8 @@ def pandoc_html(markdown: str) -> str:
 
 def main() -> None:
     if len(sys.argv) < 3:
-        sys.exit("usage: flow_html.py <input.tex> <output.html> [<record-note>]")
+        sys.exit("usage: flow_html.py <input.tex> <output.html>")
     tex_path, out_path = sys.argv[1], sys.argv[2]
-    record = sys.argv[3] if len(sys.argv) > 3 else ""
 
     with tempfile.TemporaryDirectory() as tmp:
         md_path = str(Path(tmp) / "reading.md")
@@ -103,9 +100,7 @@ def main() -> None:
     title = re.sub(r"\\\\", " ", title or "Paper")
 
     body = pandoc_html(markdown)
-    record_html = html.escape(record).replace("\n", "<br>")
-    html_out = TEMPLATE.format(title=html.escape(title or "Paper"),
-                               body=body, record=record_html)
+    html_out = TEMPLATE.format(title=html.escape(title or "Paper"), body=body)
     Path(out_path).write_text(html_out, encoding="utf-8")
     print(f"wrote {out_path} ({len(markdown)} md chars, {len(html_out)} html chars)")
 

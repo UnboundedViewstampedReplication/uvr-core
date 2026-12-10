@@ -2,7 +2,7 @@
 # Publish a versioned paper beside this script, independently of Lean, Rust,
 # Showboat or any model service. The id is YYYYMMDD-<short HEAD sha>; it is
 # stamped into every page footer via the generated, gitignored version.tex
-# and the PDF is published as papers/<id>.pdf, an immutable version of
+# and the PDF is published as target/<id>.pdf, an immutable version of
 # record. An already-published id is never rebuilt, and uncommitted edits to
 # tracked sources here are refused: the paper publishes only from committed
 # sources, because the id names HEAD's commit. SOURCE_DATE_EPOCH
@@ -56,9 +56,9 @@ ID="$(date +%Y%m%d)-$(git rev-parse --short HEAD)"
 if [ "$DRAFT" -eq 1 ]; then
     ID="${ID}-draft"
 fi
-OUT="papers/$ID$OUT_SUFFIX.pdf"
+OUT="target/$ID$OUT_SUFFIX.pdf"
 if [ "$DRAFT" -eq 1 ]; then
-    OUT="papers/${ID%-draft}$OUT_SUFFIX-draft.pdf"
+    OUT="target/${ID%-draft}$OUT_SUFFIX-draft.pdf"
 fi
 
 if [ "$DRAFT" -eq 0 ] && ! git diff --quiet HEAD -- .; then
@@ -84,7 +84,7 @@ if [ "$PUBLISH" -eq 1 ]; then
     : "${SOURCE_DATE_EPOCH:=1757116800}"
     export SOURCE_DATE_EPOCH
     printf '\\renewcommand{\\paperversion}{%s}\n' "${ID%-draft}" > version.tex
-    mkdir -p papers
+    mkdir -p target
     # shellcheck disable=SC2086
     tectonic --keep-logs $TECTONIC_ARGS "$PAPER_SOURCE"
     cp "${PAPER_SOURCE%.tex}.pdf" "$OUT"
@@ -114,7 +114,7 @@ printf 'published %s (footer id asserted, %s pages)\n' "$DISPLAY_OUT" "$(pdfinfo
 if [ "$FLOW" -eq 1 ]; then
     FLOW_OUT="${OUT%.pdf}-flow.html"
     if command -v pandoc >/dev/null 2>&1; then
-        if python3 "$SCRIPT_DIR/flow_html.py" "$SCRIPT_DIR/$PAPER_SOURCE" "$FLOW_OUT" "Reading copy of $DISPLAY_OUT: the same content reflowed to a single column for listening. The PDF is the version of record."; then
+        if python3 "$SCRIPT_DIR/flow_html.py" "$SCRIPT_DIR/$PAPER_SOURCE" "$FLOW_OUT"; then
             printf 'flow html: %s\n' "$FLOW_OUT"
         else
             printf 'flow html failed for %s\n' "$DISPLAY_OUT" >&2

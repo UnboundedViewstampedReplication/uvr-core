@@ -2,7 +2,7 @@
 
 Message-trace diagrams for the paper: sources in a small trace language,
 rendered to deterministic SVG in the space-time grammar of David C.
-Turner's message diagrams. `papers/` stays a pure version record; the
+Turner's message diagrams. `target/` stays a pure version record; the
 paper's `.tex` is not touched here (figure incorporation happens in a paper
 update).
 

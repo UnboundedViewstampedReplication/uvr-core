@@ -831,8 +831,6 @@ def convert(tex_path, out_path):
     conv.final = True
     blocks = conv.render_blocks(body)
 
-    stem = re.sub(r"\.md$", "", out_path.rsplit("/", 1)[-1])
-
     head = ["# " + conv.render_inline(title)]
     byline = conv.render_inline(author)
     if thanks:
