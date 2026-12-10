@@ -55,6 +55,9 @@ if [ "$DRAFT" -eq 1 ]; then
     ID="${ID}-draft"
 fi
 OUT="papers/$ID$OUT_SUFFIX.pdf"
+if [ "$DRAFT" -eq 1 ]; then
+    OUT="papers/${ID%-draft}$OUT_SUFFIX-draft.pdf"
+fi
 
 if [ "$DRAFT" -eq 0 ] && ! git diff --quiet HEAD -- .; then
     printf 'REFUSED: tracked sources under paper/ differ from HEAD:\n' >&2
