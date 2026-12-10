@@ -383,8 +383,7 @@ runs in the doubled scale of a weight-doubling
 plan, the return halve is integral only when all weights are even, so the corner
 sequence inserts one extra unit increment on the new identity before the halve. The
 leader streams the first reconfiguration, then client traffic, and pre-emptively
-streams to the reincarnated node as a weight-0 standby; messages to it are fine and
-messages from it are discarded by the standard membership check. If the leader crashes,
+streams to the reincarnated node as a weight-0 standby; messages from it are discarded by the standard membership check. If the leader crashes,
 the cluster must reach a stable leader before the reincarnated node forces its old
 identity's eviction.
 
