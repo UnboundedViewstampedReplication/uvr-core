@@ -26,11 +26,13 @@ DRAFT=0
 OCR=0
 DO_OPEN=0
 EXTENDED=0
+FLOW=0
 TECTONIC_ARGS=''
 for arg in "$@"; do
     case "$arg" in
         --draft) DRAFT=1 ;;
         --extended) EXTENDED=1 ;;
+        --flow) FLOW=1 ;;
         --ocr) OCR=1 ;;
         --open) DO_OPEN=1 ;;
         --only-cached) TECTONIC_ARGS="$TECTONIC_ARGS --only-cached" ;;
@@ -67,25 +69,44 @@ if [ "$DRAFT" -eq 0 ] && ! git diff --quiet HEAD -- .; then
     exit 1
 fi
 
+PUBLISH=1
+if [ "$DRAFT" -eq 0 ] && [ -f "$PUBLISHED_STAMP" ] && [ "$FLOW" -eq 1 ]; then
+    # Flow-only run for an already-published record: reuse the record's id
+    # so the html companion names the same immutable version as the PDF.
+    RECORD_ID=$(cat "$PUBLISHED_STAMP")
+    RECORD_OUT="papers/${RECORD_ID}${OUT_SUFFIX}.pdf"
+    if [ -e "$RECORD_OUT" ]; then
+        ID="$RECORD_ID"
+        OUT="$RECORD_OUT"
+    fi
+fi
 if [ "$DRAFT" -eq 0 ] && [ -e "$OUT" ]; then
-    printf 'REFUSED: %s already exists. A published paper is an immutable version of record.\n' "$OUT" >&2
-    printf 'To reattempt deliberately: rm "%s/%s"\n' "$(pwd)" "$OUT" >&2
-    exit 1
+    if [ "$FLOW" -eq 1 ]; then
+        PUBLISH=0
+    else
+        printf 'REFUSED: %s already exists. A published paper is an immutable version of record.\n' "$OUT" >&2
+        printf 'To reattempt deliberately: rm "%s/%s"\n' "$(pwd)" "$OUT" >&2
+        exit 1
+    fi
 fi
 
-: "${SOURCE_DATE_EPOCH:=1757116800}"
-export SOURCE_DATE_EPOCH
-printf '\\renewcommand{\\paperversion}{%s}\n' "${ID%-draft}" > version.tex
-mkdir -p papers
-# shellcheck disable=SC2086
-tectonic --keep-logs $TECTONIC_ARGS "$PAPER_SOURCE"
-cp "${PAPER_SOURCE%.tex}.pdf" "$OUT"
-printf '%s\n' "$ID" > "$PUBLISHED_STAMP"
+if [ "$PUBLISH" -eq 1 ]; then
+    : "${SOURCE_DATE_EPOCH:=1757116800}"
+    export SOURCE_DATE_EPOCH
+    printf '\\renewcommand{\\paperversion}{%s}\n' "${ID%-draft}" > version.tex
+    mkdir -p papers
+    # shellcheck disable=SC2086
+    tectonic --keep-logs $TECTONIC_ARGS "$PAPER_SOURCE"
+    cp "${PAPER_SOURCE%.tex}.pdf" "$OUT"
+    printf '%s\n' "$ID" > "$PUBLISHED_STAMP"
 
-if ! pdftotext "$OUT" - | grep -qF "${ID%-draft}"; then
-    printf 'ASSERTION FAILED: footer id %s is missing from the PDF text; the publication is withdrawn.\n' "${ID%-draft}" >&2
-    rm -f "$OUT" "$PUBLISHED_STAMP"
-    exit 1
+    if ! pdftotext "$OUT" - | grep -qF "${ID%-draft}"; then
+        printf 'ASSERTION FAILED: footer id %s is missing from the PDF text; the publication is withdrawn.\n' "${ID%-draft}" >&2
+        rm -f "$OUT" "$PUBLISHED_STAMP"
+        exit 1
+    fi
+else
+    printf 'record %s already exists; generating the flow html only\n' "$OUT"
 fi
 
 ABS_OUT="$SCRIPT_DIR/$OUT"
@@ -99,6 +120,20 @@ case "$ABS_OUT" in
 esac
 
 printf 'published %s (footer id asserted, %s pages)\n' "$DISPLAY_OUT" "$(pdfinfo "$OUT" | awk '/^Pages:/{print $2}')"
+
+if [ "$FLOW" -eq 1 ]; then
+    FLOW_OUT="${OUT%.pdf}-flow.html"
+    if command -v pandoc >/dev/null 2>&1; then
+        if python3 "$SCRIPT_DIR/flow_html.py" "$SCRIPT_DIR/$PAPER_SOURCE" "$FLOW_OUT" "Reading copy of $DISPLAY_OUT: the same content reflowed to a single column for listening. The PDF is the version of record."; then
+            printf 'flow html: %s\n' "$FLOW_OUT"
+        else
+            printf 'flow html failed for %s\n' "$DISPLAY_OUT" >&2
+            exit 1
+        fi
+    else
+        printf 'flow html skipped (pandoc absent)\n'
+    fi
+fi
 
 # A draft is for reading, and reading happens off the repository. When
 # UVR_DRAFT_FOLDER names a path, the draft also lands there: the versioned

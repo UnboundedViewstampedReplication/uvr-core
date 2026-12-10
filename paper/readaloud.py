@@ -145,13 +145,14 @@ def textify(t):
 
 
 MATH_GROUPS = ("mathcal", "mathbb", "mathrm", "mathit", "mathbf", "mathsf",
-               "mathtt", "text", "textrm", "textbf", "textit")
+               "mathtt", "text", "textrm", "textbf", "textit", "code")
 MATH_SYMBOLS = [
     ("textemdash", "—"), ("textendash", "–"),
     ("varnothing", "∅"), ("emptyset", "∅"), ("setminus", "∖"),
     ("longrightarrow", "⟶"), ("rightarrow", "→"), ("Rightarrow", "⇒"),
-    ("leftarrow", "←"), ("mapsto", "↦"), ("notin", "∉"),
-    ("subseteq", "⊆"), ("subset", "⊂"), ("supseteq", "⊇"), ("supset", "⊃"),
+    ("Longrightarrow", "⟹"), ("leftarrow", "←"), ("gets", "←"),
+    ("mapsto", "↦"), ("notin", "∉"), ("subseteq", "⊆"),
+    ("subset", "⊂"), ("supseteq", "⊇"), ("supset", "⊃"),
     ("times", "×"), ("cdot", "·"), ("bullet", "•"), ("circ", "∘"),
     ("infty", "∞"), ("varphi", "φ"), ("alpha", "α"), ("beta", "β"),
     ("gamma", "γ"), ("delta", "δ"), ("epsilon", "ε"), ("lambda", "λ"),
@@ -160,15 +161,23 @@ MATH_SYMBOLS = [
     ("preceq", "⪯"), ("succeq", "⪰"), ("prec", "≺"), ("succ", "≻"),
     ("langle", "⟨"), ("rangle", "⟩"), ("ldots", "…"), ("cdots", "⋯"),
     ("dotsc", "…"), ("perp", "⊥"), ("land", "∧"), ("lor", "∨"),
-    ("sum", "∑"), ("prod", "∏"), ("int", "∫"), ("ell", "ℓ"),
-    ("phi", "φ"), ("prime", "′"), ("ast", "∗"), ("div", "÷"),
-    ("cap", "∩"), ("cup", "∪"), ("neq", "≠"), ("geq", "≥"), ("leq", "≤"),
-    ("mid", "|"), ("neg", "¬"), ("top", "⊤"), ("bot", "⊥"),
-    ("sim", "∼"), ("mu", "μ"), ("tau", "τ"), ("pi", "π"), ("pm", "±"),
-    ("ne", "≠"), ("ge", "≥"), ("le", "≤"), ("in", "∈"), ("to", "→"),
+    ("wedge", "∧"), ("vee", "∨"), ("sum", "∑"), ("prod", "∏"),
+    ("int", "∫"), ("ell", "ℓ"), ("phi", "φ"), ("prime", "′"),
+    ("ast", "∗"), ("div", "÷"), ("cap", "∩"), ("cup", "∪"),
+    ("neq", "≠"), ("geq", "≥"), ("leq", "≤"), ("mid", "|"),
+    ("neg", "¬"), ("top", "⊤"), ("bot", "⊥"), ("sim", "∼"),
+    ("mu", "μ"), ("tau", "τ"), ("pi", "π"), ("pm", "±"),
+    ("ne", "≠"), ("ge", "≥"), ("le", "≤"), ("in", "∈"),
+    ("to", "→"), ("bmod", " mod "), ("pmod", " (mod "),
+    ("lfloor", "⌊"), ("rfloor", "⌋"), ("oplus", "⊕"),
+    ("max", " max "), ("min", " min "), ("textbackslash", "\\\\"),
+    ("dots", "…"), ("star", "∗"), ("vert", "|"), ("Vert", "‖"),
+    ("overline", "¯"), ("underline", "¯"), ("overset", ""), ("underset", ""),
 ]
 MATH_DROP = ("left", "right", "big", "Big", "bigg", "Bigg", "displaystyle",
-             "limits", "quad", "qquad")
+             "limits", "quad", "qquad", "quad", "qquad", "enspace",
+             "hspace", "vspace", "mbox", "hbox", "textstyle", "scriptstyle",
+             "scriptscriptstyle")
 
 
 class Conv:
@@ -187,6 +196,8 @@ class Conv:
 
     def mathlike(self, t):
         t = t.replace("\\{", "\x01").replace("\\}", "\x02")
+        t = re.sub(r"\\(?:begin|end)\{(?:gathered|aligned|split|cases|matrix|pmatrix|bmatrix|smallmatrix|array)\}", " ", t)
+        t = t.replace("\\\\", " ")
         for name, body in self.mathmacros.items():
             t = re.sub(r"\\" + name + r"(?![A-Za-z])", lambda m: body, t)
         for name, sym in MATH_SYMBOLS:
@@ -292,6 +303,15 @@ class Conv:
             fail("lone backslash", s, i)
         if not s[j].isalpha():
             sym = s[j]
+            if sym == "[":
+                m = re.search(r"(?<!\\)\\\]", s[j + 1:])
+                if m is None:
+                    fail("unclosed \\[", s, i)
+                body = s[j + 1:j + 1 + m.start()]
+                self.buf.append(self.mathlike(body))
+                return j + 1 + m.end()
+            if sym == "]":
+                fail("stray \\]", s, i)
             table = {"&": "&", "%": "%", "$": "$", "#": "#", "_": "_",
                      "{": "{", "}": "}", " ": " ", ",": "", ";": " ",
                      "!": "", "-": "", "\\": " ", "'": "'"}
@@ -305,6 +325,9 @@ class Conv:
         name = s[j:k]
         handler = getattr(self, "cmd_" + name, None)
         if handler is None:
+            if name in self.mathmacros:
+                self.buf.append(self.render_inline(self.mathmacros[name]))
+                return k
             fail("unsupported command \\" + name, s, i)
         return handler(s, k, i)
 
@@ -329,6 +352,9 @@ class Conv:
         return j
 
     def cmd_code(self, s, k, i):
+        return self._wrap(s, k, "`", "`", raw=True)
+
+    def cmd_path(self, s, k, i):
         return self._wrap(s, k, "`", "`", raw=True)
 
     def cmd_texttt(self, s, k, i):
@@ -403,6 +429,10 @@ class Conv:
         self.buf.append("—")
         return k
 
+    def cmd_textbackslash(self, s, k, i):
+        self.buf.append("\\")
+        return k
+
     def cmd_ldots(self, s, k, i):
         self.buf.append("…")
         return k
@@ -431,6 +461,15 @@ class Conv:
     cmd_em = _noop
     cmd_normalfont = _noop
     cmd_raggedbottom = _noop
+    cmd_raggedright = _noop
+    cmd_ttfamily = _noop
+    cmd_rmfamily = _noop
+    cmd_sffamily = _noop
+    cmd_large = _noop
+    cmd_Large = _noop
+    cmd_huge = _noop
+    cmd_normalcolor = _noop
+    cmd_color = _noop
 
     def cmd_thispagestyle(self, s, k, i):
         _g, j = read_group(s, k)
@@ -477,6 +516,26 @@ class Conv:
         self._flush()
         self.buf.append("**" + self.render_inline(g) + ".** ")
         return j
+
+    def cmd_subsubsection(self, s, k, i):
+        self._need_block("subsubsection", s, i)
+        g, j = read_group(s, k)
+        self._flush()
+        self.subsec += 1
+        self.anchor = f"{self.sec}.{self.subsec}"
+        self.blocks.append("#### " + self.anchor + " " + self.render_inline(g))
+        return j
+
+    def cmd_footnote(self, s, k, i):
+        g, j = read_group(s, k)
+        self.buf.append(" (" + self.render_inline(g) + ")")
+        return j
+
+    def cmd_appendix(self, s, k, i):
+        return k
+
+    def cmd_appendices(self, s, k, i):
+        return k
 
     # --- environments ---------------------------------------------------------
     def cmd_begin(self, s, k, i):
@@ -543,11 +602,39 @@ class Conv:
     def env_center(self, name, opt, body, s, i):
         self.blocks.extend(self.render_blocks(body))
 
+    def env_quote(self, name, opt, body, s, i):
+        self._need_block("quote", s, i)
+        self._flush()
+        self.blocks.extend(self.render_blocks(body))
+
+    def env_verbatim(self, name, opt, body, s, i):
+        self._need_block("verbatim", s, i)
+        self._flush()
+        self.blocks.append("```\n" + body.strip("\n") + "\n```")
+
+    def env_lstlisting(self, name, opt, body, s, i):
+        self.env_verbatim(name, opt, body, s, i)
+
     def env_itemize(self, name, opt, body, s, i):
         self._list(body, s, i, "- ")
 
     def env_enumerate(self, name, opt, body, s, i):
         self._list(body, s, i, None)
+
+    def env_description(self, name, opt, body, s, i):
+        self._need_block("description", s, i)
+        self._flush()
+        items = [p for p in split_top(body, "\\item") if p.strip()]
+        lines = []
+        for item in items:
+            marker, rest = read_optarg(item, 0)
+            if marker is None:
+                lines.append("- " + self.render_inline(item))
+            else:
+                rest_text = item[rest:].lstrip()
+                lines.append("**" + self.render_inline(marker)
+                             + ":** " + self.render_inline(rest_text))
+        self.blocks.append("\n".join(lines))
 
     def _list(self, body, s, i, marker):
         self._need_block("list", s, i)
@@ -598,18 +685,24 @@ class Conv:
         title = base.capitalize() + " " + num
         if opt is not None:
             title += " (" + self.render_inline(opt) + ")"
-        self.blocks.append("**" + title + ".** " + self.render_inline(body))
+        self.blocks.append("**" + title + ".**")
+        self.blocks.extend(self.render_blocks(body))
 
     env_theorem = _theorem
     env_lemma = _theorem
     env_proposition = _theorem
     env_corollary = _theorem
     env_definition = _theorem
+    env_remark = _theorem
+    env_example = _theorem
+    env_conjecture = _theorem
+    env_claim = _theorem
 
     def env_proof(self, name, opt, body, s, i):
         self._need_block("proof", s, i)
         self._flush()
-        self.blocks.append("**Proof.** " + self.render_inline(body))
+        self.blocks.append("**Proof.**")
+        self.blocks.extend(self.render_blocks(body))
 
     def env_thebibliography(self, name, opt, body, s, i):
         self._need_block("bibliography", s, i)
@@ -708,13 +801,13 @@ def expand_weight_table(s):
             break
         cells = []
         p = r + len("\\uwrweightrow")
-        for _ in range(5):
+        for _ in range(6):
             g, p = read_group(body, p)
             cells.append("\\textendash{}" if g.strip() == "-" else g)
         rows.append(" & ".join(cells) + " \\\\")
         pos = p
-    tabular = ("\\begin{tabular}{lcccc}\n"
-               "\\toprule Era & A & B & C & D \\\\\n\\midrule\n"
+    tabular = ("\\begin{tabular}{lccccc}\n"
+               "\\toprule Era & A & B & C & D & leader view \\\\\n\\midrule\n"
                + "\n".join(rows) + "\n\\bottomrule\n\\end{tabular}")
     return s[:idx] + tabular + expand_weight_table(s[j:])
 
