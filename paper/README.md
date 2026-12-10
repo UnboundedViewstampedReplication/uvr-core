@@ -21,21 +21,41 @@ typesetting or publishing. Install it on macOS with `brew install aspell`.
 Intentional technical names are listed in `british-words.txt`; ordinary prose
 must use British English.
 
-## Publication
+## Editions and publication
 
-The editable source is **paper.tex**. `./build.sh` typesets it with Tectonic and
-publishes an immutable, versioned copy to **papers/<id>.pdf**, where `<id>` is
-`YYYYMMDD-<short HEAD sha>`. The same id is stamped into the bottom footer of
+The paper has two editions from one set of sources:
+
+- **Short edition:** `paper.tex` is the only copy of the main text and builds to
+  **papers/<id>.pdf**.
+- **Extended edition:** `python3 compose_extended.py paper_extended.tex`
+  deterministically composes that same main text with the proof-ladder and
+  solver supplement (`paper_ladder.tex`, `fuse_ladder.tex`,
+  `witness_ladder.tex`) and the reproduction and validation notes
+  (`paper_results.tex`), then deduplicates the bibliography. The generated
+  source is a build artefact, never an independently edited second paper.
+  `./build.sh --extended` runs the composition and publishes
+  **papers/<id>-extended.pdf**.
+
+The short paper's extended-version citation resolves to the stable public URL
+`https://unboundedviewstampedreplication.github.io/uvr-core/uvr-extended.pdf`.
+The documentation deployment publishes the newest committed short and extended
+PDFs as `/paper.pdf` and `/uvr-extended.pdf` on that site. Versioned records
+remain immutable; the stable filenames identify the latest records.
+
+The id is `YYYYMMDD-<short HEAD sha>`. It is stamped into the bottom footer of
 every page and into the title-page revision line through the generated,
-gitignored **version.tex**; the id of the most recent publication is recorded
-in the gitignored **.published-id** stamp.
+gitignored **version.tex**. The latest short and extended publication ids are
+recorded separately in the gitignored **.published-id** and
+**.published-extended-id** stamps.
 
 From a terminal:
 
 ```sh
 cd paper
 ./build.sh
+./build.sh --extended
 open "papers/$(cat .published-id).pdf"
+open "papers/$(cat .published-extended-id)-extended.pdf"
 ```
 
 Publication rules:

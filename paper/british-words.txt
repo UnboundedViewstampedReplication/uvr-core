@@ -283,3 +283,14 @@ CSR
 tbio
 TigerBeetleDB
 TigerBeetleDB's
+acknowledgers
+atomicity
+Checksums
+CommitBatch
+FuseOk
+gapped
+inv
+Lamport's
+LeaderEarned
+preallocated
+ReincarnationThree

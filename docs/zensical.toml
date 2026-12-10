@@ -16,9 +16,9 @@ nav = [
   { "Clients" = "clients.md" },
 ]
 
-site_url = "https://lua-lunet.github.io/uvr-core/"
-repo_url = "https://github.com/lua-lunet/uvr-core"
-repo_name = "lua-lunet/uvr-core"
+site_url = "https://unboundedviewstampedreplication.github.io/uvr-core/"
+repo_url = "https://github.com/UnboundedViewstampedReplication/uvr-core"
+repo_name = "UnboundedViewstampedReplication/uvr-core"
 
 copyright = """
 Copyright © 2026 Simon Massey
