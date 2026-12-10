@@ -696,7 +696,7 @@ modules and check prefix agreement, frontier ordering and committed-log
 obligations over the encoded finite configurations.
 
 Maelstrom supplies integrated fault-injection experiments for the replicated
-key-value node, including linearizability checking under partitions, process
+key-value node, including linearisability checking under partitions, process
 kills and pauses. Every reported run carries its checker verdict, successful
 operation count and exact fault profile. The extended version~\cite{artifact} states
 the theorem and test hypotheses and gives reproduction commands. Source,
@@ -781,7 +781,7 @@ In the Paxos family the configuration itself is replicated consensus state: Lamp
 CORFU provides a concrete precedent for compact configuration metadata alongside a larger storage system~\cite{corfu}. Its reconfiguration is patterned after Vertical Paxos; Section 2.5 describes storage units acting as acceptors in a Paxos-like protocol. Section 2.6 estimates that adding 0.1\% writes keeps projection metadata below 25 MB for a 1 TB cluster under an adversarial workload. The described implementation uses a shared network drive for agreed projections.
 
 \paragraph{External Coordination Services}
-ZooKeeper and etcd are established ways to supply coordination separately from an application. ZooKeeper offers linearizable state changes and per-client ordering, while local reads have weaker semantics~\cite{zookeeper}. etcd documents strict serializability for its key-value operations and distinguishes default linearizable reads from optional serializable reads~\cite{etcd-guarantees}. An application must choose the operation semantics it actually needs.
+ZooKeeper and etcd are established ways to supply coordination separately from an application. ZooKeeper offers linearisable state changes and per-client ordering, while local reads have weaker semantics~\cite{zookeeper}. etcd documents strict serialisability for its key-value operations and distinguishes default linearisable reads from optional serialisable reads~\cite{etcd-guarantees}. An application must choose the operation semantics it actually needs.
 
 A separately operated service also brings deployment and resource costs. For scale, etcd's version 3.6 hardware guide gives a small-cluster example with dedicated two-vCPU, 8 GB AWS machines~\cite{etcd-hardware}. etcd can itself be embedded in a Go application~\cite{etcd-embed}. The proposed combination here is small application-owned state, volatile normal-path replication, and replacement through fresh identities and overlapping quorums.
 
@@ -808,7 +808,7 @@ executable tests exercise the corresponding public transitions.
 Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} replace one voter among three and five respectively. The extended version constructs paths between arbitrary weighted-majority endpoints with available majorities. Agreement follows from the history contract; progress additionally uses available recipients and a stable leader. Fresh identities permit repeated replacement while each committed boundary preserves the invariant.
 
 \paragraph{Meaning of Strong Consistency}
-The mechanised result is per-slot agreement. Service-level linearizability
+The mechanised result is per-slot agreement. Service-level linearisability
 combines that result with ordered execution, appropriate read semantics and a
 mapping between client operations and log entries. Lease guarantees use the
 additional expiry and clock conditions stated above.

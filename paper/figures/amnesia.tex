@@ -29,7 +29,7 @@
 \node[draw,fill=white,align=center,inner sep=4pt] at (0,-6.1) {$n_1$ re-enters \emph{as $n_1$}, status normal:\\the $v{+}1$ commitment is forgotten};
 \draw[->,very thick] (0,-6.65)--node[above,sloped]{\textbf{bad vote}: helps fence/commit in $v{+}1$ with stale state}(10,-7.0);
 \end{tikzpicture}
-\caption{The diskless-recovery amnesia of VRR, after Michael \emph{et al.}~\cite[Appendix~B.1]{diskless-tr}. A replica sends a view-change commitment, crashes, and returns in an older view having forgotten the commitment; it can then help commit an operation that a later leader loses when delayed view-change messages arrive. The counterexample breaks linearizability, including when channels preserve message order. Three voters, $f{=}1$; acceptance replies and unrelated traffic omitted.}
+\caption{The diskless-recovery amnesia of VRR, after Michael \emph{et al.}~\cite[Appendix~B.1]{diskless-tr}. A replica sends a view-change commitment, crashes, and returns in an older view having forgotten the commitment; it can then help commit an operation that a later leader loses when delayed view-change messages arrive. The counterexample breaks linearisability, including when channels preserve message order. Three voters, $f{=}1$; acceptance replies and unrelated traffic omitted.}
 \label{fig:amnesia}
 \end{figure*}
 \end{document}
