@@ -37,8 +37,9 @@
 \thispagestyle{fancy}
 
 \begin{abstract}
-Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where
-cluster membership may be reconfigured while client operations run concurrently.
+Unbounded Viewstamped Replication (UVR) is a
+replicated-log algorithm where cluster membership may be
+reconfigured while client operations run concurrently.
 It retains Viewstamped Replication Revisited (VRR) for normal operation and leader
 failover. It replaces VRR stop-the-world reconfiguration with an
 era-chained, non-stop, crash-consistent quorum protocol.
@@ -55,12 +56,21 @@ The old identity is crash-stopped permanently. The reborn identity acquires voti
 authority through batch-committed configuration commands. This allows reincarnated
 processes to gain voting rights under a single replication round-trip.
 
-A runtime solver constructs era-chained reconfiguration commands as a sequence of weighted
-configuration transitions. The solver generates crash-consistent reconfiguration solutions
-through construction. A fused envelope then carries the command sequence in one datagram per replica.
-Replicas then use the ordinary accept path to apply the operations at consecutive slots.
-The solver may optionally use to verify the crash safety of reconfiguration batch before it
-is applied at each replica.
+A runtime solver constructs crash-safe cluster reconfiguration solutions that
+may either expand or contract the cluster. The ordinary VR consensus protocol is used to
+apply these operations. Crash-safe reconfiguration solutions can retain a stable VR leader
+even as the cluster expands or contracts. This allows normal client operations to run
+fully concurrent with cluster reconfigurations. If the leader crashes the standard VR
+view change protocol is used to rotate the VR leadership. Crash-safety is maintained
+throughout by maintaining overlapping quorums between adjacent eras.
+
+When a replica crashes the unique identity of the replica is regenerated at process startup.
+The reincarnated replica then locates the current VR leader and informs it of its new
+identity. Upon hearing of the reincarnation the leader then uses the solver
+to generate a crash-safe cluster reconfiguration solution. The solutions first adds the
+new identity into the cluster and then evicts old identity without changing the VR leader.
+A fused envelope carries the full solution in a single datagram of batched operations.
+The fused batch is applied instantaneously at every replica using the standard VR consensus protocol.
 
 The contribution of Unbounded Viewstamped Replication (UVR) is the composition of identity fencing,
 constructive reconfiguration and fused execution. The accompanying artefacts includes a
