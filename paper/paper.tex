@@ -155,8 +155,8 @@ streams exercise those public paths; Maelstrom exercises the integrated
 replicated key-value node under faults. Lean proves arithmetic and agreement
 lemmas, while TLA+ checks finite safety models. Each layer states and checks
 its properties through the accompanying public artefacts. The
-accompanying advisory-lock service demonstrates crash reincarnation in a
-fixed five-host topology. A failed host restarts under a fresh logical
+accompanying advisory-lock service is the demonstration of crash
+reincarnation in a fixed five-host topology. A failed host restarts under a fresh logical
 identity and is admitted while its old identity is retired; fixed physical
 topology does not imply fixed protocol membership.
 
@@ -168,7 +168,7 @@ Section~\ref{sec:solver} presents the solver, Fuse and the repetitive
 construct. Section~\ref{sec:rejoin-gossip} describes state acquisition before
 voting. Section~\ref{sec:discussion} discusses deployment and scope, and
 Section~\ref{sec:demo} describes the running lock service and the
-implementation results it demonstrates.
+implementation results of the demonstration.
 
 \section{Background}\label{sec:background}
 
@@ -896,11 +896,11 @@ locks free themselves when the lease lapses, without any recovery path
 trusting the holder's lost state.
 
 \subsection{What the Demonstration Shows}
-The running service demonstrates that a useful replicated application can
-keep protocol state in quorum memory and perform no agreement-path
-\code{fsync}. It also demonstrates host-side identity fencing, application
-validation of replicated entries, exactly-once reply correlation and a real
-client API. Those are implementation results. Its crash-reincarnation scenario
+The running service is the demonstration: a useful replicated application
+that keeps protocol state in quorum memory and performs no agreement-path
+\code{fsync}, alongside host-side identity fencing, application validation
+of replicated entries, exactly-once reply correlation and a real client
+API. Those are implementation results of the demonstration. Its crash-reincarnation scenario
 uses a fixed five-host topology with changing logical identities, while the
 core's solver and public-path tests cover the wider reconfiguration schedules.
 
