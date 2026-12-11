@@ -37,41 +37,30 @@
 \thispagestyle{fancy}
 
 \begin{abstract}
-Unbounded Viewstamped Replication (UVR) is a
-replicated-log algorithm where cluster membership may be
+Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where cluster membership may be
 reconfigured while client operations run concurrently.
 It retains Viewstamped Replication Revisited (VRR) for normal operation and leader
-failover. It replaces VRR stop-the-world reconfiguration with an
-era-chained, non-stop, crash-consistent quorum protocol.
+failover. Cluster reconfiguration uses an era-chained, non-stop, crash-consistent quorum protocol.
+UVR replaces the VRR Crash-Recovery (CR) with a Crash-Stop-Reincarnation (CSR) protocol.
+A fresh unique identity is generated when a crashed replica restarts.
+The old identity remains crash-stopped permanently. A reincarnated identity
+joins the cluster as a fresh node using the VRR data synchronisation protocol.
 
-In UVR the cluster leadership rotates in a predictable manner making it
-easier to support in production than Raft or \mbox{(multi-)Paxos}.
-The absence of synchronous disk flushes outside of scheduled
-shutdown reduces the latency penalty of disk flushes for certain workloads.
-It is more resilient to hardware failures than the alternatives that
-use the traditional crash-recovery with stable storage model.
-
-UVR replaces Crash-Recovery (CR) with a Crash-Stop-Reincarnation (CSR) protocol.
-The old identity is crash-stopped permanently. The reborn identity acquires voting
-authority through batch-committed configuration commands. This allows reincarnated
-processes to gain voting rights under a single replication round-trip.
-
-UVR uses a runtime solver that constructs cluster reconfiguration solutions that
-can join or evict replicas from the cluster. The ordinary VR consensus protocol
-is used to apply these solutions as a small set of
-cluster modification operations. Normal client operations run
-fully concurrent with cluster reconfigurations using a leader casting vote.
-Crash-safety is maintained throughout by maintaining overlapping quorums between adjacent eras
-while retaining the stable leader. If the leader crashes the standard VR view change protocol
-is used to rotate the VR leadership.
-
-When a replica crashes the unique identity of the replica is regenerated at process startup.
-The reincarnated replica then locates the current VR leader and informs it of its new
-identity. Upon hearing of the reincarnation the leader then uses the solver
-to generate a crash-safe cluster reconfiguration solution. The solutions first adds the
-new identity into the cluster and then evicts old identity without changing the VR leader.
-A fused envelope carries the full solution in a single datagram of batched operations.
+A reincarnated replica first locates the current VR leader and informs it of its new identity.
+The leader then uses a runtime solver to generate a cluster reconfiguration solution.
+The solution adds the new identity into the cluster and then evicts old identity.
+Crash-safety is maintained throughout as the leader maintains overlapping quorums between adjacent eras.
+The solution also increments the view as the cluster expands and contracts.
+This retains the stable leader at each era.
+A fused envelope carries a full reconfiguration solution in a single datagram of batched operations.
 The fused batch is applied instantaneously at every replica using the standard VR consensus protocol.
+This allows reincarnated processes to gain voting rights under a single replication round-trip.
+Normal client operations run fully concurrent with cluster reconfigurations using a leader casting vote.
+If the leader crashes the standard VR view change protocol is used to rotate the VR leadership.
+
+Raft and \mbox{(multi-)Paxos} randomise cluster leadership; UVR rotates it in a fixed order. Raft and (multi-)Paxos depend on stable storage that hardware failures destroy; UVR is diskless, enabling certain workloads to
+run entirely in-memory using only background flushes to periodically checkpoint data to stable storage.
+This makes UVR simpler to support in production while making it more resilient to hardware failures than the alternatives that use the traditional crash-recovery with stable storage model.
 
 The contribution of Unbounded Viewstamped Replication (UVR) is the composition of identity fencing,
 constructive reconfiguration and fused execution. The accompanying artefacts includes a
