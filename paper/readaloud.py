@@ -351,6 +351,8 @@ class Conv:
         self.buf.append(self.render_inline(g))
         return j
 
+    cmd_mbox = cmd_textsc
+
     def cmd_code(self, s, k, i):
         return self._wrap(s, k, "`", "`", raw=True)
 

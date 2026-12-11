@@ -45,7 +45,7 @@ failover. It replaces VRR stop-the-world reconfiguration with an
 era-chained, non-stop, crash-consistent quorum protocol.
 
 In UVR the cluster leadership rotates in a predictable manner making it
-easier to support in production than Raft or (multi-)Paxos.
+easier to support in production than Raft or \mbox{(multi-)Paxos}.
 The absence of synchronous disk flushes outside of scheduled
 shutdown reduces the latency penalty of disk flushes for certain workloads.
 It is more resilient to hardware failures than the alternatives that
