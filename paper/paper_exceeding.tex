@@ -26,12 +26,12 @@
 \thispagestyle{fancy}
 
 \begin{abstract}
-Virtual stable storage repairs the diskless crash recovery of Viewstamped
-Replication Revisited by replacing each write to stable storage with a write
-to a quorum of processes: a push round-trip inserted into the fencing path of
-the transformed protocol, paid once per fenced action and again at every
-recovery. This paper presents the alternative reading of Unbounded
-Viewstamped Replication Revisited (UVR). Read as a repair of Viewstamped
+Michael \emph{et al.}'s virtual stable storage (2016) repairs the diskless crash
+recovery of Viewstamped Replication Revisited by replacing each write to stable
+storage with a write to a quorum of processes~\cite{diskless}: a push round-trip
+inserted into the fencing path of the transformed protocol, paid once per fenced
+action and again at every recovery. This paper presents the alternative reading
+of Unbounded Viewstamped Replication Revisited (UVR). Read as a repair of Viewstamped
 Replication it looks like the heavier construction; read as a design point
 for agreement over small metadata on commodity hardware it exceeds the
 virtual-stable-storage construction it is measured against. UVR makes a
@@ -206,22 +206,22 @@ The hardware assumption is commodity: one local solid-state block device,
 direct input/output, no power-loss-protection guarantees.
 The device may lose writes that were not flushed, tear a sector, and return
 stale or corrupt data; a checksum detects the corruption, and a per-copy
-field detects the misdirected read.
+field detects the misdirected read~\cite{tigerbeetle-architecture}.
 Misdirected writes across copies are outside the model, as in the design this
 one derives from~\cite{tigerbeetle}.
 
 \subsection{The superblock}
 The superblock discipline derives from TigerBeetle, slimmed to the metadata
 problem~\cite{tigerbeetle,artifact}.
-Four copies of one header sit at spaced offsets in a superblock zone, each
-written independently through the direct path.
-A 128-bit checksum covers the header; the copy field and the lifecycle marker
+Four superblock copies of one header block sit at spaced offsets, each written
+independently through the direct path.
+A 128-bit checksum covers that block; the copy field and the lifecycle marker
 are masked out of it, so all four copies of one sequence share one checksum.
-A sequence number orders the headers and a parent checksum hash-chains each
-header to its predecessor.
+A sequence number orders the blocks and a parent checksum hash-chains each
+block to its predecessor~\cite{tigerbeetle-superblock}.
 Reads resolve a working set of copies by flexible quorum: two of four to
 open, three of four to verify, with the sequence chain ordering candidates
-before markers are consulted.
+before markers are consulted~\cite{tigerbeetle-quorums}.
 
 \subsection{The marker machine}
 Four ordered states distinguish a clean stop from a crash:
@@ -328,7 +328,7 @@ torn the remaining copies.
 \begin{proposition}[Torn-marker safety]\label{prop:torn}
 The marker is masked out of the shared checksum, so a torn marker write
 leaves copies of one sequence in different marker states under one checksum
-and cannot fork the set of copies.
+and cannot fork the set of copies~\cite{tigerbeetle-superblock}.
 A marker byte that is not a written state decodes under a valid checksum but
 never counts as \emph{stopped}.
 \end{proposition}
@@ -430,7 +430,10 @@ virtual-stable-storage design point that repaired it first.
 \bibitem{diskless} E. Michael, D. R. K. Ports, N. Kr. Sharma, and A. Szekeres, ``Providing stable storage for the diskless crash-recovery failure model,'' University of Washington, Tech. Rep. UW-CSE-16-08-02, Aug. 25, 2016. [Online]. Available: \url{https://syslab.cs.washington.edu/papers/diskless-tr16.pdf}
 \bibitem{par} R. Alagappan, A. Ganesan, E. Lee, A. Albarghouthi, V. Chidambaram, A. C. Arpaci-Dusseau, and R. H. Arpaci-Dusseau, ``Protocol-aware recovery for consensus-based storage,'' in \emph{USENIX FAST}, 2018. [Online]. Available: \url{https://www.usenix.org/system/files/conference/fast18/fast18-alagappan.pdf}
 \bibitem{turner} D. Turner, ``Unbounded pipelining in dynamically reconfigurable Paxos clusters,'' revision 1A9DBA37, Aug. 14, 2017. [Online]. Available: \url{https://github.com/DaveCTurner/paxos-membership}
-\bibitem{tigerbeetle} TigerBeetle, ``Safety,'' design documentation, accessed Sep. 19, 2026. [Online]. Available: \url{https://docs.tigerbeetle.com/about/safety/}
+\bibitem{tigerbeetle} TigerBeetle, ``Safety,'' design documentation, accessed Dec. 10, 2026. [Online]. Available: \url{https://docs.tigerbeetle.com/concepts/safety}
+\bibitem{tigerbeetle-superblock} TigerBeetle, ``Superblock: spaced copies, shared checksum and hash-chained sequence,'' source code, accessed Dec. 10, 2026. [Online]. Available: \url{https://github.com/tigerbeetle/tigerbeetle/blob/main/src/vsr/superblock.zig}
+\bibitem{tigerbeetle-quorums} TigerBeetle, ``Flexible quorums for superblock writes and reads: three of four to verify, two of four to open,'' source code, accessed Dec. 10, 2026. [Online]. Available: \url{https://github.com/tigerbeetle/tigerbeetle/blob/main/src/vsr/superblock_quorums.zig}
+\bibitem{tigerbeetle-architecture} TigerBeetle, ``Architecture,'' design documentation, accessed Dec. 10, 2026. [Online]. Available: \url{https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/ARCHITECTURE.md}
 \bibitem{netdisk} simbo1905, ``The network is faster than the disk,'' Apr. 12, 2024, accessed Sep. 7, 2026. [Online]. Available: \url{https://simbo1905.wordpress.com/2024/04/12/the-network-is-faster-than-the-disk/}
 \bibitem{uvr} S. Massey, ``Unbounded Viewstamped Replication for Diskless Crash Recovery,'' companion paper, 2026.
 \bibitem{artifact} S. Massey, ``UVR code and proof addendum,'' 2026. [Online]. Available: \url{https://github.com/lua-lunet/uvr-core}
