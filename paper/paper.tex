@@ -37,8 +37,9 @@
 \thispagestyle{fancy}
 
 \begin{abstract}
-Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where
-cluster membership may be reconfigured while client operations run concurrently.
+Unbounded Viewstamped Replication (UVR) is a
+replicated-log algorithm where cluster membership may be
+reconfigured while client operations run concurrently.
 It retains Viewstamped Replication Revisited (VRR) for normal operation and leader
 failover. It replaces VRR stop-the-world reconfiguration with an
 era-chained, non-stop, crash-consistent quorum protocol.
@@ -55,12 +56,21 @@ The old identity is crash-stopped permanently. The reborn identity acquires voti
 authority through batch-committed configuration commands. This allows reincarnated
 processes to gain voting rights under a single replication round-trip.
 
-A runtime solver constructs era-chained reconfiguration commands as a sequence of weighted
-configuration transitions. The solver generates crash-consistent reconfiguration solutions
-through construction. A fused envelope then carries the command sequence in one datagram per replica.
-Replicas then use the ordinary accept path to apply the operations at consecutive slots.
-The solver may optionally use to verify the crash safety of reconfiguration batch before it
-is applied at each replica.
+A runtime solver constructs crash-safe cluster reconfiguration solutions that
+may either expand or contract the cluster. The ordinary VR consensus protocol is used to
+apply these operations. Crash-safe reconfiguration solutions can retain a stable VR leader
+even as the cluster expands or contracts. This allows normal client operations to run
+fully concurrent with cluster reconfigurations. If the leader crashes the standard VR
+view change protocol is used to rotate the VR leadership. Crash-safety is maintained
+throughout by maintaining overlapping quorums between adjacent eras.
+
+When a replica crashes the unique identity of the replica is regenerated at process startup.
+The reincarnated replica then locates the current VR leader and informs it of its new
+identity. Upon hearing of the reincarnation the leader then uses the solver
+to generate a crash-safe cluster reconfiguration solution. The solutions first adds the
+new identity into the cluster and then evicts old identity without changing the VR leader.
+A fused envelope carries the full solution in a single datagram of batched operations.
+The fused batch is applied instantaneously at every replica using the standard VR consensus protocol.
 
 The contribution of Unbounded Viewstamped Replication (UVR) is the composition of identity fencing,
 constructive reconfiguration and fused execution. The accompanying artefacts includes a
@@ -145,8 +155,8 @@ streams exercise those public paths; Maelstrom exercises the integrated
 replicated key-value node under faults. Lean proves arithmetic and agreement
 lemmas, while TLA+ checks finite safety models. Each layer states and checks
 its properties through the accompanying public artefacts. The
-accompanying advisory-lock service demonstrates crash reincarnation in a
-fixed five-host topology. A failed host restarts under a fresh logical
+accompanying advisory-lock service is the demonstration of crash
+reincarnation in a fixed five-host topology. A failed host restarts under a fresh logical
 identity and is admitted while its old identity is retired; fixed physical
 topology does not imply fixed protocol membership.
 
@@ -158,7 +168,7 @@ Section~\ref{sec:solver} presents the solver, Fuse and the repetitive
 construct. Section~\ref{sec:rejoin-gossip} describes state acquisition before
 voting. Section~\ref{sec:discussion} discusses deployment and scope, and
 Section~\ref{sec:demo} describes the running lock service and the
-implementation results it demonstrates.
+implementation results of the demonstration.
 
 \section{Background}\label{sec:background}
 
@@ -373,8 +383,7 @@ runs in the doubled scale of a weight-doubling
 plan, the return halve is integral only when all weights are even, so the corner
 sequence inserts one extra unit increment on the new identity before the halve. The
 leader streams the first reconfiguration, then client traffic, and pre-emptively
-streams to the reincarnated node as a weight-0 standby; messages to it are fine and
-messages from it are discarded by the standard membership check. If the leader crashes,
+streams to the reincarnated node as a weight-0 standby; messages from it are discarded by the standard membership check. If the leader crashes,
 the cluster must reach a stable leader before the reincarnated node forces its old
 identity's eviction.
 
@@ -686,7 +695,7 @@ modules and check prefix agreement, frontier ordering and committed-log
 obligations over the encoded finite configurations.
 
 Maelstrom supplies integrated fault-injection experiments for the replicated
-key-value node, including linearizability checking under partitions, process
+key-value node, including linearisability checking under partitions, process
 kills and pauses. Every reported run carries its checker verdict, successful
 operation count and exact fault profile. The extended version~\cite{artifact} states
 the theorem and test hypotheses and gives reproduction commands. Source,
@@ -762,7 +771,7 @@ authority in the application, for small metadata, with ordinary replication
 performed in memory.
 
 \paragraph{A Membership Authority for Another Algorithm}
-An application whose bulk algorithm uses gossip or another weaker consistency model may still need one agreed version of cluster membership, ownership assignments or configuration changes. An embedded replicated state machine can supply that authority, while the bulk algorithm disseminates or consumes its decisions.
+An application whose bulk algorithm uses gossip or another weaker consistency model may still need to have one agreed version of cluster membership, ownership assignments or configuration changes. An embedded replicated state machine can supply that authority, while the bulk algorithm disseminates or consumes its decisions.
 
 \paragraph{The Configuration as Replicated State}
 In the Paxos family the configuration itself is replicated consensus state: Lamport, Malkhi and Zhou define a reconfigurable state machine whose configuration is a state component changed only by an executed reconfiguration command~\cite{reconfig-sm}, and Vertical Paxos instead commits each new configuration to an auxiliary configuration master, which determines the set of acceptors of every configuration~\cite{vertical-paxos}. This design keeps that commitment inside the application: reconfiguration batches commit in the same slot stream as client values.
@@ -771,7 +780,7 @@ In the Paxos family the configuration itself is replicated consensus state: Lamp
 CORFU provides a concrete precedent for compact configuration metadata alongside a larger storage system~\cite{corfu}. Its reconfiguration is patterned after Vertical Paxos; Section 2.5 describes storage units acting as acceptors in a Paxos-like protocol. Section 2.6 estimates that adding 0.1\% writes keeps projection metadata below 25 MB for a 1 TB cluster under an adversarial workload. The described implementation uses a shared network drive for agreed projections.
 
 \paragraph{External Coordination Services}
-ZooKeeper and etcd are established ways to supply coordination separately from an application. ZooKeeper offers linearizable state changes and per-client ordering, while local reads have weaker semantics~\cite{zookeeper}. etcd documents strict serializability for its key-value operations and distinguishes default linearizable reads from optional serializable reads~\cite{etcd-guarantees}. An application must choose the operation semantics it actually needs.
+ZooKeeper and etcd are established ways to supply coordination separately from an application. ZooKeeper offers linearisable state changes and per-client ordering, while local reads have weaker semantics~\cite{zookeeper}. etcd documents strict serialisability for its key-value operations and distinguishes default linearisable reads from optional serialisable reads~\cite{etcd-guarantees}. An application must choose the operation semantics it actually needs.
 
 A separately operated service also brings deployment and resource costs. For scale, etcd's version 3.6 hardware guide gives a small-cluster example with dedicated two-vCPU, 8 GB AWS machines~\cite{etcd-hardware}. etcd can itself be embedded in a Go application~\cite{etcd-embed}. The proposed combination here is small application-owned state, volatile normal-path replication, and replacement through fresh identities and overlapping quorums.
 
@@ -798,7 +807,7 @@ executable tests exercise the corresponding public transitions.
 Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} replace one voter among three and five respectively. The extended version constructs paths between arbitrary weighted-majority endpoints with available majorities. Agreement follows from the history contract; progress additionally uses available recipients and a stable leader. Fresh identities permit repeated replacement while each committed boundary preserves the invariant.
 
 \paragraph{Meaning of Strong Consistency}
-The mechanised result is per-slot agreement. Service-level linearizability
+The mechanised result is per-slot agreement. Service-level linearisability
 combines that result with ordered execution, appropriate read semantics and a
 mapping between client operations and log entries. Lease guarantees use the
 additional expiry and clock conditions stated above.
@@ -887,11 +896,11 @@ locks free themselves when the lease lapses, without any recovery path
 trusting the holder's lost state.
 
 \subsection{What the Demonstration Shows}
-The running service demonstrates that a useful replicated application can
-keep protocol state in quorum memory and perform no agreement-path
-\code{fsync}. It also demonstrates host-side identity fencing, application
-validation of replicated entries, exactly-once reply correlation and a real
-client API. Those are implementation results. Its crash-reincarnation scenario
+The running service is the demonstration: a useful replicated application
+that keeps protocol state in quorum memory and performs no agreement-path
+\code{fsync}, alongside host-side identity fencing, application validation
+of replicated entries, exactly-once reply correlation and a real client
+API. Those are implementation results of the demonstration. Its crash-reincarnation scenario
 uses a fixed five-host topology with changing logical identities, while the
 core's solver and public-path tests cover the wider reconfiguration schedules.
 

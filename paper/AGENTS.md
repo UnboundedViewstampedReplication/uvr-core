@@ -1,10 +1,14 @@
-# paper/diagrams — working rules
+# paper/ — working rules
+
+The directory carries the sources and the three papers they publish: the short
+edition, the extended edition, and *Exceeding Virtual Stable Storage on
+Commodity Hardware*. `make paper` at the repository root typesets all three and
+writes the PDFs and their reading copies into `docs/site`.
 
 Message-trace diagrams for the paper: sources in a small trace language,
 rendered to deterministic SVG in the space-time grammar of David C.
-Turner's message diagrams. `papers/` stays a pure version record; the
-paper's `.tex` is not touched here (figure incorporation happens in a paper
-update).
+Turner's message diagrams. The paper's `.tex` is not touched here (figure
+incorporation happens in a paper update).
 
 ## Contents
 

@@ -1,210 +1,79 @@
 #!/bin/sh
-# Publish a versioned paper beside this script, independently of Lean, Rust,
-# Showboat or any model service. The id is YYYYMMDD-<short HEAD sha>; it is
-# stamped into every page footer via the generated, gitignored version.tex
-# and the PDF is published as papers/<id>.pdf, an immutable version of
-# record. An already-published id is never rebuilt, and uncommitted edits to
-# tracked sources here are refused: the paper publishes only from committed
-# sources, because the id names HEAD's commit. SOURCE_DATE_EPOCH
-# stays fixed unless the caller overrides it, so the layout is stable for a
-# given Tectonic release and package bundle (2026-09-06T00:00:00Z).
+# Generate the paper: three papers, each as a PDF and a one-flow reading copy.
+#
+# The author edits the sources in place. This script typesets them and writes
+# six files into the output directory, docs/site by default, which is the
+# directory the documentation site deploys:
+#
+#   paper.pdf           the short edition
+#   uvr-extended.pdf    the extended edition
+#   exceeding.pdf       the exceeding paper
+#   paper.html          the short edition's reading copy
+#   uvr-extended.html   the extended edition's reading copy
+#   exceeding.html      the exceeding paper's reading copy
+#
+# The sources are the record: git holds their history, so nothing here stamps
+# an id, refuses to overwrite a file that already exists, or prunes an older
+# artefact. Whatever the output directory held is overwritten.
+#
+# Usage: build.sh [OUTDIR]
+#
+# SOURCE_DATE_EPOCH stays fixed unless the caller overrides it, so the layout
+# is stable for a given Tectonic release and package bundle.
 set -eu
+
 INVOCATION_DIR="$PWD"
 SCRIPT_DIR="$(CDPATH="" cd -- "$(dirname -- "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
-if ! command -v tectonic >/dev/null 2>&1; then
-    printf '%s\n' 'Tectonic is required. On macOS: brew install tectonic' >&2
-    exit 127
-fi
-if ! command -v pdftotext >/dev/null 2>&1; then
-    printf '%s\n' 'pdftotext is required for the footer assertion. On macOS: brew install poppler' >&2
-    exit 127
-fi
-
-DRAFT=0
-OCR=0
-DO_OPEN=0
-EXTENDED=0
-TECTONIC_ARGS=''
-for arg in "$@"; do
-    case "$arg" in
-        --draft) DRAFT=1 ;;
-        --extended) EXTENDED=1 ;;
-        --ocr) OCR=1 ;;
-        --open) DO_OPEN=1 ;;
-        --only-cached) TECTONIC_ARGS="$TECTONIC_ARGS --only-cached" ;;
-        *) printf 'unknown flag: %s\n' "$arg" >&2; exit 2 ;;
-    esac
+for tool in tectonic pandoc python3 git; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        printf '%s is required to generate the paper and is not on PATH.\n' "$tool" >&2
+        exit 127
+    fi
 done
 
-PAPER_SOURCE=paper.tex
-OUT_SUFFIX=''
-PUBLISHED_STAMP=.published-id
-if [ "$EXTENDED" -eq 1 ]; then
-    PAPER_SOURCE=paper_extended.tex
-    OUT_SUFFIX=-extended
-    PUBLISHED_STAMP=.published-extended-id
-    python3 compose_extended.py "$PAPER_SOURCE"
-fi
-./spellcheck.sh "$PAPER_SOURCE"
-
-ROOT=$(git rev-parse --show-toplevel)
-ID="$(date +%Y%m%d)-$(git rev-parse --short HEAD)"
-if [ "$DRAFT" -eq 1 ]; then
-    ID="${ID}-draft"
-fi
-OUT="papers/$ID$OUT_SUFFIX.pdf"
-if [ "$DRAFT" -eq 1 ]; then
-    OUT="papers/${ID%-draft}$OUT_SUFFIX-draft.pdf"
-fi
-
-if [ "$DRAFT" -eq 0 ] && ! git diff --quiet HEAD -- .; then
-    printf 'REFUSED: tracked sources under paper/ differ from HEAD:\n' >&2
-    git diff --name-only HEAD -- . >&2
-    printf 'The paper publishes only from committed sources, and the id %s names HEAD.\n' "$ID" >&2
-    printf 'Commit the sources first, then build, then commit the published PDF (or pass --draft).\n' >&2
-    exit 1
-fi
-
-if [ "$DRAFT" -eq 0 ] && [ -e "$OUT" ]; then
-    printf 'REFUSED: %s already exists. A published paper is an immutable version of record.\n' "$OUT" >&2
-    printf 'To reattempt deliberately: rm "%s/%s"\n' "$(pwd)" "$OUT" >&2
-    exit 1
-fi
+OUTDIR_ARG="${1:-docs/site}"
+case "$OUTDIR_ARG" in
+    /*) OUTDIR="$OUTDIR_ARG" ;;
+    *) OUTDIR="$(git rev-parse --show-toplevel)/$OUTDIR_ARG" ;;
+esac
+mkdir -p "$OUTDIR"
 
 : "${SOURCE_DATE_EPOCH:=1757116800}"
 export SOURCE_DATE_EPOCH
-printf '\\renewcommand{\\paperversion}{%s}\n' "${ID%-draft}" > version.tex
-mkdir -p papers
+
+# The exceeding paper first, while no generated version.tex exists: its own
+# footer revision stamp is the one it carries, and its conditional input must
+# not pick up the revision the other two are stamped with.
+rm -f version.tex
 # shellcheck disable=SC2086
-tectonic --keep-logs $TECTONIC_ARGS "$PAPER_SOURCE"
-cp "${PAPER_SOURCE%.tex}.pdf" "$OUT"
-printf '%s\n' "$ID" > "$PUBLISHED_STAMP"
+tectonic --keep-logs ${TECTONIC_ARGS:-} paper_exceeding.tex
+cp paper_exceeding.pdf "$OUTDIR/exceeding.pdf"
+python3 flow_html.py paper_exceeding.tex "$OUTDIR/exceeding.html"
 
-if ! pdftotext "$OUT" - | grep -qF "${ID%-draft}"; then
-    printf 'ASSERTION FAILED: footer id %s is missing from the PDF text; the publication is withdrawn.\n' "${ID%-draft}" >&2
-    rm -f "$OUT" "$PUBLISHED_STAMP"
-    exit 1
-fi
+# The footer names the revision the PDFs were typeset from: provenance as a
+# fact about the source, not an identity claimed for the file.
+printf '\\renewcommand{\\paperversion}{%s}\n' "$(git rev-parse --short HEAD)" > version.tex
 
-ABS_OUT="$SCRIPT_DIR/$OUT"
-case "$ABS_OUT" in
-    "$INVOCATION_DIR"/*)
-        DISPLAY_OUT="${ABS_OUT#"$INVOCATION_DIR"/}"
-        ;;
-    *)
-        DISPLAY_OUT="$ABS_OUT"
-        ;;
-esac
+# The short edition.
+# shellcheck disable=SC2086
+tectonic --keep-logs ${TECTONIC_ARGS:-} paper.tex
+cp paper.pdf "$OUTDIR/paper.pdf"
+python3 flow_html.py paper.tex "$OUTDIR/paper.html"
 
-printf 'published %s (footer id asserted, %s pages)\n' "$DISPLAY_OUT" "$(pdfinfo "$OUT" | awk '/^Pages:/{print $2}')"
+# The extended edition composes the supplements into one deterministic source.
+python3 compose_extended.py paper_extended.tex
+# shellcheck disable=SC2086
+tectonic --keep-logs ${TECTONIC_ARGS:-} paper_extended.tex
+cp paper_extended.pdf "$OUTDIR/uvr-extended.pdf"
+python3 flow_html.py paper_extended.tex "$OUTDIR/uvr-extended.html"
 
-# A draft is for reading, and reading happens off the repository. When
-# UVR_DRAFT_FOLDER names a path, the draft also lands there: the versioned
-# <id>.pdf and <id>.md of this build go into versions/ beneath it, AND the
-# stable device name UVR-2026.pdf / UVR-2026.md is refreshed at the folder
-# top, so a reader opening that file on any device is always looking at the
-# newest draft rather than a stale copy from an earlier month. Nothing is
-# ever written beside the folder: project documents belong inside it, never
-# in its parent. Unset, a draft stays exactly where it was written above. The
-# published version of record is never copied: it lives in the repository.
-if [ "$DRAFT" -eq 1 ] && [ -n "${UVR_DRAFT_FOLDER:-}" ]; then
-    mkdir -p "$UVR_DRAFT_FOLDER/versions"
-    cp "$ABS_OUT" "$UVR_DRAFT_FOLDER/versions/$ID.pdf"
-    cp "$ABS_OUT" "$UVR_DRAFT_FOLDER/UVR-2026.pdf"
-    if command -v pandoc >/dev/null 2>&1; then
-        if python3 "$SCRIPT_DIR/to_markdown.py" "$SCRIPT_DIR/$PAPER_SOURCE" "$UVR_DRAFT_FOLDER/versions/$ID.md"; then
-            cp "$UVR_DRAFT_FOLDER/versions/$ID.md" "$UVR_DRAFT_FOLDER/UVR-2026.md"
-            printf 'draft copied to %s (versions/<id>.pdf/.md, refreshed UVR-2026.pdf/.md)\n' "$UVR_DRAFT_FOLDER"
-        else
-            printf 'draft PDF copied to %s/versions; markdown failed\n' "$UVR_DRAFT_FOLDER" >&2
-        fi
-    else
-        printf 'draft copied to %s/versions (pdf; no markdown: pandoc absent)\n' "$UVR_DRAFT_FOLDER"
-    fi
-fi
-
-if [ "$DO_OPEN" -eq 1 ]; then
-    if [ "$(uname -s)" = "Darwin" ] && command -v open >/dev/null 2>&1; then
-        open "$ABS_OUT"
-    elif command -v xdg-open >/dev/null 2>&1; then
-        xdg-open "$ABS_OUT" >/dev/null 2>&1 || true
-    fi
-fi
-
-if [ "$OCR" -eq 1 ]; then
-    if [ ! -f "$ROOT/.env" ]; then
-        printf 'ocr: %s/.env not found; MISTRAL_API_KEY is required for --ocr\n' "$ROOT" >&2
-        exit 1
-    fi
-    KEY=$(sed -n 's/^MISTRAL_API_KEY=//p' "$ROOT/.env" | tail -n 1 | tr -d \")
-    if [ -z "$KEY" ]; then
-        printf 'ocr: MISTRAL_API_KEY is not set in %s/.env\n' "$ROOT" >&2
-        exit 1
-    fi
-    SCRATCH="$ROOT/.tmp/paper-ocr"
-    mkdir -p "$SCRATCH"
-    printf 'ocr: uploading %s to Mistral OCR\n' "$OUT"
-    UPLOAD="$SCRATCH/upload-$ID.json"
-    curl -sS -X POST https://api.mistral.ai/v1/files \
-        -H "Authorization: Bearer $KEY" \
-        -F purpose=ocr \
-        -F "file=@$OUT" \
-        -o "$UPLOAD"
-    FILE_ID=$(python3 - "$UPLOAD" <<'PY'
-import json, sys
-try:
-    d = json.load(open(sys.argv[1]))
-except Exception as e:
-    sys.exit(f"ocr: upload response is not JSON: {e}")
-if not isinstance(d, dict) or "id" not in d:
-    sys.exit(f"ocr: upload refused: {d.get('message', d) if isinstance(d, dict) else d}")
-print(d["id"])
-PY
-)
-    printf 'ocr: uploaded as %s; reading with mistral-ocr-latest\n' "$FILE_ID"
-    RESP="$SCRATCH/ocr-$ID.json"
-    curl -sS -X POST https://api.mistral.ai/v1/ocr \
-        -H "Authorization: Bearer $KEY" \
-        -H 'Content-Type: application/json' \
-        -d "{\"model\":\"mistral-ocr-latest\",\"document\":{\"type\":\"file\",\"file_id\":\"$FILE_ID\"}}" \
-        -o "$RESP"
-    python3 - "$RESP" "$SCRATCH/ocr-$ID.md" "$PAPER_SOURCE" <<'PY'
-import json, re, sys
-resp, mdout, texpath = sys.argv[1:4]
-d = json.load(open(resp))
-pages = d.get("pages") if isinstance(d, dict) else None
-if not isinstance(pages, list) or not pages:
-    sys.exit(f"ocr: no pages in the OCR response: {d.get('message', d) if isinstance(d, dict) else d}")
-md = "\n\n".join(str(p.get("markdown") or "") for p in pages)
-open(mdout, "w").write(md)
-
-def norm(s):
-    for a, b in (("``", '"'), ("''", '"'), ("\u201c", '"'), ("\u201d", '"'),
-                 ("\u2018", "'"), ("\u2019", "'")):
-        s = s.replace(a, b)
-    s = re.sub(r"\\[A-Za-z]+\s*", " ", s)
-    s = s.replace("{", "").replace("}", "")
-    return re.sub(r"\s+", " ", s).strip().lower()
-
-tex = open(texpath).read()
-captions = []
-for m in re.finditer(r"\\caption\{", tex):
-    i, depth, j = m.end(), 1, m.end()
-    while j < len(tex) and depth:
-        if tex[j] == "{":
-            depth += 1
-        elif tex[j] == "}":
-            depth -= 1
-        j += 1
-    captions.append(tex[i:j - 1])
-ocr_text = norm(md)
-missing = [c for c in captions if norm(c) not in ocr_text]
-if missing:
-    for c in missing:
-        print(f"ocr: caption not found in the OCR text: {c[:70]}", file=sys.stderr)
-    sys.exit(f"ocr: FAIL - {len(missing)}/{len(captions)} captions missing; markdown kept at {mdout}")
-print(f"ocr: OK - {len(pages)} pages read, {len(captions)}/{len(captions)} captions present; markdown at {mdout}")
-PY
-fi
+for name in paper.pdf uvr-extended.pdf exceeding.pdf paper.html uvr-extended.html exceeding.html; do
+    ABS="$OUTDIR/$name"
+    case "$ABS" in
+        "$INVOCATION_DIR"/*) DISPLAY="${ABS#"$INVOCATION_DIR"/}" ;;
+        *) DISPLAY="$ABS" ;;
+    esac
+    printf 'wrote %s\n' "$DISPLAY"
+done

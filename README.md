@@ -67,6 +67,18 @@ cargo test
 
 The demo binary in this repo implements a trivial key-value store protocol so that the Maelstrom test harness may simulate network partitions and crashes. The Makefile runs the harness as a git submodule locally or in Docker.
 
+## Paper
+
+The paper is written from the LaTeX sources in `paper/`. Each published paper
+is a PDF, and a standalone HTML page that reflows the text to one column.
+
+- [Short edition, PDF](https://unboundedviewstampedreplication.github.io/uvr-core/paper.pdf)
+- [Extended edition, PDF](https://unboundedviewstampedreplication.github.io/uvr-core/uvr-extended.pdf)
+- [Exceeding virtual stable storage, PDF](https://unboundedviewstampedreplication.github.io/uvr-core/exceeding.pdf)
+- <a href="https://unboundedviewstampedreplication.github.io/uvr-core/paper.html" target="_blank" rel="noopener">Short edition, reading copy</a>
+- <a href="https://unboundedviewstampedreplication.github.io/uvr-core/uvr-extended.html" target="_blank" rel="noopener">Extended edition, reading copy</a>
+- <a href="https://unboundedviewstampedreplication.github.io/uvr-core/exceeding.html" target="_blank" rel="noopener">Exceeding virtual stable storage, reading copy</a>
+
 ## Why this exists
 
 The concept of an external strong consistency service is one that has very sharp edges. It splits responsibility for quality, legitimacy, and performance across two product teams. Every client connected to the core is part of the full distributed system and must experience consistency. When there are silos of responsibility on the critical path then often no-ones hold themselves accountable the removal of every single source of outages. Crash safety is Crash-Stop-Self-Evict ("reincarnation"): see [docs/uvr-protocols.md](docs/uvr-protocols.md) (the reincarnation chapter).

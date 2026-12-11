@@ -61,7 +61,7 @@ A replica can send a view-change commitment, crash, and return in an older view
 having forgotten the commitment.
 It can then help commit an operation that a later leader loses when delayed
 view-change messages arrive.
-Their counterexample breaks linearizability, including when channels preserve
+Their counterexample breaks linearisability, including when channels preserve
 message order.
 The authors provide a virtual stable storage construction to support diskless
 crash recovery.
@@ -264,13 +264,13 @@ The intended deployment is an embedded authority for small metadata, with ordina
 A replicated state machine can order acquisition, renewal and expiry decisions over a small record containing an owner, generation and expiry policy. An expiry command for an old generation must not revoke a newer grant. If a client uses ownership to control an external resource, that resource may also need to reject stale generations. A real-time leader lease additionally needs explicit clock and timing assumptions.
 
 \paragraph{A membership authority for another algorithm}
-An application whose bulk algorithm uses gossip or another weaker consistency model may still need one agreed version of cluster membership, ownership assignments or configuration changes. An embedded replicated state machine can supply that authority, while the bulk algorithm disseminates or consumes its decisions.
+An application whose bulk algorithm uses gossip or another weaker consistency model may still need to have one agreed version of cluster membership, ownership assignments or configuration changes. An embedded replicated state machine can supply that authority, while the bulk algorithm disseminates or consumes its decisions.
 
 \paragraph{The CORFU precedent}
 CORFU provides a concrete precedent for compact configuration metadata alongside a larger storage system~\cite{corfu}. Its reconfiguration is patterned after Vertical Paxos; Section 2.5 describes storage units acting as acceptors in a Paxos-like protocol. Section 2.6 estimates that adding 0.1\% writes keeps projection metadata below 25 MB for a 1 TB cluster under an adversarial workload. The described implementation uses a shared network drive for agreed projections.
 
 \paragraph{External coordination services}
-ZooKeeper and etcd are established ways to supply coordination separately from an application. ZooKeeper offers linearizable state changes and per-client ordering, while local reads have weaker semantics~\cite{zookeeper}. etcd documents strict serializability for its key-value operations and distinguishes default linearizable reads from optional serializable reads~\cite{etcd-guarantees}. An application must choose the operation semantics it actually needs.
+ZooKeeper and etcd are established ways to supply coordination separately from an application. ZooKeeper offers linearisable state changes and per-client ordering, while local reads have weaker semantics~\cite{zookeeper}. etcd documents strict serialisability for its key-value operations and distinguishes default linearisable reads from optional serialisable reads~\cite{etcd-guarantees}. An application must choose the operation semantics it actually needs.
 
 A separately operated service also brings deployment and resource costs. For scale, etcd's version 3.6 hardware guide gives a small-cluster example with dedicated two-vCPU, 8 GB AWS machines~\cite{etcd-hardware}. etcd can itself be embedded in a Go application~\cite{etcd-embed}. The proposed combination here is small application-owned state, volatile normal-path replication, and replacement through fresh identities and overlapping quorums.
 
@@ -282,7 +282,7 @@ The final theorem assumes protocol-history invariants. Their composition with th
 Table~\ref{tab:weights} replaces one unit-weight voter among five. Appendix~\ref{app:solver} constructs schedules for arbitrary weighted-majority endpoints with available majorities. A higher ballot, an unavailable leader or insufficient surviving voters can interrupt progress. Fresh identities permit repeated replacement in the design; the theorem covers the displayed schedule.
 
 \paragraph{Meaning of strong consistency}
-The mechanised result is per-slot agreement. A complete service-level linearizability argument also needs ordered execution, appropriate read semantics and a mapping between client operations and log entries. Lease guarantees require the additional conditions stated above.
+The mechanised result is per-slot agreement. A complete service-level linearisability argument also needs ordered execution, appropriate read semantics and a mapping between client operations and log entries. Lease guarantees require the additional conditions stated above.
 
 \section{Related Work}\label{sec:related}
 Viewstamped Replication introduced the organisation of replication around views and a primary~\cite{vr}; VRR revisits that organisation and separates normal operation, view change, recovery and reconfiguration~\cite{vrr}. Michael \emph{et al.} identify the failure of diskless recovery to preserve view-change commitments and construct virtual stable storage~\cite{diskless}. UVR takes a different route: it makes a crash final for the old identity, then brings the process back as a new member through reconfiguration. The replacement schedule connects that lifecycle to agreement across configurations.

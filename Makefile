@@ -20,7 +20,7 @@ RATE       ?= 20
 INTERVAL   ?= 10
 WORKLOAD   ?= lin-kv
 
-.PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook
+.PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper publish
 
 help:
 	@echo "make test            - the Rust test suite"
@@ -34,6 +34,8 @@ help:
 	@echo "make test-all        - lin-kv under partition + kill + pause"
 	@echo "make serve           - browse past results at http://localhost:8080"
 	@echo "make labbook         - build the proof lab book (docs/labbook/index.html)"
+	@echo "make paper           - generate both paper editions and their reading copies, and report the gates"
+	@echo "make publish         - build the documentation site and the paper into docs/site"
 	@echo "make e2e             - Docker: build image and run all Maelstrom tests"
 	@echo "make tla             - Docker: model-check the TLA+ safety models"
 	@echo "make tla-even        - Docker: exhaustively check the even-split transition"
@@ -122,6 +124,32 @@ serve:
 
 labbook:
 	python3 scripts/build_labbook.py
+
+# The paper. One entry point: generate both editions and their reading
+# copies into the published directory, run the gates over the sources, and
+# end with the ISSUES section the gates reported. Nothing is committed here:
+# the artefacts are made for review, and the commit is the author's decision.
+OUTDIR ?= docs/site
+
+paper:
+	@set +e; \
+	paper/build.sh "$(OUTDIR)"; build_status=$$?; \
+	printf '\nISSUES\n'; \
+	paper/gates.sh; gate_status=$$?; \
+	if [ $$build_status -ne 0 ]; then \
+		printf '\npaper: generation failed, so there is no artefact to review.\n' >&2; \
+		exit $$build_status; \
+	fi; \
+	if [ $$gate_status -ne 0 ]; then \
+		printf '\npaper: the enforced gate failed; the artefacts were generated anyway.\n' >&2; \
+		exit $$gate_status; \
+	fi
+
+# The published site end to end: the documentation site first, then the
+# paper's six artefacts into the same directory, so the site build cannot
+# wipe them. This is the deploy path.
+publish:
+	uv run --script docs/docs
 
 # Docker targets - no local JDK/Leiningen required
 # Works with Colima (no BuildKit, no volume mounts).

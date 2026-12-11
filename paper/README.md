@@ -1,106 +1,105 @@
-# Draft and publish the paper
+# The paper
 
-The current draft is **Unbounded Viewstamped Replication Revisited for
-Diskless Strong Consistency**, centred on leader overlap and the five-voter
-replacement schedule. Applications are discussed separately from the introduction.
+The paper is **Unbounded Viewstamped Replication Revisited for Diskless Strong
+Consistency**, centred on leader overlap and the five-voter replacement
+schedule. Applications are discussed separately from the introduction.
 
-For a local draft, run from the repository root:
+It has two editions from one set of sources:
 
-```sh
-mkdir -p output/pdf
-tectonic --keep-logs --outdir output/pdf paper/paper.tex
-```
-
-This produces `output/pdf/paper.pdf` without publishing a version of record.
-The proof baseline is identified in the manuscript. From `formal/uvr-lean`,
-`lake build` and `python3 check_axioms.py` check that baseline's Lean sources.
-
-`./spellcheck.sh` checks the TeX prose with Aspell's `en_GB` dictionary and
-fails on an unapproved spelling. `./build.sh` runs the same check before
-typesetting or publishing. Install it on macOS with `brew install aspell`.
-Intentional technical names are listed in `british-words.txt`; ordinary prose
-must use British English.
-
-## Editions and publication
-
-The paper has two editions from one set of sources:
-
-- **Short edition:** `paper.tex` is the only copy of the main text and builds to
-  **papers/<id>.pdf**.
-- **Extended edition:** `python3 compose_extended.py paper_extended.tex`
-  deterministically composes that same main text with the proof-ladder and
-  solver supplement (`paper_ladder.tex`, `fuse_ladder.tex`,
-  `witness_ladder.tex`) and the reproduction and validation notes
-  (`paper_results.tex`), then deduplicates the bibliography. The generated
+- **Short edition:** `paper.tex` is the only copy of the main text.
+- **Extended edition:** `compose_extended.py` deterministically composes that
+  same main text with the proof-ladder and solver supplement (`paper_ladder.tex`,
+  `fuse_ladder.tex`, `witness_ladder.tex`) and the reproduction and validation
+  notes (`paper_results.tex`), then deduplicates the bibliography. The composed
   source is a build artefact, never an independently edited second paper.
-  `./build.sh --extended` runs the composition and publishes
-  **papers/<id>-extended.pdf**.
 
-The short paper's extended-version citation resolves to the stable public URL
-`https://unboundedviewstampedreplication.github.io/uvr-core/uvr-extended.pdf`.
-The documentation deployment publishes the newest committed short and extended
-PDFs as `/paper.pdf` and `/uvr-extended.pdf` on that site. Versioned records
-remain immutable; the stable filenames identify the latest records.
+The directory also carries *Exceeding Virtual Stable Storage on Commodity
+Hardware*, a self-contained manuscript: its own hand-written bibliography, so
+it takes no `references.bib`, and its own footer revision stamp. It is typeset
+while no generated `version.tex` exists, so the revision the two editions are
+stamped with cannot reach its footer.
 
-The id is `YYYYMMDD-<short HEAD sha>`. It is stamped into the bottom footer of
-every page and into the title-page revision line through the generated,
-gitignored **version.tex**. The latest short and extended publication ids are
-recorded separately in the gitignored **.published-id** and
-**.published-extended-id** stamps.
+## Generating
 
-From a terminal:
+From the repository root:
 
 ```sh
-cd paper
-./build.sh
-./build.sh --extended
-open "papers/$(cat .published-id).pdf"
-open "papers/$(cat .published-extended-id)-extended.pdf"
+make paper
 ```
 
-Publication rules:
+That typesets the directory's three papers and writes six files into `docs/site`,
+the directory the documentation site deploys:
 
-- `papers/` is tracked in git: each PDF there is a version of record and is
-  never overwritten. Building an already-published id is refused; remove the
-  PDF deliberately to reattempt. When HEAD moves, the next build publishes
-  under the new id and older PDFs remain untouched as history.
-- The build refuses while tracked files under `paper/` carry uncommitted
-  modifications relative to HEAD, staged or not: the paper publishes only
-  from committed sources, because the id names HEAD's commit. The flow is
-  commit the sources, then build, then commit the published PDF.
-- After publishing, the script asserts with `pdftotext` that the footer id is
-  present in the PDF text; a PDF that fails the check is withdrawn, not
-  published.
-- The intermediate **paper.pdf**, **version.tex**, **.published-id** and
-  **paper.log** are gitignored build artifacts; only the sources and
-  `papers/*.pdf` are tracked.
+- `paper.pdf` — the short edition
+- `uvr-extended.pdf` — the extended edition
+- `exceeding.pdf` — *Exceeding Virtual Stable Storage on Commodity Hardware*
+- `paper.html` — the short edition's reading copy
+- `uvr-extended.html` — the extended edition's reading copy
+- `exceeding.html` — the exceeding paper's reading copy
 
-`./build.sh --ocr` additionally uploads the published PDF to Mistral OCR
-(`mistral-ocr-latest`) using `MISTRAL_API_KEY` from the repository `.env`,
-requires every LaTeX caption string to appear in the OCR text, and writes the
-OCR markdown to the gitignored `.tmp/` at the repository root. The key is
-never echoed, staged, or committed, and the pass is off by default.
+`make paper OUTDIR=<dir>` writes them anywhere else. The generator underneath
+is `paper/build.sh [OUTDIR]`, which runs on its own and overwrites whatever the
+output directory held.
 
-Verified with Tectonic 0.17.0. The script fixes `SOURCE_DATE_EPOCH`, so the
-layout is stable for a given Tectonic release and package bundle; publication
-is by id, not by byte-identical rebuild. Install the
-typesetter once, if needed, with `brew install tectonic`; Tectonic obtains and
-caches the ordinary LaTeX packages on the first build, and
-`./build.sh --only-cached` builds without downloading. The script is
-equivalent to `tectonic --keep-logs paper.tex` in this directory plus the
-publication steps above. It stops with a nonzero exit status on a failed
-build and leaves diagnostics in paper.log. The source has inline bibliography
-entries, so no separate BibTeX step is needed.
+Nothing is committed by the recipe. The artefacts are made so they can be read
+and judged, and the commit is the author's decision. The sources are the record,
+and their history is the git history: each run writes the six files into the
+output directory, overwriting what was there.
+
+The site serves the current papers at `/paper.pdf`, `/uvr-extended.pdf` and
+`/exceeding.pdf`,
+and the extended-version citation in the bibliography resolves to
+`https://unboundedviewstampedreplication.github.io/uvr-core/uvr-extended.pdf`.
+
+## Gates
+
+`make paper` runs the gates once the artefacts exist and ends with the ISSUES
+section they reported, so the findings can be read and put to the author before
+a commit:
+
+- British-English spelling through Aspell's `en_GB` dictionary. This one is
+  enforced and fails the run.
+- Grammar through Harper when `harper-cli` is on `PATH`.
+- `shellcheck` on the paper's shell scripts, and `ruff` or `py_compile` on its
+  Python, when present.
+
+A gate whose tool is absent says so and is not a failure. Intentional technical
+names are listed in `british-words.txt`; ordinary prose must use British
+English. Install Aspell on macOS with `brew install aspell`.
+
+## Reading copies
+
+Each edition has a standalone one-flow HTML page, generated by `flow_html.py`
+from the same committed source through the strict `readaloud.py` converter. It
+is one continuous column with no running headers, footers or columns: display
+maths flattened to spoken symbols, figures as their captions, tables as
+markdown tables, citations as `[n]`.
+
+A reading copy carries the paper and nothing else: title, author, body and
+references. It ends where the references end, with no note about the file
+itself, and it names no other artefact.
+
+## Editing
 
 Edit the title, author/email and `\paperrevision` near the beginning of
-paper.tex; edit the prose, equations and bibliography directly below them.
-The author email is simon.massey@stenographer.cloud. The layout follows
-David C. Turner's paper: US Letter, a two-column IEEE journal layout,
-Times text, a centered title/author, first-page contact notes, a
-top-right page numbers, the revision and paper id in the bottom
-footer, and Roman-numbered section headings. His affiliation, copyright and
-license are not assigned to this manuscript.
+`paper.tex`; edit the prose, equations and bibliography directly below them.
+The author email is simon.massey@stenographer.cloud. The layout follows David C.
+Turner's paper: US Letter, a two-column IEEE journal layout, Times text, a
+centred title/author, first-page contact notes, top-right page numbers, the
+revision and paper version in the bottom footer, and Roman-numbered section
+headings. His affiliation, copyright and licence are not assigned to this
+manuscript.
 
-The proof ladder lives in the parent directory. Publishing this paper does
-not rerun or change the formal evidence. Rung 26 records the final conditional
-composition and its checks; its transcript is `../formal/uvr-lean/ladder/26-reincarnation-safety.md`.
+Verified with Tectonic 0.17.0. The generator fixes `SOURCE_DATE_EPOCH`, so the
+layout is stable for a given Tectonic release and package bundle;
+`TECTONIC_ARGS=--only-cached make paper` typesets without downloading. Tectonic
+obtains and caches the ordinary LaTeX packages on the first build. The source
+carries inline bibliography entries, so there is no separate BibTeX step.
+
+The bibliography is a Zotero export. The repository holds one snapshot,
+`references.bib`, replaced wholesale from the export and never hand-edited.
+
+The proof ladder lives in the parent directory. Generating the paper does not
+rerun or change the formal evidence. Rung 26 records the final conditional
+composition and its checks; its transcript is
+`../formal/uvr-lean/ladder/26-reincarnation-safety.md`.
