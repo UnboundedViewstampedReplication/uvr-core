@@ -58,7 +58,7 @@ This allows reincarnated processes to gain voting rights under a single replicat
 Normal client operations run fully concurrent with cluster reconfigurations using a leader casting vote.
 If the leader crashes the standard VR view change protocol is used to rotate the VR leadership.
 
-Raft and \mbox{(multi-)Paxos} randomise cluster leadership; UVR rotates it in a fixed order. Raft and (multi-)Paxos depend on stable storage that hardware failures destroy; UVR is diskless, enabling certain workloads to
+Raft and \mbox{(multi-)Paxos} randomise cluster leadership; UVR rotates it in a fixed order. Raft and \mbox{(multi-)Paxos} depend on stable storage that hardware failures destroy; UVR is diskless, enabling certain workloads to
 run entirely in-memory using only background flushes to periodically checkpoint data to stable storage.
 This makes UVR simpler to support in production while making it more resilient to hardware failures than the alternatives that use the traditional crash-recovery with stable storage model.
 
