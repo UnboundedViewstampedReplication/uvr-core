@@ -37,40 +37,30 @@
 \thispagestyle{fancy}
 
 \begin{abstract}
-Unbounded Viewstamped Replication (UVR) is a
-replicated-log algorithm where cluster membership may be
+Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where cluster membership may be
 reconfigured while client operations run concurrently.
 It retains Viewstamped Replication Revisited (VRR) for normal operation and leader
-failover. It replaces VRR stop-the-world reconfiguration with an
-era-chained, non-stop, crash-consistent quorum protocol.
+failover. Cluster reconfiguration uses an era-chained, non-stop, crash-consistent quorum protocol.
+UVR replaces the VRR Crash-Recovery (CR) with a Crash-Stop-Reincarnation (CSR) protocol.
+A fresh unique identity is generated when a crashed replica restarts.
+The old identity remains crash-stopped permanently. A reincarnated identity
+joins the cluster as a fresh node using the VRR data synchronisation protocol.
 
-In UVR the cluster leadership rotates in a predictable manner making it
-easier to support in production than either Raft or (multi-)Paxos.
-The absence of synchronous disk flushes outside of scheduled
-shutdown reduces the latency penalty of disk flushes for certain workloads.
-It is more resilient to hardware failures than the alternatives that
-use the traditional crash-recovery with stable storage model.
-
-UVR replaces Crash-Recovery (CR) with a Crash-Stop-Reincarnation (CSR) protocol.
-The old identity is crash-stopped permanently. The reborn identity acquires voting
-authority through batch-committed configuration commands. This allows reincarnated
-processes to gain voting rights under a single replication round-trip.
-
-A runtime solver constructs crash-safe cluster reconfiguration solutions that
-may either expand or contract the cluster. The ordinary VR consensus protocol is used to
-apply these operations. Crash-safe reconfiguration solutions can retain a stable VR leader
-even as the cluster expands or contracts. This allows normal client operations to run
-fully concurrent with cluster reconfigurations. If the leader crashes the standard VR
-view change protocol is used to rotate the VR leadership. Crash-safety is maintained
-throughout by maintaining overlapping quorums between adjacent eras.
-
-When a replica crashes the unique identity of the replica is regenerated at process startup.
-The reincarnated replica then locates the current VR leader and informs it of its new
-identity. Upon hearing of the reincarnation the leader then uses the solver
-to generate a crash-safe cluster reconfiguration solution. The solutions first adds the
-new identity into the cluster and then evicts old identity without changing the VR leader.
-A fused envelope carries the full solution in a single datagram of batched operations.
+A reincarnated replica first locates the current VR leader and informs it of its new identity.
+The leader then uses a runtime solver to generate a cluster reconfiguration solution.
+The solution adds the new identity into the cluster and then evicts old identity.
+Crash-safety is maintained throughout as the leader maintains overlapping quorums between adjacent eras.
+The solution also increments the view as the cluster expands and contracts.
+This retains the stable leader at each era.
+A fused envelope carries a full reconfiguration solution in a single datagram of batched operations.
 The fused batch is applied instantaneously at every replica using the standard VR consensus protocol.
+This allows reincarnated processes to gain voting rights under a single replication round-trip.
+Normal client operations run fully concurrent with cluster reconfigurations using a leader casting vote.
+If the leader crashes the standard VR view change protocol is used to rotate the VR leadership.
+
+Raft and \mbox{(multi-)Paxos} randomise cluster leadership; UVR rotates it in a fixed order. Raft and \mbox{(multi-)Paxos} depend on stable storage that hardware failures destroy; UVR is diskless, enabling certain workloads to
+run entirely in-memory using only background flushes to periodically checkpoint data to stable storage.
+This makes UVR simpler to support in production while making it more resilient to hardware failures than the alternatives that use the traditional crash-recovery with stable storage model.
 
 The contribution of Unbounded Viewstamped Replication (UVR) is the composition of identity fencing,
 constructive reconfiguration and fused execution. The accompanying artefacts includes a
@@ -335,27 +325,16 @@ q\in\QII_e,\qquad q'\in\QI_{e+1},\qquad q\cap q'=\{\ell\}.
 \end{equation}
 This is Turner's casting-vote condition. The leader first sends prepare requests only to $q'\setminus\{\ell\}$. Their promises do not disable an acceptor in $q$. The leader withholds its own promise and may continue proposing at $b$, provided no other event invalidates the old ballot's guards.
 
-After receiving those promises, the leader chooses the suffix boundary $k$ and makes its own promise locally. Phase one is then complete without another network exchange for the leader's response. Figure~\ref{fig:overlap} shows the message order.
+After receiving those promises, the leader chooses the suffix boundary $k$ and makes its own promise locally. Phase one is then complete without another network exchange for the leader's response. Figure~\ref{fig:overlap} reproduces Turner's casting-vote construction during reconfiguration involving the nodes $a_1$ and $a_2$ and the leader $\ell$. The system starts in era $e$ where $\{\ell,a_1\}\in\QI_e$ and $\{\ell,a_2\}\in\QII_e$, and moves to era $e+1$ where $\{\ell,a_1\}\in\QI_{e+1}$ and $\{\ell,a_2\}\in\QII_{e+1}$ too. Because of these quorums, the leader only needs a response from node $a_1$ to complete phase I, and similarly only needs a response from node $a_2$ to complete phase II and choose a value. Successful responses (promises and acceptances from $a_1$ and $a_2$ respectively) are left unlabelled for clarity.
 
 Decision quorums follow the era of the \emph{slot}, not simply the era associated with a ballot. Consequently, continuing to decide later-era slots at $b$ also requires a quorum valid for those slots. A value accepted under a leader that has failed is committed at the same slot by the new leader's per-slot install; it is not a new value at the slot and not a violation. In the concrete pivot below, the active quorum is a majority in both adjoining eras.
 
-\begin{figure*}[t]
+\begin{figure}[!t]
 \centering
-\begin{tikzpicture}[x=1cm,y=1cm,>=Stealth,font=\small]
-\node at (0,0.45) {survivor $n_2$};
-\node at (5,0.45) {leader $\ell=n_1$};
-\node at (10,0.45) {replacement $n_3$};
-\foreach \x in {0,5,10} {\draw[gray] (\x,0)--(\x,-5.35);}
-\draw[->] (5,-0.25)--node[above,sloped]{prepare $b'$; own promise withheld}(10,-0.9);
-\draw[->] (5,-1.05)--node[above,sloped]{continue proposals at $b$}(0,-1.7);
-\draw[->] (10,-1.85)--node[above,sloped]{promises for $b'$}(5,-2.5);
-\draw[->] (5,-2.7)--node[above,sloped]{further proposals at $b$}(0,-3.35);
-\node[draw,fill=white,align=center,inner sep=4pt] at (5,-3.95) {choose suffix $k$; promise locally\\phase one complete};
-\draw[->] (5,-4.5)--node[above,sloped]{proposals at $b'$}(10,-5.15);
-\end{tikzpicture}
-\caption{Three-voter leader overlap at $E_1\rightarrow E_2$: $q=\{n_1,n_2\}$ and $q'=\{n_1,n_3\}$. Each side outside the leader is a one-node minority. Original schematic of Turner's casting-vote construction. Time runs downwards without a scale; acceptance replies, state transfer and unrelated traffic are omitted.}
+\includegraphics[width=\columnwidth]{turner-message-flow.pdf}
+\caption{Message flow during a reconfiguration.}
 \label{fig:overlap}
-\end{figure*}
+\end{figure}
 
 Table~\ref{tab:reincarnationweights} is the three-node schedule: $n_0$ fails and is replaced by its fresh identity $n_3$, while $n_1,n_2$ survive. A join inserts a zero-weight identity; an increment grants its voting weight. A leave removes the old identity after its weight reaches zero.
 
@@ -960,7 +939,7 @@ reader to compare each stated invariant with executable behaviour.
 \bibitem{etcd-guarantees} etcd authors, ``etcd API guarantees,'' documentation v3.6, accessed Sep. 11, 2026. [Online]. Available: \url{https://etcd.io/docs/v3.6/learning/api_guarantees/}
 \bibitem{etcd-hardware} etcd authors, ``Hardware recommendations,'' documentation v3.6, accessed Sep. 11, 2026. [Online]. Available: \url{https://etcd.io/docs/v3.6/op-guide/hardware/}
 \bibitem{etcd-embed} etcd authors, ``Embedding etcd in a Go application,'' documentation v3.6, accessed Sep. 11, 2026. [Online]. Available: \url{https://etcd.io/docs/v3.6/dev-guide/golang_embed_pkg/}
-\bibitem{votingweights} simbo1905, ``Paxos Voting Weights,'' 16 March 2017,
+\bibitem{votingweights} S. Massey, ``Paxos Voting Weights,'' 16 March 2017,
 accessed 7 September 2026.
 \url{https://simbo1905.wordpress.com/2017/03/16/paxos-voting-weights/}
 \bibitem{reconfig-sm} L. Lamport, D. Malkhi, and L. Zhou, ``Reconfiguring a state machine,'' \emph{ACM SIGACT News}, vol. 41, no. 1, pp. 63--73, 2010, doi: \href{https://doi.org/10.1145/1753171.1753191}{10.1145/1753171.1753191}.
