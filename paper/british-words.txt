@@ -44,6 +44,7 @@ deduplicates
 deduplication
 dep
 deployable
+embeddable
 emptive
 emptively
 discoverability
@@ -169,6 +170,7 @@ reachability
 reacquisition
 README
 RebornAfterFence
+recomposition
 reconfigurable
 Reconfigurable
 Reconfiguring
