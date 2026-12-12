@@ -348,10 +348,9 @@ Startup classification:
 phase (§4). The identity law of `docs/uvr-io-obligations.md`, the boot-gate
 chapter §5, requires nonreuse and nothing else: not a counter, not a durable
 write before the announcement, and not a derivation from the system
-identifier. The host mints a uuid (type 7 recommended: `docs/uvr-io-obligations.md`
-§5); because that ordering is only partial, the solver sorts keys and finds
-the stable leader rather than assuming the newest identity is last. The boot
-writes nothing, so two dirty boots of one box mint two unrelated
+identifier. The host mints a uuid, type 7 by convention for leadership
+stability across membership changes, per `docs/uvr-io-obligations.md` §5.
+The boot writes nothing, so two dirty boots of one box mint two unrelated
 identities, and the announcement carries the system identifier so that the
 leader can resolve which committed identity that box is replacing (§6). The
 demonstration's whole lifecycle is the boot gate's two written states plus
