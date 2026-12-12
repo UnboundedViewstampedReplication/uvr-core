@@ -662,8 +662,8 @@ impl NodeRunner {
     }
 
     /// The clean start (T2): the stopped quorum proved the drain and the
-    /// saved identity continues. Boot writes no marker; the [`Vouched`]
-    /// token constructs the same-identity resume.
+    /// saved identity continues. Boot writes no marker; the
+    /// [`uvr::lifecycle::Vouched`] token constructs the same-identity resume.
     fn reopen_clean(
         &mut self,
         message: &Incoming,
