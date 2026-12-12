@@ -21,8 +21,8 @@ use serde_json::{Value, json};
 
 use uvr::demo::{
     Applied, BootFence, BootRefusal, ClientId, CommitHook, DemoDisk, DemoNode, FenceWord,
-    FileBootFence, FileStateStore, Lease, NoOpHook, Response, Service, StateLoad, StateSnapshot,
-    StateStore, Transport,
+    FileBootFence, FileStateStore, Lease, NoOpHook, Response, Seams, Service, StateLoad,
+    StateSnapshot, StateStore, Transport,
 };
 use uvr::ids::{Era, NodeId, Operation, OperationId, Slot, SystemId};
 use uvr::message::Message;
@@ -198,10 +198,12 @@ impl Cluster {
                 id,
                 member.system,
                 genesis.clone(),
-                Box::new(FileBootFence::new(&dir.join("fence"))),
-                Box::new(FileStateStore::new(&dir.join("locks"))),
-                Box::new(MemTransport { own: id, bus }),
-                hooks,
+                Seams {
+                    fence: Box::new(FileBootFence::new(&dir.join("fence"))),
+                    state: Box::new(FileStateStore::new(&dir.join("locks"))),
+                    transport: Box::new(MemTransport { own: id, bus }),
+                    hooks,
+                },
                 Self::knobs(),
             )
             .expect("the genesis order provisions");
@@ -344,10 +346,12 @@ impl Cluster {
             old,
             new,
             disk,
-            Box::new(FileBootFence::new(&dir.join("fence"))),
-            Box::new(FileStateStore::new(&dir.join("locks"))),
-            Box::new(MemTransport { own: new, bus }),
-            Box::new(NoOpHook),
+            Seams {
+                fence: Box::new(FileBootFence::new(&dir.join("fence"))),
+                state: Box::new(FileStateStore::new(&dir.join("locks"))),
+                transport: Box::new(MemTransport { own: new, bus }),
+                hooks: Box::new(NoOpHook),
+            },
             self.knobs,
         )
         .unwrap_or_else(|refusal| panic!("the reincarnation refused: {refusal:?}"));
@@ -570,10 +574,12 @@ fn the_graceful_stop_flushes_state_and_lands_the_clean_word() {
         n(2),
         NodeId(n(2).0 | (1u128 << 127)),
         cluster.node(n(2)).record_disk(),
-        Box::new(FileBootFence::new(&dir.join("fence"))),
-        Box::new(FileStateStore::new(&dir.join("locks"))),
-        Box::new(MemTransport { own: n(2), bus }),
-        Box::new(NoOpHook),
+        Seams {
+            fence: Box::new(FileBootFence::new(&dir.join("fence"))),
+            state: Box::new(FileStateStore::new(&dir.join("locks"))),
+            transport: Box::new(MemTransport { own: n(2), bus }),
+            hooks: Box::new(NoOpHook),
+        },
         cluster.knobs,
     );
     let refusal = boot.err();

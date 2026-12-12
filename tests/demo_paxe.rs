@@ -37,7 +37,8 @@ use serde_json::{Value, json};
 
 use uvr::demo::{
     Applied, ClientId, CommitHook, DemoDisk, DemoNode, FileBootFence, FileStateStore, Lease,
-    NoOpHook, PaxeConfig, PaxePeer, PaxeRefusal, PaxeTransport, Response, StateLoad, Transport,
+    NoOpHook, PaxeConfig, PaxePeer, PaxeRefusal, PaxeTransport, Response, Seams, StateLoad,
+    Transport,
 };
 use uvr::ids::{Era, NodeId, Operation, OperationId, Slot, SystemId};
 use uvr::message::Message;
@@ -360,10 +361,12 @@ impl Cluster {
                 id,
                 member.system,
                 genesis.clone(),
-                Box::new(FileBootFence::new(&dir.join("fence"))),
-                Box::new(FileStateStore::new(&dir.join("locks"))),
-                Box::new(Wire(Rc::clone(&wire))),
-                hooks,
+                Seams {
+                    fence: Box::new(FileBootFence::new(&dir.join("fence"))),
+                    state: Box::new(FileStateStore::new(&dir.join("locks"))),
+                    transport: Box::new(Wire(Rc::clone(&wire))),
+                    hooks,
+                },
                 Self::knobs(),
             )
             .expect("the genesis order provisions");
@@ -586,10 +589,12 @@ impl Cluster {
             old,
             new,
             disk,
-            Box::new(FileBootFence::new(&dir.join("fence"))),
-            Box::new(FileStateStore::new(&dir.join("locks"))),
-            Box::new(Wire(Rc::clone(&wire))),
-            Box::new(NoOpHook),
+            Seams {
+                fence: Box::new(FileBootFence::new(&dir.join("fence"))),
+                state: Box::new(FileStateStore::new(&dir.join("locks"))),
+                transport: Box::new(Wire(Rc::clone(&wire))),
+                hooks: Box::new(NoOpHook),
+            },
             self.knobs,
         )
         .unwrap_or_else(|refusal| panic!("the reincarnation refused: {refusal:?}"));

@@ -56,7 +56,7 @@ pub use crate::locks::{
 pub use disk::{Disk, DiskFile, StdDisk, std_disk};
 pub use fence::FileBootFence;
 pub use node::{
-    Applied, BootRefusal, DemoDisk, DemoNode, DemoRefusal, RunOutcome, StateLoad, Transport,
+    Applied, BootRefusal, DemoDisk, DemoNode, DemoRefusal, RunOutcome, Seams, StateLoad, Transport,
 };
 pub use paxe_transport::{PaxeConfig, PaxePeer, PaxeRefusal, PaxeTransport};
 pub use rejoin::gossip_datagram;

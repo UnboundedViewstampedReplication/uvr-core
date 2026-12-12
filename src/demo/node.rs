@@ -156,6 +156,19 @@ pub enum BootRefusal {
     Step(Box<DemoRefusal>),
 }
 
+/// The seams a demo node is assembled over: the boot fence, the state
+/// store, the transport and the commit hook.
+pub struct Seams {
+    /// The boot fence the node writes its word through.
+    pub fence: Box<dyn BootFence>,
+    /// The state store a joining node synchronises from.
+    pub state: Box<dyn StateStore>,
+    /// The transport the node's messages cross.
+    pub transport: Box<dyn Transport>,
+    /// The commit hook every committed slot is handed to.
+    pub hooks: Box<dyn CommitHook>,
+}
+
 /// One demo node: the core, the seams, the lock table, the ledger, and
 /// the single-threaded loop that ties them.
 pub struct DemoNode {
@@ -191,10 +204,7 @@ impl DemoNode {
         own: NodeId,
         system: SystemId,
         genesis_order: Vec<Member>,
-        mut fence: Box<dyn BootFence>,
-        state: Box<dyn StateStore>,
-        transport: Box<dyn Transport>,
-        hooks: Box<dyn CommitHook>,
+        mut seams: Seams,
         knobs: ViewChangeKnobs,
     ) -> Result<Self, BootRefusal> {
         let replica = Replica::provision(
@@ -207,30 +217,31 @@ impl DemoNode {
             knobs,
         )
         .map_err(BootRefusal::Lifecycle)?;
-        fence
+        seams
+            .fence
             .write(FenceWord::Stopping)
             .map_err(BootRefusal::Fence)?;
-        Ok(Self::assemble(
-            replica, fence, state, transport, hooks, false,
-        ))
+        Ok(Self::assemble(replica, seams, false))
     }
 
     /// The reincarnation of a crashed life: the fence's verdict, the
-    /// bump, the core's crashed-life constructor, and the announcement
-    /// the pair commits the node to.
+    /// core's crashed-life constructor, and the announcement that names
+    /// the box's system identifier and its replacement identity.
     ///
     /// The fence is read first and trusted: only the clean word refuses
     /// here (a clean start is downstream's, it needs the industrial
     /// store and the boot gate's vouching), everything else classifies
-    /// the previous life as crashed. The replacement identity is one
-    /// past the superseded one, and the pair is the commitment: the
+    /// the previous life as crashed. The replacement identity is minted
+    /// by the host and carries no relation to the superseded one; the
     /// announcement is fed as the reborn node's first step, before the
-    /// driver sees the node at all.
+    /// driver sees the node at all, so the leader resolves the old
+    /// identity from committed membership by the system identifier.
     ///
     /// # Errors
     ///
     /// [`BootRefusal::NotCrashed`] on a clean word,
-    /// [`BootRefusal::Exhausted`] at the bump's bound,
+    /// [`BootRefusal::InvalidReplacement`] on a zero or unchanged
+    /// replacement,
     /// [`BootRefusal::Fence`] when the read failed,
     /// [`BootRefusal::Lifecycle`] when the core refused the crashed-life
     /// construction, [`BootRefusal::Step`] when the announcement
@@ -240,13 +251,10 @@ impl DemoNode {
         old: NodeId,
         new: NodeId,
         disk: DemoDisk,
-        fence: Box<dyn BootFence>,
-        state: Box<dyn StateStore>,
-        transport: Box<dyn Transport>,
-        hooks: Box<dyn CommitHook>,
+        seams: Seams,
         knobs: ViewChangeKnobs,
     ) -> Result<Self, BootRefusal> {
-        match fence.read().map_err(BootRefusal::Fence)? {
+        match seams.fence.read().map_err(BootRefusal::Fence)? {
             Some(FenceWord::Flushed) => return Err(BootRefusal::NotCrashed),
             Some(FenceWord::Stopping) | Some(FenceWord::Stopped) | None => {}
         }
@@ -264,7 +272,7 @@ impl DemoNode {
             knobs,
         )
         .map_err(BootRefusal::Lifecycle)?;
-        let mut node = Self::assemble(replica, fence, state, transport, hooks, false);
+        let mut node = Self::assemble(replica, seams, false);
         node.announce(system, Some(old))
             .map_err(|refusal| BootRefusal::Step(Box::new(refusal)))?;
         Ok(node)
@@ -272,12 +280,15 @@ impl DemoNode {
 
     fn assemble(
         replica: Replica<SegmentedLog, WeightedMajority>,
-        fence: Box<dyn BootFence>,
-        state: Box<dyn StateStore>,
-        transport: Box<dyn Transport>,
-        hooks: Box<dyn CommitHook>,
+        seams: Seams,
         clean_boot: bool,
     ) -> Self {
+        let Seams {
+            fence,
+            state,
+            transport,
+            hooks,
+        } = seams;
         Self {
             own: replica.own(),
             replica,

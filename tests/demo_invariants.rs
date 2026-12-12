@@ -13,7 +13,7 @@ use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use uvr::demo::{
-    ClientId, DemoNode, FileBootFence, FileStateStore, NoOpHook, Request, Response, Service,
+    ClientId, DemoNode, FileBootFence, FileStateStore, NoOpHook, Request, Response, Seams, Service,
     Transport,
 };
 use uvr::ids::{Era, NodeId, Operation, OperationId, Slot, SystemId};
@@ -138,13 +138,15 @@ impl Cluster {
                 id,
                 member.system,
                 genesis.clone(),
-                Box::new(FileBootFence::new(&dir.join("fence"))),
-                Box::new(FileStateStore::new(&dir.join("locks"))),
-                Box::new(MemTransport {
-                    own: id,
-                    bus: bus.clone(),
-                }),
-                Box::new(NoOpHook),
+                Seams {
+                    fence: Box::new(FileBootFence::new(&dir.join("fence"))),
+                    state: Box::new(FileStateStore::new(&dir.join("locks"))),
+                    transport: Box::new(MemTransport {
+                        own: id,
+                        bus: bus.clone(),
+                    }),
+                    hooks: Box::new(NoOpHook),
+                },
                 Cluster::knobs(),
             )
             .expect("the genesis order provisions");

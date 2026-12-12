@@ -371,7 +371,7 @@ impl Identity {
     /// the announcer's word.
     fn remap(&mut self, src: &str, system: SystemId, new: NodeId) -> bool {
         let index = self.roster.iter().position(|member| member == src);
-        if !index.is_some_and(|index| Self::system(index) == system) {
+        if index.is_none_or(|index| Self::system(index) != system) {
             return false;
         }
         self.current.insert(src.to_owned(), new);
@@ -783,12 +783,11 @@ impl NodeRunner {
             );
         }
         let new = NodeId(
-            u128::from(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_nanos())
-                    .unwrap_or(0),
-            ) ^ u128::from(index as u64)
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+                ^ u128::from(index as u64)
                 ^ (u128::from(std::process::id()) << 64)
                 | 1,
         );
