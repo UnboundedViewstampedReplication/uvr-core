@@ -90,7 +90,9 @@ revision and paper version in the bottom footer, and Roman-numbered section
 headings. His affiliation, copyright and licence are not assigned to this
 manuscript.
 
-Verified with Tectonic 0.17.0. The generator fixes `SOURCE_DATE_EPOCH`, so the
+Verified with Tectonic 0.17.0, the version the documentation workflow
+installs, so the local and deployed PDFs come from the same engine. The
+generator fixes `SOURCE_DATE_EPOCH`, so the
 layout is stable for a given Tectonic release and package bundle;
 `TECTONIC_ARGS=--only-cached make paper` typesets without downloading. Tectonic
 obtains and caches the ordinary LaTeX packages on the first build. The source

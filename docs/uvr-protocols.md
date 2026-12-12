@@ -191,8 +191,8 @@ More generally, any two configurations with an available weighted majority and
 a positive retained live leader admit a finite sequence of legal unit edits
 preserving availability and adjacent quorum intersection. These are properties of
 the identity-weight space; phantom membership is not a received acknowledgement.
-The [constructive proofs and generated checks](../study/weighted-reachability/README.md)
-state the exact predicates and cover arbitrary finite cluster sizes.
+The solver appendix of `paper/paper_ladder.tex` states the exact predicates and
+covers arbitrary finite cluster sizes.
 
 ### 7. The worked schedules (the blog grids)
 
@@ -433,7 +433,7 @@ Recomputation includes every remaining batch, including promotion and halving af
 the old member leaves. Ordinary view changes separate these forced batches.
 The broader identity-weight space also admits phantom completion of an abstract
 leader overlap and available-majority paths between arbitrary admissible endpoints;
-see the [weighted reachability proofs](../study/weighted-reachability/README.md).
+the proofs are the solver appendix of `paper/paper_ladder.tex`.
 
 **Doubled-weights corner.** If the reincarnation happens while the cluster sits in the
 doubled state of the blog's safe-replacement plan, the sequence runs at the doubled
@@ -815,11 +815,11 @@ B and D, producing four safe boundaries. Failure tolerance is separate: weights
 but not the heavier one. The solver's guarantee is for `WeightedMajority`;
 other policies must pass the core's role-specific gates independently.
 
-Appendix 2 of `paper/paper.tex` gives the proofs and test contract.
-`study/weighted-reachability/` contains the independent Python enumeration,
-charts and the phantom-identity casting-vote construction. The latter constructs
-an abstract quorum witness without treating absent identities as received
-promises. The Rust solver computes configuration paths; it does not currently
+The solver appendix of `paper/paper_ladder.tex` gives the general
+weighted-reachability proofs, the runtime solver contract and the
+phantom-identity casting-vote construction: an abstract quorum witness that
+never treats an absent identity's weight as a received promise. The Rust
+solver computes configuration paths; it does not currently
 schedule these optional phantom witnesses or optimise datacentre resilience.
 
 ## NOMINATE leader assignment across reconfiguration

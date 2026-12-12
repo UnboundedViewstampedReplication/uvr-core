@@ -7,7 +7,8 @@
 """Publish the repository documentation and the paper.
 
 Every page is the repository file it publishes: the site never forks a
-document, and docs/src is generated here on every build. Only links that
+document, and docs/src is cleaned and generated here on every build, so a
+page removed from the set cannot survive as a stale file. Only links that
 leave the published page set are rewritten, so the tree stays the single
 source of the words.
 
@@ -24,7 +25,11 @@ REPO = "https://github.com/UnboundedViewstampedReplication/uvr-core"
 
 doc_dir = Path(__file__).resolve().parent
 src_dir = doc_dir / "src"
-src_dir.mkdir(exist_ok=True)
+# A clean start: the generated tree is removed before regeneration, so a
+# page dropped from `pages` cannot survive as a stale file and render.
+if src_dir.exists():
+    shutil.rmtree(src_dir)
+src_dir.mkdir()
 
 pages = {
     "index.md": "../README.md",
@@ -43,8 +48,6 @@ rewrites = {
     "](docs/uvr-protocols.md)": "](uvr-protocols/)",
     # Repository material outside the published set links to GitHub.
     "](formal/README.md)": f"]({REPO}/blob/main/formal/README.md)",
-    "](../study/weighted-reachability/README.md)":
-        f"]({REPO}/blob/main/study/weighted-reachability/README.md)",
 }
 
 for page, source in pages.items():

@@ -20,7 +20,7 @@ RATE       ?= 20
 INTERVAL   ?= 10
 WORKLOAD   ?= lin-kv
 
-.PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper publish
+.PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs
 
 help:
 	@echo "make test            - the Rust test suite"
@@ -35,7 +35,7 @@ help:
 	@echo "make serve           - browse past results at http://localhost:8080"
 	@echo "make labbook         - build the proof lab book (docs/labbook/index.html)"
 	@echo "make paper           - generate both paper editions and their reading copies, and report the gates"
-	@echo "make publish         - build the documentation site and the paper into docs/site"
+	@echo "make docs            - regenerate the site, all six paper artefacts and the committed lab book, and report the gates"
 	@echo "make e2e             - Docker: build image and run all Maelstrom tests"
 	@echo "make tla             - Docker: model-check the TLA+ safety models"
 	@echo "make tla-even        - Docker: exhaustively check the even-split transition"
@@ -145,11 +145,34 @@ paper:
 		exit $$gate_status; \
 	fi
 
-# The published site end to end: the documentation site first, then the
-# paper's six artefacts into the same directory, so the site build cannot
-# wipe them. This is the deploy path.
-publish:
-	uv run --script docs/docs
+# The one documentation command: everything the documentation is, regenerated
+# from the sources in dependency order. docs/docs cleans and rebuilds docs/src
+# from the pages the tree carries and zensical renders it into docs/site; the
+# paper's six artefacts follow into the same directory, so the site build
+# cannot wipe them; and the lab book — the one COMMITTED artefact the target
+# writes — is rebuilt from the Lean sources. The enforced gates close the
+# target, so no generation path can skip them. `make paper` and `make labbook`
+# remain the build-for-review entry points for their own artefacts.
+docs:
+	@set +e; \
+	uv run --script docs/docs; site_status=$$?; \
+	python3 scripts/build_labbook.py; labbook_status=$$?; \
+	paper/gates.sh; gate_status=$$?; \
+	printf '\nISSUES\n'; \
+	status=0; \
+	if [ $$site_status -ne 0 ]; then \
+		printf 'docs: the site or paper generation failed.\n' >&2; \
+		status=$$site_status; \
+	fi; \
+	if [ $$labbook_status -ne 0 ]; then \
+		printf 'docs: the lab book regeneration failed.\n' >&2; \
+		status=$$labbook_status; \
+	fi; \
+	if [ $$gate_status -ne 0 ]; then \
+		printf 'docs: the enforced gate failed; the artefacts were generated anyway.\n' >&2; \
+		status=$$gate_status; \
+	fi; \
+	exit $$status
 
 # Docker targets - no local JDK/Leiningen required
 # Works with Colima (no BuildKit, no volume mounts).
