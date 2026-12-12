@@ -1673,3 +1673,48 @@ fn h_the_announcement_must_be_attributed_to_the_new_identity() {
 }
 
 // Silence the unused-import lint for the era-table type used in helpers.
+
+/// A reincarnation may not name an identity the committed configuration
+/// already gives voting authority. The sender attribution is correct and
+/// the old identity belongs to the announced system, so the membership
+/// check is the only gate that can refuse this announcement.
+#[test]
+fn g_reincarnation_into_a_live_member_is_refused() {
+    let mut h = three_node_cluster(TIMEOUT);
+    bootstrap(&mut h);
+    let live = h.snapshot(n(2)).expect("n2 is a live member");
+    let queued = h.queued_len();
+    let announcement = Message {
+        header: Header {
+            tag: Tag::Reincarnation,
+            view: current_view(&h, n(0)),
+            slot: Slot::NONE,
+        },
+        body: Body::Reincarnation {
+            system: common::system(1),
+            old: Some(n(1)),
+            new: n(2),
+            committed: Slot(2),
+            prepared: Slot(2),
+        },
+    };
+    h.inject(n(2), n(0), announcement);
+    assert_eq!(
+        h.diagnostic(n(0)),
+        Some(Diagnostic::ReincarnationRefused {
+            sender: n(2),
+            view: current_view(&h, n(0)),
+        }),
+        "a live identity cannot be reincarnated again"
+    );
+    assert_eq!(h.queued_len(), queued, "the refusal arms no forced step");
+    assert_eq!(current_era(&h, n(0)), Era(1), "no reconfiguration commits");
+    assert_eq!(current_order(&h, n(0)), vec![n(0), n(1), n(2)]);
+    assert_eq!(current_weights(&h, n(0)), vec![1, 1, 1]);
+    assert_eq!(
+        h.snapshot(n(2)).expect("the member remains").status,
+        live.status,
+        "the existing member is unchanged"
+    );
+    h.assert_safety();
+}
