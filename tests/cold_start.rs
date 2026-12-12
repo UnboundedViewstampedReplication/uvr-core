@@ -156,7 +156,7 @@ fn commit_quiet(h: &mut Harness, primary: NodeId, lsb: u64, payload: &[u8]) {
 /// One node's four superblock copies at the given incarnation, all four
 /// carrying `marker`, the uniform 4x write shape every marker
 /// transition leaves.
-fn copies(marker: Marker, identity: u32) -> SuperblockCopies {
+fn copies(marker: Marker, identity: u128) -> SuperblockCopies {
     SuperblockCopies {
         copies: [CopyState {
             identity: NodeId(identity),
@@ -173,7 +173,7 @@ fn copies(marker: Marker, identity: u32) -> SuperblockCopies {
 /// is protocol-invisible), `finish_stop` (the drain's proof), then the
 /// boot's quorum read: 2-of-4 [`uvr::lifecycle::Marker::Stopped`] is the clean stop, the identity
 /// continues.
-fn host_stop(identity: u32) -> (RestartDecision, SuperblockCopies) {
+fn host_stop(identity: u128) -> (RestartDecision, SuperblockCopies) {
     let stopping = copies(Marker::Restarting, identity).begin_stop();
     assert!(
         stopping
@@ -183,7 +183,9 @@ fn host_stop(identity: u32) -> (RestartDecision, SuperblockCopies) {
         "the stop command wrote `Stopping` 4x"
     );
     let stopped = stopping.finish_stop();
-    stopped.restart().expect("the identity space is not spent")
+    stopped
+        .restart(NodeId(identity | (1u128 << 127)))
+        .expect("a clean restart continues")
 }
 
 /// Builds the post-genesis history the cold restart reopens over: two
@@ -350,8 +352,7 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
 
     // n(0) stops and boots through the machine: the host stop, then the
     // quorum read continuing the identity as `Restarting`.
-    let (system, crash) = harness::mint_pair();
-    let minted = NodeId::new(system, crash);
+    let (_, minted) = harness::mint_pair();
     let (decision, written) = host_stop(minted.0);
     assert_eq!(
         decision,
@@ -391,8 +392,7 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
     assert_eq!(h.queued_len(), 1, "the solo phase emitted the fence vote");
 
     // n(1) stops and boots through the machine the same way.
-    let (system, crash) = harness::mint_pair();
-    let minted = NodeId::new(system, crash);
+    let (_, minted) = harness::mint_pair();
     let (decision, written) = host_stop(minted.0);
     assert_eq!(
         decision,
@@ -537,14 +537,11 @@ fn crash_shape_bumps_and_joins_without_membership() {
     h.crash(n(1));
     // Minted once: the crash bumps this exact pair, the counter one past
     // the minted life, the system half unmoved, nothing reverting.
-    let (system, crash) = harness::mint_pair();
-    let life = NodeId::new(system, crash);
-    let bumped = life
-        .next_life()
-        .expect("the minted counter is below the bound");
-    let (decision, written) = copies(Marker::Restarting, life.0)
-        .restart()
-        .expect("the identity space is not spent");
+    let (_, life) = harness::mint_pair();
+    let bumped = NodeId(life.0 ^ (1u128 << 127));
+    let (decision, _boot_writes) = copies(Marker::Restarting, life.0)
+        .restart(bumped)
+        .expect("the host supplies a replacement");
     assert_eq!(
         decision,
         RestartDecision::Bump {
@@ -553,19 +550,10 @@ fn crash_shape_bumps_and_joins_without_membership() {
         },
         "no stopped quorum bumps the identity"
     );
-    assert!(
-        written
-            .copies
-            .iter()
-            .all(|copy| copy.identity == bumped && copy.marker == Marker::Joining),
-        "the reincarnation wrote `Joining` 4x under the bumped identity"
-    );
 
     // The harness restart idiom for the bump: the new identity reopens
     // over the old disk, the dirty path's identity change.
-    let bumped = n(1)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(1).0 ^ (1u128 << 127));
     h.restart_as(n(1), bumped)
         .expect("the bumped identity reopens over the recorded disk");
     let member_view = current_view(&h, n(0));

@@ -16,6 +16,7 @@ pub fn n(id: usize) -> NodeId {
 /// A member of a configuration the scripts build, by provisioned index.
 pub fn member(id: usize, weight: u32) -> Member {
     Member {
+        system: crate::harness::provisioned_system(id),
         node: n(id),
         weight: Weight(weight),
     }

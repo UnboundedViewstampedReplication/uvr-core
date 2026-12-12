@@ -12,8 +12,8 @@ mod harness;
 mod common;
 
 use common::{
-    TIMEOUT, current_era, current_view, era2_view, op_id, snap, status_of, three_node_cluster,
-    tick_into_view_change, view,
+    TIMEOUT, current_era, current_view, era2_view, member, op_id, snap, status_of,
+    three_node_cluster, tick_into_view_change, view,
 };
 use harness::{Harness, StepOutcome, provisioned_id as n};
 use uvr::configuration::{
@@ -90,7 +90,7 @@ fn genesis_is_law() {
         assert_eq!(
             init.payload,
             Payload::System(SystemOperation::Init {
-                order: vec![n(0), n(1), n(2)]
+                order: vec![member(0, 1), member(1, 1), member(2, 1)]
             })
         );
         // Both are committed by construction, and the applied frontier
@@ -242,6 +242,7 @@ fn stop_the_world_join_completes_under_a_continuous_stream() {
     let outcome = h.reconfigure(
         n(0),
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3,
         },
@@ -550,7 +551,7 @@ impl QuorumStrategy for Thresholds {
 
 #[test]
 fn unsafe_transition_is_refused_pre_proposal_with_its_witness() {
-    let order: Vec<NodeId> = (0..6).map(n).collect();
+    let order: Vec<uvr::configuration::Member> = (0..6).map(|id| common::member(id, 1)).collect();
     let strategy = Thresholds {
         fence: 4,
         view_change: 4,
@@ -559,6 +560,7 @@ fn unsafe_transition_is_refused_pre_proposal_with_its_witness() {
     };
     let mut replica = Replica::provision(
         n(0),
+        harness::provisioned_system(0),
         order,
         strategy,
         SegmentedLog::new(),
@@ -679,6 +681,7 @@ fn precondition_refusals_are_named_and_leave_the_log_untouched() {
     refused(
         &mut h,
         SystemOperation::Join {
+            system: common::system(0),
             node: n(0),
             position: 0,
         },
@@ -696,6 +699,7 @@ fn precondition_refusals_are_named_and_leave_the_log_untouched() {
     let outcome = h.reconfigure(
         n(2),
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3,
         },
@@ -718,7 +722,7 @@ fn precondition_refusals_are_named_and_leave_the_log_untouched() {
 fn void_and_init_outside_genesis_are_refused() {
     let mut h = three_node_cluster(TIMEOUT);
     h.bootstrap();
-    let genesis: Vec<NodeId> = vec![n(0), n(1), n(2)];
+    let genesis = vec![member(0, 1), member(1, 1), member(2, 1)];
 
     // VOID after genesis: refused by name at the gate.
     let outcome = h.reconfigure(n(0), SystemOperation::Void, None);
@@ -805,12 +809,10 @@ fn five_node_replacement_completes_all_six_eras_after_leader_crash() {
     let mut h = Harness::provision(5);
     h.bootstrap();
     h.crash(n(4));
-    let bumped = n(4)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(4).0 | (1u128 << 127));
     h.restart_as(n(4), bumped).expect("the bumped node reopens");
     let initial = h.era_table(n(0)).unwrap().current().config.clone();
-    let steps = uvr::replica::forced_steps(&initial, n(4), bumped);
+    let steps = uvr::replica::forced_steps(&initial, harness::provisioned_system(4), n(4), bumped);
     assert_eq!(
         steps.len(),
         6,
@@ -864,7 +866,7 @@ fn five_node_replacement_completes_all_six_eras_after_leader_crash() {
             );
         }
         assert_eq!(
-            uvr::replica::forced_steps(&expected, n(4), bumped),
+            uvr::replica::forced_steps(&expected, harness::provisioned_system(4), n(4), bumped),
             steps[index + 1..]
         );
         if index == 0 {
@@ -944,9 +946,7 @@ fn solver_reincarnation_all_six_leaders_and_failed_hosts() {
                 original_leader as usize
             };
             assert_eq!(status_of(&h, n(leader)), Status::Normal);
-            let bumped = n(killed)
-                .next_life()
-                .expect("the test never exhausts the counter");
+            let bumped = NodeId(n(killed).0 | (1u128 << 127));
             h.restart_as(n(killed), bumped).unwrap();
             let start = h.era_table(n(leader)).unwrap().current().config.clone();
             // The per-era oracle is the runtime's own forced schedule
@@ -954,7 +954,12 @@ fn solver_reincarnation_all_six_leaders_and_failed_hosts() {
             // itself runs), folded era by era on the spot: this test
             // drives its own view changes between the eras, and no rider
             // rides the machine's steps.
-            let steps = uvr::replica::forced_steps(&start, n(killed), bumped);
+            let steps = uvr::replica::forced_steps(
+                &start,
+                harness::provisioned_system(killed),
+                n(killed),
+                bumped,
+            );
             let mut oracle = Vec::with_capacity(steps.len());
             let mut walking = start.as_ref().clone();
             for batch in &steps {

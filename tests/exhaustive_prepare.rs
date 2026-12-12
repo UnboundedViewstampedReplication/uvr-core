@@ -80,9 +80,9 @@ fn cluster_at_view_one() -> Harness {
 
 #[rustfmt::skip]
 fn run_case(seq: u64, boot: Boot, v: Rel, s: Rel, p: Rel) {
-    let (system, crash) = mint_pair();
-    let op = OperationId { msb: (u64::from(system.get()) << 16) | u64::from(crash.get()), lsb: seq };
-    assert!(op.msb != 0 && op.lsb != 0, "the mint never draws a zero half");
+    let (system, identity) = mint_pair();
+    let op = OperationId { msb: u64::from(system.get()), lsb: seq | (u64::try_from(identity.0 & u64::MAX as u128).unwrap_or(1) & 1) };
+    assert!(op.msb != 0 && op.lsb != 0, "the mint never draws zero");
     let mut h = cluster_at_view_one();
     let receiver = n(2);
     if let Boot::Restarting = boot {

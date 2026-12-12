@@ -45,7 +45,7 @@ mod holey_journal;
 
 use holey_journal::HoleyLog;
 
-use uvr::configuration::{ConfigError, Configuration, SystemOperation};
+use uvr::configuration::{ConfigError, Configuration, Member, SystemOperation};
 use uvr::effects::{Effect, Stability, StabilityResult};
 use uvr::ids::{Ballot, Era, Fault, NodeId, Operation, OperationId, Slot, Tick, View};
 use uvr::invariant::{InputKind, header_slot_role};
@@ -76,8 +76,16 @@ const NO_VIEW_CHANGE: ViewChangeKnobs = ViewChangeKnobs {
     view_change_budget: usize::MAX,
 };
 
-fn order3() -> Vec<NodeId> {
-    vec![NodeId(0), NodeId(1), NodeId(2)]
+fn member(id: u128) -> Member {
+    Member {
+        system: uvr::ids::SystemId::new(u16::try_from(id + 1).expect("fits")).expect("non-zero"),
+        node: NodeId(id),
+        weight: uvr::configuration::Weight(1),
+    }
+}
+
+fn order3() -> Vec<Member> {
+    vec![member(0), member(1), member(2)]
 }
 
 fn genesis_view() -> Ballot {
@@ -89,7 +97,7 @@ fn genesis_view() -> Ballot {
 
 /// The genesis history exactly as [`uvr::replica::Replica::provision`] installs it: [`uvr::configuration::SystemOperation::Void`] at slot 1,
 /// [`uvr::configuration::SystemOperation::Init`] at slot 2 (§8.7.2's fixed ordinals).
-fn genesis_entries(order: Vec<NodeId>) -> [LogEntry; 2] {
+fn genesis_entries(order: Vec<Member>) -> [LogEntry; 2] {
     [
         LogEntry {
             slot: Slot(1),
@@ -114,6 +122,7 @@ fn genesis_journal() -> SegmentedLog {
 fn provision_volatile() -> TestReplica {
     Replica::provision(
         NodeId(0),
+        uvr::ids::SystemId::new(1).expect("non-zero"),
         order3(),
         WeightedMajority,
         SegmentedLog::new(),
@@ -126,6 +135,7 @@ fn provision_volatile() -> TestReplica {
 fn provision_forced() -> TestReplica {
     Replica::provision(
         NodeId(0),
+        uvr::ids::SystemId::new(1).expect("non-zero"),
         order3(),
         WeightedMajority,
         SegmentedLog::new(),
@@ -272,6 +282,7 @@ fn let_go_shared_slot_reports_the_unverifiable_slot_and_offer_base() {
     let (journal, control) = HoleyLog::controlled();
     let mut replica = Replica::provision(
         NodeId(0),
+        uvr::ids::SystemId::new(1).expect("non-zero"),
         order3(),
         WeightedMajority,
         journal,
@@ -354,6 +365,7 @@ fn let_go_shared_slot_reports_the_unverifiable_slot_and_offer_base() {
 fn provision_refuses_a_non_member() {
     let result = Replica::provision(
         NodeId(9),
+        uvr::ids::SystemId::new(10).expect("non-zero"),
         order3(),
         WeightedMajority,
         SegmentedLog::new(),
@@ -370,7 +382,8 @@ fn provision_refuses_a_non_member() {
 fn provision_surfaces_configuration_refusals() {
     let duplicate = Replica::provision(
         NodeId(0),
-        vec![NodeId(0), NodeId(1), NodeId(1)],
+        uvr::ids::SystemId::new(1).expect("non-zero"),
+        vec![member(0), member(1), member(1)],
         WeightedMajority,
         SegmentedLog::new(),
         Stability::Volatile,
@@ -381,9 +394,10 @@ fn provision_surfaces_configuration_refusals() {
         LifecycleRefusal::Configuration(ConfigError::DuplicateNode(NodeId(1)))
     );
 
-    let over_cap: Vec<NodeId> = (0..=16).map(NodeId).collect();
+    let over_cap: Vec<Member> = (0..=16).map(member).collect();
     let too_many = Replica::provision(
         NodeId(0),
+        uvr::ids::SystemId::new(1).expect("non-zero"),
         over_cap,
         WeightedMajority,
         SegmentedLog::new(),
@@ -402,6 +416,7 @@ fn provision_surfaces_configuration_refusals() {
 fn provision_runs_the_quorum_gate_on_genesis() {
     let result = Replica::provision(
         NodeId(0),
+        uvr::ids::SystemId::new(1).expect("non-zero"),
         order3(),
         AnythingQuorums,
         SegmentedLog::new(),
@@ -421,6 +436,7 @@ fn provision_runs_the_quorum_gate_on_genesis() {
 fn provision_refuses_a_non_empty_journal() {
     let result = Replica::provision(
         NodeId(0),
+        uvr::ids::SystemId::new(1).expect("non-zero"),
         order3(),
         WeightedMajority,
         genesis_journal(),

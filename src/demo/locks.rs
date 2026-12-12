@@ -35,7 +35,7 @@
 //! generation, so a break costs the next holder exactly what a release
 //! costs.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 use serde::de::{Deserializer, Error as _};
 use serde::{Deserialize, Serialize};

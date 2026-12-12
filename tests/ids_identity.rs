@@ -1,85 +1,52 @@
-//! The identity types carry the law (the boot gate's host requirements): a
-//! node identity is the durable pair of the sysadmin-assigned system
-//! identifier and the crash bump counter, one-indexed in both halves, never
-//! read as zero, packed into the u32 [`uvr::ids::NodeId`] that is the wire, disk, and
-//! C-ABI form. These tests pin the construction: zero is unrepresentable,
-//! the packing is injective inside the u16 halves, the print form names the
-//! host identity left-padded to full width, and the types cost nothing.
+//! Node identity is an opaque 128-bit value. These tests pin its exact wire
+//! width and value round-trip, and that equality does not impose an order.
 
-use uvr::ids::{CrashCounter, NodeId, SystemId};
+use uvr::ids::NodeId;
+use uvr::wire::{Pack, Unpack};
 
-fn sys(v: u16) -> SystemId {
-    SystemId::new(v).expect("a non-zero system identifier is lawful")
-}
-
-fn crash(v: u16) -> CrashCounter {
-    CrashCounter::new(v).expect("a non-zero crash counter is lawful")
+fn round_trip(value: NodeId) {
+    assert_eq!(NodeId::packed_len(&value), 16);
+    let mut bytes = vec![0; 16];
+    let len = value.pack_into(&mut bytes).expect("pack");
+    bytes.truncate(len);
+    assert_eq!(NodeId::unpack_from(&bytes).expect("unpack"), value);
 }
 
 #[test]
-fn zero_is_unrepresentable() {
-    assert!(SystemId::new(0).is_none());
-    assert!(CrashCounter::new(0).is_none());
-}
-
-#[test]
-fn the_pair_packs_msb_system_lsb_counter() {
-    let id = NodeId::new(sys(21), crash(112));
-    assert_eq!(u32::from(id), (21u32 << 16) | 112u32);
-}
-
-#[test]
-fn the_pair_unpacks_what_it_packed() {
-    let id = NodeId::new(sys(7), crash(65535));
-    assert_eq!(id.system_id(), Some(sys(7)));
-    assert_eq!(id.crash_counter(), Some(crash(65535)));
-    assert_eq!(u32::from(id), (7u32 << 16) | 65535u32);
-}
-
-#[test]
-fn a_zero_half_is_no_identity() {
-    // Raw bit patterns whose system half is zero never name a system.
-    assert_eq!(NodeId::from(3u32).system_id(), None);
-    assert_eq!(NodeId::from(0u32).system_id(), None);
-    assert_eq!(NodeId::from(0u32).crash_counter(), None);
-    // The lawful constructor's output always decodes.
-    let id = NodeId::new(sys(1), crash(1));
-    assert!(id.system_id().is_some() && id.crash_counter().is_some());
-    assert!(id.is_lawful());
-    assert!(!NodeId::from(3u32).is_lawful());
-}
-
-#[test]
-fn the_counter_advances_one_life_at_a_time() {
-    let first = NodeId::new(sys(4), crash(1));
-    let second = first.next_life().expect("a fresh counter is available");
-    assert_eq!(second.system_id(), first.system_id());
-    assert_eq!(second.crash_counter(), Some(crash(2)));
-    assert!(second > first);
-    // The counter space is u16: the 65535th life is the last the packing holds.
-    let last = NodeId::new(sys(4), crash(65535));
-    assert!(last.next_life().is_none());
-}
-
-#[test]
-fn the_print_form_names_the_pair_left_padded_to_full_width() {
-    assert_eq!(NodeId::new(sys(21), crash(112)).to_string(), "0002100112");
-    assert_eq!(NodeId::new(sys(1), crash(1)).to_string(), "0000100001");
+fn every_bit_round_trips_exactly() {
+    for value in [0, 1, 0x0011_2233_4455_6677_8899_aabb_ccdd_eeff, u128::MAX] {
+        round_trip(NodeId(value));
+    }
+    let value = NodeId(0x0011_2233_4455_6677_8899_aabb_ccdd_eeff);
+    let mut bytes = vec![0; 16];
+    value.pack_into(&mut bytes).expect("pack");
     assert_eq!(
-        NodeId::new(sys(65535), crash(65535)).to_string(),
-        "6553565535"
+        bytes,
+        vec![
+            0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd,
+            0xee, 0xff
+        ]
     );
-    // A raw pattern with a zero half prints its bits honestly.
-    assert_eq!(NodeId::from(3u32).to_string(), "0000000003");
 }
 
 #[test]
-fn the_types_cost_nothing() {
-    use core::mem::{align_of, size_of};
-    assert_eq!(size_of::<SystemId>(), size_of::<u16>());
-    assert_eq!(size_of::<CrashCounter>(), size_of::<u16>());
-    assert_eq!(align_of::<SystemId>(), align_of::<u16>());
-    assert_eq!(align_of::<CrashCounter>(), align_of::<u16>());
-    // The pair is never wider than the wire form on the boundary.
-    assert_eq!(size_of::<NodeId>(), size_of::<u32>());
+fn identities_are_equal_only_when_their_bits_are_equal() {
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let mut identities = std::collections::HashSet::new();
+    for _ in 0..128 {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        let id = NodeId((state as u128) << 64 | state.wrapping_mul(0x2545_f491_4f6c_dd1d) as u128);
+        assert!(identities.insert(id));
+    }
+    assert_eq!(NodeId(7), NodeId(7));
+    assert_ne!(NodeId(7), NodeId(8));
+}
+
+#[test]
+fn identity_has_no_counter_api_or_order() {
+    assert_eq!(std::mem::size_of::<NodeId>(), 16);
+    assert_eq!(NodeId(7).to_string(), "00000000000000000000000000000007");
+    assert!(!NodeId(0).is_lawful());
 }

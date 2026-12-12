@@ -5,7 +5,7 @@
 //! and captures the delivery sequence and the post records, so the
 //! exporter and the runner share one execution path.
 //!
-//! Nodes are addressed by the explicit pair `system:counter`
+//! Nodes are addressed by the explicit pair `128-bit hexadecimal identity`
 //! (`docs/uvr-io-obligations.md`, the boot-gate chapter §5), one-indexed in both halves: the
 //! roster members of a provisioned cluster are `1:1` through `nodes:1`,
 //! a bumped life is `system:2` and onward, and the gossip sender is
@@ -52,12 +52,12 @@ const OP_MSB: u64 = 0x7665_6374;
 pub enum SystemOp {
     /// `increment <pair>`: one added to the named node's weight.
     Increment {
-        /// The node, as `system:counter`.
+        /// The node, as `128-bit hexadecimal identity`.
         node: String,
     },
     /// `decrement <pair>`: one taken from the named node's weight.
     Decrement {
-        /// The node, as `system:counter`.
+        /// The node, as `128-bit hexadecimal identity`.
         node: String,
     },
     /// `double`: every weight doubled.
@@ -67,14 +67,14 @@ pub enum SystemOp {
     /// `join <pair> at <position>`: a new member inserted at
     /// succession `position`, weight zero.
     Join {
-        /// The joining node, as `system:counter`.
+        /// The joining node, as `128-bit hexadecimal identity`.
         node: String,
         /// The succession position.
         position: u32,
     },
     /// `leave <pair>`: the named node removed.
     Leave {
-        /// The leaving node, as `system:counter`.
+        /// The leaving node, as `128-bit hexadecimal identity`.
         node: String,
     },
     /// `nominate from=<view> offset=<steps>`: a view nomination.
@@ -107,7 +107,7 @@ pub enum Op {
     Settle,
     /// Submit one operation for ordering.
     Propose {
-        /// The proposing node, as `system:counter`.
+        /// The proposing node, as `128-bit hexadecimal identity`.
         node: String,
         /// The opaque payload bytes, as UTF-8 text.
         payload: String,
@@ -115,14 +115,14 @@ pub enum Op {
     /// Submit one typed cluster operation for ordering, over the
     /// ordinary consensus pipeline.
     Reconfigure {
-        /// The proposing node, as `system:counter`.
+        /// The proposing node, as `128-bit hexadecimal identity`.
         node: String,
         /// The typed operation, in abstract operation names.
         system: SystemOp,
     },
     /// One host timer event.
     Tick {
-        /// The node ticked, as `system:counter`.
+        /// The node ticked, as `128-bit hexadecimal identity`.
         node: String,
     },
     /// One timer event to every live node.
@@ -131,39 +131,39 @@ pub enum Op {
     DeliverAll,
     /// Kill a node: volatile state lost, markers as they are.
     Crash {
-        /// The node killed, as `system:counter`.
+        /// The node killed, as `128-bit hexadecimal identity`.
         node: String,
     },
     /// Reopen over the recorded disk.
     Restart {
-        /// The node restarted, as `system:counter`.
+        /// The node restarted, as `128-bit hexadecimal identity`.
         node: String,
         /// `clean` continues the identity; `crashed` bumps one life.
         kind: String,
     },
     /// The controlled shutdown: both marker rounds with the drain.
     Halt {
-        /// The node halted, as `system:counter`.
+        /// The node halted, as `128-bit hexadecimal identity`.
         node: String,
     },
     /// An outside identity boots over the deployment's genesis
     /// knowledge, as a joining member.
     Boot {
-        /// The node booted, as `system:counter`.
+        /// The node booted, as `128-bit hexadecimal identity`.
         node: String,
     },
     /// The reincarnated node announces its replacement pair.
     Announce {
-        /// The reincarnated life, as `system:counter`.
+        /// The reincarnated life, as `128-bit hexadecimal identity`.
         node: String,
-        /// The evicted life, as `system:counter`.
+        /// The evicted life, as `128-bit hexadecimal identity`.
         old: String,
     },
     /// Deliver one wire datagram.
     Deliver {
-        /// The addressee, as `system:counter`.
+        /// The addressee, as `128-bit hexadecimal identity`.
         to: String,
-        /// The sender, as `system:counter`.
+        /// The sender, as `128-bit hexadecimal identity`.
         from: String,
         /// The datagram, hex-encoded.
         wire: String,
@@ -179,9 +179,9 @@ pub enum Op {
 /// One expected delivery in the post-input drain.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExpectedDelivery {
-    /// The sender, as `system:counter`.
+    /// The sender, as `128-bit hexadecimal identity`.
     pub from: String,
-    /// The addressee, as `system:counter`.
+    /// The addressee, as `128-bit hexadecimal identity`.
     pub to: String,
     /// The datagram, hex-encoded.
     pub wire: String,
@@ -190,7 +190,7 @@ pub struct ExpectedDelivery {
 /// One node's post-state. Absent fields are unconstrained.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PostNode {
-    /// The node's identity, as `system:counter`.
+    /// The node's identity, as `128-bit hexadecimal identity`.
     pub node: String,
     /// The node's status, in the §3 vocabulary; `None` when down.
     pub status: Option<String>,
@@ -254,37 +254,22 @@ pub struct Case {
 // Identities, hex, and wire
 // ----------------------------------------------------------------------
 
-/// The identity half's parse failure: the pair is one-indexed in both
-/// halves, so a zero half is no identity (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
-fn half(text: &str) -> Result<u16, String> {
-    text.parse::<u16>()
-        .map_err(|e| format!("the identity half {text:?} is not a u16: {e}"))
-        .and_then(|value| {
-            if value == 0 {
-                Err(format!("the identity half {text:?} is zero: no identity"))
-            } else {
-                Ok(value)
-            }
-        })
+/// An opaque 128-bit identity as 32 hexadecimal digits.
+pub fn identity(text: &str) -> Result<NodeId, String> {
+    let bytes = hex_decode(text)?;
+    if bytes.len() != 16 {
+        return Err(format!("the identity {text:?} is not 16 bytes"));
+    }
+    let mut value = 0u128;
+    for byte in bytes {
+        value = (value << 8) | u128::from(byte);
+    }
+    Ok(NodeId(value))
 }
 
-/// The identity an explicit pair names.
-pub fn identity(pair: &str) -> Result<NodeId, String> {
-    let (system, counter) = pair
-        .split_once(':')
-        .ok_or_else(|| format!("the identity {pair:?} is not the pair system:counter"))?;
-    let system = crate::ids::SystemId::new(half(system)?)
-        .ok_or_else(|| format!("the system half {system:?} is refused"))?;
-    let counter = crate::ids::CrashCounter::new(half(counter)?)
-        .ok_or_else(|| format!("the counter half {counter:?} is refused"))?;
-    Ok(NodeId::new(system, counter))
-}
-
-/// The explicit pair an identity names.
+/// The full hexadecimal form of an opaque identity.
 pub fn pair_of(id: NodeId) -> String {
-    let system = id.system_id().expect("a live identity is lawful").get();
-    let counter = id.crash_counter().expect("a live identity is lawful").get();
-    format!("{system}:{counter}")
+    format!("{:032x}", id.0)
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -356,7 +341,7 @@ fn system_op_name(op: &SystemOperation) -> String {
             "init order={}",
             order
                 .iter()
-                .map(|id| pair_of(*id))
+                .map(|member| pair_of(member.node))
                 .collect::<Vec<_>>()
                 .join(",")
         ),
@@ -364,8 +349,16 @@ fn system_op_name(op: &SystemOperation) -> String {
         SystemOperation::Decrement(node) => format!("decrement {}", pair_of(*node)),
         SystemOperation::Double => "double".into(),
         SystemOperation::Halve => "halve".into(),
-        SystemOperation::Join { node, position } => {
-            format!("join {} at {position}", pair_of(*node))
+        SystemOperation::Join {
+            system,
+            node,
+            position,
+        } => {
+            format!(
+                "join {} system={} at {position}",
+                pair_of(*node),
+                system.get()
+            )
         }
         SystemOperation::Leave(node) => format!("leave {}", pair_of(*node)),
         SystemOperation::Nominate { from, offset } => {
@@ -389,10 +382,17 @@ fn system_op_of(op: &SystemOp) -> Result<SystemOperation, String> {
         SystemOp::Decrement { node } => SystemOperation::Decrement(identity(node)?),
         SystemOp::Double => SystemOperation::Double,
         SystemOp::Halve => SystemOperation::Halve,
-        SystemOp::Join { node, position } => SystemOperation::Join {
-            node: identity(node)?,
-            position: *position,
-        },
+        SystemOp::Join { node, position } => {
+            let id = identity(node)?;
+            let system =
+                crate::ids::SystemId::new(u16::try_from(id.0 & u128::from(u16::MAX)).unwrap_or(1))
+                    .expect("the fixture system is non-zero");
+            SystemOperation::Join {
+                system,
+                node: id,
+                position: *position,
+            }
+        }
         SystemOp::Leave { node } => SystemOperation::Leave(identity(node)?),
         SystemOp::Nominate { from, offset } => SystemOperation::Nominate {
             from: View(*from),
@@ -423,7 +423,8 @@ pub struct Executor {
     /// gossip sender.
     nodes: usize,
     /// Every identity the cluster ever knew, in first-seen order: the
-    /// provision roster, then every bumped and booted life.
+    /// provision roster, then every booted life. A crashed restart names
+    /// an already-known replacement in the script.
     known: Vec<NodeId>,
     /// The vector operation sequence, one past the last proposal.
     op_seq: u64,
@@ -438,7 +439,7 @@ impl Executor {
         };
         let known = (0..nodes)
             .map(|index| {
-                identity(&format!("{}:1", index + 1)).expect("the provision identity is lawful")
+                identity(&format!("{:032x}", index + 1)).expect("the provision identity is lawful")
             })
             .collect();
         Executor {
@@ -514,7 +515,7 @@ impl Executor {
                 match kind.as_str() {
                     "clean" => self.h.restart_with(id).map_err(|e| format!("{e:?}"))?,
                     "crashed" => {
-                        let next = id.next_life().ok_or("the identity space is spent")?;
+                        let next = NodeId(id.0 ^ (1u128 << 127));
                         self.h.restart_as(id, next).map_err(|e| format!("{e:?}"))?;
                         self.known.push(next);
                     }
@@ -535,7 +536,11 @@ impl Executor {
             Op::Announce { node, old } => {
                 let id = identity(node)?;
                 let previous = identity(old)?;
-                self.h.reincarnate(id, previous);
+                let system = self
+                    .h
+                    .system_of(previous)
+                    .ok_or("the old identity has no system")?;
+                self.h.reincarnate_with_system(id, system, Some(previous));
                 Ok(())
             }
             Op::Deliver { to, from, wire } => {
@@ -548,7 +553,7 @@ impl Executor {
             }
             Op::Gossip { wire } => {
                 let message = from_wire_hex(wire)?;
-                let sender = identity(&format!("{}:1", self.nodes + 1))?;
+                let sender = identity(&format!("{:032x}", self.nodes + 1))?;
                 let known = self.known.clone();
                 for id in &known {
                     if self.h.is_up(*id) {

@@ -24,10 +24,10 @@ use std::collections::VecDeque;
 use std::io;
 use std::sync::Arc;
 
-use crate::configuration::EraTable;
+use crate::configuration::{EraTable, Member};
 use crate::demo::relay::{Datagram, Ledger};
 use crate::effects::{Effect, Stability};
-use crate::ids::{Era, NodeId, Operation, OperationId, Slot, Tick};
+use crate::ids::{Era, NodeId, Operation, OperationId, Slot, SystemId, Tick};
 use crate::journal::{Journal, JournalView, RangeOutcome, SegmentedLog};
 use crate::lifecycle::Bumped;
 use crate::locks::CommitHook;
@@ -150,10 +150,23 @@ pub enum BootRefusal {
     Fence(io::Error),
     /// A read fence says the previous life stopped cleanly.
     NotCrashed,
-    /// The identity space is spent.
-    Exhausted(NodeId),
+    /// The host supplied an invalid replacement identity.
+    InvalidReplacement(NodeId),
     /// The boot's announcement step refused.
     Step(Box<DemoRefusal>),
+}
+
+/// The seams a demo node is assembled over: the boot fence, the state
+/// store, the transport and the commit hook.
+pub struct Seams {
+    /// The boot fence the node writes its word through.
+    pub fence: Box<dyn BootFence>,
+    /// The state store a joining node synchronises from.
+    pub state: Box<dyn StateStore>,
+    /// The transport the node's messages cross.
+    pub transport: Box<dyn Transport>,
+    /// The commit hook every committed slot is handed to.
+    pub hooks: Box<dyn CommitHook>,
 }
 
 /// One demo node: the core, the seams, the lock table, the ledger, and
@@ -189,15 +202,14 @@ impl DemoNode {
     /// failed.
     pub fn first(
         own: NodeId,
-        genesis_order: Vec<NodeId>,
-        mut fence: Box<dyn BootFence>,
-        state: Box<dyn StateStore>,
-        transport: Box<dyn Transport>,
-        hooks: Box<dyn CommitHook>,
+        system: SystemId,
+        genesis_order: Vec<Member>,
+        mut seams: Seams,
         knobs: ViewChangeKnobs,
     ) -> Result<Self, BootRefusal> {
         let replica = Replica::provision(
             own,
+            system,
             genesis_order,
             WeightedMajority,
             SegmentedLog::new(),
@@ -205,48 +217,50 @@ impl DemoNode {
             knobs,
         )
         .map_err(BootRefusal::Lifecycle)?;
-        fence
+        seams
+            .fence
             .write(FenceWord::Stopping)
             .map_err(BootRefusal::Fence)?;
-        Ok(Self::assemble(
-            replica, fence, state, transport, hooks, false,
-        ))
+        Ok(Self::assemble(replica, seams, false))
     }
 
     /// The reincarnation of a crashed life: the fence's verdict, the
-    /// bump, the core's crashed-life constructor, and the announcement
-    /// the pair commits the node to.
+    /// core's crashed-life constructor, and the announcement that names
+    /// the box's system identifier and its replacement identity.
     ///
     /// The fence is read first and trusted: only the clean word refuses
     /// here (a clean start is downstream's, it needs the industrial
     /// store and the boot gate's vouching), everything else classifies
-    /// the previous life as crashed. The replacement identity is one
-    /// past the superseded one, and the pair is the commitment: the
+    /// the previous life as crashed. The replacement identity is minted
+    /// by the host and carries no relation to the superseded one; the
     /// announcement is fed as the reborn node's first step, before the
-    /// driver sees the node at all.
+    /// driver sees the node at all, so the leader resolves the old
+    /// identity from committed membership by the system identifier.
     ///
     /// # Errors
     ///
     /// [`BootRefusal::NotCrashed`] on a clean word,
-    /// [`BootRefusal::Exhausted`] at the bump's bound,
+    /// [`BootRefusal::InvalidReplacement`] on a zero or unchanged
+    /// replacement,
     /// [`BootRefusal::Fence`] when the read failed,
     /// [`BootRefusal::Lifecycle`] when the core refused the crashed-life
     /// construction, [`BootRefusal::Step`] when the announcement
     /// refused.
     pub fn reincarnate(
+        system: SystemId,
         old: NodeId,
+        new: NodeId,
         disk: DemoDisk,
-        fence: Box<dyn BootFence>,
-        state: Box<dyn StateStore>,
-        transport: Box<dyn Transport>,
-        hooks: Box<dyn CommitHook>,
+        seams: Seams,
         knobs: ViewChangeKnobs,
     ) -> Result<Self, BootRefusal> {
-        match fence.read().map_err(BootRefusal::Fence)? {
+        match seams.fence.read().map_err(BootRefusal::Fence)? {
             Some(FenceWord::Flushed) => return Err(BootRefusal::NotCrashed),
             Some(FenceWord::Stopping) | Some(FenceWord::Stopped) | None => {}
         }
-        let new = old.next_life().ok_or(BootRefusal::Exhausted(old))?;
+        if new == NodeId(0) || new == old {
+            return Err(BootRefusal::InvalidReplacement(new));
+        }
         let replica = Replica::reincarnate(
             Bumped { old, new },
             new,
@@ -258,20 +272,23 @@ impl DemoNode {
             knobs,
         )
         .map_err(BootRefusal::Lifecycle)?;
-        let mut node = Self::assemble(replica, fence, state, transport, hooks, false);
-        node.announce(old)
+        let mut node = Self::assemble(replica, seams, false);
+        node.announce(system, Some(old))
             .map_err(|refusal| BootRefusal::Step(Box::new(refusal)))?;
         Ok(node)
     }
 
     fn assemble(
         replica: Replica<SegmentedLog, WeightedMajority>,
-        fence: Box<dyn BootFence>,
-        state: Box<dyn StateStore>,
-        transport: Box<dyn Transport>,
-        hooks: Box<dyn CommitHook>,
+        seams: Seams,
         clean_boot: bool,
     ) -> Self {
+        let Seams {
+            fence,
+            state,
+            transport,
+            hooks,
+        } = seams;
         Self {
             own: replica.own(),
             replica,
@@ -420,8 +437,8 @@ impl DemoNode {
     /// # Errors
     ///
     /// [`DemoRefusal`] as the step refuses.
-    pub fn announce(&mut self, old: NodeId) -> Result<u64, DemoRefusal> {
-        self.step(Input::Reincarnate { old })
+    pub fn announce(&mut self, system: SystemId, old: Option<NodeId>) -> Result<u64, DemoRefusal> {
+        self.step(Input::Reincarnate { system, old })
     }
 
     /// Fires the join gossip: the core's own `GossipRequest` frame at the
@@ -477,7 +494,7 @@ impl DemoNode {
         while let Some((from, message)) = self.transport.receive() {
             let header = &message.header;
             self.ledger.answered(
-                from.0,
+                from,
                 header.view.era.0,
                 header.view.view.0,
                 header.slot.0,
@@ -578,7 +595,7 @@ impl DemoNode {
                         .expect("the core packs its own body");
                     let header = &message.header;
                     self.ledger.record(Datagram {
-                        to: to.0,
+                        to,
                         era: header.view.era.0,
                         view: header.view.view.0,
                         slot: header.slot.0,

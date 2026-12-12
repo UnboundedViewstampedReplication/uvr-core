@@ -29,7 +29,7 @@
 mod common;
 
 use common::n;
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 use proptest::prelude::*;
 use proptest::test_runner::Config;
@@ -52,6 +52,7 @@ fn arb_start() -> impl Strategy<Value = Configuration> {
             let order = [(a, n(0)), (b, n(1)), (c, n(2))]
                 .into_iter()
                 .map(|(weight, node)| Member {
+                    system: common::system(node.0 as u32),
                     node,
                     weight: Weight(weight),
                 })
@@ -72,6 +73,7 @@ fn op_strategy() -> impl Strategy<Value = SystemOperation> {
         3 => (0u32..3).prop_map(|id| SystemOperation::Increment(n(id))),
         3 => (0u32..3).prop_map(|id| SystemOperation::Decrement(n(id))),
         2 => (3u32..6, 0u32..6).prop_map(|(node, position)| SystemOperation::Join {
+            system: common::system(node),
             node: n(node),
             position,
         }),
@@ -88,6 +90,7 @@ fn raw_op_strategy() -> impl Strategy<Value = SystemOperation> {
         3 => (0u32..3).prop_map(|id| SystemOperation::Increment(n(id))),
         3 => (0u32..3).prop_map(|id| SystemOperation::Decrement(n(id))),
         2 => (3u32..6, 0u32..6).prop_map(|(node, position)| SystemOperation::Join {
+            system: common::system(node),
             node: n(node),
             position,
         }),
@@ -103,7 +106,7 @@ fn stream_strategy() -> impl Strategy<Value = Vec<SystemOperation>> {
 
 /// The node → weight table, recomputed from the public member list, the
 /// oracle's own view of a configuration, no planner internals involved.
-fn weight_table(config: &Configuration) -> BTreeMap<NodeId, u32> {
+fn weight_table(config: &Configuration) -> HashMap<NodeId, u32> {
     config
         .order()
         .iter()
@@ -158,9 +161,14 @@ fn touched(op: &SystemOperation, config: &Configuration) -> Vec<NodeId> {
 fn assert_mass_rule(prev: &Configuration, next: &Configuration, ops: &[SystemOperation]) {
     let before = weight_table(prev);
     let after = weight_table(next);
-    let mut union: Vec<NodeId> = ops.iter().flat_map(|op| touched(op, prev)).collect();
-    union.sort();
-    union.dedup();
+    let union: Vec<NodeId> = ops.iter().flat_map(|op| touched(op, prev)).collect();
+    let mut unique = Vec::new();
+    for node in union {
+        if !unique.contains(&node) {
+            unique.push(node);
+        }
+    }
+    let union = unique;
 
     let solitary_scaling =
         ops.len() == 1 && matches!(ops[0], SystemOperation::Double | SystemOperation::Halve);

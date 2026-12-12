@@ -25,7 +25,7 @@
 #![cfg(feature = "demo")]
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -37,9 +37,10 @@ use serde_json::{Value, json};
 
 use uvr::demo::{
     Applied, ClientId, CommitHook, DemoDisk, DemoNode, FileBootFence, FileStateStore, Lease,
-    NoOpHook, PaxeConfig, PaxePeer, PaxeRefusal, PaxeTransport, Response, StateLoad, Transport,
+    NoOpHook, PaxeConfig, PaxePeer, PaxeRefusal, PaxeTransport, Response, Seams, StateLoad,
+    Transport,
 };
-use uvr::ids::{CrashCounter, Era, NodeId, Operation, OperationId, Slot, SystemId};
+use uvr::ids::{Era, NodeId, Operation, OperationId, Slot, SystemId};
 use uvr::message::Message;
 use uvr::progress::Status;
 use uvr::replica::ViewChangeKnobs;
@@ -82,10 +83,15 @@ const READY: Duration = Duration::from_millis(50);
 const MAX_DATAGRAM: usize = 65_507;
 
 fn n(id: u32) -> NodeId {
-    NodeId::new(
-        SystemId::new((id + 1) as u16).expect("test system ids are small and non-zero"),
-        CrashCounter::new(1).expect("one is non-zero"),
-    )
+    NodeId(id.into())
+}
+
+fn member(id: u32) -> uvr::configuration::Member {
+    uvr::configuration::Member {
+        system: SystemId::new((id + 1) as u16).expect("test system ids are small and non-zero"),
+        node: n(id),
+        weight: uvr::configuration::Weight(1),
+    }
 }
 
 fn op_id(lsb: u64) -> OperationId {
@@ -234,7 +240,7 @@ struct Cluster {
     reborn_paxe: u16,
     reborn_identity: NodeId,
     disks: Vec<Option<DemoDisk>>,
-    slot_of: BTreeMap<NodeId, usize>,
+    slot_of: HashMap<NodeId, usize>,
     knobs: ViewChangeKnobs,
     crash_fired: Arc<AtomicBool>,
     root: PathBuf,
@@ -298,14 +304,12 @@ impl Cluster {
     /// grew a peer when the peer appeared would be discovery by another
     /// name.
     fn provision(size: usize) -> Self {
-        let genesis: Vec<NodeId> = (0..size as u32).map(n).collect();
+        let genesis: Vec<uvr::configuration::Member> = (0..size as u32).map(member).collect();
         // The incarnation the crash will produce: one past the paxe
         // identity of the slot the crash hook hangs on, which is the last
         // genesis slot, and one past that slot's own identity.
         let reborn_paxe = size as u16 + 1;
-        let reborn_identity = n(size as u32 - 1)
-            .next_life()
-            .expect("the bump never exhausts");
+        let reborn_identity = NodeId(n(size as u32 - 1).0 | (1u128 << 127));
         let sockets: Vec<UdpSocket> = (0..=size).map(|_| bind()).collect();
         let addresses: Vec<SocketAddr> = sockets.iter().map(address).collect();
         let reborn_socket = sockets[size].try_clone().expect("the socket duplicates");
@@ -314,8 +318,9 @@ impl Cluster {
         let mut nodes = Vec::with_capacity(size);
         let mut wires = Vec::with_capacity(size);
         let mut disks = Vec::with_capacity(size);
-        let mut slot_of = BTreeMap::new();
-        for (index, &id) in genesis.iter().enumerate() {
+        let mut slot_of = HashMap::new();
+        for (index, member) in genesis.iter().enumerate() {
+            let id = member.node;
             let mut peers: Vec<PaxePeer> = (0..size as u32)
                 .filter(|&other| other != index as u32)
                 .map(|other| PaxePeer {
@@ -354,11 +359,14 @@ impl Cluster {
             let dir = node_dir(&root, index);
             let node = DemoNode::first(
                 id,
+                member.system,
                 genesis.clone(),
-                Box::new(FileBootFence::new(&dir.join("fence"))),
-                Box::new(FileStateStore::new(&dir.join("locks"))),
-                Box::new(Wire(Rc::clone(&wire))),
-                hooks,
+                Seams {
+                    fence: Box::new(FileBootFence::new(&dir.join("fence"))),
+                    state: Box::new(FileStateStore::new(&dir.join("locks"))),
+                    transport: Box::new(Wire(Rc::clone(&wire))),
+                    hooks,
+                },
                 Self::knobs(),
             )
             .expect("the genesis order provisions");
@@ -544,7 +552,7 @@ impl Cluster {
         let disk = self.disks[index]
             .take()
             .unwrap_or_else(|| panic!("{old:?} has no recorded disk; crash it first"));
-        let new = old.next_life().expect("the bump never exhausts in tests");
+        let new = NodeId(old.0 | (1u128 << 127));
         assert_eq!(
             new, self.reborn_identity,
             "the configured incarnation is this one"
@@ -577,12 +585,16 @@ impl Cluster {
             .expect("the incarnation mounts on its own socket"),
         ));
         let node = DemoNode::reincarnate(
+            SystemId::new((index as u16) + 1).expect("non-zero"),
             old,
+            new,
             disk,
-            Box::new(FileBootFence::new(&dir.join("fence"))),
-            Box::new(FileStateStore::new(&dir.join("locks"))),
-            Box::new(Wire(Rc::clone(&wire))),
-            Box::new(NoOpHook),
+            Seams {
+                fence: Box::new(FileBootFence::new(&dir.join("fence"))),
+                state: Box::new(FileStateStore::new(&dir.join("locks"))),
+                transport: Box::new(Wire(Rc::clone(&wire))),
+                hooks: Box::new(NoOpHook),
+            },
             self.knobs,
         )
         .unwrap_or_else(|refusal| panic!("the reincarnation refused: {refusal:?}"));
@@ -792,7 +804,7 @@ fn a_crash_at_a_named_commit_reincarnates_over_the_encrypted_link_and_the_locks_
     let unacked = leader.unacknowledged() > 0;
     assert!(unacked, "the dead node's traffic stands");
     let relayed = leader.relay(leader.era().0, 0);
-    let carried = relayed.iter().any(|d| d.to == n(2).0);
+    let carried = relayed.iter().any(|d| d.to == n(2));
     assert!(carried, "the relay set carries it");
 
     // The survivors keep committing: one grant the dead node never heard.
@@ -804,7 +816,7 @@ fn a_crash_at_a_named_commit_reincarnates_over_the_encrypted_link_and_the_locks_
     // onto the incarnation's own socket under its own link keys.
     let reborn_slot = cluster.index_of(n(2));
     let bumped = cluster.reincarnate(n(2));
-    assert_eq!(Some(bumped), n(2).next_life(), "the pair is one past");
+    assert_ne!(bumped, n(2), "the replacement identity is fresh");
     let released = cluster.wire(reborn_slot).borrow().sent();
     assert!(released > 0, "the announcement went onto the wire");
 
@@ -825,7 +837,9 @@ fn a_crash_at_a_named_commit_reincarnates_over_the_encrypted_link_and_the_locks_
     // Then the view change, the re-announce and the promotion era: the old
     // identity evicted, the new one at weight 1.
     cluster.drive_view_change();
-    let pair = cluster.node_mut(bumped).announce(n(2));
+    let pair = cluster
+        .node_mut(bumped)
+        .announce(SystemId::new(3).expect("non-zero"), Some(n(2)));
     assert!(pair.is_ok(), "the pair announces: {pair:?}");
     cluster.settle();
     let promoted = vec![(n(0), 1), (n(1), 1), (bumped, 1)];

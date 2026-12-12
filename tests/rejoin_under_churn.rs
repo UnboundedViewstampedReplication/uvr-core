@@ -360,9 +360,7 @@ fn a_reincarnated_identity_is_seated_by_the_forced_sequence_then_survives_churn(
 
     // The dirty boot: the disk reopens under a fresh identity nobody
     // names. Until seated, every peer discards its traffic by name.
-    let bumped = n(0)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(0).0 | (1u128 << 127));
     h.restart_as(n(0), bumped)
         .expect("the disk reopens under the bump");
     h.reincarnate(bumped, n(0));

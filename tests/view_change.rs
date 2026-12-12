@@ -44,7 +44,11 @@ fn apply_all(h: &mut Harness, ids: [u32; 3]) {
 fn era_proof() -> EraProof {
     EraProof {
         op: SystemOperation::Init {
-            order: vec![n(0), n(1), n(2)],
+            order: vec![
+                common::member(0, 1),
+                common::member(1, 1),
+                common::member(2, 1),
+            ],
         },
         committed_at: INIT_SLOT,
     }
@@ -423,6 +427,11 @@ fn the_fence_is_real() {
 #[test]
 fn bounded_suffix_rules_section_13_1() {
     let payload = b"pp";
+    // The budget admits exactly one operation entry. The genesis `Init`
+    // entry is larger (it frames every member's system identifier, opaque
+    // identity and weight), so a lagging backup that has only the genesis
+    // accepted may offer nothing at all: §13.1 permits a short, even empty,
+    // suffix, and the receiver's install stage names the resulting gap.
     let probe = LogEntry {
         slot: Slot::NONE,
         era: Era::INITIAL,
@@ -490,8 +499,14 @@ fn bounded_suffix_rules_section_13_1() {
         "the suffix never exceeds the budget by a byte (W4)"
     );
     assert!(
-        suffix.last().is_some_and(|entry| entry.slot == Slot(2)),
-        "the suffix ends at the reported frontier, ascending order"
+        suffix
+            .windows(2)
+            .all(|pair| pair[0].slot.next() == Some(pair[1].slot)),
+        "a non-empty suffix is contiguous and ascending: {suffix:?}"
+    );
+    assert!(
+        suffix.last().is_none_or(|entry| entry.slot == Slot(2)),
+        "a non-empty suffix ends at the reported frontier: {suffix:?}"
     );
 
     // Complete the change: n1 is the winner (its own history). n2 sits on

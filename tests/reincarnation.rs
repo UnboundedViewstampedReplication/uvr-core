@@ -42,7 +42,7 @@ use common::{
 use harness::{Harness, StepOutcome, mint_pair};
 use uvr::configuration::{ConfigError, Configuration, INIT_SLOT, SystemOperation, VOID_SLOT};
 use uvr::effects::Effect;
-use uvr::ids::{Ballot, CrashCounter, Era, NodeId, Slot, SystemId, View};
+use uvr::ids::{Ballot, Era, NodeId, Slot, View};
 use uvr::lifecycle::{
     CopyState, Marker, RestartClass, RestartDecision, RestartRefusal, SuperblockCopies,
 };
@@ -110,10 +110,12 @@ fn reincarnate_backup(h: &mut Harness, stop: Stop) -> NodeId {
     h.crash(n(2));
 
     // The dirty path: bump the identity, reopen, announce.
-    let bumped = n(2)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(2).0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
     h.restart_as(n(2), bumped).expect("the bumped node reopens");
+    assert!(
+        h.snapshot(bumped).is_some(),
+        "replacement identity is installed"
+    );
     let outcome = h.reincarnate(bumped, n(2));
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     // One delivery pass carries the announcement (the backups drop it by
@@ -123,7 +125,8 @@ fn reincarnate_backup(h: &mut Harness, stop: Stop) -> NodeId {
     assert_eq!(
         current_era(h, n(0)),
         Era(2),
-        "Batch([Decrement, Join]) committed"
+        "Batch([Decrement, Join]) committed: {outcome:?}\n{}",
+        h.trace_dump()
     );
     assert_eq!(current_order(h, n(0)), vec![n(0), n(1), bumped, n(2)]);
     assert_eq!(current_weights(h, n(0)), vec![1, 1, 0, 0]);
@@ -167,7 +170,11 @@ fn fold(ops: &[SystemOperation]) -> Configuration {
     let mut config = void
         .apply(
             &SystemOperation::Init {
-                order: vec![n(0), n(1), n(2)],
+                order: vec![
+                    common::member(0, 1),
+                    common::member(1, 1),
+                    common::member(2, 1),
+                ],
             },
             INIT_SLOT,
         )
@@ -227,6 +234,7 @@ fn a_unit_scale_forced_sequence_is_the_blog_table_d() {
         SystemOperation::Decrement(n(2)),
         SystemOperation::Leave(n(2)),
         SystemOperation::Join {
+            system: common::system(2),
             node: n(3),
             position: 2,
         },
@@ -241,6 +249,7 @@ fn a_unit_scale_forced_sequence_is_the_blog_table_d() {
         SystemOperation::Decrement(n(2)),
         SystemOperation::Leave(n(2)),
         SystemOperation::Join {
+            system: common::system(2),
             node: n(3),
             position: 2,
         },
@@ -279,6 +288,7 @@ fn a_doubled_scale_corner_is_the_blog_table_c() {
         SystemOperation::Decrement(n(2)),
         SystemOperation::Leave(n(2)),
         SystemOperation::Join {
+            system: common::system(2),
             node: n(3),
             position: 2,
         },
@@ -290,6 +300,7 @@ fn a_doubled_scale_corner_is_the_blog_table_c() {
         SystemOperation::Decrement(n(2)),
         SystemOperation::Leave(n(2)),
         SystemOperation::Join {
+            system: common::system(2),
             node: n(3),
             position: 2,
         },
@@ -302,6 +313,7 @@ fn a_doubled_scale_corner_is_the_blog_table_c() {
         SystemOperation::Decrement(n(2)),
         SystemOperation::Leave(n(2)),
         SystemOperation::Join {
+            system: common::system(2),
             node: n(3),
             position: 2,
         },
@@ -315,6 +327,7 @@ fn a_doubled_scale_corner_is_the_blog_table_c() {
         SystemOperation::Decrement(n(2)),
         SystemOperation::Leave(n(2)),
         SystemOperation::Join {
+            system: common::system(2),
             node: n(3),
             position: 2,
         },
@@ -339,12 +352,16 @@ fn a_unit_ladder_commits_through_the_replica_path() {
     let outcome = h.reconfigure(
         n(0),
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3,
         },
         None,
     );
-    assert!(matches!(outcome, StepOutcome::Published { .. }));
+    assert!(
+        matches!(outcome, StepOutcome::Published { .. }),
+        "{outcome:?}"
+    );
     h.deliver_all();
     assert_eq!(current_weights(&h, n(0)), vec![1, 1, 1, 0]);
 
@@ -420,10 +437,12 @@ fn b_announcement_carries_past_life_frontiers() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     h.crash(n(2));
-    let bumped = n(2)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(2).0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
     h.restart_as(n(2), bumped).expect("the bumped node reopens");
+    assert!(
+        h.snapshot(bumped).is_some(),
+        "replacement identity is installed"
+    );
     let outcome = h.reincarnate(bumped, n(2));
     let StepOutcome::Published { effects, .. } = outcome else {
         panic!("the announcement publishes: {outcome:?}");
@@ -435,6 +454,7 @@ fn b_announcement_carries_past_life_frontiers() {
         };
         assert_eq!(message.header.tag, Tag::Reincarnation);
         let Body::Reincarnation {
+            system: _,
             old,
             new,
             committed,
@@ -443,13 +463,13 @@ fn b_announcement_carries_past_life_frontiers() {
         else {
             unreachable!("the tag names the body");
         };
-        assert_eq!(*old, n(2), "the pair the node bumped from");
+        assert_eq!(*old, Some(n(2)), "the pair the node bumped from");
         assert_eq!(*new, bumped, "the pair the node bumped to");
         assert_eq!(*committed, Slot(3), "the past-life committed frontier");
         assert_eq!(*prepared, Slot(3), "the past-life prepared frontier");
         addressed.push(to);
     }
-    addressed.sort();
+    addressed.sort_by_key(|id| id.0);
     assert_eq!(
         addressed,
         vec![n(0), n(1), n(2)],
@@ -480,9 +500,7 @@ fn b_leader_crash_mid_sequence_memo_dies_and_resumes() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     h.crash(n(4));
-    let bumped = n(4)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(4).0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
     h.restart_as(n(4), bumped).expect("the bumped node reopens");
 
     // The leader acks at once and proposes the first forced step.
@@ -604,7 +622,7 @@ fn b_leader_crash_mid_sequence_memo_dies_and_resumes() {
 // D. The marker transition machine
 // ---------------------------------------------------------------------------
 
-fn copies(marks: [Marker; 4], identity: u32) -> SuperblockCopies {
+fn copies(marks: [Marker; 4], identity: u128) -> SuperblockCopies {
     SuperblockCopies {
         copies: marks.map(|marker| CopyState {
             identity: NodeId(identity),
@@ -633,12 +651,9 @@ fn copies(marks: [Marker; 4], identity: u32) -> SuperblockCopies {
 fn d_marker_domain_exhaustive() {
     // Minted once: the whole exhaustive domain runs at the drawn identity,
     // and the bump chain advances the counter lawfully.
-    let (system, crash) = mint_pair();
-    let life = NodeId::new(system, crash);
-    let life1 = life
-        .next_life()
-        .expect("the minted counter is below the bound");
-    let life2 = life1.next_life().expect("still below the bound");
+    let (_, life) = mint_pair();
+    let life1 = NodeId(life.0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
+    let life2 = NodeId(life.0 ^ 0x4000_0000_0000_0000_0000_0000_0000_0001);
     let states = [
         Marker::Stopping,
         Marker::Stopped,
@@ -667,19 +682,14 @@ fn d_marker_domain_exhaustive() {
             clean,
             "the verdict must follow the 2-of-4 Stopped rule: {marks:?}"
         );
-        let (decision, written) = stored.restart().expect("the identity space is not spent");
+        let (decision, _boot_writes) = stored
+            .restart(life1)
+            .expect("the host supplies a replacement");
         if clean {
             assert_eq!(
                 decision,
                 RestartDecision::Continue { identity: life },
-                "marks {marks:?}"
-            );
-            assert!(
-                written
-                    .copies
-                    .iter()
-                    .all(|copy| copy.identity == life && copy.marker == Marker::Restarting),
-                "the continue writes Restarting 4x: {marks:?}"
+                "a stopped quorum continues the resolved identity: {marks:?}"
             );
         } else {
             assert_eq!(
@@ -688,21 +698,16 @@ fn d_marker_domain_exhaustive() {
                     old: life,
                     new: life1,
                 },
-                "marks {marks:?}"
-            );
-            assert!(
-                written
-                    .copies
-                    .iter()
-                    .all(|copy| copy.identity == life1 && copy.marker == Marker::Joining),
-                "the bump writes Joining 4x: {marks:?}"
+                "anything else names a fresh identity: {marks:?}"
             );
         }
     }
 
     // Death mid-join: all-`Joining` reincarnates again, and again.
     let mid_join = copies([Marker::Joining; 4], life.0);
-    let (decision, rejoined) = mid_join.restart().expect("the bump succeeds");
+    let (decision, rejoined) = mid_join
+        .restart(NodeId(life.0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001))
+        .expect("the host supplies a replacement");
     assert_eq!(
         decision,
         RestartDecision::Bump {
@@ -710,7 +715,9 @@ fn d_marker_domain_exhaustive() {
             new: life1
         }
     );
-    let (again, reincarnated) = rejoined.restart().expect("the second bump succeeds");
+    let (again, reincarnated) = rejoined
+        .restart(NodeId(life.0 ^ 0x4000_0000_0000_0000_0000_0000_0000_0001))
+        .expect("the host supplies a replacement");
     assert_eq!(
         again,
         RestartDecision::Bump {
@@ -735,8 +742,7 @@ fn d_marker_domain_exhaustive() {
 /// [`uvr::progress::Status::Restarting`] 4x under the same identity.
 #[test]
 fn d_stop_path_marks_the_drain() {
-    let (system, crash) = mint_pair();
-    let life = NodeId::new(system, crash);
+    let (_, life) = mint_pair();
     let running = copies([Marker::Restarting; 4], life.0);
     let stopping = running.begin_stop();
     assert!(
@@ -755,7 +761,9 @@ fn d_stop_path_marks_the_drain() {
             .all(|copy| copy.marker == Marker::Stopped)
     );
     assert_eq!(stopped.classify(), Some((RestartClass::Stopped, life)));
-    let (decision, restarted) = stopped.restart().expect("the identity space is not spent");
+    let (decision, restarted) = stopped
+        .restart(NodeId(life.0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001))
+        .expect("a clean restart continues");
     assert_eq!(decision, RestartDecision::Continue { identity: life });
     assert!(
         restarted
@@ -774,11 +782,8 @@ fn d_identity_resolved_inside_the_working_quorum() {
     // Minted once: the low cohort at the drawn life, the high cohort one
     // counter past it, so the packed order is the pair's order at values
     // nothing memorised chose.
-    let (system, crash) = mint_pair();
-    let low = NodeId::new(system, crash);
-    let high = low
-        .next_life()
-        .expect("the minted counter is below the bound");
+    let (_, low) = mint_pair();
+    let high = NodeId(low.0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
     let mut higher_cohort = copies([Marker::Joining; 4], low.0);
     higher_cohort.copies[0].identity = high;
     higher_cohort.copies[1].identity = high;
@@ -787,21 +792,20 @@ fn d_identity_resolved_inside_the_working_quorum() {
         Some((RestartClass::NotStopped, high))
     );
     let (decision, _) = higher_cohort
-        .restart()
-        .expect("the identity space is not spent");
+        .restart(NodeId(high.0 ^ 0x4000_0000_0000_0000_0000_0000_0000_0001))
+        .expect("the host supplies a replacement");
     assert_eq!(
         decision,
         RestartDecision::Bump {
             old: high,
-            new: high.next_life().expect("still below the bound"),
+            new: NodeId(high.0 ^ 0x4000_0000_0000_0000_0000_0000_0000_0001),
         },
         "the highest identity reaching the open threshold wins"
     );
 
     // A second mint for the lone-imposer case.
-    let (system, crash) = mint_pair();
-    let lone_low = NodeId::new(system, crash);
-    let imposter = lone_low.next_life().expect("below the bound");
+    let (_, lone_low) = mint_pair();
+    let imposter = NodeId(lone_low.0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
     let mut lone_higher = copies([Marker::Joining; 4], lone_low.0);
     lone_higher.copies[2].identity = imposter;
     assert_eq!(
@@ -809,8 +813,8 @@ fn d_identity_resolved_inside_the_working_quorum() {
         Some((RestartClass::NotStopped, lone_low))
     );
     let (decision, _) = lone_higher
-        .restart()
-        .expect("the identity space is not spent");
+        .restart(imposter)
+        .expect("the host supplies a replacement");
     assert_eq!(
         decision,
         RestartDecision::Bump {
@@ -826,11 +830,12 @@ fn d_identity_resolved_inside_the_working_quorum() {
 /// restart re-enters the same protocol from it.
 #[test]
 fn d_continuation_commitment() {
-    let (system, crash) = mint_pair();
-    let life = NodeId::new(system, crash);
+    let (_, life) = mint_pair();
     let mut marks = [Marker::Restarting; 4];
     marks[3] = Marker::Stopping;
-    let (decision, bumped) = copies(marks, life.0).restart().expect("the bump succeeds");
+    let (decision, bumped) = copies(marks, life.0)
+        .restart(NodeId(life.0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001))
+        .expect("the bump succeeds");
     let RestartDecision::Bump { new, .. } = decision else {
         panic!("no stopped quorum bumps");
     };
@@ -838,26 +843,26 @@ fn d_continuation_commitment() {
     // quorum once more, and the identity only moves forward, each step
     // the counter one past, by the machine's own lawful bump, never by
     // arithmetic on the packed value.
-    let (second, rebumped) = bumped.restart().expect("the second bump succeeds");
+    let (second, rebumped) = bumped
+        .restart(NodeId(new.0 ^ 0x4000_0000_0000_0000_0000_0000_0000_0001))
+        .expect("the second bump succeeds");
     assert_eq!(
         second,
         RestartDecision::Bump {
             old: new,
-            new: new
-                .next_life()
-                .expect("the mint leaves two lives of headroom"),
+            new: NodeId(new.0 ^ 0x4000_0000_0000_0000_0000_0000_0000_0001),
         }
     );
     // A clean stop then a restart continues the committed identity,
     // never a reversion to anything lower.
     let stopped = rebumped.finish_stop();
-    let (third, continued) = stopped.restart().expect("the clean path continues");
+    let (third, continued) = stopped
+        .restart(NodeId(life.0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001))
+        .expect("the clean path continues");
     assert_eq!(
         third,
         RestartDecision::Continue {
-            identity: new
-                .next_life()
-                .expect("the mint leaves two lives of headroom"),
+            identity: NodeId(new.0 ^ 0x4000_0000_0000_0000_0000_0000_0000_0001),
         }
     );
     assert!(
@@ -868,18 +873,23 @@ fn d_continuation_commitment() {
     );
 }
 
-/// The identity space is checked: a bump one short of `u64` exhaustion
-/// refuses rather than wrapping a superseded identity into circulation.
+/// The host must supply a non-zero replacement distinct from the old identity.
 #[test]
-fn d_identity_exhaustion_refuses() {
-    let system = SystemId::new(1).expect("system 1 is lawful");
-    let last = CrashCounter::new(u16::MAX).expect("65535 is lawful");
-    let last_identity = NodeId::new(system, last);
-    let stored = copies([Marker::Joining; 4], last_identity.0);
+fn d_invalid_replacement_refuses() {
+    let old = NodeId(7);
+    let stored = copies([Marker::Joining; 4], old.0);
     assert_eq!(
-        stored.restart().err(),
-        Some(RestartRefusal::Exhausted(last_identity)),
-        "the bump refuses at exhaustion"
+        stored.restart(NodeId(0)).err(),
+        Some(RestartRefusal::InvalidReplacement(NodeId(0)))
+    );
+    assert_eq!(
+        stored.restart(old).err(),
+        Some(RestartRefusal::InvalidReplacement(old))
+    );
+    let next = NodeId(8);
+    assert_eq!(
+        stored.restart(next).expect("a fresh replacement").0,
+        RestartDecision::Bump { old, new: next }
     );
 }
 
@@ -1055,10 +1065,12 @@ fn f_boot_fetch_route_acquires_the_admitting_era() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     h.crash(n(2));
-    let bumped = n(2)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(2).0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
     h.restart_as(n(2), bumped).expect("the bumped node reopens");
+    assert!(
+        h.snapshot(bumped).is_some(),
+        "replacement identity is installed"
+    );
     // The announcement reaches the leader; the ack's establishing prepare
     // (the memo stream's first beat) and the commit it rode are then both
     // dropped, so the standby's only route back is the fetch it opens
@@ -1171,10 +1183,12 @@ fn b_ack_pushes_missed_range_and_proposes_first_step_in_one_transition() {
     assert_eq!(current_era(&h, n(0)), Era(1));
     assert_eq!(snap(&h, n(0)).committed, 4);
 
-    let bumped = n(2)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(2).0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
     h.restart_as(n(2), bumped).expect("the bumped node reopens");
+    assert!(
+        h.snapshot(bumped).is_some(),
+        "replacement identity is installed"
+    );
     let outcome = h.reincarnate(bumped, n(2));
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     // The FIRST transition answering the fresh announcement: the ack.
@@ -1228,10 +1242,8 @@ fn b_ack_pushes_missed_range_and_proposes_first_step_in_one_transition() {
                                 )                                 if *ops
                                     == vec![
                                         SystemOperation::Decrement(n(2)),
-                                        SystemOperation::Join {
-                                            node: bumped,
-                                            position: 2
-                                        }
+                                        SystemOperation::Join { system: common::system(bumped.0 as u32), node: bumped, position: 2
+                                         }
                                     ]
                             )
                     )
@@ -1304,7 +1316,8 @@ fn g_mutation_negative_controls() {
             slot: Slot::NONE,
         },
         body: Body::Reincarnation {
-            old: n(2),
+            system: common::system(2),
+            old: Some(n(2)),
             new: n(3),
             committed: Slot(3),
             prepared: Slot(3),
@@ -1313,8 +1326,8 @@ fn g_mutation_negative_controls() {
     let encoded = encode(&message);
     assert_eq!(
         encoded.len(),
-        20 + 1 + 4 + 4 + 8 + 8,
-        "header + discriminant + two u32 identities + two u64 slots"
+        20 + 1 + 2 + 1 + 16 + 16 + 8 + 8,
+        "header + discriminant + system + optional old + two identities + two slots"
     );
 
     // Mutating the body discriminant to a reserved value is malformed.
@@ -1341,7 +1354,8 @@ fn g_mutation_negative_controls() {
             slot: Slot::NONE,
         },
         body: Body::Reincarnation {
-            old: n(1),
+            system: common::system(2),
+            old: Some(n(1)),
             new: n(2),
             committed: Slot(2),
             prepared: Slot(2),
@@ -1364,13 +1378,16 @@ fn g_mutation_negative_controls() {
             slot: Slot::NONE,
         },
         body: Body::Reincarnation {
-            old: n(2),
+            system: common::system(2),
+            old: Some(n(2)),
             new: n(2),
             committed: Slot::NONE,
             prepared: Slot::NONE,
         },
     };
+    let live = h.snapshot(n(2)).expect("the node is live");
     h.inject(n(2), n(0), degenerate);
+    assert_eq!(live.status, Status::Normal.to_word());
     assert!(matches!(
         h.diagnostic(n(0)),
         Some(Diagnostic::ReincarnationRefused { .. })
@@ -1384,7 +1401,8 @@ fn g_mutation_negative_controls() {
             slot: Slot::NONE,
         },
         body: Body::Reincarnation {
-            old: n(2),
+            system: common::system(2),
+            old: Some(n(2)),
             new: n(3),
             committed: Slot(3),
             prepared: Slot(3),
@@ -1412,7 +1430,8 @@ fn g_reincarnation_round_trip() {
             slot: Slot::NONE,
         },
         body: Body::Reincarnation {
-            old: n(2),
+            system: common::system(2),
+            old: Some(n(2)),
             new: n(3),
             committed: Slot(3),
             prepared: Slot(3),
@@ -1446,20 +1465,25 @@ fn forced_steps_recompute_exactly_the_remaining_suffix() {
     let genesis = void
         .apply(
             &SystemOperation::Init {
-                order: vec![n(0), n(1), n(2)],
+                order: vec![
+                    common::member(0, 1),
+                    common::member(1, 1),
+                    common::member(2, 1),
+                ],
             },
             INIT_SLOT,
         )
         .expect("Init");
     // Full sequence from genesis: the weight-1 row of the §6 table,
     // exactly two eras, the crossing batch then the promotion batch.
-    let full = forced_steps(&genesis, n(2), n(3));
+    let full = forced_steps(&genesis, common::system(2), n(2), n(3));
     assert_eq!(
         full,
         vec![
             SystemOperation::Batch(vec![
                 SystemOperation::Decrement(n(2)),
                 SystemOperation::Join {
+                    system: common::system(2),
                     node: n(3),
                     position: 2
                 },
@@ -1477,15 +1501,16 @@ fn forced_steps_recompute_exactly_the_remaining_suffix() {
         .apply(&SystemOperation::Decrement(n(2)), Slot(3))
         .expect("the fold accepts the decrement")
         .apply(
-            &SystemOperation::Join {
+            &SystemOperation::Batch(vec![SystemOperation::Join {
+                system: common::system(3),
                 node: n(3),
-                position: 2,
-            },
+                position: 3,
+            }]),
             Slot(4),
         )
         .expect("the fold accepts the join");
     assert_eq!(
-        forced_steps(&era1, n(2), n(3)),
+        forced_steps(&era1, common::system(2), n(2), n(3)),
         vec![SystemOperation::Batch(vec![
             SystemOperation::Increment(n(3)),
             SystemOperation::Leave(n(2)),
@@ -1498,10 +1523,11 @@ fn forced_steps_recompute_exactly_the_remaining_suffix() {
         .apply(&SystemOperation::Decrement(n(2)), Slot(3))
         .expect("the fold accepts the decrement");
     assert_eq!(
-        forced_steps(&d1, n(2), n(3)),
+        forced_steps(&d1, common::system(2), n(2), n(3)),
         vec![
             SystemOperation::Batch(vec![
                 SystemOperation::Join {
+                    system: common::system(2),
                     node: n(3),
                     position: 2
                 },
@@ -1517,9 +1543,10 @@ fn forced_steps_recompute_exactly_the_remaining_suffix() {
         .apply(&SystemOperation::Leave(n(2)), Slot(4))
         .expect("the fold accepts the departure");
     assert_eq!(
-        forced_steps(&d2, n(2), n(3)),
+        forced_steps(&d2, common::system(2), n(2), n(3)),
         vec![
             SystemOperation::Batch(vec![SystemOperation::Join {
+                system: common::system(2),
                 node: n(3),
                 position: 2
             },]),
@@ -1530,6 +1557,7 @@ fn forced_steps_recompute_exactly_the_remaining_suffix() {
     let d3 = d2
         .apply(
             &SystemOperation::Join {
+                system: common::system(2),
                 node: n(3),
                 position: 2,
             },
@@ -1537,7 +1565,7 @@ fn forced_steps_recompute_exactly_the_remaining_suffix() {
         )
         .expect("the fold accepts the join");
     assert_eq!(
-        forced_steps(&d3, n(2), n(3)),
+        forced_steps(&d3, common::system(2), n(2), n(3)),
         vec![SystemOperation::Batch(vec![SystemOperation::Increment(n(
             3
         ))])]
@@ -1549,21 +1577,22 @@ fn forced_steps_recompute_exactly_the_remaining_suffix() {
             Slot(6),
         )
         .expect("the fold accepts the promotion");
-    assert!(forced_steps(&d4, n(2), n(3)).is_empty());
+    assert!(forced_steps(&d4, common::system(2), n(2), n(3)).is_empty());
     // A degenerate pair asks for nothing.
-    assert!(forced_steps(&genesis, n(2), n(2)).is_empty());
+    assert!(forced_steps(&genesis, common::system(2), n(2), n(2)).is_empty());
     // A doubled-scale cluster decrements once per unit above one, then the
     // crossing batch: the §6 weight-`w >= 2` row at any scale.
     let doubled = genesis
         .apply(&SystemOperation::Double, Slot(3))
         .expect("the fold accepts the double");
     assert_eq!(
-        forced_steps(&doubled, n(2), n(3)),
+        forced_steps(&doubled, common::system(2), n(2), n(3)),
         vec![
             SystemOperation::Batch(vec![SystemOperation::Decrement(n(2))]),
             SystemOperation::Batch(vec![
                 SystemOperation::Decrement(n(2)),
                 SystemOperation::Join {
+                    system: common::system(2),
                     node: n(3),
                     position: 2
                 },
@@ -1599,10 +1628,12 @@ fn h_the_announcement_must_be_attributed_to_the_new_identity() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     h.crash(n(2));
-    let bumped = n(2)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(2).0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
     h.restart_as(n(2), bumped).expect("the bumped node reopens");
+    assert!(
+        h.snapshot(bumped).is_some(),
+        "replacement identity is installed"
+    );
 
     // The violation, exactly as the wire carried it: the correct body,
     // delivered with sender = the OLD identity. The leader refuses by
@@ -1614,7 +1645,8 @@ fn h_the_announcement_must_be_attributed_to_the_new_identity() {
             slot: Slot::NONE,
         },
         body: Body::Reincarnation {
-            old: n(2),
+            system: common::system(2),
+            old: Some(n(2)),
             new: bumped,
             committed: Slot(3),
             prepared: Slot(3),

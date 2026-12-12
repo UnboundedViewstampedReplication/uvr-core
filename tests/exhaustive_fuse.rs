@@ -52,9 +52,9 @@ fn route(v: Rel, s: Rel, ops: Ops) -> Route {
 /// A three-node cluster at view 1, the receiver a [`uvr::progress::Status::Normal`] backup.
 #[rustfmt::skip]
 fn run_case(v: Rel, s: Rel, ops: Ops) {
-    let (system, crash) = mint_pair();
-    let op = OperationId { msb: (u64::from(system.get()) << 16) | u64::from(crash.get()), lsb: 1 };
-    assert!(op.msb != 0 && op.lsb != 0, "the mint never draws a zero half");
+    let (system, _identity) = mint_pair();
+    let op = OperationId { msb: u64::from(system.get()), lsb: 1 };
+    assert!(op.msb != 0 && op.lsb != 0, "the mint never draws zero");
     let _ = op;
     let joined = mint_id();
     assert!(joined.is_lawful(), "the mint draws strictly inside the identity space");
@@ -65,7 +65,7 @@ fn run_case(v: Rel, s: Rel, ops: Ops) {
     let sender = n(rel(v, 1) as u32);
     let first_slot = Slot(rel(s, before.accepted + 1));
     let packed = match ops {
-        Ops::Legal => SystemOperation::Join { node: joined, position: 3 },
+        Ops::Legal => SystemOperation::Join { system: common::system(joined.0 as u32), node: joined, position: 3  },
         Ops::Illegal => SystemOperation::Decrement(joined),
     };
     let header = Header { tag: Tag::Fuse, view: header_view, slot: first_slot };

@@ -42,6 +42,7 @@ use uvr::wire::{Header, Tag};
 fn join_and_promote_ops() -> Vec<SystemOperation> {
     vec![
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3,
         },
@@ -64,14 +65,17 @@ fn join_and_promote_plan() -> Plan {
 fn three_learner_join_ops() -> Vec<SystemOperation> {
     vec![
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3,
         },
         SystemOperation::Join {
+            system: common::system(4),
             node: n(4),
             position: 4,
         },
         SystemOperation::Join {
+            system: common::system(5),
             node: n(5),
             position: 5,
         },
@@ -191,6 +195,7 @@ fn fused_acceptance_survives_leader_crash_into_next_view() {
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3
         },

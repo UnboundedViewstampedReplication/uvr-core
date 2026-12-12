@@ -28,7 +28,18 @@ use uvr::replica::forced_steps;
 
 /// `Join { node, position }` at the named succession position.
 fn join(node: NodeId, position: u32) -> SystemOperation {
-    SystemOperation::Join { node, position }
+    join_in(common::system(node.0 as u32), node, position)
+}
+
+/// A join carrying an explicit system identifier: a replacement enters the
+/// evicted box's system, so its identifier is the old member's, not the
+/// fresh identity's own numbering.
+fn join_in(system: uvr::ids::SystemId, node: NodeId, position: u32) -> SystemOperation {
+    SystemOperation::Join {
+        system,
+        node,
+        position,
+    }
 }
 
 /// A genesis `(a, b, c)` unit cluster: the shape §4's worked examples start from.
@@ -38,7 +49,11 @@ fn fold_genesis() -> Configuration {
         .expect("Void at slot 1");
     void.apply(
         &SystemOperation::Init {
-            order: vec![n(0), n(1), n(2)],
+            order: vec![
+                common::member(0, 1),
+                common::member(1, 1),
+                common::member(2, 1),
+            ],
         },
         INIT_SLOT,
     )
@@ -153,6 +168,7 @@ fn join_inside_a_batch_still_refuses_a_duplicate() {
     let batch = SystemOperation::Batch(vec![
         join(n(3), 3),
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 4,
         },
@@ -253,7 +269,7 @@ fn identity_swap_refused_despite_zero_net() {
     let genesis = fold_genesis();
     let swap = vec![
         SystemOperation::Decrement(n(2)),
-        join(n(3), 2),
+        join_in(common::system(2), n(3), 2),
         SystemOperation::Increment(n(3)),
         SystemOperation::Leave(n(2)),
     ];
@@ -280,7 +296,7 @@ fn reincarnation_four_split_into_exactly_two_eras() {
     let genesis = fold_genesis();
     let four = vec![
         SystemOperation::Decrement(n(2)),
-        join(n(3), 2),
+        join_in(common::system(2), n(3), 2),
         SystemOperation::Increment(n(3)),
         SystemOperation::Leave(n(2)),
     ];
@@ -288,7 +304,10 @@ fn reincarnation_four_split_into_exactly_two_eras() {
     assert_eq!(steps.len(), 2, "the canonical two-era form");
     assert_eq!(
         steps[0].ops,
-        vec![SystemOperation::Decrement(n(2)), join(n(3), 2)]
+        vec![
+            SystemOperation::Decrement(n(2)),
+            join_in(common::system(2), n(3), 2)
+        ]
     );
     assert_eq!(
         steps[1].ops,
@@ -547,7 +566,7 @@ fn genesis_and_nested_batches_are_refused() {
     assert_eq!(
         genesis.apply(
             &SystemOperation::Batch(vec![SystemOperation::Init {
-                order: vec![n(0), n(1)]
+                order: vec![common::member(0, 1), common::member(1, 1)]
             }]),
             Slot(3),
         ),
@@ -568,7 +587,9 @@ fn genesis_and_nested_batches_are_refused() {
         "R15: genesis is not plannable in a stream either"
     );
     assert_eq!(
-        genesis.plan(&[SystemOperation::Init { order: vec![n(0)] }]),
+        genesis.plan(&[SystemOperation::Init {
+            order: vec![common::member(0, 1)]
+        }]),
         Err(ConfigError::GenesisNotPlannable)
     );
 }
@@ -697,7 +718,7 @@ fn reincarnation_configs() -> Vec<Configuration> {
     let genesis = fold_genesis();
     let four = vec![
         SystemOperation::Decrement(n(2)),
-        join(n(3), 2),
+        join_in(common::system(2), n(3), 2),
         SystemOperation::Increment(n(3)),
         SystemOperation::Leave(n(2)),
     ];
@@ -738,6 +759,7 @@ fn tampered_snapshots_are_refused_at_inflation() {
     let over = uvr::configuration::Snapshot {
         era: Era(1),
         order: vec![Member {
+            system: common::system(0),
             node: n(0),
             weight: Weight(3),
         }],
@@ -755,10 +777,12 @@ fn tampered_snapshots_are_refused_at_inflation() {
         era: Era(1),
         order: vec![
             Member {
+                system: common::system(0),
                 node: n(0),
                 weight: Weight(1),
             },
             Member {
+                system: common::system(0),
                 node: n(0),
                 weight: Weight(1),
             },
@@ -780,6 +804,7 @@ fn tampered_snapshots_are_refused_at_inflation() {
     let void_with_members = uvr::configuration::Snapshot {
         era: Era(0),
         order: vec![Member {
+            system: common::system(0),
             node: n(0),
             weight: Weight(1),
         }],
@@ -793,6 +818,7 @@ fn tampered_snapshots_are_refused_at_inflation() {
     let zero_total = uvr::configuration::Snapshot {
         era: Era(1),
         order: vec![Member {
+            system: common::system(0),
             node: n(0),
             weight: Weight(0),
         }],
@@ -938,10 +964,8 @@ fn op_strategy() -> impl Strategy<Value = SystemOperation> {
     prop_oneof![
         3 => (0u32..3).prop_map(|id| SystemOperation::Increment(n(id))),
         3 => (0u32..3).prop_map(|id| SystemOperation::Decrement(n(id))),
-        5 => (4u32..8).prop_map(|id| SystemOperation::Join {
-            node: n(id),
-            position: 0,
-        }),
+        5 => (4u32..8).prop_map(|id| SystemOperation::Join { system: common::system((n(id).0) as u32), node: n(id), position: 0,
+         }),
         2 => (0u32..3).prop_map(|id| SystemOperation::Leave(n(id))),
         1 => Just(SystemOperation::Double),
         1 => Just(SystemOperation::Halve),
@@ -958,17 +982,24 @@ fn five_node_forced_replacement_has_all_six_weighted_steps() {
         .unwrap()
         .apply(
             &SystemOperation::Init {
-                order: (0..5).map(n).collect(),
+                order: (0..5).map(|id| common::member(id, 1)).collect(),
             },
             INIT_SLOT,
         )
         .unwrap();
     let old = n(4);
     let new = n(5);
+    let evicted_system = config
+        .order()
+        .iter()
+        .find(|member| member.node == old)
+        .expect("the evicted member is a genesis row")
+        .system;
     let batches = vec![
         vec![SystemOperation::Double],
         vec![
             SystemOperation::Join {
+                system: common::system(4),
                 node: new,
                 position: 4,
             },
@@ -999,7 +1030,7 @@ fn five_node_forced_replacement_has_all_six_weighted_steps() {
             "row {index}"
         );
         assert_eq!(
-            forced_steps(&config, old, new),
+            forced_steps(&config, evicted_system, old, new),
             expected[index..],
             "remaining steps at row {index}"
         );
@@ -1023,15 +1054,27 @@ fn five_node_forced_replacement_has_all_six_weighted_steps() {
 fn three_node_forced_replacement_has_two_steps() {
     let genesis = fold_genesis();
     let expected = [
-        SystemOperation::Batch(vec![SystemOperation::Decrement(n(2)), join(n(3), 2)]),
+        SystemOperation::Batch(vec![
+            SystemOperation::Decrement(n(2)),
+            join_in(common::system(2), n(3), 2),
+        ]),
         SystemOperation::Batch(vec![
             SystemOperation::Increment(n(3)),
             SystemOperation::Leave(n(2)),
         ]),
     ];
+    let evicted_system = genesis
+        .order()
+        .iter()
+        .find(|member| member.node == n(2))
+        .expect("the evicted member is a genesis row")
+        .system;
     let mut config = genesis;
     for index in 0..=expected.len() {
-        assert_eq!(forced_steps(&config, n(2), n(3)), expected[index..]);
+        assert_eq!(
+            forced_steps(&config, evicted_system, n(2), n(3)),
+            expected[index..]
+        );
         if let Some(op) = expected.get(index) {
             let next = config.apply(op, Slot(3 + index as u64)).unwrap();
             assert_era_safe(&[config, next.clone()]);

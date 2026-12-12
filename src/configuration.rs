@@ -63,7 +63,7 @@
 
 use std::sync::Arc;
 
-use crate::ids::{Era, NodeId, Slot, View};
+use crate::ids::{Era, NodeId, Slot, SystemId, View};
 use crate::wire::{Malformed, Pack, PackWriter, Unpack, UnpackCursor, UnpackError};
 
 /// The log slot [`SystemOperation::Void`] occupies: 1, the first position of a legitimate history
@@ -128,15 +128,18 @@ pub const MAX_WEIGHT: u32 = 2;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Weight(pub u32);
 
-/// One member of a configuration: who it is, and what it votes with.
+/// One member of a configuration: which system it names, its current
+/// identity, and what it votes with.
 ///
-/// `Copy` because it is two words and is passed by value everywhere; the identity it
-/// carries is the host-assigned [`crate::ids::NodeId`], which the core never interprets beyond
-/// equality (§8.7.1).
+/// `Copy` because it is three words and is passed by value everywhere. The
+/// identity is opaque to the core beyond equality; the system identifier is
+/// the durable name under which a replacement identity is associated.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Member {
-    /// The member's identity, assigned by the administrator.
+    /// The member's durable system identifier.
+    pub system: SystemId,
+    /// The member's current opaque identity.
     pub node: NodeId,
     /// The member's voting weight; `0` is a learner (§8.4).
     pub weight: Weight,
@@ -247,6 +250,38 @@ impl Configuration {
             .iter()
             .find(|member| member.node == node)
             .map(|member| member.weight)
+    }
+
+    /// The identity currently associated with `system` in this committed
+    /// configuration, or `None` when no member carries that system.
+    ///
+    /// A system may hold two rows while a reincarnation is in flight: the
+    /// evicted identity at weight 0 and its replacement at weight 0, both
+    /// awaiting the promoting and departing eras. The current identity is
+    /// therefore the highest-weighted row, and on a weight tie the later
+    /// succession row, which is the newest life the committed history has
+    /// admitted. Weight and succession position order the rows; the
+    /// identities themselves are only ever compared for equality.
+    #[must_use]
+    pub fn identity_for_system(&self, system: SystemId) -> Option<NodeId> {
+        self.order
+            .iter()
+            .filter(|member| member.system == system)
+            .fold(None::<&Member>, |best, member| match best {
+                Some(current) if current.weight.0 > member.weight.0 => Some(current),
+                _ => Some(member),
+            })
+            .map(|member| member.node)
+    }
+
+    /// Whether the committed configuration associates `system` with `identity`:
+    /// the announcement's claim, checked against replicated membership rather
+    /// than trusted.
+    #[must_use]
+    pub fn holds_association(&self, system: SystemId, identity: NodeId) -> bool {
+        self.order
+            .iter()
+            .any(|member| member.system == system && member.node == identity)
     }
 
     /// The position of `node` in the succession sequence, or `None` if it is not a
@@ -429,20 +464,14 @@ impl Configuration {
                 // Quadratic duplicate scan, allocation-free. This runs once, at
                 // genesis, over the founding membership; a set structure would
                 // allocate to save nothing.
-                for (index, node) in order.iter().enumerate() {
-                    if order[..index].contains(node) {
-                        return Err(ConfigError::DuplicateNode(*node));
+                for (index, member) in order.iter().enumerate() {
+                    if order[..index].iter().any(|other| other.node == member.node) {
+                        return Err(ConfigError::DuplicateNode(member.node));
                     }
                 }
                 Ok(Configuration {
                     era: Era(1),
-                    order: order
-                        .iter()
-                        .map(|&node| Member {
-                            node,
-                            weight: Weight(1),
-                        })
-                        .collect(),
+                    order: order.clone(),
                 })
             }
             // A batch is the establishing operation of exactly one era: the
@@ -538,6 +567,7 @@ impl Configuration {
                     .iter()
                     .map(|member| match member.weight.0.checked_mul(2) {
                         Some(weight) if weight <= MAX_WEIGHT => Ok(Member {
+                            system: member.system,
                             node: member.node,
                             weight: Weight(weight),
                         }),
@@ -563,6 +593,7 @@ impl Configuration {
                     .map(|member| {
                         if member.weight.0 % 2 == 0 {
                             Ok(Member {
+                                system: member.system,
                                 node: member.node,
                                 weight: Weight(member.weight.0 / 2),
                             })
@@ -576,9 +607,16 @@ impl Configuration {
                     order,
                 })
             }
-            SystemOperation::Join { node, position } => {
+            SystemOperation::Join {
+                system,
+                node,
+                position,
+            } => {
                 // R11: the join inserts a learner (R2), there is no operation
                 // that joins at any other weight.
+                // Identities are unique; a system identifier is not. A
+                // reincarnation's crossing era holds the evicted identity and
+                // its replacement as two weight-0 rows of one system.
                 if self.order.iter().any(|member| member.node == *node) {
                     return Err(ConfigError::DuplicateNode(*node));
                 }
@@ -602,6 +640,7 @@ impl Configuration {
                 order.insert(
                     index,
                     Member {
+                        system: *system,
                         node: *node,
                         weight: Weight(0),
                     },
@@ -770,9 +809,13 @@ impl Configuration {
     fn mass_moved(&self, after: &Configuration) -> u64 {
         let mut nodes: Vec<NodeId> = self.order.iter().map(|m| m.node).collect();
         nodes.extend(after.order.iter().map(|m| m.node));
-        nodes.sort_unstable();
-        nodes.dedup();
-        nodes
+        let mut unique = Vec::with_capacity(nodes.len());
+        for node in nodes {
+            if !unique.contains(&node) {
+                unique.push(node);
+            }
+        }
+        unique
             .into_iter()
             .map(|node| {
                 let before = u64::from(self.weight_of(node).map_or(0, |weight| weight.0));
@@ -970,8 +1013,9 @@ pub enum SystemOperation {
     /// [`INIT_SLOT`], immediately after [`SystemOperation::Void`].
     Init {
         /// The primary-succession sequence; the core stores it verbatim and sorts
-        /// nothing (see [`Configuration::order`]).
-        order: Vec<NodeId>,
+        /// nothing (see [`Configuration::order`]). Each member carries its durable
+        /// system identifier and current opaque identity.
+        order: Vec<Member>,
     },
     /// Raises one member's weight by 1; legal only while the member stays inside the
     /// domain {0, 1, 2} (R7).
@@ -988,7 +1032,9 @@ pub enum SystemOperation {
     /// Inserts a new member at weight 0, a learner (§8.4; rules §2, R2), so the
     /// join changes no quorum family.
     Join {
-        /// The node to insert; must not already be a member.
+        /// The durable system identifier to associate with the joining identity.
+        system: SystemId,
+        /// The opaque identity to insert; must not already be a member.
         node: NodeId,
         /// The succession position to insert at; must satisfy `position <= len()`.
         position: u32,
@@ -1051,16 +1097,17 @@ impl SystemOperation {
 impl Pack for SystemOperation {
     fn packed_len(&self) -> usize {
         // One byte of discriminant, then fixed-width fields (W4). `Init` adds a `u32`
-        // count and one `u32` id per member; a `Vec` cannot hold enough 4-byte ids for
-        // the multiplication to overflow `usize`. A `Batch` adds a `u32` count and the
-        // sub-operations' own encodings; the membership cap bounds a legal batch, and
-        // even an adversarially long one is length-checked before it is decoded.
+        // count and each member's system, identity and weight; a `Vec` cannot hold
+        // enough members for the multiplication to overflow `usize`. A `Batch` adds a
+        // `u32` count and the sub-operations' own encodings; the membership cap bounds
+        // a legal batch, and even an adversarially long one is length-checked before
+        // it is decoded.
         match self {
             SystemOperation::Void | SystemOperation::Double | SystemOperation::Halve => 1,
-            SystemOperation::Init { order } => 1 + 4 + 4 * order.len(),
-            SystemOperation::Increment(_) | SystemOperation::Decrement(_) => 1 + 4,
-            SystemOperation::Join { .. } => 1 + 4 + 4,
-            SystemOperation::Leave(_) => 1 + 4,
+            SystemOperation::Init { order } => 1 + 4 + member_packed_len() * order.len(),
+            SystemOperation::Increment(_) | SystemOperation::Decrement(_) => 1 + 16,
+            SystemOperation::Join { .. } => 1 + 2 + 16 + 4,
+            SystemOperation::Leave(_) => 1 + 16,
             SystemOperation::Nominate { .. } => 1 + 4 + 4,
             SystemOperation::Batch(ops) => 1 + 4 + ops.iter().map(Pack::packed_len).sum::<usize>(),
         }
@@ -1074,14 +1121,19 @@ impl Pack for SystemOperation {
                 let count = u32::try_from(order.len())
                     .expect("an Init order beyond u32::MAX members cannot be framed");
                 w.u32(count);
-                for node in order {
-                    node.pack(w);
+                for member in order {
+                    member.pack(w);
                 }
             }
             SystemOperation::Increment(node)
             | SystemOperation::Decrement(node)
             | SystemOperation::Leave(node) => node.pack(w),
-            SystemOperation::Join { node, position } => {
+            SystemOperation::Join {
+                system,
+                node,
+                position,
+            } => {
+                system.pack(w);
                 node.pack(w);
                 w.u32(*position);
             }
@@ -1115,7 +1167,7 @@ impl Unpack for SystemOperation {
                 // Growth is bounded by the input actually consumed.
                 let mut order = Vec::new();
                 for _ in 0..count {
-                    order.push(NodeId::unpack(c)?);
+                    order.push(Member::unpack(c)?);
                 }
                 Ok(SystemOperation::Init { order })
             }
@@ -1124,9 +1176,14 @@ impl Unpack for SystemOperation {
             5 => Ok(SystemOperation::Double),
             6 => Ok(SystemOperation::Halve),
             7 => {
+                let system = SystemId::unpack(c)?;
                 let node = NodeId::unpack(c)?;
                 let position = c.u32()?;
-                Ok(SystemOperation::Join { node, position })
+                Ok(SystemOperation::Join {
+                    system,
+                    node,
+                    position,
+                })
             }
             8 => Ok(SystemOperation::Leave(NodeId::unpack(c)?)),
             10 => {
@@ -1148,6 +1205,33 @@ impl Unpack for SystemOperation {
             }
             _ => Err(UnpackError::Malformed(Malformed::OutOfDomain)),
         }
+    }
+}
+
+/// Fixed size of one encoded member: system identifier, opaque identity and weight.
+const fn member_packed_len() -> usize {
+    2 + 16 + 4
+}
+
+impl Pack for Member {
+    fn packed_len(&self) -> usize {
+        member_packed_len()
+    }
+
+    fn pack(&self, w: &mut PackWriter<'_>) {
+        self.system.pack(w);
+        self.node.pack(w);
+        self.weight.0.pack(w);
+    }
+}
+
+impl Unpack for Member {
+    fn unpack(c: &mut UnpackCursor<'_>) -> Result<Self, UnpackError> {
+        Ok(Member {
+            system: SystemId::unpack(c)?,
+            node: NodeId::unpack(c)?,
+            weight: Weight(c.u32()?),
+        })
     }
 }
 

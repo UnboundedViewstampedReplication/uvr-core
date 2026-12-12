@@ -65,7 +65,7 @@
 // allowance lives here at the module root rather than scattered per method.
 #![allow(dead_code)]
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
@@ -74,9 +74,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::configuration::{EraTable, INIT_SLOT, Member, SystemOperation, VOID_SLOT, Weight};
 use crate::effects::{Effect, PlanVerdict, Stability, StabilityResult};
-use crate::ids::{
-    Ballot, CrashCounter, Era, Fault, NodeId, Operation, OperationId, Slot, SystemId, Tick, View,
-};
+use crate::ids::{Ballot, Era, Fault, NodeId, Operation, OperationId, Slot, SystemId, Tick, View};
 use crate::journal::{Journal, JournalView, LogEntry, Payload, RangeOutcome, SegmentedLog};
 use crate::lifecycle::{
     BootError, BootOutcome, CopyState, Crashed, LifecycleStore, Marker, Running, SuperblockCopies,
@@ -97,43 +95,33 @@ use crate::wire::Tag;
 /// parallel test targets never share marker directories.
 static GATE_ROOT_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// A lawful random pair, minted strictly inside the identity space: both
-/// halves in `1..u16::MAX` with two lives of bump headroom below the
-/// bound, drawn from a xorshift seeded by the clock and the process id. No memorised value can satisfy the rules by accident:
-/// a test mints its pair once at the start, runs its whole flow, and then
-/// checks the mint was not violated, so a hardcoded identity hiding as a
-/// fake satisfaction of the rules is impossible by construction.
-///
-/// # Panics
-///
-/// Never: the xorshift never yields zero and the range arithmetic cannot
-/// overflow.
+/// A lawful random pair, minted from the clock and process id. The system
+/// identifier is non-zero and the identity is a host-assigned opaque value.
 #[must_use]
-pub fn mint_pair() -> (SystemId, CrashCounter) {
+pub fn mint_pair() -> (SystemId, NodeId) {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.subsec_nanos() as u64)
         .unwrap_or(0x9e37_79b9);
     let mut state = nanos ^ (u64::from(std::process::id()) << 32) | 1;
-    let draw = |state: &mut u64| -> u16 {
-        *state ^= *state << 13;
-        *state ^= *state >> 7;
-        *state ^= *state << 17;
-        // Strictly inside with two lives of headroom: 1..u16::MAX - 2, so
-        // neither the zero edge nor the exhaustion edge is ever minted by
-        // accident, and two lawful bumps always exist below the bound.
-        u16::try_from((*state % (u16::MAX as u64 - 2)) + 1).unwrap_or(1)
+    let mut draw = || -> u64 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
     };
-    let system = SystemId::new(draw(&mut state)).expect("the draw is non-zero");
-    let crash = CrashCounter::new(draw(&mut state)).expect("the draw is non-zero");
-    (system, crash)
+    let system = SystemId::new(u16::try_from((draw() % (u16::MAX as u64 - 1)) + 1).unwrap_or(1))
+        .expect("the draw is non-zero");
+    let hi = draw();
+    let lo = draw();
+    let identity = ((hi as u128) << 64) | (lo as u128);
+    (system, NodeId(identity | 1))
 }
 
-/// A lawful random identity: the pair, packed.
+/// A lawful random identity.
 #[must_use]
 pub fn mint_id() -> NodeId {
-    let (system, crash) = mint_pair();
-    NodeId::new(system, crash)
+    mint_pair().1
 }
 
 /// The deterministic identity of the harness's `i`-th provisioned node
@@ -142,11 +130,14 @@ pub fn mint_id() -> NodeId {
 /// convention, so a script names a provisioned node by its index.
 #[must_use]
 pub fn provisioned_id(i: usize) -> NodeId {
-    NodeId::new(
-        SystemId::new(u16::try_from(i + 1).expect("cluster size fits the system-id space"))
-            .expect("a one-indexed system id is non-zero"),
-        CrashCounter::new(1).expect("one is non-zero"),
-    )
+    NodeId(u128::try_from(i + 1).expect("cluster size fits the identity space"))
+}
+
+/// The system identifier of the harness's `i`-th provisioned node.
+#[must_use]
+pub fn provisioned_system(i: usize) -> SystemId {
+    SystemId::new(u16::try_from(i + 1).expect("cluster size fits the system-id space"))
+        .expect("a one-indexed system id is non-zero")
 }
 
 /// A member of a configuration the scripts build: the provisioned
@@ -154,6 +145,7 @@ pub fn provisioned_id(i: usize) -> NodeId {
 #[must_use]
 pub fn provisioned_member(i: usize, weight: u32) -> Member {
     Member {
+        system: provisioned_system(i),
         node: provisioned_id(i),
         weight: Weight(weight),
     }
@@ -258,7 +250,7 @@ impl TmpGate {
         }
         let identity_line = lines.next().unwrap_or("0");
         let marker_line = lines.next().unwrap_or("-");
-        let identity = identity_line.parse::<u32>().unwrap_or(0);
+        let identity = identity_line.parse::<u128>().unwrap_or(0);
         let marker = match marker_line {
             "Stopping" => Marker::Stopping,
             "Stopped" => Marker::Stopped,
@@ -687,14 +679,16 @@ pub struct Harness {
     /// only), so a reclamation script must place them deterministically.
     /// `None` is the default journal's own capacity.
     tail_capacity: Option<usize>,
-    /// Genesis order, as provisioned: the first life of system `i + 1`
-    /// (crash counter 1, packed) at slot `i`.
-    genesis_order: Vec<NodeId>,
+    /// Genesis order, as provisioned: the first identity of each system.
+    genesis_order: Vec<Member>,
+    /// The durable system associated with every identity the harness has
+    /// named, in first-seen order.
+    known_systems: Vec<(NodeId, SystemId)>,
     /// The identity-to-slot mapping: every identity the script ever names
     /// (genesis members, reincarnated lives, fresh joiners) occupies one
     /// slot, keyed on the packed identity itself rather than on arithmetic
     /// over its integer value.
-    slots: BTreeMap<NodeId, usize>,
+    slots: HashMap<NodeId, usize>,
     /// The reverse mapping: the identity each slot belongs to, so the
     /// index-ordered walks (the tick sweep, the safety scan, the legality
     /// gate) can name the node they visit.
@@ -843,7 +837,12 @@ impl Harness {
         tail_capacity: Option<usize>,
         witnesses: &[NodeId],
     ) -> Harness {
-        let genesis_order: Vec<NodeId> = (0..n).map(provisioned_id).collect();
+        let genesis_order: Vec<Member> = (0..n).map(|i| provisioned_member(i, 1)).collect();
+        let genesis_ids: Vec<NodeId> = genesis_order.iter().map(|member| member.node).collect();
+        let known_systems: Vec<(NodeId, SystemId)> = genesis_order
+            .iter()
+            .map(|member| (member.node, member.system))
+            .collect();
         let mut nodes = Vec::with_capacity(n);
         // The root is unique across processes, not only within one: the
         // name carries the process id and the construction instant, and the
@@ -872,9 +871,11 @@ impl Harness {
         let mut sessions = Vec::with_capacity(n);
         let mut gate_logs = Vec::with_capacity(n);
         let mut pending: Vec<Option<Crashed<TmpGate>>> = Vec::with_capacity(n);
-        for (index, &id) in genesis_order.iter().enumerate() {
+        for (index, member) in genesis_order.iter().enumerate() {
+            let id = member.node;
             let replica = Replica::provision(
                 id,
+                member.system,
                 genesis_order.clone(),
                 WeightedMajority,
                 make_journal(tail_capacity),
@@ -918,13 +919,14 @@ impl Harness {
             stability,
             knobs,
             tail_capacity,
-            slots: genesis_order
+            slots: genesis_ids
                 .iter()
                 .enumerate()
                 .map(|(index, &id)| (id, index))
                 .collect(),
-            slot_ids: genesis_order.clone(),
+            slot_ids: genesis_ids,
             genesis_order,
+            known_systems,
             applied: (0..n).map(|_| Vec::new()).collect(),
             boundary: Vec::new(),
             disks: (0..n).map(|_| None).collect(),
@@ -1727,11 +1729,7 @@ impl Harness {
             id.0
         );
         assert_ne!(id, new, "reincarnation always changes the identity");
-        assert_eq!(
-            new,
-            id.next_life().expect("the bump never exhausts in tests"),
-            "the reincarnated identity is the same system's next crash counter"
-        );
+        assert_ne!(id, new, "reincarnation always changes the identity");
         let dir = self.gates[old_index]
             .clone()
             .unwrap_or_else(|| panic!("n={} has no gate directory", id.0));
@@ -1752,10 +1750,11 @@ impl Harness {
             ),
             Err((_, error)) => panic!("n={} restart_as refused: {error:?}", id.0),
         };
+        let crashed = crashed.with_replacement(new);
         self.gate_logs[old_index] = Some(crashed.store().ops_handle());
         let pair = crashed
             .pair()
-            .expect("the identity is nowhere near exhaustion");
+            .expect("the host supplied a replacement identity");
         let (journal, persisted, config) = match self.disks[old_index].as_ref() {
             Some(disk) => (
                 clone_journal(&disk.journal, self.tail_capacity),
@@ -1776,6 +1775,10 @@ impl Harness {
         ) {
             Ok(replica) => {
                 let new_index = self.grow_to(new);
+                self.known_systems.push((
+                    new,
+                    self.system_of(id).expect("the old identity has a system"),
+                ));
                 self.gates[new_index] = Some(dir);
                 self.gate_logs[new_index] = self.gate_logs[old_index].take();
                 self.pending[new_index] = Some(crashed);
@@ -1804,8 +1807,12 @@ impl Harness {
     /// provisions instead, and booting it over genesis knowledge again
     /// would fork no history but claim a second life it never lived.
     pub fn boot_as(&mut self, id: NodeId) -> Result<(), LifecycleRefusal> {
+        if self.system_of(id).is_none() {
+            self.known_systems
+                .push((id, provisioned_system(self.slot_ids.len())));
+        }
         assert!(
-            !self.genesis_order.contains(&id),
+            !self.genesis_order.iter().any(|member| member.node == id),
             "n={id:?} is a genesis member; only a joining identity boots"
         );
         let mut journal = make_journal(self.tail_capacity);
@@ -1913,6 +1920,13 @@ impl Harness {
         index
     }
 
+    /// The durable system associated with `id`, when the harness knows it.
+    pub fn system_of(&self, id: NodeId) -> Option<SystemId> {
+        self.known_systems
+            .iter()
+            .find_map(|(candidate, system)| (*candidate == id).then_some(*system))
+    }
+
     /// The boot gate's operation log for a node, `read`, `commit:<marker>@<identity>`,
     /// `drain`, in order, from whichever holder rides the gate (the
     /// running session, the deferred crashed session, or nothing). The
@@ -1943,10 +1957,12 @@ impl Harness {
                 }
                 let rest = line.strip_prefix("commit:")?;
                 let (name, packed) = rest.split_once('@')?;
-                let identity = NodeId(packed.parse().ok()?);
-                let system = identity.system_id()?.get();
-                let counter = identity.crash_counter()?.get();
-                Some(format!("{name}@{system}:{counter}"))
+                let identity = NodeId(packed.parse::<u128>().ok()?);
+                let system = self
+                    .known_systems
+                    .iter()
+                    .find_map(|(candidate, system)| (*candidate == identity).then_some(*system))?;
+                Some(format!("{name}@{}", system.get()))
             })
             .collect()
     }
@@ -1985,10 +2001,24 @@ impl Harness {
     /// bumped node announces its pair to the current configuration's
     /// members, the leader acts on it, the backups drop it by name.
     pub fn reincarnate(&mut self, id: NodeId, old: NodeId) -> StepOutcome {
+        let system = self.system_of(old).expect("the old identity has a system");
+        self.reincarnate_with_system(id, system, Some(old))
+    }
+
+    /// Announces a replacement identity with an explicit system association.
+    pub fn reincarnate_with_system(
+        &mut self,
+        id: NodeId,
+        system: SystemId,
+        old: Option<NodeId>,
+    ) -> StepOutcome {
+        if self.system_of(id).is_none() {
+            self.known_systems.push((id, system));
+        }
         self.drive(
             id,
-            format!("n={} reincarnate (old n={})", id.0, old.0),
-            Input::Reincarnate { old },
+            format!("n={} reincarnate (old n={:?})", id.0, old),
+            Input::Reincarnate { system, old },
         )
     }
 
@@ -2151,8 +2181,12 @@ impl Harness {
     }
 
     fn index_of(&self, id: NodeId) -> usize {
-        self.slot_of(id)
-            .unwrap_or_else(|| panic!("the script named n={}, outside the cluster", id.0))
+        self.slot_of(id).unwrap_or_else(|| {
+            panic!(
+                "the script named n={id:?}, outside the cluster\n{}",
+                self.trace_dump()
+            )
+        })
     }
 
     /// One step: plan, publish, route the released effects, record the

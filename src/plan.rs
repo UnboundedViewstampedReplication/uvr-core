@@ -209,14 +209,16 @@ impl std::error::Error for PlanCodecError {}
 #[cfg(feature = "serde")]
 mod jsonl {
     use crate::configuration::{Member, SystemOperation, Weight};
-    use crate::ids::{NodeId, View};
+    use crate::ids::{NodeId, SystemId, View};
     use serde::{Deserialize, Serialize};
 
-    /// One member as the schema names it: `{"id":N,"weight":W}`.
+    /// One member as the schema names it: `{"id":N,"system":S,"weight":W}`.
     #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
     pub struct JsonMember {
-        /// The member's identity.
-        pub id: u32,
+        /// The member's opaque identity.
+        pub id: u128,
+        /// The member's durable system identifier.
+        pub system: u16,
         /// The member's voting weight.
         pub weight: u32,
     }
@@ -231,7 +233,10 @@ mod jsonl {
         pub op: String,
         /// The node the operation names, when it names one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub node: Option<u32>,
+        pub node: Option<u128>,
+        /// The durable system identifier, for `join` only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub system: Option<u16>,
         /// The succession position, for `join` only.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub position: Option<u32>,
@@ -268,6 +273,7 @@ mod jsonl {
     /// The member's core form.
     pub fn member_of(json: &JsonMember) -> Member {
         Member {
+            system: SystemId::new(json.system).expect("a decoded system is non-zero"),
             node: NodeId(json.id),
             weight: Weight(json.weight),
         }
@@ -277,6 +283,7 @@ mod jsonl {
     pub fn json_of(member: &Member) -> JsonMember {
         JsonMember {
             id: member.node.0,
+            system: member.system.get(),
             weight: member.weight.0,
         }
     }
@@ -289,6 +296,7 @@ mod jsonl {
             SystemOperation::Increment(node) => JsonOp {
                 op: "increment".to_string(),
                 node: Some(node.0),
+                system: None,
                 position: None,
                 from: None,
                 offset: None,
@@ -296,6 +304,7 @@ mod jsonl {
             SystemOperation::Decrement(node) => JsonOp {
                 op: "decrement".to_string(),
                 node: Some(node.0),
+                system: None,
                 position: None,
                 from: None,
                 offset: None,
@@ -303,6 +312,7 @@ mod jsonl {
             SystemOperation::Double => JsonOp {
                 op: "double".to_string(),
                 node: None,
+                system: None,
                 position: None,
                 from: None,
                 offset: None,
@@ -310,13 +320,19 @@ mod jsonl {
             SystemOperation::Halve => JsonOp {
                 op: "halve".to_string(),
                 node: None,
+                system: None,
                 position: None,
                 from: None,
                 offset: None,
             },
-            SystemOperation::Join { node, position } => JsonOp {
+            SystemOperation::Join {
+                system,
+                node,
+                position,
+            } => JsonOp {
                 op: "join".to_string(),
                 node: Some(node.0),
+                system: Some(system.get()),
                 position: Some(*position),
                 from: None,
                 offset: None,
@@ -324,6 +340,7 @@ mod jsonl {
             SystemOperation::Leave(node) => JsonOp {
                 op: "leave".to_string(),
                 node: Some(node.0),
+                system: None,
                 position: None,
                 from: None,
                 offset: None,
@@ -331,6 +348,7 @@ mod jsonl {
             SystemOperation::Nominate { from, offset } => JsonOp {
                 op: "nominate".to_string(),
                 node: None,
+                system: None,
                 position: None,
                 from: Some(from.0),
                 offset: Some(*offset),
@@ -346,22 +364,30 @@ mod jsonl {
     pub fn op_of_json(json: &JsonOp) -> Result<SystemOperation, &'static str> {
         let node = json.node.map(NodeId);
         match json.op.as_str() {
-            "increment" => match (node, json.position) {
-                (Some(node), None) => Ok(SystemOperation::Increment(node)),
+            "increment" => match (node, json.system, json.position) {
+                (Some(node), None, None) => Ok(SystemOperation::Increment(node)),
                 _ => Err("increment names exactly one node and no position"),
             },
-            "decrement" => match (node, json.position) {
-                (Some(node), None) => Ok(SystemOperation::Decrement(node)),
+            "decrement" => match (node, json.system, json.position) {
+                (Some(node), None, None) => Ok(SystemOperation::Decrement(node)),
                 _ => Err("decrement names exactly one node and no position"),
             },
-            "double" if node.is_none() && json.position.is_none() => Ok(SystemOperation::Double),
-            "halve" if node.is_none() && json.position.is_none() => Ok(SystemOperation::Halve),
-            "join" => match (node, json.position) {
-                (Some(node), Some(position)) => Ok(SystemOperation::Join { node, position }),
-                _ => Err("join names exactly one node and one position"),
+            "double" if node.is_none() && json.system.is_none() && json.position.is_none() => {
+                Ok(SystemOperation::Double)
+            }
+            "halve" if node.is_none() && json.system.is_none() && json.position.is_none() => {
+                Ok(SystemOperation::Halve)
+            }
+            "join" => match (node, json.system, json.position) {
+                (Some(node), Some(system), Some(position)) => Ok(SystemOperation::Join {
+                    system: SystemId::new(system).ok_or("join system is zero")?,
+                    node,
+                    position,
+                }),
+                _ => Err("join names exactly one node, one system and one position"),
             },
-            "leave" => match (node, json.position) {
-                (Some(node), None) => Ok(SystemOperation::Leave(node)),
+            "leave" => match (node, json.system, json.position) {
+                (Some(node), None, None) => Ok(SystemOperation::Leave(node)),
                 _ => Err("leave names exactly one node and no position"),
             },
             "nominate" => match (json.from, json.offset) {

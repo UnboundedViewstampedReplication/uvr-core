@@ -8,7 +8,7 @@
 //!
 //! File format, one record per line:
 //!   era `u32` view `u32`      the deployment's running era and view
-//!   node `u32` `u32`          a member and its weight, in succession order
+//!   node `u128` `u16` `u32`    identity, system identifier and weight
 //!
 //! The solver is the library's own: this binary is the administrator's
 //! offline handle on exactly the code the cluster runs.
@@ -23,6 +23,7 @@ fn parse(path: &str) -> Result<(Configuration, Era, View), String> {
     let mut era = None;
     let mut view = None;
     let mut members = Vec::new();
+    let mut systems = Vec::new();
     for (n, line) in text.lines().enumerate() {
         let words: Vec<&str> = line.split_whitespace().collect();
         match words.as_slice() {
@@ -33,21 +34,39 @@ fn parse(path: &str) -> Result<(Configuration, Era, View), String> {
             }
             ["era", e] => era = Some(e.parse().map_err(|_| format!("line {}: bad era", n + 1))?),
             ["view", v] => view = Some(v.parse().map_err(|_| format!("line {}: bad view", n + 1))?),
-            ["node", id, w] => members.push((
-                NodeId(
-                    id.parse()
-                        .map_err(|_| format!("line {}: bad node", n + 1))?,
-                ),
-                w.parse::<u32>()
-                    .map_err(|_| format!("line {}: bad weight", n + 1))?,
-            )),
+            ["node", id, system, w] => {
+                members.push((
+                    NodeId(
+                        id.parse()
+                            .map_err(|_| format!("line {}: bad node", n + 1))?,
+                    ),
+                    w.parse::<u32>()
+                        .map_err(|_| format!("line {}: bad weight", n + 1))?,
+                ));
+                systems.push(
+                    uvr::ids::SystemId::new(
+                        system
+                            .parse()
+                            .map_err(|_| format!("line {}: bad system", n + 1))?,
+                    )
+                    .ok_or_else(|| format!("line {}: zero system", n + 1))?,
+                );
+            }
             _ => return Err(format!("line {}: unrecognised record", n + 1)),
         }
     }
     if members.is_empty() {
         return Err(format!("{path}: no members"));
     }
-    let order: Vec<NodeId> = members.iter().map(|(node, _)| *node).collect();
+    let order: Vec<uvr::configuration::Member> = members
+        .iter()
+        .enumerate()
+        .map(|(i, (node, weight))| uvr::configuration::Member {
+            system: systems[i],
+            node: *node,
+            weight: uvr::configuration::Weight(*weight),
+        })
+        .collect();
     let mut config = Configuration::void()
         .apply(&SystemOperation::Init { order }, INIT_SLOT)
         .map_err(|e| format!("{path}: init refused: {e:?}"))?;
@@ -82,7 +101,7 @@ fn render(op: &SystemOperation) -> String {
         SystemOperation::Decrement(node) => format!("decrement {}", node.0),
         SystemOperation::Double => "double".to_string(),
         SystemOperation::Halve => "halve".to_string(),
-        SystemOperation::Join { node, position } => format!("join {} at {}", node.0, position),
+        SystemOperation::Join { node, position, .. } => format!("join {} at {}", node.0, position),
         SystemOperation::Leave(node) => format!("leave {}", node.0),
         SystemOperation::Nominate { from, offset } => format!("nominate {} +{}", from.0, offset),
         SystemOperation::Batch(ops) => format!("batch[{}]", ops.len()),

@@ -73,8 +73,8 @@ fn assembled() -> Harness {
     h.deliver_all();
     for _ in 0..=TIMEOUT { h.tick(n(1)); }
     h.deliver_all();
-    let (system, crash) = mint_pair();
-    let op = OperationId { msb: (u64::from(system.get()) << 16) | u64::from(crash.get()), lsb: 1 };
+    let (system, identity) = mint_pair();
+    let op = OperationId { msb: u64::from(system.get()), lsb: u64::try_from(identity.0 & u64::MAX as u128).unwrap_or(1) | 1 };
     let header = Header { tag: Tag::Prepare, view: view(1), slot: Slot(5) };
     let entry = LogEntry {
         slot: Slot(5),
@@ -88,9 +88,9 @@ fn assembled() -> Harness {
 
 #[rustfmt::skip]
 fn run_case(sender: Sender, v: Rel, t: Rel, more: More) {
-    let (system, crash) = mint_pair();
-    let op = OperationId { msb: (u64::from(system.get()) << 16) | u64::from(crash.get()), lsb: 2 };
-    assert!(op.msb != 0 && op.lsb != 0, "the mint never draws a zero half");
+    let (system, identity) = mint_pair();
+    let op = OperationId { msb: u64::from(system.get()), lsb: u64::try_from(identity.0 & u64::MAX as u128).unwrap_or(1) | 1 };
+    assert!(op.msb != 0 && op.lsb != 0, "the mint never draws zero");
     let mut h = assembled();
     let receiver = n(2);
     let before = h.snapshot(receiver).expect("the receiver is live");

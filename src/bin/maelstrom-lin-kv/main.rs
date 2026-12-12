@@ -178,9 +178,10 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use serde_json::Value;
+use uvr::configuration::Member;
 use uvr::configuration::{SystemOperation, VOID_SLOT};
 use uvr::effects::{Effect, Stability};
-use uvr::ids::{CrashCounter, SystemId};
+use uvr::ids::SystemId;
 use uvr::ids::{Era, NodeId, Operation, OperationId, Slot, Tick};
 use uvr::journal::{Journal, LogEntry, Payload, SegmentedLog};
 use uvr::lifecycle::{
@@ -284,34 +285,41 @@ fn main() {
 #[derive(Default)]
 struct Identity {
     /// The sorted genesis roster, fixed by `node_ids` (§8.7.2's genesis
-    /// order); the system half of every core identity names a position in it.
+    /// order); each system identifier names a position in it.
     roster: Vec<String>,
-    /// The transport attribution the host currently holds per Maelstrom
-    /// id, learned at each observed announcement.
+    /// The current identity attributed to each Maelstrom node string.
     current: HashMap<String, NodeId>,
+    /// The system each Maelstrom node string names.
+    systems: HashMap<String, SystemId>,
+    /// Every identity observed for a system, including evicted lives.
+    known: HashMap<NodeId, SystemId>,
 }
 
 impl Identity {
-    /// The genesis identity of the node at roster position `index`: the
-    /// position names the system half, the genesis life is counter one.
-    fn genesis(index: usize) -> NodeId {
-        let system = SystemId::new((index as u16) + 1).expect("a roster position names a system");
-        let crash = CrashCounter::new(1).expect("the genesis life is one");
-        NodeId::new(system, crash)
+    /// The system identifier of the node at roster position `index`.
+    fn system(index: usize) -> SystemId {
+        SystemId::new(u16::try_from(index + 1).expect("a roster position names a system"))
+            .expect("a system identifier is non-zero")
     }
 
-    /// The identity a boot read produced, validated against the roster
-    /// position this process serves: the system half must name the
-    /// position and both halves must be lawful. Nothing is re-derived,
-    /// the marker's pair is the identity.
-    fn of(id: NodeId, position: u32) -> Option<NodeId> {
-        if !id.is_lawful() {
-            return None;
+    /// The deterministic genesis identity of a roster position.
+    fn genesis(index: usize) -> NodeId {
+        NodeId(u128::try_from(index + 1).expect("a roster position fits an identity"))
+    }
+
+    /// A genesis member at a roster position.
+    fn member(index: usize) -> Member {
+        Member {
+            system: Self::system(index),
+            node: Self::genesis(index),
+            weight: uvr::configuration::Weight(1),
         }
-        match id.system_id() {
-            Some(system) if system.get() == (position as u16) + 1 => Some(id),
-            _ => None,
-        }
+    }
+
+    /// Validates a persisted identity against the system association the
+    /// committed membership carries.
+    fn of(&self, id: NodeId, system: SystemId) -> Option<NodeId> {
+        (id.is_lawful() && self.system_of(id) == Some(system)).then_some(id)
     }
 
     /// The Maelstrom node string a core identity resolves to: the roster
@@ -319,10 +327,28 @@ impl Identity {
     /// core can name, genesis and bumped alike, and `None` for an
     /// identity outside the roster's reach, which the transport drops.
     fn string_of(&self, id: NodeId) -> Option<&str> {
-        let system = id.system_id()?;
-        self.roster
-            .get(system.get() as usize - 1)
-            .map(String::as_str)
+        let index = self
+            .current
+            .iter()
+            .find_map(|(name, current)| (*current == id).then_some(name))
+            .and_then(|name| self.roster.iter().position(|member| member == name))
+            .or_else(|| {
+                self.roster
+                    .iter()
+                    .position(|name| self.attributed(name) == Some(id))
+            })?;
+        self.roster.get(index).map(String::as_str)
+    }
+
+    /// The durable system associated with an identity.
+    fn system_of(&self, id: NodeId) -> Option<SystemId> {
+        self.known.get(&id).copied().or_else(|| {
+            self.current.iter().find_map(|(name, current)| {
+                (*current == id)
+                    .then(|| self.systems.get(name).copied())
+                    .flatten()
+            })
+        })
     }
 
     /// The identity the host's transport attributes an incoming datagram
@@ -343,9 +369,9 @@ impl Identity {
     /// the announcement's `old` does not resolve to the sender's own
     /// transport id, the host does not move another node's traffic on
     /// the announcer's word.
-    fn remap(&mut self, src: &str, old: NodeId, new: NodeId) -> bool {
-        let speaks_for = self.string_of(old).is_some_and(|string| string == src);
-        if !speaks_for {
+    fn remap(&mut self, src: &str, system: SystemId, new: NodeId) -> bool {
+        let index = self.roster.iter().position(|member| member == src);
+        if index.is_none_or(|index| Self::system(index) != system) {
             return false;
         }
         self.current.insert(src.to_owned(), new);
@@ -427,7 +453,7 @@ struct NodeRunner {
     /// The old identity of a dirty restart whose bump is announced (§4)
     /// and re-announced on every tick (§8) until the identity is a voting
     /// member again. `None` on a fresh provision or a clean reopen.
-    announce: Option<NodeId>,
+    announce: Option<(SystemId, Option<NodeId>)>,
 }
 
 impl NodeRunner {
@@ -476,6 +502,12 @@ impl NodeRunner {
         self.identity = Identity {
             roster: members.clone(),
             current: HashMap::new(),
+            systems: members
+                .iter()
+                .enumerate()
+                .map(|(index, name)| (name.clone(), Identity::system(index)))
+                .collect(),
+            known: HashMap::new(),
         };
         let Some(index) = members.iter().position(|member| member == &node_id) else {
             eprintln!("cannot provision replica for {node_id}");
@@ -509,9 +541,10 @@ impl NodeRunner {
             // the historical provision path.
             _ => None,
         };
-        let genesis_order = (0..members.len())
-            .map(Identity::genesis)
-            .collect::<Vec<_>>();
+        let genesis_order = (0..members.len()).map(Identity::member).collect::<Vec<_>>();
+        for member in &genesis_order {
+            self.identity.known.insert(member.node, member.system);
+        }
 
         let knobs = ViewChangeKnobs {
             primary_timeout: PRIMARY_TIMEOUT_TICKS,
@@ -531,6 +564,7 @@ impl NodeRunner {
                 // historical provision path.
                 match Node::provision(
                     Identity::genesis(index),
+                    Identity::system(index),
                     genesis_order,
                     WeightedMajority,
                     SegmentedLog::new(),
@@ -557,6 +591,7 @@ impl NodeRunner {
                     // evidence the next boot needs.
                     match Node::provision(
                         Identity::genesis(index),
+                        Identity::system(index),
                         genesis_order,
                         WeightedMajority,
                         SegmentedLog::new(),
@@ -574,6 +609,9 @@ impl NodeRunner {
                                 replica.journal().view(),
                             );
                             let anchored = Identity::genesis(index);
+                            self.identity
+                                .known
+                                .insert(anchored, Identity::system(index));
                             match first.latch(anchored) {
                                 Ok(session) => {
                                     self.replica = Some(replica);
@@ -617,12 +655,9 @@ impl NodeRunner {
                         format!("the persisted state is unreadable: {reason}"),
                     );
                 }
-                Err((_, BootError::Exhausted(incarnation))) => self.refuse_node(
+                Err((_, BootError::InvalidReplacement(_))) => self.refuse_node(
                     message,
-                    format!(
-                        "the identity space is spent at incarnation {}",
-                        incarnation.0
-                    ),
+                    "a dirty boot has no valid replacement identity".into(),
                 ),
             },
         }
@@ -666,14 +701,17 @@ impl NodeRunner {
             );
         }
         let identity = clean.identity();
-        let position = u32::try_from(index).expect("a roster position fits");
-        let own = match Identity::of(identity, position) {
+        self.identity
+            .known
+            .insert(identity, Identity::system(index));
+        let own = match self.identity.of(identity, Identity::system(index)) {
             Some(own) => own,
             None => self.refuse_node(
                 message,
                 format!(
-                    "the persisted identity {} does not name roster position {position}",
-                    identity
+                    "the persisted identity {} does not name system {}",
+                    identity,
+                    Identity::system(index).get()
                 ),
             ),
         };
@@ -744,35 +782,52 @@ impl NodeRunner {
                 ),
             );
         }
+        let new = NodeId(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+                ^ u128::from(index as u64)
+                ^ (u128::from(std::process::id()) << 64)
+                | 1,
+        );
+        let crashed = crashed.with_replacement(new);
         let pair = match crashed.pair() {
             Ok(pair) => pair,
-            Err(uvr::lifecycle::RestartRefusal::Exhausted(identity)) => self.refuse_node(
+            Err(uvr::lifecycle::RestartRefusal::InvalidReplacement(identity)) => self.refuse_node(
                 message,
-                format!("the identity space is spent at identity {identity}"),
+                format!("the replacement identity is invalid: {identity}"),
             ),
             Err(uvr::lifecycle::RestartRefusal::QuorumLost) => self.refuse_node(
                 message,
                 "the marker set is torn: no identity cohort reaches the open threshold".into(),
             ),
         };
-        let position = u32::try_from(index).expect("a roster position fits");
-        let own = match Identity::of(pair.new, position) {
+        self.identity
+            .known
+            .insert(pair.old, Identity::system(index));
+        self.identity
+            .known
+            .insert(pair.new, Identity::system(index));
+        let own = match self.identity.of(pair.new, Identity::system(index)) {
             Some(own) => own,
             None => self.refuse_node(
                 message,
                 format!(
-                    "the bumped identity {} does not name roster position {position}",
-                    pair.new
+                    "the bumped identity {} does not name system {}",
+                    pair.new,
+                    Identity::system(index).get()
                 ),
             ),
         };
-        let crashed_identity = match Identity::of(pair.old, position) {
+        let crashed_identity = match self.identity.of(pair.old, Identity::system(index)) {
             Some(crashed) => crashed,
             None => self.refuse_node(
                 message,
                 format!(
-                    "the superseded identity {} does not name roster position {position}",
-                    pair.old
+                    "the superseded identity {} does not name system {}",
+                    pair.old,
+                    Identity::system(index).get()
                 ),
             ),
         };
@@ -796,7 +851,11 @@ impl NodeRunner {
                     self.id, crashed_identity, own
                 );
                 self.replica = Some(replica);
-                self.announce = Some(crashed_identity);
+                self.identity
+                    .known
+                    .insert(crashed_identity, Identity::system(index));
+                self.identity.known.insert(own, Identity::system(index));
+                self.announce = Some((Identity::system(index), Some(crashed_identity)));
                 self.deferred = Some(crashed);
                 // The write-through keeps writing the state as loaded,
                 // the honest not-stopped markers, until the deferred
@@ -804,7 +863,8 @@ impl NodeRunner {
                 // replay re-decides the same pair.
                 self.copies = Some(state.copies);
                 self.drive(Input::Reincarnate {
-                    old: crashed_identity,
+                    system: Identity::system(index),
+                    old: Some(crashed_identity),
                 });
             }
             Err(reason) => self.refuse_node(message, format!("reincarnate refused: {reason:?}")),
@@ -1039,11 +1099,15 @@ impl NodeRunner {
         // replies can never regain eligibility.
         let from = match &decoded.body {
             Body::Reincarnation {
-                old,
+                system,
                 new,
                 committed: _,
                 prepared: _,
-            } if self.identity.remap(&message.src, *old, *new) => *new,
+                ..
+            } if self.identity.remap(&message.src, *system, *new) => {
+                self.identity.known.insert(*new, *system);
+                *new
+            }
             _ => match self.identity.attributed(&message.src) {
                 Some(from) => from,
                 None => {
@@ -1270,7 +1334,19 @@ impl NodeRunner {
         // the current configuration is the only position that appends.
         let position = replica.progress().config().current().config.len();
         let operation = match kind {
-            "join" => SystemOperation::Join { node, position },
+            "join" => SystemOperation::Join {
+                system: self.identity.system_of(node).unwrap_or_else(|| {
+                    Identity::system(
+                        self.identity
+                            .roster
+                            .iter()
+                            .position(|name| name == target)
+                            .expect("target is in roster"),
+                    )
+                }),
+                node,
+                position,
+            },
             "promote" => SystemOperation::Increment(node),
             "demote" => SystemOperation::Decrement(node),
             "leave" => SystemOperation::Leave(node),
@@ -1450,7 +1526,7 @@ impl NodeRunner {
         // member re-announces on every tick until the forced sequence
         // promotes it (or a stable leader exists to finish it). The
         // announcement is idempotent at the leader (§4).
-        if let Some(old) = self.announce {
+        if let Some((system, old)) = self.announce {
             let voting = self.replica.as_ref().is_some_and(|replica| {
                 replica
                     .progress()
@@ -1461,7 +1537,7 @@ impl NodeRunner {
                     .is_some_and(|weight| weight.0 >= 1)
             });
             if !voting {
-                self.drive(Input::Reincarnate { old });
+                self.drive(Input::Reincarnate { system, old });
             } else {
                 self.announce = None;
                 // The seated observation has arrived: the reincarnation's

@@ -9,11 +9,12 @@
 #![cfg(feature = "demo")]
 
 use uvr::demo::relay::{Datagram, Ledger};
+use uvr::ids::NodeId;
 use uvr::wire::Tag;
 
-fn prepare(to: u32, slot: u64) -> Datagram {
+fn prepare(to: u128, slot: u64) -> Datagram {
     Datagram {
-        to,
+        to: NodeId(to),
         era: 4,
         view: 42,
         slot,
@@ -22,9 +23,9 @@ fn prepare(to: u32, slot: u64) -> Datagram {
     }
 }
 
-fn commit(to: u32, slot: u64) -> Datagram {
+fn commit(to: u128, slot: u64) -> Datagram {
     Datagram {
-        to,
+        to: NodeId(to),
         era: 4,
         view: 42,
         slot,
@@ -51,23 +52,27 @@ fn a_prepare_ok_from_one_peer_answers_only_that_peers_entry() {
     let mut ledger = Ledger::new();
     ledger.record(prepare(2, 10));
     ledger.record(prepare(3, 10));
-    ledger.answered(2, 4, 42, 10, Tag::PrepareOk);
+    ledger.answered(NodeId(2), 4, 42, 10, Tag::PrepareOk);
     let relayed = ledger.relay(4, 42);
     assert_eq!(relayed.len(), 1);
-    assert_eq!(relayed[0].to, 3, "the other peer's prepare is unanswered");
+    assert_eq!(
+        relayed[0].to,
+        NodeId(3),
+        "the other peer's prepare is unanswered"
+    );
 }
 
 #[test]
 fn a_later_prepare_ok_answers_the_commit_below_it() {
     let mut ledger = Ledger::new();
     ledger.record(commit(2, 10));
-    ledger.answered(2, 4, 42, 10, Tag::PrepareOk);
+    ledger.answered(NodeId(2), 4, 42, 10, Tag::PrepareOk);
     assert_eq!(
         ledger.unacknowledged(),
         1,
         "an ack at the commit's own slot does not prove the commit was applied"
     );
-    ledger.answered(2, 4, 42, 11, Tag::PrepareOk);
+    ledger.answered(NodeId(2), 4, 42, 11, Tag::PrepareOk);
     assert_eq!(ledger.unacknowledged(), 0);
 }
 
@@ -86,7 +91,7 @@ fn an_older_ballots_entry_is_never_relayed() {
 fn a_tag_outside_the_four_classes_is_not_the_relays_business() {
     let mut ledger = Ledger::new();
     ledger.record(Datagram {
-        to: 2,
+        to: NodeId(2),
         era: 4,
         view: 42,
         slot: 10,

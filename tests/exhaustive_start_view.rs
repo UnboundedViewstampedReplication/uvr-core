@@ -17,7 +17,7 @@ mod harness;
 #[path = "common/mod.rs"]
 mod common;
 
-use common::{TIMEOUT, n, released, view};
+use common::{TIMEOUT, member, n, released, view};
 
 use harness::{Harness, StepOutcome, mint_pair};
 use uvr::configuration::{INIT_SLOT, SystemOperation};
@@ -86,7 +86,7 @@ fn assembled(offer: Offer) -> Harness {
 /// The era-1 proof: the real [`uvr::configuration::SystemOperation::Init`] at the genesis slot (§8.7.8).
 #[rustfmt::skip]
 fn era_proof() -> EraProof {
-    EraProof { op: SystemOperation::Init { order: vec![n(0), n(1), n(2)] }, committed_at: INIT_SLOT }
+    EraProof { op: SystemOperation::Init { order: vec![member(0, 1), member(1, 1), member(2, 1)] }, committed_at: INIT_SLOT }
 }
 
 /// The genesis prefix the fabricated offers verify against.
@@ -97,8 +97,8 @@ fn genesis(h: &Harness, receiver: NodeId) -> Vec<LogEntry> {
 
 #[rustfmt::skip]
 fn run_case(v: Rel, offer: Offer) {
-    let (system, crash) = mint_pair();
-    let op = OperationId { msb: (u64::from(system.get()) << 16) | u64::from(crash.get()), lsb: 1 };
+    let (system, identity) = mint_pair();
+    let op = OperationId { msb: u64::from(system.get()), lsb: u64::try_from(identity.0 & u64::MAX as u128).unwrap_or(1) | 1 };
     assert!(op.msb != 0 && op.lsb != 0, "the mint never draws a zero half");
     let mut h = assembled(offer);
     let receiver = n(2);

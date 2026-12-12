@@ -56,9 +56,7 @@ fn play_a_isolated_backup_reincarnated_witness_heal_and_slot_order_commit() {
     assert_eq!(snap(&h, n(1)).committed, 3, "op1 committed everywhere");
 
     // n1 isolated; n3 crashes dirty and reincarnates as its next life.
-    let bumped = n(2)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(2).0 | (1u128 << 127));
     h.partition(vec![n(0)], vec![n(1), n(2), bumped]);
     h.crash(n(2));
     h.restart_as(n(2), bumped).expect("the bumped node reopens");
@@ -224,9 +222,7 @@ fn play_b_isolated_leader_dies_new_leader_overrides_witness_tail() {
     // acks and arms the machine. The first forced step (DOUBLE) is
     // proposed but not yet delivered anywhere.
     h.crash(n(4));
-    let bumped = n(4)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(4).0 | (1u128 << 127));
     h.restart_as(n(4), bumped).expect("the bumped node reopens");
     let outcome = h.reincarnate(bumped, n(4));
     assert!(matches!(outcome, StepOutcome::Published { .. }));
@@ -352,9 +348,7 @@ fn play_b_tail_sequence_fence_completes_with_promoted_witness_behind() {
     h.deliver_all();
 
     h.crash(n(4));
-    let bumped = n(4)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(4).0 | (1u128 << 127));
     h.restart_as(n(4), bumped).expect("the bumped node reopens");
     let outcome = h.reincarnate(bumped, n(4));
     assert!(matches!(outcome, StepOutcome::Published { .. }));

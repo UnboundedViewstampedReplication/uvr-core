@@ -342,8 +342,9 @@ pub fn validate_era(
 /// only the forward one: [`crate::wire::Tag::PrepareOk`] evidence gathered under `e+1` must intersect a
 /// commit quorum under `e` just as much as the converse.
 ///
-/// The enumeration universe is the union of the two memberships, sorted for
-/// determinism; nodes a configuration does not know simply fail its predicate. The
+/// The enumeration universe is the union of the two memberships, in configured
+/// succession order with duplicates removed; nodes a configuration does not know
+/// simply fail its predicate. The
 /// union of two fold-consecutive configurations never exceeds [`crate::configuration::MAX_MEMBERS`] (the
 /// one membership-changing operations, [`crate::configuration::SystemOperation::Join`] and [`crate::configuration::SystemOperation::Leave`], move exactly one member at
 /// weight 0), so the union check cannot fire on a legitimate transition, it exists
@@ -358,14 +359,12 @@ pub fn validate_transition(
 ) -> Result<(), QuorumError> {
     check_cap(current)?;
     check_cap(next)?;
-    let mut universe: Vec<NodeId> = current
-        .order()
-        .iter()
-        .chain(next.order().iter())
-        .map(|member| member.node)
-        .collect();
-    universe.sort();
-    universe.dedup();
+    let mut universe: Vec<NodeId> = Vec::new();
+    for member in current.order().iter().chain(next.order()) {
+        if !universe.contains(&member.node) {
+            universe.push(member.node);
+        }
+    }
     if width_of(&universe) > MAX_MEMBERS {
         return Err(QuorumError::MembershipCapExceeded { cap: MAX_MEMBERS });
     }
@@ -442,14 +441,12 @@ pub fn construct_pivot(
     next: &Configuration,
     leader: NodeId,
 ) -> Option<crate::replica::Pivot> {
-    let mut universe: Vec<NodeId> = current
-        .order()
-        .iter()
-        .chain(next.order().iter())
-        .map(|member| member.node)
-        .collect();
-    universe.sort();
-    universe.dedup();
+    let mut universe: Vec<NodeId> = Vec::new();
+    for member in current.order().iter().chain(next.order()) {
+        if !universe.contains(&member.node) {
+            universe.push(member.node);
+        }
+    }
     let n = width_of(&universe);
     if n > MAX_MEMBERS {
         return None;
@@ -474,7 +471,6 @@ pub fn construct_pivot(
             .copied()
             .collect();
         q_i.push(leader);
-        q_i.sort();
         q_i.dedup();
         if !strategy.is_quorum(Role::ViewChange, current, &q_i) {
             continue;

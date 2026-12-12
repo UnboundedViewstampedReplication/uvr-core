@@ -31,7 +31,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         &self,
         journal: &J::View,
         target: Ballot,
-        heard: BTreeSet<NodeId>,
+        heard: HashSet<NodeId>,
         at: Tick,
         kind: InputKind,
     ) -> Result<PlannedTransition, PlanRefusal> {
@@ -61,7 +61,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         let view_change = ViewChangeVolatile {
             target,
             fences,
-            evidence: BTreeMap::new(),
+            evidence: HashMap::new(),
             selected: None,
         };
         self.continue_view_change(journal, candidate, view_change, effects, at, kind)
@@ -103,7 +103,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         if target.next_in_era().is_none() {
             return Err(PlanRefusal::AdminViewExhausted { target });
         }
-        self.enter_view_change(journal, target, BTreeSet::new(), at, InputKind::Admin)
+        self.enter_view_change(journal, target, HashSet::new(), at, InputKind::Admin)
     }
 
     /// Runs the attempt forward after its volatile state changed: fence
@@ -127,7 +127,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // The fence: once a `Role::Fence` quorum holds, the node records
         // its own evidence and reports it to the designated new primary
         // (§9.1). A node that IS the new primary keeps its evidence local.
-        if let std::collections::btree_map::Entry::Vacant(slot) =
+        if let std::collections::hash_map::Entry::Vacant(slot) =
             view_change.evidence.entry(self.own)
         {
             let fences: Vec<NodeId> = view_change.fences.iter().copied().collect();
@@ -313,7 +313,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             );
         }
         if header.view > target {
-            let mut heard = BTreeSet::new();
+            let mut heard = HashSet::new();
             heard.insert(from);
             return self.enter_view_change(journal, header.view, heard, at, kind);
         }
@@ -652,7 +652,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         journal: &J::View,
         target: Ballot,
         selected: &Evidence,
-        evidence: &BTreeMap<NodeId, Evidence>,
+        evidence: &HashMap<NodeId, Evidence>,
         mut effects: Vec<Effect>,
         at: Tick,
         kind: InputKind,

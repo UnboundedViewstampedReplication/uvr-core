@@ -96,16 +96,16 @@
 //!
 //! [`crate::invariant::legal`]: crate::invariant::legal
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::configuration::{
-    ConfigError, EraRecord, EraTable, INIT_SLOT, SystemOperation, VOID_SLOT,
+    ConfigError, EraRecord, EraTable, INIT_SLOT, Member, SystemOperation, VOID_SLOT,
 };
 use crate::effects::{
     Effect, JournalIntent, PersistenceIntent, ProgressIntent, Stability, StabilityResult,
 };
-use crate::ids::{Ballot, Era, Fault, NodeId, Operation, Slot, Tick, View};
+use crate::ids::{Ballot, Era, Fault, NodeId, Operation, Slot, SystemId, Tick, View};
 use crate::invariant::{InputKind, legal};
 use crate::journal::{Journal, JournalError, JournalView, LogEntry, Payload, SegmentedLog};
 use crate::lifecycle::{Bumped, Rejoined, Vouched};
@@ -229,8 +229,11 @@ pub enum Input {
     /// one message a non-member is entitled to send (§6). A node that is
     /// already a voting member announces nothing, a clean life continues.
     Reincarnate {
-        /// The identity the node operated under before the loss.
-        old: NodeId,
+        /// The durable system identifier the replacement identity belongs to.
+        system: SystemId,
+        /// The identity the node operated under before the loss, or `None`
+        /// when the dirty boot could not read it.
+        old: Option<NodeId>,
     },
     /// The operator's reconfiguration plan
     /// (`docs/uvr-protocols.md`, the solver chapter), submitted over the
@@ -750,10 +753,10 @@ struct ViewChangeVolatile {
     /// The view being fenced into.
     target: Ballot,
     /// Distinct [`crate::wire::Tag::StartViewChange`] senders for `target`, own vote included.
-    fences: BTreeSet<NodeId>,
+    fences: HashSet<NodeId>,
     /// Collected evidence by sender; own entry appears when the fence
     /// quorum completes (§9.1's ordering: evidence follows the fence).
-    evidence: BTreeMap<NodeId, Evidence>,
+    evidence: HashMap<NodeId, Evidence>,
     /// The selected history, once an evidence quorum holds and the ranking
     /// rule (§1.3) has run, and the reporter whose history was selected,
     /// which an unconstructible selection fetches the missing range from
@@ -872,7 +875,7 @@ struct PlannedOverlap {
     /// leader's own history is authoritative (every committed entry of the
     /// era sits at the primary that proposed it or in the history it
     /// installed), so no selection runs over these suffixes.
-    evidence: BTreeMap<NodeId, Evidence>,
+    evidence: HashMap<NodeId, Evidence>,
 }
 
 /// The planned-overlap half of [`Bookkeeping`]: what a transition does to
@@ -1265,7 +1268,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// [`LifecycleRefusal::Progress`] on a construction that cannot complete.
     pub fn provision(
         own: NodeId,
-        genesis_order: Vec<NodeId>,
+        system: SystemId,
+        genesis_order: Vec<Member>,
         strategy: Q,
         mut journal: J,
         stability: Stability,
@@ -1289,7 +1293,10 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 )
             })
             .map_err(LifecycleRefusal::Configuration)?;
-        if !genesis_order.contains(&own) {
+        if !genesis_order
+            .iter()
+            .any(|member| member.node == own && member.system == system)
+        {
             return Err(LifecycleRefusal::NotAMember(own));
         }
         // Q1: the gate is a free function the core calls; no strategy value
@@ -1680,9 +1687,9 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 self.refuse_if_parked()?;
                 self.plan_reconfigure(journal, op, pivot)
             }
-            Input::Reincarnate { old } => {
+            Input::Reincarnate { system, old } => {
                 self.refuse_if_parked()?;
-                self.plan_reincarnate(journal, *old, input.event.kind())
+                self.plan_reincarnate(journal, *system, *old, input.event.kind())
             }
             Input::SubmitPlan { plan } => {
                 self.refuse_if_parked()?;
@@ -1793,7 +1800,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             let target = self
                 .view_change_target()
                 .ok_or(PlanRefusal::Progress(ProgressError::ViewSuccessor))?;
-            return self.enter_view_change(journal, target, BTreeSet::new(), at, InputKind::Tick);
+            return self.enter_view_change(journal, target, HashSet::new(), at, InputKind::Tick);
         }
         // §13.1 step 5: a gap-ruled `StartView` re-runs its ruling on an
         // ordinary tick once state transfer has supplied the missing
@@ -3162,7 +3169,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
 /// The winning sender rides along: an unconstructible selection fetches
 /// the missing range from the reporter whose history was selected
 /// (§13.1 step 5).
-fn select_history(evidence: &BTreeMap<NodeId, Evidence>) -> (NodeId, Evidence) {
+fn select_history(evidence: &HashMap<NodeId, Evidence>) -> (NodeId, Evidence) {
     let mut best: Option<(NodeId, &Evidence)> = None;
     for (&sender, member) in evidence {
         let better = match best {
