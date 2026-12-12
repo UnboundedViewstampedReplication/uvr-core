@@ -62,7 +62,7 @@
 //! to override it), so a transport cannot cross a thread boundary and the
 //! compiler says so rather than a comment.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
 use std::time::Duration;
@@ -180,7 +180,7 @@ pub struct PaxeTransport {
     own: NodeId,
     /// Peers by core identity: the routing table for a release, and the key
     /// source for the seal it performs.
-    routes: BTreeMap<NodeId, PaxePeer>,
+    routes: HashMap<NodeId, PaxePeer>,
     /// Configured peers by paxe identity: the reverse table that resolves an
     /// authenticated `fromId` to the core identity the core must attribute
     /// the datagram to.
@@ -229,7 +229,7 @@ impl PaxeTransport {
         paxe::startup_check().map_err(PaxeRefusal::Sodium)?;
         let epoch = Epoch::new(config.epoch).map_err(|_| PaxeRefusal::Epoch(config.epoch))?;
         let mut store = KeyStore::new(config.paxe_id).map_err(PaxeRefusal::Keystore)?;
-        let mut routes = BTreeMap::new();
+        let mut routes = HashMap::new();
         let mut identities = BTreeMap::new();
         for peer in config.peers {
             if peer.node == config.own {

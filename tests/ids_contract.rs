@@ -38,8 +38,8 @@ use uvr::invariant::Fault;
 /// would be an ABI break invisible at the Rust call sites; this pins it.
 #[test]
 fn layout_matches_primitive() {
-    assert_eq!(size_of::<NodeId>(), size_of::<u32>());
-    assert_eq!(align_of::<NodeId>(), align_of::<u32>());
+    assert_eq!(size_of::<NodeId>(), size_of::<u128>());
+    assert_eq!(align_of::<NodeId>(), align_of::<u128>());
 
     assert_eq!(size_of::<Era>(), size_of::<u32>());
     assert_eq!(align_of::<Era>(), align_of::<u32>());

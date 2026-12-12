@@ -258,8 +258,18 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
             .iter()
             .all(|(_, era, message)| *era == Era(2) && message.header.view == transition_view())
     );
+    // The recipients are compared as a set: identities are opaque and carry
+    // no order, so an announcement list is never sorted by identity.
     let mut recipients: Vec<_> = announcements.iter().map(|(to, _, _)| *to).collect();
-    recipients.sort();
+    recipients.sort_by_key(|id| {
+        h.era_table(n(0))
+            .expect("the leader is live")
+            .record(Era(2))
+            .expect("the establishing era is resident")
+            .config
+            .index_of(*id)
+            .expect("a recipient is a member of config(e+1)")
+    });
     assert_eq!(recipients, vec![n(1), n(2)]);
     let Body::StartView { committed, .. } = &announcements[0].2.body else {
         panic!("the announcement is a StartView");

@@ -19,6 +19,7 @@ use uvr::solve;
 
 fn m(id: u32, weight: u32) -> Member {
     Member {
+        system: common::system(id),
         node: n(id),
         weight: Weight(weight),
     }
@@ -52,18 +53,21 @@ fn plan_replacement(start: &Configuration, old: NodeId, new: NodeId) -> Plan {
 }
 
 /// The header and step lines of the three-node two-era replacement plan, in the
-/// JSONL schema of `docs/uvr-protocols.md`, the solver chapter. The ids are the
-/// lawful packed pairs: systems 1, 2, 3 at crash counter 1, and the
-/// reincarnated identity is system 4's first life.
+/// JSONL schema of `docs/uvr-protocols.md`, the solver chapter. Identities are
+/// opaque 128-bit values and carry no order; each member also names the system
+/// identifier it represents, and a replacement keeps the evicted box's system
+/// identifier because only the identity is fresh.
 #[cfg(feature = "serde")]
 const THREE_NODE_PLAN: &str = concat!(
-    "{\"kind\":\"plan\",\"version\":1,\"initial\":[{\"id\":65537,\"weight\":1},",
-    "{\"id\":131073,\"weight\":1},{\"id\":196609,\"weight\":1}],",
-    "\"target\":[{\"id\":65537,\"weight\":1},{\"id\":131073,\"weight\":1},{\"id\":262145,\"weight\":1}]}\n",
-    "{\"kind\":\"step\",\"ops\":[{\"op\":\"decrement\",\"node\":196609},",
-    "{\"op\":\"join\",\"node\":262145,\"position\":2},{\"op\":\"nominate\",\"from\":0,\"offset\":2}]}\n",
-    "{\"kind\":\"step\",\"ops\":[{\"op\":\"increment\",\"node\":262145},",
-    "{\"op\":\"leave\",\"node\":196609},{\"op\":\"nominate\",\"from\":2,\"offset\":1}]}\n",
+    "{\"kind\":\"plan\",\"version\":1,\"initial\":[{\"id\":1,\"system\":1,\"weight\":1},",
+    "{\"id\":2,\"system\":2,\"weight\":1},{\"id\":3,\"system\":3,\"weight\":1}],",
+    "\"target\":[{\"id\":1,\"system\":1,\"weight\":1},{\"id\":2,\"system\":2,\"weight\":1},",
+    "{\"id\":4,\"system\":3,\"weight\":1}]}\n",
+    "{\"kind\":\"step\",\"ops\":[{\"op\":\"decrement\",\"node\":3},",
+    "{\"op\":\"join\",\"node\":4,\"system\":3,\"position\":2},",
+    "{\"op\":\"nominate\",\"from\":0,\"offset\":2}]}\n",
+    "{\"kind\":\"step\",\"ops\":[{\"op\":\"increment\",\"node\":4},",
+    "{\"op\":\"leave\",\"node\":3},{\"op\":\"nominate\",\"from\":2,\"offset\":1}]}\n",
 );
 
 /// The three-node unit cluster's replacement is the per-slot schedule:
@@ -78,6 +82,7 @@ fn three_node_replacement_is_the_per_slot_schedule() {
         vec![
             vec![
                 SystemOperation::Join {
+                    system: common::system(2),
                     node: n(3),
                     position: 2,
                 },
@@ -124,6 +129,7 @@ fn five_node_replacement_is_the_per_slot_schedule() {
         vec![
             vec![
                 SystemOperation::Join {
+                    system: common::system(4),
                     node: n(5),
                     position: 4,
                 },
@@ -327,6 +333,7 @@ mod jsonl {
                 vec![
                     SystemOperation::Decrement(n(2)),
                     SystemOperation::Join {
+                        system: common::system(2),
                         node: n(3),
                         position: 2,
                     },
@@ -380,8 +387,11 @@ mod jsonl {
     /// declared target the steps do not reach.
     #[test]
     fn the_codec_refuses_malformed_plans_by_name() {
-        let header = "{\"kind\":\"plan\",\"version\":1,\"initial\":[{\"id\":0,\"weight\":1}],\
-                      \"target\":[{\"id\":0,\"weight\":1}]}";
+        // A well-formed header under the current schema: an opaque identity
+        // and the system identifier it represents.
+        let header = "{\"kind\":\"plan\",\"version\":1,\
+                      \"initial\":[{\"id\":1,\"system\":1,\"weight\":1}],\
+                      \"target\":[{\"id\":1,\"system\":1,\"weight\":1}]}";
 
         let bad_kind =
             Plan::from_jsonl("{\"kind\":\"step\",\"version\":1,\"initial\":[],\"target\":[]}");
@@ -405,9 +415,11 @@ mod jsonl {
 
         // The declared target is not what the steps reach.
         let lying_target = "{\"kind\":\"plan\",\"version\":1,\
-                            \"initial\":[{\"id\":0,\"weight\":1},{\"id\":1,\"weight\":1}],\
-                            \"target\":[{\"id\":0,\"weight\":1},{\"id\":1,\"weight\":1}]}\n\
-                            {\"kind\":\"step\",\"ops\":[{\"op\":\"increment\",\"node\":0}]}";
+                            \"initial\":[{\"id\":1,\"system\":1,\"weight\":1},\
+                            {\"id\":2,\"system\":2,\"weight\":1}],\
+                            \"target\":[{\"id\":1,\"system\":1,\"weight\":1},\
+                            {\"id\":2,\"system\":2,\"weight\":1}]}\n\
+                            {\"kind\":\"step\",\"ops\":[{\"op\":\"increment\",\"node\":1}]}";
         assert!(matches!(
             Plan::from_jsonl(lying_target),
             Err(PlanCodecError::Target { .. })
@@ -415,8 +427,8 @@ mod jsonl {
 
         // A weight outside the domain {0, 1, 2} refuses at the perimeter.
         let over = "{\"kind\":\"plan\",\"version\":1,\
-                    \"initial\":[{\"id\":0,\"weight\":9}],\
-                    \"target\":[{\"id\":0,\"weight\":9}]}";
+                    \"initial\":[{\"id\":1,\"system\":1,\"weight\":9}],\
+                    \"target\":[{\"id\":1,\"system\":1,\"weight\":9}]}";
         assert!(matches!(
             Plan::from_jsonl(over),
             Err(PlanCodecError::Initial(_))

@@ -51,7 +51,7 @@
 
 use crate::configuration::SystemOperation;
 use crate::effects::Effect;
-use crate::ids::{Ballot, NodeId, Slot};
+use crate::ids::{Ballot, NodeId, Slot, SystemId};
 use crate::journal::{JournalView, LogEntry, Payload};
 use crate::message::{Body, Message};
 use crate::observe::Diagnostic;
@@ -72,6 +72,8 @@ use super::{
 /// their only authority.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::replica) struct ForcedSequence {
+    /// The durable system whose replacement is being seated.
+    pub system: SystemId,
     /// The identity being evicted.
     pub old: NodeId,
     /// The identity joining at weight 0.
@@ -112,6 +114,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // keeps the planner total against the dispatch contract rather
         // than trusting it.
         let Body::Reincarnation {
+            system,
             old,
             new,
             committed: _,
@@ -126,12 +129,38 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 kind,
             );
         };
-        let (old, new, prepared) = (*old, *new, *prepared);
+        let (system, new, prepared) = (*system, *new, *prepared);
         let announced_view = message.header.view;
         let current = self.progress.current();
         let is_leader =
             self.progress.status() == Status::Normal && self.primary_of(current) == Some(self.own);
-        if !is_leader || from != new || old == new {
+        let record = self.progress.config().current();
+        let old = match old {
+            Some(old) => *old,
+            None => match record.config.identity_for_system(system) {
+                Some(old) => old,
+                None => {
+                    return self.drop_plan(
+                        Diagnostic::ReincarnationRefused {
+                            sender: from,
+                            view: current,
+                        },
+                        kind,
+                    );
+                }
+            },
+        };
+        if !is_leader
+            || from != new
+            || old == new
+            || !record.config.holds_association(system, old)
+            // A weight-0 row is the seat the forced sequence is building:
+            // the re-announcement from that learner is the §8 continuation.
+            || record
+                .config
+                .weight_of(new)
+                .is_some_and(|weight| weight.0 >= 1)
+        {
             return self.drop_plan(
                 Diagnostic::ReincarnationRefused {
                     sender: from,
@@ -140,16 +169,15 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 kind,
             );
         }
-        let machine = ForcedSequence { old, new };
-        let record = self
-            .current_record()
-            .ok_or(ProgressError::EraSlotDiscipline)
-            .map_err(PlanRefusal::Progress)?;
+        let machine = ForcedSequence { system, old, new };
         // The immediate ack: the missed range, evaluated once per
         // announcement (§7's streaming order, the ack precedes the first
         // reconfiguration).
         let ack = self.missed_range_push(journal, announced_view, new, prepared);
-        match forced_steps(&record.config, old, new).into_iter().next() {
+        match forced_steps(&record.config, system, old, new)
+            .into_iter()
+            .next()
+        {
             None => {
                 let plan = self
                     .drop_plan(Diagnostic::None, kind)?
@@ -422,7 +450,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     fn next_forced_step(&self) -> Option<SystemOperation> {
         let machine = self.reincarnation?;
         let record = self.current_record()?;
-        forced_steps(&record.config, machine.old, machine.new)
+        forced_steps(&record.config, machine.system, machine.old, machine.new)
             .into_iter()
             .next()
     }
@@ -474,7 +502,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     pub(in crate::replica) fn plan_reincarnate(
         &self,
         journal: &J::View,
-        old: NodeId,
+        system: SystemId,
+        old: Option<NodeId>,
         kind: InputKind,
     ) -> Result<PlannedTransition, PlanRefusal> {
         let current = self.progress.current();
@@ -484,7 +513,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .map_err(PlanRefusal::Progress)?
             .config
             .weight_of(self.own);
-        if old == self.own || member.is_some_and(|weight| weight.0 >= 1) {
+        if old == Some(self.own) || member.is_some_and(|weight| weight.0 >= 1) {
             return self.drop_plan(Diagnostic::None, kind);
         }
         let prepared = journal.accepted().unwrap_or(Slot::NONE);
@@ -500,6 +529,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                     slot: Slot::NONE,
                 },
                 body: Body::Reincarnation {
+                    system,
                     old,
                     new: self.own,
                     committed,
@@ -537,6 +567,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                         slot: Slot::NONE,
                     },
                     body: Body::Reincarnation {
+                        system,
                         old,
                         new: self.own,
                         committed,
@@ -586,6 +617,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
 #[must_use]
 pub fn forced_steps(
     config: &crate::configuration::Configuration,
+    system: SystemId,
     old: NodeId,
     new: NodeId,
 ) -> Vec<SystemOperation> {
@@ -593,7 +625,7 @@ pub fn forced_steps(
     if old == new {
         return eras;
     }
-    if let Some(steps) = five_node_weighted_steps(config, old, new) {
+    if let Some(steps) = five_node_weighted_steps(config, system, old, new) {
         return steps;
     }
     let old_weight = config.weight_of(old).map(|weight| weight.0);
@@ -622,6 +654,7 @@ pub fn forced_steps(
             let mut crossing = vec![SystemOperation::Decrement(old)];
             if new_weight_now.is_none() {
                 crossing.push(SystemOperation::Join {
+                    system,
                     node: new,
                     position: old_position.unwrap_or(append_position),
                 });
@@ -642,6 +675,7 @@ pub fn forced_steps(
             None => {
                 eras.push(SystemOperation::Batch(vec![
                     SystemOperation::Join {
+                        system,
                         node: new,
                         position: old_position.unwrap_or(append_position),
                     },
@@ -673,6 +707,7 @@ pub fn forced_steps(
                 // zero-mass era), then promote (a unit era), the table's last
                 // row.
                 eras.push(SystemOperation::Batch(vec![SystemOperation::Join {
+                    system,
                     node: new,
                     position: append_position,
                 }]));
@@ -698,6 +733,7 @@ pub fn forced_steps(
 /// preserves quorum families; it does not establish a live pivot after a crash.
 fn five_node_weighted_steps(
     config: &crate::configuration::Configuration,
+    system: SystemId,
     old: NodeId,
     new: NodeId,
 ) -> Option<Vec<SystemOperation>> {
@@ -723,6 +759,7 @@ fn five_node_weighted_steps(
     }
     if new_weight.is_none() {
         ops.push(SystemOperation::Join {
+            system,
             node: new,
             position: config.index_of(old).unwrap_or(config.len()),
         });

@@ -91,11 +91,8 @@ pub enum RestartRefusal {
     /// No identity cohort reaches the open threshold, 2 of 4: the marker
     /// set is torn beyond the quorum read (`QuorumLost` in the twin).
     QuorumLost,
-    /// The bump would wrap the identity space; the identity that could not
-    /// be bumped is carried. A wrapped identity would make a superseded
-    /// one indistinguishable from a current one, so the bump refuses
-    /// instead (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
-    Exhausted(NodeId),
+    /// The replacement identity is zero or repeats the superseded identity.
+    InvalidReplacement(NodeId),
 }
 
 /// What a restart decided (the boot-gate chapter §2's classification).
@@ -149,37 +146,49 @@ impl SuperblockCopies {
     pub fn classify(&self) -> Option<(RestartClass, NodeId)> {
         // Per identity: how many copies carry it, and how many of those
         // hold `Stopped` (the state right of the Stopping→Stopped
-        // transition).
-        // The blank zero pattern is no identity (the pair is one-indexed
-        // in both halves, `docs/uvr-io-obligations.md`, the boot-gate chapter §5): a blank copy forms
-        // no cohort, so a marker set whose only cohort is blank reads as
-        // NO identity cohort reaching the open threshold, a torn set,
-        // never a zero identity to bump. A crash picks up its actual
+        // transition). The blank zero pattern is no identity: a blank copy
+        // forms no cohort, so a marker set whose only cohort is blank reads
+        // as NO identity cohort reaching the open threshold, a torn set,
+        // never a zero identity to replace. A crash picks up its actual
         // identity; nothing self-resets to zero.
         let mut cohorts: Vec<(NodeId, usize, usize)> = Vec::new();
         for copy in &self.copies {
             if copy.identity == NodeId(0) {
                 continue;
             }
-            match cohorts
+            if let Some((_, count, stopped)) = cohorts
                 .iter_mut()
                 .find(|(identity, _, _)| *identity == copy.identity)
             {
-                Some((_, count, stopped)) => {
-                    *count += 1;
-                    *stopped += usize::from(copy.marker == Marker::Stopped);
-                }
-                None => cohorts.push((
+                *count += 1;
+                *stopped += usize::from(copy.marker == Marker::Stopped);
+            } else {
+                cohorts.push((
                     copy.identity,
                     1,
                     usize::from(copy.marker == Marker::Stopped),
-                )),
+                ));
             }
         }
-        let (identity, _, stopped) = cohorts
-            .into_iter()
-            .filter(|&(_, count, _)| count >= 2)
-            .max_by_key(|&(identity, _, _)| identity)?;
+        // The working cohort is the one the most copies carry, and a tie
+        // resolves to the earliest cohort in copy order. Both keys are
+        // properties of the marker set, never of the identity's bits: the
+        // identity is opaque and carries no order, so no read rule may
+        // depend on how it sorts.
+        let mut winner: Option<(NodeId, usize, usize)> = None;
+        for cohort in cohorts {
+            if cohort.1 < 2 {
+                continue;
+            }
+            let better = match winner {
+                None => true,
+                Some((_, count, _)) => cohort.1 > count,
+            };
+            if better {
+                winner = Some(cohort);
+            }
+        }
+        let (identity, _, stopped) = winner?;
         let class = if stopped >= 2 {
             RestartClass::Stopped
         } else {
@@ -188,31 +197,12 @@ impl SuperblockCopies {
         Some((class, identity))
     }
 
-    /// A restart: the quorum read, the decision, and the 4x marker write
-    /// the decision leaves on disk (the boot-gate chapter §2's classification).
-    ///
-    /// * Stopped quorum → [`RestartDecision::Continue`]; the copies are
-    ///   written `(identity, Restarting)` 4x, the boot of a controlled
-    ///   shutdown. The node is a member with complete state: it ticks the
-    ///   full protocol.
-    /// * No stopped quorum → [`RestartDecision::Bump`]; the copies are
-    ///   written `(new, Joining)` 4x, the reincarnation. The bumped
-    ///   identity is the counter one past the quorum-resolved identity,
-    ///   checked: a counter at the sixteenth bit of lives is the last the
-    ///   packing holds, and the bump refuses rather than wraps.
-    ///
-    /// The uniform 4x write is the repair: every copy that disagreed with
-    /// the working quorum is rewritten from the decision, 4-of-4,
-    /// satisfying the twin's repair-to-≥3-of-4 behaviour. A node dying
-    /// mid-join reads no stopped quorum and reincarnates again, the table
-    /// makes that fall out.
-    ///
-    /// # Errors
-    ///
-    /// [`RestartRefusal::QuorumLost`] when no identity cohort reaches the
-    /// open threshold; [`RestartRefusal::Exhausted`] when the bump would
-    /// wrap the identity space.
-    pub fn restart(&self) -> Result<(RestartDecision, SuperblockCopies), RestartRefusal> {
+    /// The boot decision over this marker set, with the host-supplied
+    /// replacement identity the dirty path will use.
+    pub fn restart(
+        &self,
+        new: NodeId,
+    ) -> Result<(RestartDecision, SuperblockCopies), RestartRefusal> {
         let (class, identity) = self.classify().ok_or(RestartRefusal::QuorumLost)?;
         match class {
             RestartClass::Stopped => Ok((
@@ -220,9 +210,9 @@ impl SuperblockCopies {
                 self.rewrite(identity, Marker::Restarting),
             )),
             RestartClass::NotStopped => {
-                let new = identity
-                    .next_life()
-                    .ok_or(RestartRefusal::Exhausted(identity))?;
+                if new == identity || new == NodeId(0) {
+                    return Err(RestartRefusal::InvalidReplacement(new));
+                }
                 Ok((
                     RestartDecision::Bump { old: identity, new },
                     self.rewrite(new, Marker::Joining),
@@ -261,9 +251,8 @@ impl SuperblockCopies {
     /// identity's live read, not the boot resolution.
     fn read_identity(&self) -> NodeId {
         self.copies
-            .iter()
+            .first()
             .map(|copy| copy.identity)
-            .max()
             .expect("four copies are always present")
     }
 
@@ -360,9 +349,7 @@ impl Vouched {
 }
 
 /// The crashed classification's replacement pair: the superseded identity
-/// and its bump (`docs/uvr-protocols.md`, the reincarnation chapter §4, the pair IS the
-/// commitment; the wire phase always follows). Minted only by
-/// [`Crashed::pair`].
+/// and a host-supplied fresh identity.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Bumped {
     /// The superseded identity.
@@ -402,9 +389,8 @@ pub enum BootError<E> {
     /// durable state is unsafe (`docs/uvr-io-obligations.md`, the boot-gate chapter): it must refuse
     /// to start.
     QuorumLost,
-    /// The bump would wrap the identity space; the identity that could
-    /// not be bumped is carried.
-    Exhausted(NodeId),
+    /// The host supplied no replacement identity for a dirty boot.
+    InvalidReplacement(NodeId),
 }
 
 /// What the boot read decided (`docs/uvr-io-obligations.md`, the boot-gate chapter §1): the
@@ -528,6 +514,7 @@ impl<S: LifecycleStore> Clean<S> {
 pub struct Crashed<S> {
     store: S,
     identity: NodeId,
+    replacement: Option<NodeId>,
 }
 
 impl<S: LifecycleStore> Crashed<S> {
@@ -539,22 +526,18 @@ impl<S: LifecycleStore> Crashed<S> {
         &self.store
     }
 
-    /// The replacement pair: the superseded identity and its bump, one
-    /// past the quorum-resolved identity (`docs/uvr-protocols.md`, the reincarnation chapter
-    /// §4). The pair IS the commitment, the wire announcement carries
-    /// it, and it is idempotent: a crash between this decision and the
-    /// latch re-reads the old markers and re-decides the same pair, so
-    /// the replay is absorbed.
-    ///
-    /// # Errors
-    ///
-    /// [`RestartRefusal::Exhausted`] when the bump would wrap the
-    /// identity space.
+    /// Supplies the host's fresh replacement identity for a dirty boot.
+    pub fn with_replacement(mut self, new: NodeId) -> Self {
+        self.replacement = Some(new);
+        self
+    }
+
+    /// The replacement pair: the superseded identity and the host's fresh
+    /// replacement identity.
     pub fn pair(&self) -> Result<Bumped, RestartRefusal> {
         let new = self
-            .identity
-            .next_life()
-            .ok_or(RestartRefusal::Exhausted(self.identity))?;
+            .replacement
+            .ok_or(RestartRefusal::InvalidReplacement(NodeId(0)))?;
         Ok(Bumped {
             old: self.identity,
             new,
@@ -572,12 +555,9 @@ impl<S: LifecycleStore> Crashed<S> {
     ///
     /// [`BootError::Store`] hands the session back with the store error.
     pub fn latch(mut self, _witness: Rejoined) -> Result<Running<S>, DeferredLatchFailure<S>> {
-        let new = match self.identity.next_life() {
+        let new = match self.replacement {
             Some(new) => new,
-            None => {
-                let exhausted = self.identity;
-                return Err((self, BootError::Exhausted(exhausted)));
-            }
+            None => return Err((self, BootError::InvalidReplacement(NodeId(0)))),
         };
         let copies = SuperblockCopies {
             copies: [CopyState {
@@ -743,6 +723,10 @@ pub fn boot<S: LifecycleStore>(mut store: S) -> Result<BootOutcome<S>, (S, BootE
     };
     Ok(match class {
         RestartClass::Stopped => BootOutcome::Clean(Clean { store, identity }),
-        RestartClass::NotStopped => BootOutcome::Crashed(Crashed { store, identity }),
+        RestartClass::NotStopped => BootOutcome::Crashed(Crashed {
+            store,
+            identity,
+            replacement: None,
+        }),
     })
 }

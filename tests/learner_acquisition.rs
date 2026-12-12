@@ -122,6 +122,7 @@ fn joined_and_caught_up(h: &mut Harness) -> Ballot {
     let outcome = h.reconfigure(
         n(0),
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3,
         },
@@ -183,6 +184,8 @@ fn admit_joiner(h: &mut Harness, joiner: NodeId, position: u32) -> Ballot {
     let outcome = h.reconfigure(
         proposer,
         SystemOperation::Join {
+            system: uvr::ids::SystemId::new(u16::try_from(joiner.0 + 1).expect("fits"))
+                .expect("non-zero"),
             node: joiner,
             position,
         },
@@ -476,6 +479,7 @@ fn the_acquisition_completes_when_the_responder_runs_ahead_of_the_offer() {
     let outcome = h.reconfigure(
         n(0),
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3,
         },
@@ -647,6 +651,7 @@ fn a_far_future_offer_that_names_nobody_is_dropped_at_the_boot_fence() {
     let outcome = h.reconfigure(
         n(0),
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3,
         },
@@ -734,6 +739,7 @@ fn a_far_future_offer_naming_the_boot_fenced_member_through_its_increment_is_ret
     let outcome = h.reconfigure(
         n(0),
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3,
         },
@@ -808,6 +814,7 @@ fn a_far_future_offer_naming_the_boot_fenced_member_through_a_batch_is_retained(
     let outcome = h.reconfigure(
         n(0),
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3,
         },
@@ -825,6 +832,7 @@ fn a_far_future_offer_naming_the_boot_fenced_member_through_a_batch_is_retained(
         n(1),
         SystemOperation::Batch(vec![
             SystemOperation::Join {
+                system: common::system(4),
                 node: n(4),
                 position: 4,
             },
@@ -897,6 +905,7 @@ fn the_walked_fetch_rides_the_walked_view_across_two_era_windows() {
     let outcome = h.reconfigure(
         n(0),
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 0,
         },

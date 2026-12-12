@@ -47,7 +47,7 @@
 //!   [`crate::quorum::Role::Fence`] or ordinary [`crate::quorum::Role::ViewChange`] quorum, the kinds are
 //!   distinguishable on the wire and routed by kind.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::configuration::{ConfigError, EraTable};
@@ -507,7 +507,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 pivot: pivot.clone(),
                 target,
                 solicited: false,
-                evidence: BTreeMap::new(),
+                evidence: HashMap::new(),
             });
         }
         // The proposal: an ordinary entry, stamped with the era that
@@ -945,7 +945,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             pivot: planned.pivot.clone(),
             target: planned.target,
             solicited: true,
-            evidence: BTreeMap::new(),
+            evidence: HashMap::new(),
         });
         (config, effects, update)
     }

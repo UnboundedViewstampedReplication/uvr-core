@@ -73,9 +73,9 @@ fn assembled(op: OperationId) -> Harness {
 
 #[rustfmt::skip]
 fn run_case(sender: Sender, v: Rel, s: Rel) {
-    let (system, crash) = mint_pair();
-    let op = OperationId { msb: (u64::from(system.get()) << 16) | u64::from(crash.get()), lsb: 1 };
-    assert!(op.msb != 0 && op.lsb != 0, "the mint never draws a zero half");
+    let (system, identity) = mint_pair();
+    let op = OperationId { msb: u64::from(system.get()), lsb: u64::try_from(identity.0 & u64::MAX as u128).unwrap_or(1) | 1 };
+    assert!(op.msb != 0 && op.lsb != 0, "the mint never draws zero");
     let mut h = assembled(op);
     let receiver = n(1);
     let header_view = view(rel(v, 1) as u32);

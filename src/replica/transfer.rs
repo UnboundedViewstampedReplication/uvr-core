@@ -73,7 +73,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         at: Tick,
         kind: InputKind,
     ) -> Result<PlannedTransition, PlanRefusal> {
-        let plan = self.enter_view_change(journal, view, BTreeSet::new(), at, kind)?;
+        let plan = self.enter_view_change(journal, view, HashSet::new(), at, kind)?;
         match self.progress.accepted().next() {
             // The fetch rides the same transition: one serialized interval
             // both fences and asks for the missing range.

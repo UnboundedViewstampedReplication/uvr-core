@@ -106,8 +106,19 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
     )
     .expect("the Leave is plannable");
     assert_eq!(pivot.q_ii, vec![n(0), n(1)]);
+    // The vote sets are compared as sets: identities are opaque and carry
+    // no order, so a pivot's members are enumerated in the configuration's
+    // succession order and never sorted by identity.
+    let mut q_i = pivot.q_i.clone();
+    q_i.sort_by_key(|id| {
+        table
+            .current()
+            .config
+            .index_of(*id)
+            .expect("a pivot member is in the current configuration")
+    });
     assert_eq!(
-        pivot.q_i,
+        q_i,
         vec![n(1), n(2), n(3)],
         "the departing member is inside qI by the pivot's own arithmetic"
     );

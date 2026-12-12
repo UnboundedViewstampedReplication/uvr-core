@@ -145,10 +145,26 @@ fn replacement_keeps_the_leader_constant() {
     drive_steps(&mut h, &live, n(0), &steps, "replacement");
 
     let final_config = committed_config(&h, n(0));
+    // The replacement keeps the evicted member's system identifier: the box
+    // is the same box, only its identity is fresh.
+    let evicted_system = start
+        .order()
+        .iter()
+        .find(|member| member.node == n(2))
+        .expect("the replaced member is a genesis row")
+        .system;
     assert_eq!(
         final_config.order(),
-        &[member(0, 1), member(1, 1), member(3, 1)],
-        "the old identity is evicted and the fresh one seated"
+        &[
+            member(0, 1),
+            member(1, 1),
+            Member {
+                system: evicted_system,
+                node: n(3),
+                weight: Weight(1),
+            }
+        ],
+        "the old identity is evicted and the fresh one seated in its system"
     );
 }
 
@@ -176,9 +192,7 @@ fn crash_reincarnation_replace_keeps_the_leader_constant() {
     h.assert_safety();
 
     h.crash(n(4));
-    let bumped = n(4)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(4).0 | (1u128 << 127));
     h.restart_as(n(4), bumped)
         .expect("the bumped life reopens fenced");
 
@@ -202,6 +216,7 @@ fn crash_reincarnation_replace_keeps_the_leader_constant() {
             member(2, 1),
             member(3, 1),
             Member {
+                system: harness::provisioned_system(4),
                 node: bumped,
                 weight: Weight(1)
             }

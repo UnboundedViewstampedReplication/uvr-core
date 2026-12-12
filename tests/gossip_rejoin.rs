@@ -108,9 +108,7 @@ fn the_join_gossip_lists_the_announcer_at_every_node() {
 
     h.crash(n(0));
     rotate(&mut h);
-    let bumped = n(0)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(0).0 | (1u128 << 127));
     h.restart_as(n(0), bumped)
         .expect("the disk reopens under the bump");
     h.reincarnate(bumped, n(0));
@@ -310,9 +308,7 @@ fn a_stale_stream_message_never_moves_the_sink_backwards() {
 
     h.crash(n(0));
     rotate(&mut h);
-    let bumped = n(0)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(0).0 | (1u128 << 127));
     h.restart_as(n(0), bumped)
         .expect("the disk reopens under the bump");
     h.reincarnate(bumped, n(0));
@@ -359,9 +355,7 @@ fn promotion_removes_the_joined_voter_from_every_witness_list() {
 
     h.crash(n(0));
     rotate(&mut h);
-    let bumped = n(0)
-        .next_life()
-        .expect("the test never exhausts the counter");
+    let bumped = NodeId(n(0).0 | (1u128 << 127));
     h.restart_as(n(0), bumped)
         .expect("the disk reopens under the bump");
     h.reincarnate(bumped, n(0));

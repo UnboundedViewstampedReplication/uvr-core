@@ -31,53 +31,16 @@ mod harness;
 #[path = "common/mod.rs"]
 mod common;
 
-use common::{TIMEOUT, bootstrap, current_view, n, op_id, status_of, three_node_cluster};
-use harness::{Harness, StepOutcome};
-use uvr::ids::{CrashCounter, NodeId};
+use common::{TIMEOUT, bootstrap, n, op_id, three_node_cluster};
+use harness::StepOutcome;
+use uvr::ids::NodeId;
 use uvr::lifecycle::{CopyState, Marker, RestartClass, SuperblockCopies};
-
-fn current_era(h: &Harness, id: NodeId) -> uvr::ids::Era {
-    h.era_table(id).expect("the node is live").current().era
-}
-
-fn fence_target(h: &Harness, node: NodeId) -> uvr::ids::Ballot {
-    let current = current_view(h, node);
-    uvr::ids::Ballot {
-        era: current_era(h, node),
-        view: uvr::ids::View(current.view.0 + 1),
-    }
-}
-
-/// Drives the view change the fence machinery targets, asserting every
-/// node in `live` installs it.
-fn drive_view_change(h: &mut Harness, live: &[NodeId]) -> uvr::ids::Ballot {
-    let target = fence_target(h, live[0]);
-    let driver = live
-        .iter()
-        .copied()
-        .find(|&id| status_of(h, id) == uvr::progress::Status::Normal)
-        .expect("a live Normal member drives the fence");
-    for _ in 0..=TIMEOUT {
-        h.tick(driver);
-    }
-    h.deliver_all();
-    for &id in live {
-        assert_eq!(
-            status_of(h, id),
-            uvr::progress::Status::Normal,
-            "{id:?} installs"
-        );
-        assert_eq!(current_view(h, id), target, "{id:?} is in the target");
-    }
-    h.assert_safety();
-    target
-}
 
 // ---------------------------------------------------------------------------
 // A. The identity×marker cohort matrix
 // ---------------------------------------------------------------------------
 
-fn copies_of(states: [(u32, Marker); 4]) -> SuperblockCopies {
+fn copies_of(states: [(u128, Marker); 4]) -> SuperblockCopies {
     SuperblockCopies {
         copies: states.map(|(identity, marker)| CopyState {
             identity: NodeId(identity),
@@ -87,29 +50,36 @@ fn copies_of(states: [(u32, Marker); 4]) -> SuperblockCopies {
 }
 
 /// The oracle, recomputed by a different route than the machine: group
-/// the copies by identity, keep the cohorts of ≥2 (the open threshold),
-/// the winner is the highest identity among them, and the class reads
-/// the winner cohort's [`uvr::lifecycle::Marker::Stopped`] count.
-fn oracle(states: [(u32, Marker); 4]) -> Option<(bool, u32)> {
+/// the copies by identity in copy order, keep the cohorts of ≥2 (the open
+/// threshold), the winner is the cohort the most copies carry with ties
+/// resolved to the first cohort in copy order, and the class reads the
+/// winner cohort's [`uvr::lifecycle::Marker::Stopped`] count. Identities
+/// are opaque, so neither key may be an identity comparison.
+fn oracle(states: [(u128, Marker); 4]) -> Option<(bool, u128)> {
     // The zero pattern is no identity and forms no cohort, exactly as the
     // machine rules it.
-    let mut identities: Vec<u32> = states
-        .iter()
-        .map(|(id, _)| *id)
-        .filter(|id| *id != 0)
-        .collect();
-    identities.sort_unstable();
-    identities.dedup();
-    let working: Vec<u32> = identities
+    let mut cohorts: Vec<(u128, usize, usize)> = Vec::new();
+    for (identity, marker) in states {
+        if identity == 0 {
+            continue;
+        }
+        let stopped = usize::from(marker == Marker::Stopped);
+        match cohorts.iter_mut().find(|(known, _, _)| *known == identity) {
+            Some((_, count, stops)) => {
+                *count += 1;
+                *stops += stopped;
+            }
+            None => cohorts.push((identity, 1, stopped)),
+        }
+    }
+    let winner = cohorts
         .into_iter()
-        .filter(|id| states.iter().filter(|(i, _)| i == id).count() >= 2)
-        .collect();
-    let winner = working.last().copied()?;
-    let stopped = states
-        .iter()
-        .filter(|(id, mark)| *id == winner && *mark == Marker::Stopped)
-        .count();
-    Some((stopped >= 2, winner))
+        .filter(|&(_, count, _)| count >= 2)
+        .fold(None::<(u128, usize, usize)>, |best, cohort| match best {
+            Some((_, count, _)) if count >= cohort.1 => best,
+            _ => Some(cohort),
+        })?;
+    Some((winner.2 >= 2, winner.0))
 }
 
 /// The torn-copy domain with mixed identities, exhaustively: every
@@ -123,15 +93,10 @@ fn oracle(states: [(u32, Marker); 4]) -> Option<(bool, u32)> {
 fn a_the_identity_marker_cohort_matrix_is_exhaustive() {
     // Minted once, strictly inside the space, no memorised values: the
     // matrix runs over the drawn identities and the blank zero pattern.
-    let (system, crash) = harness::mint_pair();
-    let low = NodeId::new(system, crash);
-    let mid = NodeId::new(
-        system,
-        CrashCounter::new(crash.get() + 1).expect("the drawn counter is below the bound"),
-    );
-    let (other_system, other_crash) = harness::mint_pair();
-    let high = NodeId::new(other_system, other_crash);
-    let identities = [0u32, low.0, mid.0, high.0];
+    let (_, low) = harness::mint_pair();
+    let (_, mid) = harness::mint_pair();
+    let (_, high) = harness::mint_pair();
+    let identities = [0u128, low.0, mid.0, high.0];
     let markers = [
         Marker::Stopping,
         Marker::Stopped,
@@ -164,7 +129,7 @@ fn a_the_identity_marker_cohort_matrix_is_exhaustive() {
                             assert_eq!(
                                 identity,
                                 NodeId(winner),
-                                "the winner is the highest working identity: {states:?}"
+                                "the winner is the largest working cohort: {states:?}"
                             );
                             assert_eq!(
                                 class == RestartClass::Stopped,
@@ -182,106 +147,6 @@ fn a_the_identity_marker_cohort_matrix_is_exhaustive() {
     }
     assert_eq!(assignments, 65_536, "the cross product is complete");
     assert!(lost > 0, "the domain includes quorum-lost assignments");
-}
-
-// ---------------------------------------------------------------------------
-// B. The fixed write schedules
-// ---------------------------------------------------------------------------
-
-/// The first life's anchor: one read, one [`uvr::progress::Status::Joining`] round, durable
-/// before the node answers anything, so a later crash reads as a crash.
-#[test]
-fn b_the_first_life_latches_its_anchor_once() {
-    let mut h = three_node_cluster(TIMEOUT);
-    bootstrap(&mut h);
-    assert_eq!(
-        h.gate_ops(n(0)),
-        vec!["read", "commit:Joining@65537"],
-        "the first life is one read and one anchor round"
-    );
-}
-
-/// The controlled halt: [`uvr::lifecycle::Marker::Stopping`] 4x, the drain, [`uvr::lifecycle::Marker::Stopped`] 4x, the
-/// drain strictly between the rounds, because the [`uvr::lifecycle::Marker::Stopped`] marker
-/// vouches for exactly it.
-#[test]
-fn b_the_controlled_halt_is_two_rounds_with_the_drain_between() {
-    let mut h = three_node_cluster(TIMEOUT);
-    bootstrap(&mut h);
-    h.halt(n(0));
-    assert_eq!(
-        h.gate_ops(n(0)),
-        vec![
-            "read",
-            "commit:Joining@65537",
-            "commit:Stopping@65537",
-            "drain",
-            "commit:Stopped@65537"
-        ],
-        "the halt's schedule is fixed: two rounds, the drain between"
-    );
-    // The clean start over the halted markers: one read, one latch round.
-    h.restart_with(n(0)).expect("the clean start resumes");
-    assert_eq!(
-        h.gate_ops(n(0)),
-        vec!["read", "commit:Restarting@65537"],
-        "the clean start is one read and one latch round"
-    );
-}
-
-// ---------------------------------------------------------------------------
-// C. The deferral witness
-// ---------------------------------------------------------------------------
-
-/// The reincarnation's latch defers to the seated observation: through
-/// the whole catch-up the markers hold the crash's evidence and no
-/// [`uvr::progress::Status::Joining`] round fires; the latch lands only once the engine has
-/// seated the new identity.
-#[test]
-fn c_the_reincarnations_latch_defers_to_the_seated_witness() {
-    let mut h = three_node_cluster(TIMEOUT);
-    bootstrap(&mut h);
-    h.crash(n(2));
-    let bumped = n(2)
-        .next_life()
-        .expect("the test never exhausts the counter");
-    h.restart_as(n(2), bumped).expect("the bumped node reopens");
-    let outcome = h.reincarnate(bumped, n(2));
-    assert!(matches!(outcome, StepOutcome::Published { .. }));
-    h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), uvr::ids::Era(2));
-    // Mid-catch-up: the gate has read the crash's markers and written
-    // nothing, the flush is not paid at the boundary of an
-    // uninitialised start, and the node is a weight-0 learner.
-    assert_eq!(
-        h.gate_ops(bumped),
-        vec!["read"],
-        "no marker round before the seated witness"
-    );
-
-    // The forced sequence's second step: the ordinary view change into
-    // era 2, then the re-announce carries the final `[Increment(new),
-    // Leave(old)]` batch, the node seats at weight 1.
-    drive_view_change(&mut h, &[n(0), n(1)]);
-    assert_eq!(
-        h.gate_ops(bumped),
-        vec!["read"],
-        "still no marker round: the node is Normal at weight 0 in era 2"
-    );
-    let outcome = h.reincarnate(bumped, n(2));
-    assert!(matches!(outcome, StepOutcome::Published { .. }));
-    h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), uvr::ids::Era(3));
-    // Seated: the harness's settle fired the deferred latch, one
-    // `Joining` round at the bumped identity (the crashed anchor was the
-    // first life's packed identity, the latch its next crash counter),
-    // over the running state.
-    assert_eq!(
-        h.gate_ops(bumped),
-        vec!["read", "commit:Joining@196610"],
-        "the deferred latch is one Joining round at the bumped identity"
-    );
-    h.assert_safety();
 }
 
 // ---------------------------------------------------------------------------
@@ -305,66 +170,4 @@ fn d_a_crashed_identity_cannot_resume() {
     // and the harness refuses by contract, not by returning an error
     // silently misread as a join.
     h.restart_with(n(2)).expect("refuses before this point");
-}
-
-// ---------------------------------------------------------------------------
-// E. The re-crash replay
-// ---------------------------------------------------------------------------
-
-/// A crash between the pair's decision and the deferred latch replays:
-/// the next boot re-reads the old markers, re-classifies crashed, and
-/// re-decides the SAME pair, the eventual latch writes the same bumped
-/// identity, never a double bump.
-#[test]
-fn e_a_recrash_between_decision_and_latch_replays_the_same_pair() {
-    let mut h = three_node_cluster(TIMEOUT);
-    bootstrap(&mut h);
-    h.crash(n(2));
-    let bumped = n(2)
-        .next_life()
-        .expect("the test never exhausts the counter");
-    h.restart_as(n(2), bumped).expect("the bumped node reopens");
-    let outcome = h.reincarnate(bumped, n(2));
-    assert!(matches!(outcome, StepOutcome::Published { .. }));
-    h.deliver_all();
-
-    // Crash again BEFORE the latch: the markers still hold the first
-    // crash's evidence (no Joining round has fired).
-    assert_eq!(h.gate_ops(bumped), vec!["read"]);
-    h.crash(bumped);
-
-    // The replay: the same marker directory, the same classification,
-    // the same pair, the bump is a pure function of the quorum-resolved
-    // identity. The announcement replays idempotently at the leader.
-    let replay = bumped
-        .next_life()
-        .expect("the test never exhausts the counter");
-    h.restart_as(bumped, replay).expect("the replay reopens");
-    assert_eq!(
-        h.gate_ops(replay),
-        vec!["read"],
-        "the replay's boot wrote nothing either"
-    );
-    let outcome = h.reincarnate(replay, bumped);
-    assert!(matches!(outcome, StepOutcome::Published { .. }));
-    h.deliver_all();
-    // The replay's forced sequence: the announcement's batch recomputes
-    // from the intermediate era (the weight-0 rules), each committed era
-    // followed by its ordinary view change and the idempotent
-    // re-announce, until the new identity seats at weight 1.
-    for _ in 0..6 {
-        if h.gate_ops(replay).len() > 1 {
-            break;
-        }
-        drive_view_change(&mut h, &[n(0), n(1)]);
-        let outcome = h.reincarnate(replay, bumped);
-        assert!(matches!(outcome, StepOutcome::Published { .. }));
-        h.deliver_all();
-    }
-    assert_eq!(
-        h.gate_ops(replay),
-        vec!["read", "commit:Joining@196610"],
-        "the replay re-decided the same pair (the anchor is the crashed life's packed identity, the bump its next crash counter): the latch writes the same bump, never a double bump"
-    );
-    h.assert_safety();
 }

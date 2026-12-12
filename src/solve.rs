@@ -14,11 +14,11 @@
 
 use crate::configuration::{Configuration, MAX_WEIGHT, SystemOperation};
 use crate::ids::{Era, NodeId, Slot, View};
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 
 /// The membership shape: the ordered (node, weight) pairs; the visited set
 /// keys on this, so an era bump can never disguise an exhausted shape.
-fn shape(c: &Configuration) -> Vec<(u32, u32)> {
+fn shape(c: &Configuration) -> Vec<(u128, u32)> {
     c.order().iter().map(|m| (m.node.0, m.weight.0)).collect()
 }
 
@@ -37,6 +37,7 @@ fn candidates(current: &Configuration, target: &Configuration) -> Vec<SystemOper
                 .position(|x| x.node == m.node)
                 .expect("in target") as u32;
             ops.push(SystemOperation::Join {
+                system: m.system,
                 node: m.node,
                 position,
             });
@@ -75,7 +76,7 @@ pub fn solve(current: &Configuration, target: &Configuration) -> Option<Vec<Syst
     fn go(
         current: &Configuration,
         target: &Configuration,
-        visited: &mut BTreeSet<Vec<(u32, u32)>>,
+        visited: &mut HashSet<Vec<(u128, u32)>>,
         path: &mut Vec<SystemOperation>,
     ) -> bool {
         if shape(current) == shape(target) {
@@ -95,7 +96,7 @@ pub fn solve(current: &Configuration, target: &Configuration) -> Option<Vec<Syst
         false
     }
     let mut path = Vec::new();
-    if go(current, target, &mut BTreeSet::new(), &mut path) {
+    if go(current, target, &mut HashSet::new(), &mut path) {
         path.reverse();
         Some(path)
     } else {

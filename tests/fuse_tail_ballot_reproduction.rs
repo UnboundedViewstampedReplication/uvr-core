@@ -42,6 +42,7 @@ fn schedule(size: u32) -> Vec<SystemOperation> {
     let learner = n(size);
     vec![
         SystemOperation::Join {
+            system: common::system(learner.0 as u32),
             node: learner,
             position: size,
         },

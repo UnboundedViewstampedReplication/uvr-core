@@ -54,7 +54,16 @@ fn table_upto(era: u32) -> Arc<EraTable> {
         .expect("Void at VOID_SLOT");
     if era >= 1 {
         table = table
-            .extend(&SystemOperation::Init { order: vec![node] }, Slot(2))
+            .extend(
+                &SystemOperation::Init {
+                    order: vec![uvr::configuration::Member {
+                        system: uvr::ids::SystemId::new(1).expect("non-zero"),
+                        node,
+                        weight: uvr::configuration::Weight(1),
+                    }],
+                },
+                Slot(2),
+            )
             .expect("Init at INIT_SLOT");
     }
     if era >= 2 {
@@ -64,9 +73,11 @@ fn table_upto(era: u32) -> Arc<EraTable> {
     }
     for established in 3..=era {
         let slot = Slot(u64::from(established) + 1);
-        let learner = NodeId(1000 + established);
+        let learner = NodeId(u128::from(1000 + established));
         let op = if established % 2 == 1 {
             SystemOperation::Join {
+                system: uvr::ids::SystemId::new(u16::try_from(1001 + established).expect("fits"))
+                    .expect("non-zero"),
                 node: learner,
                 position: 0,
             }

@@ -21,7 +21,7 @@ mod harness;
 #[path = "common/mod.rs"]
 mod common;
 
-use common::{REL_ALL, Rel, TIMEOUT, n, rel, released, view};
+use common::{REL_ALL, Rel, TIMEOUT, member, n, rel, released, view};
 
 use harness::{Harness, StepOutcome, mint_id, mint_pair};
 use uvr::configuration::SystemOperation;
@@ -90,14 +90,14 @@ fn assembled() -> Harness {
 /// operation committed at the genesis slot (§8.7.8).
 #[rustfmt::skip]
 fn era_proof() -> EraProof {
-    EraProof { op: SystemOperation::Init { order: vec![n(0), n(1), n(2)] }, committed_at: Slot(2) }
+    EraProof { op: SystemOperation::Init { order: vec![member(0, 1), member(1, 1), member(2, 1)] }, committed_at: Slot(2) }
 }
 
 #[rustfmt::skip]
 fn run_case(kind: Kind, sender: Sender, v: Rel, a: Rel) {
-    let (system, crash) = mint_pair();
-    let op = OperationId { msb: (u64::from(system.get()) << 16) | u64::from(crash.get()), lsb: 1 };
-    assert!(op.msb != 0 && op.lsb != 0, "the mint never draws a zero half");
+    let (system, identity) = mint_pair();
+    let op = OperationId { msb: u64::from(system.get()), lsb: u64::try_from(identity.0 & u64::MAX as u128).unwrap_or(1) | 1 };
+    assert!(op.msb != 0 && op.lsb != 0, "the mint never draws zero");
     let mut h = assembled();
     let receiver = n(2);
     let before = h.snapshot(receiver).expect("the receiver is live");

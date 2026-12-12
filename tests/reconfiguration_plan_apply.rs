@@ -34,6 +34,7 @@ fn join_then_promote() -> Plan {
         initial: vec![member(0, 1), member(1, 1), member(2, 1)],
         steps: vec![
             vec![SystemOperation::Join {
+                system: common::system(3),
                 node: n(3),
                 position: 3,
             }],
@@ -92,6 +93,7 @@ fn accepted_plan_executes_both_eras_amid_client_traffic() {
             .expect("era 2 is recorded")
             .establishing_operation,
         SystemOperation::Batch(vec![SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3
         }]),
@@ -300,6 +302,7 @@ fn admin_first_polling_puts_the_first_era_in_flight_before_client_traffic() {
     let plan = Plan {
         initial: vec![member(0, 1), member(1, 1), member(2, 1)],
         steps: vec![vec![SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3,
         }]],
@@ -324,6 +327,7 @@ fn admin_first_polling_puts_the_first_era_in_flight_before_client_traffic() {
             .expect("the establishing entry is accepted")
             .payload,
         Payload::System(SystemOperation::Batch(vec![SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3
         }]))

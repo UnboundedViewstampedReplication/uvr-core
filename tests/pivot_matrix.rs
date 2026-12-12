@@ -40,7 +40,15 @@ fn config_with_weights(order: &[NodeId], weights: &[(NodeId, u32)]) -> Configura
     let mut config = void
         .apply(
             &SystemOperation::Init {
-                order: order.to_vec(),
+                order: order
+                    .iter()
+                    .map(|&node| uvr::configuration::Member {
+                        system: uvr::ids::SystemId::new(u16::try_from(node.0 + 1).expect("fits"))
+                            .expect("non-zero"),
+                        node,
+                        weight: uvr::configuration::Weight(1),
+                    })
+                    .collect(),
             },
             uvr::configuration::INIT_SLOT,
         )
@@ -326,7 +334,14 @@ fn valid_pivot_does_not_bypass_transition_gate() {
     // {n1,n2,n3,n4} (weight 4, under era e) and commit quorum {n0,n5}
     // (weight 3, under era e+1) exist, the R2 forward violation
     // validate_transition must refuse.
-    let order: Vec<NodeId> = (0..6).map(n).collect();
+    let order: Vec<uvr::configuration::Member> = (0..6)
+        .map(|id| uvr::configuration::Member {
+            system: uvr::ids::SystemId::new(u16::try_from(id + 1).expect("fits"))
+                .expect("non-zero"),
+            node: n(id),
+            weight: uvr::configuration::Weight(1),
+        })
+        .collect();
     let strategy = Thresholds {
         commit: 3,
         view_change: 4,
@@ -335,6 +350,7 @@ fn valid_pivot_does_not_bypass_transition_gate() {
     };
     let mut replica = Replica::provision(
         n(0),
+        harness::provisioned_system(0),
         order,
         strategy,
         SegmentedLog::new(),
@@ -425,14 +441,19 @@ fn plan_reconfigure_accepts_valid_pivot() {
 /// configuration may admit or remove an identity, so unknown members must be
 /// rejected by the predicates rather than treated as zero-weight members.
 fn legal_boundary_quorum_pairs(current: &Configuration, next: &Configuration) -> Vec<Pivot> {
-    let mut members: Vec<_> = current
+    let members: Vec<_> = current
         .order()
         .iter()
         .chain(next.order())
         .map(|member| member.node)
         .collect();
-    members.sort();
-    members.dedup();
+    let mut unique = Vec::new();
+    for member in members {
+        if !unique.contains(&member) {
+            unique.push(member);
+        }
+    }
+    let members = unique;
     let subsets: Vec<Vec<NodeId>> = (0..(1usize << members.len()))
         .map(|mask| {
             members
@@ -489,7 +510,12 @@ fn five_node_weighted_replacement_checks_safety_and_live_pivots_at_every_boundar
     let new = n(5);
     let survivors = [n(0), n(1), n(2), n(3)];
     let initial = config_with_weights(&[n(0), n(1), n(2), n(3), old], &[]);
-    let steps = uvr::replica::forced_steps(&initial, old, new);
+    let steps = uvr::replica::forced_steps(
+        &initial,
+        uvr::ids::SystemId::new(u16::try_from(old.0 + 1).expect("fits")).expect("non-zero"),
+        old,
+        new,
+    );
     assert_eq!(
         steps.len(),
         6,
@@ -533,6 +559,7 @@ fn five_node_weighted_replacement_checks_safety_and_live_pivots_at_every_boundar
             &SystemOperation::Batch(vec![
                 SystemOperation::Decrement(old),
                 SystemOperation::Join {
+                    system: common::system(new.0 as u32),
                     node: new,
                     position: 4,
                 },

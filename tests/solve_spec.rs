@@ -5,22 +5,27 @@
 //! exhaustive; the fold computes the era and the view per slot and mints the
 //! `Nominate` rider that keeps the leader stable across the reconfiguration.
 
+use uvr::configuration::Member;
 use uvr::configuration::{Configuration, INIT_SLOT, SystemOperation};
-use uvr::ids::{CrashCounter, Era, NodeId, Slot, SystemId, View};
+use uvr::ids::{Era, NodeId, Slot, View};
 use uvr::solve::{self, Step};
 
 /// A lawful identity: system id in the high half, the first life.
 fn node(system: u16) -> NodeId {
-    NodeId::new(
-        SystemId::new(system).expect("the system id is non-zero"),
-        CrashCounter::new(1).expect("the crash counter is non-zero"),
-    )
+    NodeId(system as u128)
 }
 
 /// A configuration built through the public fold: init at weight 1, then the
 /// alphabet adjusts each member to its named weight.
 fn configuration(members: &[(u16, u32)]) -> Configuration {
-    let order: Vec<NodeId> = members.iter().map(|(system, _)| node(*system)).collect();
+    let order: Vec<Member> = members
+        .iter()
+        .map(|(system, weight)| Member {
+            system: uvr::ids::SystemId::new(*system).expect("non-zero"),
+            node: node(*system),
+            weight: uvr::configuration::Weight(*weight),
+        })
+        .collect();
     let mut built = Configuration::void()
         .apply(&SystemOperation::Init { order }, INIT_SLOT)
         .expect("the init is legal");
@@ -51,7 +56,7 @@ fn assert_legal_path(current: &Configuration, target: &Configuration) -> Vec<Ste
     for op in &path {
         walking = walking.apply(op, Slot(0)).expect("every step is legal");
     }
-    let shape = |c: &Configuration| -> Vec<(u32, u32)> {
+    let shape = |c: &Configuration| -> Vec<(u128, u32)> {
         c.order().iter().map(|m| (m.node.0, m.weight.0)).collect()
     };
     assert_eq!(

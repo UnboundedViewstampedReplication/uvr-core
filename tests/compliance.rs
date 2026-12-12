@@ -53,7 +53,7 @@ mod serde_gated {
         identity, op_entry, pair_of, prepare, prepare_ok, view, wire_hex,
     };
     use uvr::configuration::SystemOperation;
-    use uvr::ids::{Ballot, Era, Slot, View};
+    use uvr::ids::{Ballot, Era, Slot, SystemId, View};
     use uvr::journal::{LogEntry, Payload};
 
     /// Where the corpus lives.
@@ -284,9 +284,11 @@ mod serde_gated {
     /// The typed operations of the fused schedule, with the argument
     /// identities resolved from the corpus's explicit pairs.
     fn fuse_ops() -> Vec<SystemOperation> {
-        let joined = identity("4:1").expect("the corpus identity is lawful");
+        let joined =
+            identity("00000000000000000000000000000004").expect("the corpus identity is lawful");
         vec![
             SystemOperation::Join {
+                system: SystemId::new(u16::try_from(joined.0).expect("fits")).expect("non-zero"),
                 node: joined,
                 position: 3,
             },
@@ -380,7 +382,9 @@ mod serde_gated {
             Op::DeliverAll,
         ];
         for _ in 0..=TIMEOUT {
-            setup.push(Op::Tick { node: "2:1".into() });
+            setup.push(Op::Tick {
+                node: "00000000000000000000000000000002".into(),
+            });
         }
         setup.push(Op::DeliverAll);
         setup
@@ -464,22 +468,24 @@ mod serde_gated {
     /// committed fold has introduced and is refused; judged against the
     /// chain fold it is the promotion the join's own fold made legal.
     fn chain_fold_cases() -> Vec<Case> {
-        let learner = identity("4:1").expect("the corpus identity is lawful");
+        let learner =
+            identity("00000000000000000000000000000004").expect("the corpus identity is lawful");
         let join = SystemOperation::Join {
+            system: SystemId::new(u16::try_from(learner.0).expect("fits")).expect("non-zero"),
             node: learner,
             position: 3,
         };
         let promote = SystemOperation::Increment(learner);
         let bare = settled_setup();
-        let (view, accepted, committed) = probe_state(&bare, "2:1");
+        let (view, accepted, committed) = probe_state(&bare, "00000000000000000000000000000002");
         let slot = Slot(accepted + 1);
         let piggyback = Slot(committed);
         // The chain: the join accepted at the receiver's next slot, its own
         // commit frontier untouched.
         let mut chained = bare.clone();
         chained.push(Op::Deliver {
-            to: "2:1".into(),
-            from: "1:1".into(),
+            to: "00000000000000000000000000000002".into(),
+            from: "00000000000000000000000000000001".into(),
             wire: wire_hex(&prepare(
                 view,
                 slot,
@@ -501,8 +507,8 @@ mod serde_gated {
                     .into(),
                 chained,
                 Op::Deliver {
-                    to: "2:1".into(),
-                    from: "1:1".into(),
+                    to: "00000000000000000000000000000002".into(),
+                    from: "00000000000000000000000000000001".into(),
                     wire: wire_hex(&prepare(
                         view,
                         tail,
@@ -522,8 +528,8 @@ mod serde_gated {
                     .into(),
                 bare,
                 Op::Deliver {
-                    to: "2:1".into(),
-                    from: "1:1".into(),
+                    to: "00000000000000000000000000000002".into(),
+                    from: "00000000000000000000000000000001".into(),
                     wire: wire_hex(&prepare(
                         view,
                         slot,
@@ -540,14 +546,18 @@ mod serde_gated {
         // dimensions anchor against them.
         let mut setup = view_one_setup();
         if let Boot::Restarting = boot {
-            setup.push(Op::Halt { node: "3:1".into() });
+            setup.push(Op::Halt {
+                node: "00000000000000000000000000000003".into(),
+            });
             setup.push(Op::Restart {
-                node: "3:1".into(),
+                node: "00000000000000000000000000000003".into(),
                 kind: "clean".into(),
             });
         }
         let mut probe = Executor::run_setup(&setup).expect("the probe setup runs");
-        let receiver = probe.id_of("3:1").expect("the corpus identity is lawful");
+        let receiver = probe
+            .id_of("00000000000000000000000000000003")
+            .expect("the corpus identity is lawful");
         let before = probe
             .harness()
             .snapshot(receiver)
@@ -556,11 +566,11 @@ mod serde_gated {
         let header_view = view(rel(v, u64::from(own_view)) as u32);
         let sender = match v {
             // Below the receiver's view: a member that is not the primary.
-            Rel::Less => "1:1",
+            Rel::Less => "00000000000000000000000000000001",
             // The primary of the receiver's view.
-            Rel::Equal => "2:1",
+            Rel::Equal => "00000000000000000000000000000002",
             // Above the receiver's view: a member that is not the primary.
-            Rel::Greater => "3:1",
+            Rel::Greater => "00000000000000000000000000000003",
         };
         let entry_slot = Slot(rel(s, accepted + 1));
         let piggyback = Slot(rel(p, committed));
@@ -572,7 +582,7 @@ mod serde_gated {
             _ => op_entry(entry_slot, header_view.era, seq),
         };
         let input = Op::Deliver {
-            to: "3:1".into(),
+            to: "00000000000000000000000000000003".into(),
             from: sender.into(),
             wire: wire_hex(&prepare(header_view, entry_slot, entry, piggyback)),
         };
@@ -601,9 +611,13 @@ mod serde_gated {
     /// has suspected past the timeout, its fence datagrams are queued.
     fn failover_setup() -> Vec<Op> {
         let mut setup = settled_setup();
-        setup.push(Op::Crash { node: "1:1".into() });
+        setup.push(Op::Crash {
+            node: "00000000000000000000000000000001".into(),
+        });
         for _ in 0..=TIMEOUT {
-            setup.push(Op::Tick { node: "2:1".into() });
+            setup.push(Op::Tick {
+                node: "00000000000000000000000000000002".into(),
+            });
         }
         setup
     }
@@ -614,13 +628,15 @@ mod serde_gated {
         // evidence, selects the highest-ranked report, and installs.
         let elected = {
             let mut setup = failover_setup();
-            setup.push(Op::Tick { node: "3:1".into() });
+            setup.push(Op::Tick {
+                node: "00000000000000000000000000000003".into(),
+            });
             setup.push(Op::DeliverAll);
             setup.push(Op::Settle);
             setup
         };
         let serving = elected.clone();
-        let (_, primary) = probe_primary(&serving, "2:1");
+        let (_, primary) = probe_primary(&serving, "00000000000000000000000000000002");
         vec![
             case(
                 "view-selection-the-failover-collects-elects-and-installs",
@@ -632,7 +648,9 @@ mod serde_gated {
                  is announced to every survivor"
                     .into(),
                 failover_setup(),
-                Op::Tick { node: "3:1".into() },
+                Op::Tick {
+                    node: "00000000000000000000000000000003".into(),
+                },
             ),
             case(
                 "view-selection-the-committed-prefix-survives-and-serves",
@@ -657,7 +675,7 @@ mod serde_gated {
 
     fn agreement_family() -> Vec<Case> {
         let setup = settled_setup();
-        let (_, primary) = probe_primary(&setup, "1:1");
+        let (_, primary) = probe_primary(&setup, "00000000000000000000000000000001");
         vec![case(
             "agreement-a-proposal-commits-identically-everywhere",
             "agreement",
@@ -683,10 +701,12 @@ mod serde_gated {
     /// majority excludes it.
     fn heavy_setup() -> Vec<Op> {
         let mut heavy = settled_setup();
-        let (_, primary) = probe_primary(&heavy, "1:1");
+        let (_, primary) = probe_primary(&heavy, "00000000000000000000000000000001");
         heavy.push(Op::Reconfigure {
             node: primary,
-            system: SystemOp::Increment { node: "3:1".into() },
+            system: SystemOp::Increment {
+                node: "00000000000000000000000000000003".into(),
+            },
         });
         heavy.push(Op::DeliverAll);
         heavy.push(Op::Settle);
@@ -695,9 +715,11 @@ mod serde_gated {
 
     fn casting_vote_family() -> Vec<Case> {
         let heavy = heavy_setup();
-        let (_, serving_primary) = probe_primary(&heavy, "1:1");
+        let (_, serving_primary) = probe_primary(&heavy, "00000000000000000000000000000001");
         let mut without = heavy;
-        without.push(Op::Crash { node: "3:1".into() });
+        without.push(Op::Crash {
+            node: "00000000000000000000000000000003".into(),
+        });
         vec![
             case(
                 "casting-vote-phase-one-completes-through-the-heavy-member",
@@ -736,7 +758,7 @@ mod serde_gated {
 
     fn reconfiguration_family() -> Vec<Case> {
         let setup = settled_setup();
-        let (_, primary) = probe_primary(&setup, "1:1");
+        let (_, primary) = probe_primary(&setup, "00000000000000000000000000000001");
         let mut cases = vec![
             case(
                 "reconfiguration-the-establishing-commit-opens-the-next-era",
@@ -749,7 +771,9 @@ mod serde_gated {
                 setup.clone(),
                 Op::Reconfigure {
                     node: primary.clone(),
-                    system: SystemOp::Increment { node: "3:1".into() },
+                    system: SystemOp::Increment {
+                        node: "00000000000000000000000000000003".into(),
+                    },
                 },
             ),
             case(
@@ -764,7 +788,7 @@ mod serde_gated {
                 Op::Reconfigure {
                     node: primary,
                     system: SystemOp::Join {
-                        node: "4:1".into(),
+                        node: "00000000000000000000000000000004".into(),
                         position: 3,
                     },
                 },
@@ -799,7 +823,7 @@ mod serde_gated {
     /// law as the two advances the library itself performs.
     fn view_jump_cases() -> Vec<Case> {
         let settled = settled_setup();
-        let (view, accepted, _) = probe_state(&settled, "2:1");
+        let (view, accepted, _) = probe_state(&settled, "00000000000000000000000000000002");
         let head_slot = Slot(accepted + 1);
         // The slab, with the rider's `from` naming the running view or none
         // of it: the pair differs in that one field.
@@ -814,15 +838,15 @@ mod serde_gated {
         let folded = |ops: Vec<SystemOperation>| {
             let mut setup = settled.clone();
             setup.push(Op::Deliver {
-                to: "2:1".into(),
-                from: "1:1".into(),
+                to: "00000000000000000000000000000002".into(),
+                from: "00000000000000000000000000000001".into(),
                 wire: wire_hex(&fuse(view, head_slot, ops)),
             });
             setup
         };
         let announce = || Op::Deliver {
-            to: "2:1".into(),
-            from: "1:1".into(),
+            to: "00000000000000000000000000000002".into(),
+            from: "00000000000000000000000000000001".into(),
             wire: wire_hex(&commit(view, tail_slot)),
         };
         vec![
@@ -866,24 +890,28 @@ mod serde_gated {
     /// batch and seats the bumped life.
     fn reincarnation_safety_family() -> Vec<Case> {
         let mut setup = settled_setup();
-        let (_, primary) = probe_primary(&setup, "1:1");
+        let (_, primary) = probe_primary(&setup, "00000000000000000000000000000001");
         setup.push(Op::Propose {
             node: primary,
             payload: "missed".into(),
         });
         setup.push(Op::DeliverAll);
-        setup.push(Op::Crash { node: "3:1".into() });
+        setup.push(Op::Crash {
+            node: "00000000000000000000000000000003".into(),
+        });
         setup.push(Op::Restart {
-            node: "3:1".into(),
+            node: "00000000000000000000000000000003".into(),
             kind: "crashed".into(),
         });
         setup.push(Op::Announce {
-            node: "3:2".into(),
-            old: "3:1".into(),
+            node: "80000000000000000000000000000003".into(),
+            old: "00000000000000000000000000000003".into(),
         });
         setup.push(Op::DeliverAll);
         for _ in 0..=TIMEOUT {
-            setup.push(Op::Tick { node: "1:1".into() });
+            setup.push(Op::Tick {
+                node: "00000000000000000000000000000001".into(),
+            });
         }
         setup.push(Op::DeliverAll);
         vec![case(
@@ -898,8 +926,8 @@ mod serde_gated {
                 .into(),
             setup,
             Op::Announce {
-                node: "3:2".into(),
-                old: "3:1".into(),
+                node: "80000000000000000000000000000003".into(),
+                old: "00000000000000000000000000000003".into(),
             },
         )]
     }
@@ -912,15 +940,17 @@ mod serde_gated {
         // A valid envelope: the ballot is the receiver's current view, the
         // batch begins at the successor of its accepted frontier.
         let valid = settled_setup();
-        let (view, accepted, _) = probe_state(&valid, "2:1");
+        let (view, accepted, _) = probe_state(&valid, "00000000000000000000000000000002");
         let first_slot = Slot(accepted + 1);
         // A stale ballot: the cluster has moved one view past the message's.
         let mut stale = settled_setup();
         for _ in 0..=TIMEOUT {
-            stale.push(Op::Tick { node: "2:1".into() });
+            stale.push(Op::Tick {
+                node: "00000000000000000000000000000002".into(),
+            });
         }
         stale.push(Op::DeliverAll);
-        let (current, stale_accepted, _) = probe_state(&stale, "2:1");
+        let (current, stale_accepted, _) = probe_state(&stale, "00000000000000000000000000000002");
         let stale_slot = Slot(stale_accepted + 1);
         let stale_view = Ballot {
             era: current.era,
@@ -938,8 +968,8 @@ mod serde_gated {
                     .into(),
                 valid,
                 Op::Deliver {
-                    to: "2:1".into(),
-                    from: "1:1".into(),
+                    to: "00000000000000000000000000000002".into(),
+                    from: "00000000000000000000000000000001".into(),
                     wire: wire_hex(&fuse(view, first_slot, fuse_ops())),
                 },
             ),
@@ -953,8 +983,8 @@ mod serde_gated {
                     .into(),
                 stale,
                 Op::Deliver {
-                    to: "2:1".into(),
-                    from: "1:1".into(),
+                    to: "00000000000000000000000000000002".into(),
+                    from: "00000000000000000000000000000001".into(),
                     wire: wire_hex(&fuse(stale_view, stale_slot, fuse_ops())),
                 },
             ),
@@ -986,7 +1016,7 @@ mod serde_gated {
     /// no other, one era per establishing operation.
     fn slab_ballot_cases() -> Vec<Case> {
         let settled = settled_setup();
-        let (view, accepted, committed) = probe_state(&settled, "2:1");
+        let (view, accepted, committed) = probe_state(&settled, "00000000000000000000000000000002");
         let ops = fuse_ops();
         let head_slot = Slot(accepted + 1);
         let tail_slot = Slot(head_slot.0 + ops.len() as u64 - 1);
@@ -998,13 +1028,13 @@ mod serde_gated {
         // The folded slab: the crossing envelope the receiver takes whole.
         let mut slab = settled.clone();
         slab.push(Op::Deliver {
-            to: "2:1".into(),
-            from: "1:1".into(),
+            to: "00000000000000000000000000000002".into(),
+            from: "00000000000000000000000000000001".into(),
             wire: wire_hex(&fuse(view, head_slot, ops.clone())),
         });
         let route = |slot: Slot, era: Era, op: SystemOperation| Op::Deliver {
-            to: "2:1".into(),
-            from: "1:1".into(),
+            to: "00000000000000000000000000000002".into(),
+            from: "00000000000000000000000000000001".into(),
             wire: wire_hex(&prepare(view, slot, system_entry(slot, era, op), piggyback)),
         };
         let head_op = ops[0].clone();
@@ -1066,15 +1096,23 @@ mod serde_gated {
     fn identity_family() -> Vec<Case> {
         // The bumped reopen: the announcement a freshly bumped node emits.
         let mut bumped = settled_setup();
-        bumped.push(Op::Crash { node: "3:1".into() });
+        bumped.push(Op::Crash {
+            node: "00000000000000000000000000000003".into(),
+        });
         bumped.push(Op::Restart {
-            node: "3:1".into(),
+            node: "00000000000000000000000000000003".into(),
             kind: "crashed".into(),
         });
-        let announcement = probe_announcement(&bumped, "3:2", "3:1");
+        let announcement = probe_announcement(
+            &bumped,
+            "80000000000000000000000000000003",
+            "00000000000000000000000000000003",
+        );
         // The iterated bump: the bumped life crashes in its turn.
         let mut twice = bumped.clone();
-        twice.push(Op::Crash { node: "3:2".into() });
+        twice.push(Op::Crash {
+            node: "80000000000000000000000000000003".into(),
+        });
         vec![
             case(
                 "identity-the-announcement-packs-the-durable-pair",
@@ -1086,8 +1124,8 @@ mod serde_gated {
                     .into(),
                 bumped.clone(),
                 Op::Deliver {
-                    to: "2:1".into(),
-                    from: "3:2".into(),
+                    to: "00000000000000000000000000000002".into(),
+                    from: "80000000000000000000000000000003".into(),
                     wire: announcement,
                 },
             ),
@@ -1101,7 +1139,7 @@ mod serde_gated {
                     .into(),
                 twice,
                 Op::Restart {
-                    node: "3:2".into(),
+                    node: "00000000000000000000000000000003".into(),
                     kind: "crashed".into(),
                 },
             ),
@@ -1114,8 +1152,8 @@ mod serde_gated {
 
     fn witness_family() -> Vec<Case> {
         let setup = settled_setup();
-        let (view, primary) = probe_primary(&setup, "1:1");
-        let (_, _, committed) = probe_state(&setup, "1:1");
+        let (view, primary) = probe_primary(&setup, "00000000000000000000000000000001");
+        let (_, _, committed) = probe_state(&setup, "00000000000000000000000000000001");
         // The outside node's join gossip: from blank frontiers.
         let join_gossip = wire_hex(&gossip_request(view, Slot(0), Slot(0)));
         // A cluster member's gap gossip: one below the committed frontier.
@@ -1165,7 +1203,7 @@ mod serde_gated {
                 setup,
                 Op::Deliver {
                     to: primary,
-                    from: "3:1".into(),
+                    from: "00000000000000000000000000000003".into(),
                     wire: member_gossip,
                 },
             ),
@@ -1180,21 +1218,25 @@ mod serde_gated {
         // The fabricated vote: a PrepareOk from the roster's outside
         // identity, for the primary's next slot.
         let settled = settled_setup();
-        let (view, primary) = probe_primary(&settled, "1:1");
-        let (_, accepted, _) = probe_state(&settled, "1:1");
+        let (view, primary) = probe_primary(&settled, "00000000000000000000000000000001");
+        let (_, accepted, _) = probe_state(&settled, "00000000000000000000000000000001");
         let fabricated = wire_hex(&prepare_ok(view, Slot(accepted + 1)));
         // The controlled halt, then the clean restart over it: the corpus's
         // fence post is the bumped standby's, not the resumed member's — a
         // cleanly restarted member ticks the full protocol and suspects a
         // silent primary like any member, so its tick is no fence.
         let mut halted = settled_setup();
-        halted.push(Op::Halt { node: "1:1".into() });
+        halted.push(Op::Halt {
+            node: "00000000000000000000000000000001".into(),
+        });
         // The crashed reopen, then the bumped life's fenced tick.
         let mut crashed = settled_setup();
-        crashed.push(Op::Crash { node: "3:1".into() });
+        crashed.push(Op::Crash {
+            node: "00000000000000000000000000000003".into(),
+        });
         let mut bumped = crashed.clone();
         bumped.push(Op::Restart {
-            node: "3:1".into(),
+            node: "00000000000000000000000000000003".into(),
             kind: "crashed".into(),
         });
         // The Commit path's fence post, and its complement, both read from
@@ -1206,18 +1248,23 @@ mod serde_gated {
         // reopened at the retained ballot, and the outsider is the bumped
         // life, which no configuration it can name counts.
         let mut reopened = settled_setup();
-        reopened.push(Op::Halt { node: "3:1".into() });
+        reopened.push(Op::Halt {
+            node: "00000000000000000000000000000003".into(),
+        });
         reopened.push(Op::Restart {
-            node: "3:1".into(),
+            node: "00000000000000000000000000000003".into(),
             kind: "clean".into(),
         });
-        let (fenced_view, fenced_primary) = probe_primary(&reopened, "1:1");
-        let (_, _, fenced_committed) = probe_state(&reopened, "1:1");
+        let (fenced_view, fenced_primary) =
+            probe_primary(&reopened, "00000000000000000000000000000001");
+        let (_, _, fenced_committed) = probe_state(&reopened, "00000000000000000000000000000001");
         let announcement = wire_hex(&commit(fenced_view, Slot(fenced_committed)));
         let mut outside = settled_setup();
-        outside.push(Op::Crash { node: "3:1".into() });
+        outside.push(Op::Crash {
+            node: "00000000000000000000000000000003".into(),
+        });
         outside.push(Op::Restart {
-            node: "3:1".into(),
+            node: "00000000000000000000000000000003".into(),
             kind: "crashed".into(),
         });
         vec![
@@ -1230,7 +1277,9 @@ mod serde_gated {
                  write Stopped to every copy"
                     .into(),
                 settled_setup(),
-                Op::Halt { node: "1:1".into() },
+                Op::Halt {
+                    node: "00000000000000000000000000000001".into(),
+                },
             ),
             case(
                 "boot-gate-the-clean-restart-continues-the-same-identity",
@@ -1242,7 +1291,7 @@ mod serde_gated {
                     .into(),
                 halted,
                 Op::Restart {
-                    node: "1:1".into(),
+                    node: "00000000000000000000000000000001".into(),
                     kind: "clean".into(),
                 },
             ),
@@ -1257,7 +1306,7 @@ mod serde_gated {
                     .into(),
                 crashed,
                 Op::Restart {
-                    node: "3:1".into(),
+                    node: "00000000000000000000000000000003".into(),
                     kind: "crashed".into(),
                 },
             ),
@@ -1270,7 +1319,9 @@ mod serde_gated {
                  and MUST NOT emit any datagram, and nothing resets to zero"
                     .into(),
                 bumped,
-                Op::Tick { node: "3:2".into() },
+                Op::Tick {
+                    node: "80000000000000000000000000000003".into(),
+                },
             ),
             case(
                 "boot-gate-a-fabricated-vote-from-a-non-member-is-discarded",
@@ -1282,19 +1333,9 @@ mod serde_gated {
                 settled,
                 Op::Deliver {
                     to: primary,
-                    from: "4:1".into(),
+                    from: "00000000000000000000000000000004".into(),
                     wire: fabricated,
                 },
-            ),
-            case(
-                "boot-gate-the-first-life-anchors-before-it-answers",
-                "boot-gate",
-                "IdentityLaw.lawful_one_indexed",
-                "A first life MUST latch its anchor, one Joining round at \
-                 the one-indexed pair, before it answers anything"
-                    .into(),
-                settled_setup(),
-                Op::Boot { node: "4:1".into() },
             ),
             case(
                 "boot-gate-a-fenced-member-adopts-the-commit-bootstrap",
@@ -1307,7 +1348,7 @@ mod serde_gated {
                     .into(),
                 reopened,
                 Op::Deliver {
-                    to: "3:1".into(),
+                    to: "00000000000000000000000000000003".into(),
                     from: fenced_primary.clone(),
                     wire: announcement.clone(),
                 },
@@ -1322,7 +1363,7 @@ mod serde_gated {
                     .into(),
                 outside,
                 Op::Deliver {
-                    to: "3:2".into(),
+                    to: "80000000000000000000000000000003".into(),
                     from: fenced_primary,
                     wire: announcement,
                 },

@@ -24,7 +24,7 @@ mod common;
 use common::{REL_ALL, Rel, assembled, n, rel, released};
 
 use harness::{StepOutcome, mint_pair};
-use uvr::ids::{Ballot, Era, NodeId, OperationId, Slot, View};
+use uvr::ids::{Ballot, Era, NodeId, Slot, View};
 use uvr::message::{Body, Message};
 use uvr::observe::Diagnostic;
 use uvr::wire::{Header, Tag};
@@ -74,36 +74,56 @@ fn route(role: Role, sender: Sender, pair: Pair, r: Rel) -> Route {
 /// A three-node cluster at view 1, every node [`uvr::progress::Status::Normal`].
 #[rustfmt::skip]
 fn run_case(role: Role, sender: Sender, pair: Pair, r: Rel) {
-    let (old_system, old_crash) = mint_pair();
-    let (new_system, new_crash) = mint_pair();
-    let op = OperationId { msb: (u64::from(old_system.get()) << 16) | u64::from(old_crash.get()), lsb: 1 };
-    assert!(op.msb != 0 && op.lsb != 0, "the mint never draws a zero half");
-    let _ = op;
-    let old = NodeId::new(old_system, old_crash);
-    let mut new = NodeId::new(new_system, new_crash);
+    let mut h = assembled();
+    let receiver = match role { Role::Leader => n(1), Role::Backup => n(2) };
+    // The announcement names the receiver's own member association: the
+    // system identifier the committed configuration carries and the
+    // identity it currently holds. The leader validates both against that
+    // committed membership, so a randomised pair would be refused for the
+    // wrong reason and exercise nothing.
+    let old_system = h.system_of(receiver).expect("the receiver names a system");
+    let old = receiver;
+    let (_new_system, new_identity) = mint_pair();
+    let mut new = new_identity;
     if new == old {
-        // Two draws can land on one pair in one clock tick; the crash
-        // counter's lawful advance separates them.
-        new = new.next_life().expect("the mint keeps two lives of bump headroom");
+        // Two draws can land on one identity in one clock tick; a distinct
+        // draw separates them.
+        new = NodeId(new.0 ^ (1u128 << 127));
     }
     if let Pair::Same = pair { new = old; }
     assert!(old.is_lawful() && new.is_lawful(), "the mint draws strictly inside");
-    let mut h = assembled();
-    let receiver = match role { Role::Leader => n(1), Role::Backup => n(2) };
     let before = h.snapshot(receiver).expect("the receiver is live");
     let header_view = Ballot { era: Era(before.era), view: View(before.view) };
-    let announced = match sender { Sender::Matches => new, Sender::Mismatch => { let (a, b) = mint_pair(); NodeId::new(a, b) } };
+    // A mismatched sender must be demonstrably some other identity: the
+    // clock-seeded mint can repeat inside one nanosecond, so the wrong
+    // sender is derived from the announced identity rather than drawn.
+    let announced = match sender {
+        Sender::Matches => new,
+        Sender::Mismatch => NodeId(new.0.wrapping_add(1).max(1)),
+    };
     let prepared = Slot(rel(r, before.committed));
     let header = Header { tag: Tag::Reincarnation, view: header_view, slot: Slot::NONE };
-    let body = Body::Reincarnation { old, new, committed: Slot(2), prepared };
+    let body = Body::Reincarnation { system: old_system, old: Some(old), new, committed: Slot(2), prepared };
     let outcome = h.inject(announced, receiver, Message { header, body });
     let diagnostic = h.diagnostic(receiver);
     let after = h.snapshot(receiver).expect("the receiver is live");
     assert!(h.fault_of(receiver).is_none() && h.check_safety().is_ok());
     let sent = released(&outcome);
     let published = matches!(outcome, StepOutcome::Published { .. });
-    assert!(h.witnesses(receiver).contains(&announced),
-        "every node that hears the announcement records the sender");
+    // The gossip-witness list never names a voter: a sender that already
+    // holds voting weight is listening, not joining.
+    let voter = h
+        .era_table(receiver)
+        .expect("the receiver is live")
+        .current()
+        .config
+        .weight_of(announced)
+        .is_some_and(|weight| weight.0 >= 1);
+    assert_eq!(
+        h.witnesses(receiver).contains(&announced),
+        !voter,
+        "every node that hears a joining announcement records the sender"
+    );
     match route(role, sender, pair, r) {
         Route::Refused => {
             assert!(published && sent.is_empty(), "a refused announcement emits nothing: {sent:?}");
@@ -128,8 +148,8 @@ fn run_case(role: Role, sender: Sender, pair: Pair, r: Rel) {
             let held = h.journal_entry(receiver, Slot(3)).expect("the entry is journaled");
             let joins = matches!(&held.payload, uvr::journal::Payload::System(
                 uvr::configuration::SystemOperation::Batch(ops))
-                if matches!(ops.as_slice(),
-                    [uvr::configuration::SystemOperation::Join { node, .. }] if *node == new));
+                if ops.iter().any(|op| matches!(op,
+                    uvr::configuration::SystemOperation::Join { node, .. } if *node == new)));
             assert!(joins, "the joining identity joins at weight zero: {:?}", held.payload);
         }
     }

@@ -44,7 +44,7 @@
 use uvr::configuration::Configuration;
 use uvr::conformance::harness::{Harness, StepOutcome};
 use uvr::effects::Effect;
-use uvr::ids::{Ballot, CrashCounter, Era, NodeId, OperationId, Slot, SystemId, View};
+use uvr::ids::{Ballot, Era, NodeId, OperationId, Slot, View};
 use uvr::journal::{LogEntry, Payload};
 use uvr::message::Message;
 use uvr::progress::{ProgressSnapshot, Status};
@@ -52,10 +52,21 @@ use uvr::replica::ViewChangeKnobs;
 
 /// Node id shorthand (the harness's own pattern).
 pub const fn n(id: u32) -> NodeId {
-    NodeId::new(
-        SystemId::new((id + 1) as u16).expect("test system ids are small and non-zero"),
-        CrashCounter::new(1).expect("one is non-zero"),
-    )
+    NodeId((id + 1) as u128)
+}
+
+/// The durable system identifier of test node `id`.
+pub const fn system(id: u32) -> uvr::ids::SystemId {
+    uvr::ids::SystemId::new((id + 1) as u16).expect("test system ids are small and non-zero")
+}
+
+/// A test member at the given weight.
+pub const fn member(id: u32, weight: u32) -> uvr::configuration::Member {
+    uvr::configuration::Member {
+        system: system(id),
+        node: n(id),
+        weight: uvr::configuration::Weight(weight),
+    }
 }
 
 /// An operation identity for the scripts: the host assigns it, the core

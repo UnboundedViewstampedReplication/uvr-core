@@ -52,7 +52,7 @@ use proptest::prelude::*;
 use uvr::configuration::{
     ConfigError, Configuration, EraTable, MAX_MEMBERS, MAX_WEIGHT, Member, SystemOperation, Weight,
 };
-use uvr::ids::{Era, NodeId, Slot, View};
+use uvr::ids::{Era, NodeId, Slot, SystemId, View};
 use uvr::wire::{Malformed, Pack, Unpack, UnpackError};
 
 // ---------------------------------------------------------------------------
@@ -63,6 +63,19 @@ const N0: NodeId = NodeId(10);
 const N1: NodeId = NodeId(11);
 const N2: NodeId = NodeId(12);
 const N3: NodeId = NodeId(13);
+
+fn member(node: NodeId) -> Member {
+    Member {
+        system: SystemId::new(u16::try_from(node.0).expect("fixture node fits a system id"))
+            .expect("fixture node is non-zero"),
+        node,
+        weight: Weight(1),
+    }
+}
+
+fn members(order: &[NodeId]) -> Vec<Member> {
+    order.iter().copied().map(member).collect()
+}
 
 /// The genesis slot of [`uvr::configuration::SystemOperation::Void`], per §8.7.2's precondition table.
 const VOID_SLOT: Slot = Slot(1);
@@ -81,7 +94,7 @@ fn initialised(order: &[NodeId]) -> Configuration {
         .expect("Void at slot 1 on the void configuration");
     void.apply(
         &SystemOperation::Init {
-            order: order.to_vec(),
+            order: members(order),
         },
         INIT_SLOT,
     )
@@ -186,6 +199,7 @@ fn void_refuses_every_operation_but_void_and_init() {
         SystemOperation::Double,
         SystemOperation::Halve,
         SystemOperation::Join {
+            system: member(N0).system,
             node: N0,
             position: 0,
         },
@@ -241,7 +255,7 @@ fn init_accepted_only_at_slot_two_and_sets_unit_weights() {
         .expect("Void");
 
     let init = SystemOperation::Init {
-        order: vec![N0, N1, N2],
+        order: members(&[N0, N1, N2]),
     };
 
     let config = void.apply(&init, INIT_SLOT).expect("Init at slot 2");
@@ -271,7 +285,7 @@ fn init_refused_on_an_initialised_configuration() {
     assert_eq!(
         live.apply(
             &SystemOperation::Init {
-                order: vec![N0, N1]
+                order: members(&[N0, N1])
             },
             INIT_SLOT,
         ),
@@ -310,7 +324,7 @@ fn init_refuses_duplicate_node_ids() {
         vec![N1, N1, N1],
     ] {
         let duplicate = SystemOperation::Init {
-            order: order.clone(),
+            order: members(&order),
         };
         assert!(
             matches!(
@@ -324,7 +338,7 @@ fn init_refuses_duplicate_node_ids() {
     assert_eq!(
         void.apply(
             &SystemOperation::Init {
-                order: vec![N0, N1, N0]
+                order: members(&[N0, N1, N0])
             },
             INIT_SLOT,
         ),
@@ -347,11 +361,11 @@ fn init_refuses_membership_above_the_cap() {
         .apply(&SystemOperation::Void, VOID_SLOT)
         .expect("Void");
 
-    let seventeen: Vec<NodeId> = (0..17).map(NodeId).collect();
+    let seventeen: Vec<NodeId> = (1..=17).map(NodeId).collect();
     assert_eq!(
         void.apply(
             &SystemOperation::Init {
-                order: seventeen.clone()
+                order: members(&seventeen)
             },
             INIT_SLOT,
         ),
@@ -361,7 +375,12 @@ fn init_refuses_membership_above_the_cap() {
     // Sixteen is the cap, not over it: the boundary itself must fold cleanly.
     let sixteen: Vec<NodeId> = seventeen[..16].to_vec();
     let config = void
-        .apply(&SystemOperation::Init { order: sixteen }, INIT_SLOT)
+        .apply(
+            &SystemOperation::Init {
+                order: members(&sixteen),
+            },
+            INIT_SLOT,
+        )
         .expect("Init at exactly the cap");
     assert_eq!(config.len(), MAX_MEMBERS);
 }
@@ -371,12 +390,13 @@ fn init_refuses_membership_above_the_cap() {
 /// legal.
 #[test]
 fn join_refuses_the_seventeenth_member() {
-    let sixteen: Vec<NodeId> = (0..16).map(NodeId).collect();
+    let sixteen: Vec<NodeId> = (1..=16).map(NodeId).collect();
     let config = initialised(&sixteen);
     assert_eq!(
         config.apply(
             &SystemOperation::Join {
-                node: NodeId(16),
+                system: SystemId::new(17).expect("non-zero"),
+                node: NodeId(17),
                 position: 16,
             },
             Slot(3),
@@ -390,7 +410,7 @@ fn join_refuses_the_seventeenth_member() {
 /// conversion. This is the property that retired the documented `expect()` calls.
 #[test]
 fn len_and_index_of_are_total_at_the_cap() {
-    let sixteen: Vec<NodeId> = (0..16).map(NodeId).collect();
+    let sixteen: Vec<NodeId> = (1..=16).map(NodeId).collect();
     let config = initialised(&sixteen);
     assert_eq!(config.len(), 16);
     for (position, node) in sixteen.iter().enumerate() {
@@ -457,6 +477,7 @@ fn increment_refuses_at_the_weight_cap() {
     let learner = ceiling
         .apply(
             &SystemOperation::Join {
+                system: member(N2).system,
                 node: N2,
                 position: 2,
             },
@@ -493,6 +514,7 @@ fn decrement_requires_membership_and_positive_weight() {
     let learner = config
         .apply(
             &SystemOperation::Join {
+                system: member(N3).system,
                 node: N3,
                 position: 3,
             },
@@ -556,6 +578,7 @@ fn join_requires_absence_and_a_valid_position() {
     assert_eq!(
         config.apply(
             &SystemOperation::Join {
+                system: member(N1).system,
                 node: N1,
                 position: 0,
             },
@@ -567,6 +590,7 @@ fn join_requires_absence_and_a_valid_position() {
     assert_eq!(
         config.apply(
             &SystemOperation::Join {
+                system: member(N3).system,
                 node: N3,
                 position: 4,
             },
@@ -624,6 +648,7 @@ fn halve_never_reaches_a_zero_total() {
     let learner = single
         .apply(
             &SystemOperation::Join {
+                system: member(N1).system,
                 node: N1,
                 position: 1,
             },
@@ -788,6 +813,7 @@ fn double_refuses_a_member_at_the_cap() {
     let learner = with_weights(&[N0, N1], &[2, 1])
         .apply(
             &SystemOperation::Join {
+                system: member(N2).system,
                 node: N2,
                 position: 2,
             },
@@ -859,7 +885,7 @@ fn departure_is_decrement_then_leave() {
 fn join_inserts_at_exactly_the_named_position() {
     for len in 1..=5usize {
         let nodes: Vec<NodeId> = (0..len)
-            .map(|i| NodeId(100 + u32::try_from(i).unwrap()))
+            .map(|i| NodeId(u128::from(100 + u32::try_from(i + 1).unwrap())))
             .collect();
         let config = initialised(&nodes);
         let new = NodeId(999);
@@ -868,6 +894,7 @@ fn join_inserts_at_exactly_the_named_position() {
             let grown = config
                 .apply(
                     &SystemOperation::Join {
+                        system: member(new).system,
                         node: new,
                         position,
                     },
@@ -890,6 +917,7 @@ fn join_inserts_at_exactly_the_named_position() {
             assert_eq!(
                 config.apply(
                     &SystemOperation::Join {
+                        system: member(new).system,
                         node: new,
                         position,
                     },
@@ -922,6 +950,7 @@ fn alphabet() -> Vec<SystemOperation> {
         SystemOperation::Double,
         SystemOperation::Halve,
         SystemOperation::Join {
+            system: member(N3).system,
             node: N3,
             position: 1,
         },
@@ -1071,7 +1100,7 @@ fn era_table_three() -> EraTable {
     table
         .extend(
             &SystemOperation::Init {
-                order: vec![N0, N1, N2],
+                order: members(&[N0, N1, N2]),
             },
             INIT_SLOT,
         )
@@ -1096,7 +1125,7 @@ proptest! {
         learners in 0usize..4,
     ) {
         let nodes: Vec<NodeId> = (0..count)
-            .map(|i| NodeId(u32::try_from(i).unwrap()))
+            .map(|i| NodeId(u128::from(u32::try_from(i + 1).unwrap())))
             .collect();
         let mut config = raise_all(&nodes, target);
 
@@ -1106,10 +1135,17 @@ proptest! {
 
         let mut slot = Slot(50_000);
         for i in 0..learners {
-            let node = NodeId(1_000 + u32::try_from(i).unwrap());
+            let node = NodeId(u128::from(1_000 + u32::try_from(i).unwrap()));
             let position = config.len();
             config = config
-                .apply(&SystemOperation::Join { node, position }, slot)
+                .apply(
+                    &SystemOperation::Join {
+                        system: member(node).system,
+                        node,
+                        position,
+                    },
+                    slot,
+                )
                 .expect("Join a learner at the end");
             slot = slot.next().expect("slot space");
         }
@@ -1146,6 +1182,7 @@ fn weight_of_set_rejects_unknown_and_duplicate_members() {
     let learner = config
         .apply(
             &SystemOperation::Join {
+                system: member(N3).system,
                 node: N3,
                 position: 3,
             },
@@ -1184,7 +1221,7 @@ fn weight_of_set_rejects_unknown_and_duplicate_members() {
 #[test]
 fn primary_is_modular_over_the_host_supplied_order() {
     for len in 1..=8u32 {
-        let nodes: Vec<NodeId> = (0..len).map(|i| NodeId(500 - i)).collect();
+        let nodes: Vec<NodeId> = (0..len).map(|i| NodeId(u128::from(500 - i))).collect();
         let config = initialised(&nodes);
         assert_eq!(
             shape(&config),
@@ -1219,6 +1256,7 @@ fn primary_succession_excludes_learners() {
     let config = config
         .apply(
             &SystemOperation::Join {
+                system: member(learner).system,
                 node: learner,
                 position: 3,
             },
@@ -1374,13 +1412,14 @@ fn all_variants() -> Vec<SystemOperation> {
     vec![
         SystemOperation::Void,
         SystemOperation::Init {
-            order: vec![N0, N1, N2],
+            order: members(&[N0, N1, N2]),
         },
         SystemOperation::Increment(N0),
         SystemOperation::Decrement(N1),
         SystemOperation::Double,
         SystemOperation::Halve,
         SystemOperation::Join {
+            system: member(N3).system,
             node: N3,
             position: 2,
         },
@@ -1392,6 +1431,7 @@ fn all_variants() -> Vec<SystemOperation> {
         SystemOperation::Batch(vec![
             SystemOperation::Increment(N0),
             SystemOperation::Join {
+                system: member(N3).system,
                 node: N3,
                 position: 3,
             },
@@ -1452,7 +1492,7 @@ proptest! {
     /// disagree with `pack`.
     #[test]
     fn init_round_trips_at_every_length(count in 0usize..64) {
-        let order: Vec<NodeId> = (0..count).map(|i| NodeId(u32::try_from(i).unwrap())).collect();
+        let order: Vec<Member> = (0..count).map(|i| member(NodeId(u128::from(i as u32 + 1)))).collect();
         let op = SystemOperation::Init { order };
 
         let needed = op.packed_len();

@@ -24,10 +24,10 @@ use std::collections::VecDeque;
 use std::io;
 use std::sync::Arc;
 
-use crate::configuration::EraTable;
+use crate::configuration::{EraTable, Member};
 use crate::demo::relay::{Datagram, Ledger};
 use crate::effects::{Effect, Stability};
-use crate::ids::{Era, NodeId, Operation, OperationId, Slot, Tick};
+use crate::ids::{Era, NodeId, Operation, OperationId, Slot, SystemId, Tick};
 use crate::journal::{Journal, JournalView, RangeOutcome, SegmentedLog};
 use crate::lifecycle::Bumped;
 use crate::locks::CommitHook;
@@ -150,8 +150,8 @@ pub enum BootRefusal {
     Fence(io::Error),
     /// A read fence says the previous life stopped cleanly.
     NotCrashed,
-    /// The identity space is spent.
-    Exhausted(NodeId),
+    /// The host supplied an invalid replacement identity.
+    InvalidReplacement(NodeId),
     /// The boot's announcement step refused.
     Step(Box<DemoRefusal>),
 }
@@ -189,7 +189,8 @@ impl DemoNode {
     /// failed.
     pub fn first(
         own: NodeId,
-        genesis_order: Vec<NodeId>,
+        system: SystemId,
+        genesis_order: Vec<Member>,
         mut fence: Box<dyn BootFence>,
         state: Box<dyn StateStore>,
         transport: Box<dyn Transport>,
@@ -198,6 +199,7 @@ impl DemoNode {
     ) -> Result<Self, BootRefusal> {
         let replica = Replica::provision(
             own,
+            system,
             genesis_order,
             WeightedMajority,
             SegmentedLog::new(),
@@ -234,7 +236,9 @@ impl DemoNode {
     /// construction, [`BootRefusal::Step`] when the announcement
     /// refused.
     pub fn reincarnate(
+        system: SystemId,
         old: NodeId,
+        new: NodeId,
         disk: DemoDisk,
         fence: Box<dyn BootFence>,
         state: Box<dyn StateStore>,
@@ -246,7 +250,9 @@ impl DemoNode {
             Some(FenceWord::Flushed) => return Err(BootRefusal::NotCrashed),
             Some(FenceWord::Stopping) | Some(FenceWord::Stopped) | None => {}
         }
-        let new = old.next_life().ok_or(BootRefusal::Exhausted(old))?;
+        if new == NodeId(0) || new == old {
+            return Err(BootRefusal::InvalidReplacement(new));
+        }
         let replica = Replica::reincarnate(
             Bumped { old, new },
             new,
@@ -259,7 +265,7 @@ impl DemoNode {
         )
         .map_err(BootRefusal::Lifecycle)?;
         let mut node = Self::assemble(replica, fence, state, transport, hooks, false);
-        node.announce(old)
+        node.announce(system, Some(old))
             .map_err(|refusal| BootRefusal::Step(Box::new(refusal)))?;
         Ok(node)
     }
@@ -420,8 +426,8 @@ impl DemoNode {
     /// # Errors
     ///
     /// [`DemoRefusal`] as the step refuses.
-    pub fn announce(&mut self, old: NodeId) -> Result<u64, DemoRefusal> {
-        self.step(Input::Reincarnate { old })
+    pub fn announce(&mut self, system: SystemId, old: Option<NodeId>) -> Result<u64, DemoRefusal> {
+        self.step(Input::Reincarnate { system, old })
     }
 
     /// Fires the join gossip: the core's own `GossipRequest` frame at the
@@ -477,7 +483,7 @@ impl DemoNode {
         while let Some((from, message)) = self.transport.receive() {
             let header = &message.header;
             self.ledger.answered(
-                from.0,
+                from,
                 header.view.era.0,
                 header.view.view.0,
                 header.slot.0,
@@ -578,7 +584,7 @@ impl DemoNode {
                         .expect("the core packs its own body");
                     let header = &message.header;
                     self.ledger.record(Datagram {
-                        to: to.0,
+                        to,
                         era: header.view.era.0,
                         view: header.view.view.0,
                         slot: header.slot.0,

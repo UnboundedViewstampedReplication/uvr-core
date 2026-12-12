@@ -27,10 +27,11 @@
 //!    gated alongside the forward `R2`; test 4 constructs a strategy that passes the
 //!    forward direction and is refused on the reverse.
 
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 
-use uvr::configuration::{Configuration, MAX_MEMBERS, SystemOperation};
+use uvr::configuration::{Configuration, MAX_MEMBERS, Member, SystemOperation, Weight};
 use uvr::ids::NodeId;
+use uvr::ids::SystemId;
 use uvr::quorum::{
     QuorumError, QuorumStrategy, R2Direction, Role, WeightedMajority, validate_era,
     validate_transition,
@@ -50,6 +51,18 @@ const N5: NodeId = NodeId(5);
 /// The six unit-weight members of Q1's counterexample profile.
 const SIX: [NodeId; 6] = [N0, N1, N2, N3, N4, N5];
 
+fn members(order: &[NodeId]) -> Vec<Member> {
+    order
+        .iter()
+        .enumerate()
+        .map(|(i, &node)| Member {
+            system: SystemId::new(u16::try_from(i + 1).expect("fits")).expect("non-zero"),
+            node,
+            weight: Weight(1),
+        })
+        .collect()
+}
+
 /// A void configuration followed by [`uvr::configuration::SystemOperation::Init`] over `order`, at the two genesis slots,
 /// the only way a [`uvr::configuration::Configuration`] can come to exist, which is the property under test
 /// in `configuration_contract.rs` and the precondition for every argument here.
@@ -59,7 +72,7 @@ fn initialised(order: &[NodeId]) -> Configuration {
         .expect("Void at slot 1 on the void configuration");
     void.apply(
         &SystemOperation::Init {
-            order: order.to_vec(),
+            order: members(order),
         },
         uvr::configuration::INIT_SLOT,
     )
@@ -221,10 +234,10 @@ fn reachable() -> (Vec<Configuration>, Vec<(Configuration, Configuration)>) {
     let mut edges = Vec::new();
 
     for size in 3u32..=6 {
-        let nodes: Vec<NodeId> = (0..size).map(NodeId).collect();
+        let nodes: Vec<NodeId> = (0..size).map(|i| NodeId(u128::from(i + 1))).collect();
         let genesis = initialised(&nodes);
 
-        let mut seen: BTreeSet<Vec<(NodeId, u32)>> = BTreeSet::new();
+        let mut seen: HashSet<Vec<(NodeId, u32)>> = HashSet::new();
         let shape = |config: &Configuration| -> Vec<(NodeId, u32)> {
             config
                 .order()
@@ -241,11 +254,13 @@ fn reachable() -> (Vec<Configuration>, Vec<(Configuration, Configuration)>) {
             if depth == 4 {
                 continue;
             }
-            let fresh = NodeId(1000 + depth);
+            let fresh = NodeId(u128::from(1000 + depth));
             let mut alphabet: Vec<SystemOperation> = vec![
                 SystemOperation::Double,
                 SystemOperation::Halve,
                 SystemOperation::Join {
+                    system: SystemId::new(u16::try_from(1001 + depth).expect("fits"))
+                        .expect("non-zero"),
                     node: fresh,
                     position: 0,
                 },
@@ -544,14 +559,14 @@ fn weighted_majority_threshold_matches_enumerated_minimum() {
 /// boundary.
 #[test]
 fn membership_cap_is_enforced_by_the_fold_and_the_gate_runs_at_the_cap() {
-    let seventeen: Vec<NodeId> = (0..17).map(NodeId).collect();
+    let seventeen: Vec<NodeId> = (1..=17).map(NodeId).collect();
     let void = Configuration::void()
         .apply(&SystemOperation::Void, uvr::configuration::VOID_SLOT)
         .expect("Void");
     assert_eq!(
         void.apply(
             &SystemOperation::Init {
-                order: seventeen.clone()
+                order: members(&seventeen)
             },
             uvr::configuration::INIT_SLOT,
         ),
@@ -562,7 +577,7 @@ fn membership_cap_is_enforced_by_the_fold_and_the_gate_runs_at_the_cap() {
     let at_cap = void
         .apply(
             &SystemOperation::Init {
-                order: sixteen.clone(),
+                order: members(&sixteen),
             },
             uvr::configuration::INIT_SLOT,
         )
@@ -578,6 +593,7 @@ fn membership_cap_is_enforced_by_the_fold_and_the_gate_runs_at_the_cap() {
     assert_eq!(
         at_cap.apply(
             &SystemOperation::Join {
+                system: SystemId::new(1000).expect("non-zero"),
                 node: NodeId(1000),
                 position: 0,
             },

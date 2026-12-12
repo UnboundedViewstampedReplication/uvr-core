@@ -12,6 +12,7 @@
 //! The harness drives relays deterministically: it asks the ledger for
 //! the relay set and replays it. The ledger is protocol, not a timer.
 
+use crate::ids::NodeId;
 use crate::wire::Tag;
 
 /// One datagram the core released, kept for the relay: the peer it was
@@ -22,7 +23,7 @@ use crate::wire::Tag;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Datagram {
     /// The member the datagram was addressed to.
-    pub to: u32,
+    pub to: NodeId,
     /// The era the header was authorised at.
     pub era: u32,
     /// The view the header was authorised at.
@@ -69,7 +70,7 @@ fn relayable(tag: Tag) -> bool {
 ///
 /// A response from a different peer, or at a ballot the entry was not
 /// authorised at, answers nothing.
-fn answers(entry: &Datagram, from: u32, era: u32, view: u32, slot: u64, tag: Tag) -> bool {
+fn answers(entry: &Datagram, from: NodeId, era: u32, view: u32, slot: u64, tag: Tag) -> bool {
     if entry.to != from || entry.era != era {
         return false;
     }
@@ -149,7 +150,7 @@ impl Ledger {
     }
 
     /// One inbound datagram arrived: retire every entry its tag answers.
-    pub fn answered(&mut self, from: u32, era: u32, view: u32, slot: u64, tag: Tag) {
+    pub fn answered(&mut self, from: NodeId, era: u32, view: u32, slot: u64, tag: Tag) {
         if !relayable(tag) && !matches!(tag, Tag::PrepareOk | Tag::StartView) {
             return;
         }

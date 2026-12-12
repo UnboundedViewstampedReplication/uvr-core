@@ -87,6 +87,7 @@ fn valid_fuse_is_accepted_as_a_whole() {
     // transitions, one envelope.
     let ops = vec![
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3,
         },
@@ -153,6 +154,7 @@ fn valid_fuse_is_accepted_as_a_whole() {
     assert_eq!(
         entries[2].payload,
         Payload::System(SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3
         })
@@ -203,6 +205,7 @@ fn stale_view_fuse_is_refused_as_a_whole() {
         body: Body::Fuse {
             ops: vec![
                 SystemOperation::Join {
+                    system: common::system(3),
                     node: n(3),
                     position: 3,
                 },
@@ -289,6 +292,7 @@ fn fuse_slots_must_be_contiguous_from_the_accept_frontier() {
     // the envelope claims a range the frontier does not start at.
     let ops = vec![
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3,
         },
@@ -319,14 +323,17 @@ fn accepted_fuse_reply_slots_are_explicit_not_ranges() {
     // three packed ops mean three packed slots.
     let ops = vec![
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3,
         },
         SystemOperation::Join {
+            system: common::system(4),
             node: n(4),
             position: 4,
         },
         SystemOperation::Join {
+            system: common::system(5),
             node: n(5),
             position: 5,
         },
@@ -403,6 +410,7 @@ fn reincarnation_shape_plan() -> Plan {
             vec![
                 SystemOperation::Decrement(n(2)),
                 SystemOperation::Join {
+                    system: common::system(3),
                     node: n(3),
                     position: 2,
                 },
@@ -437,6 +445,7 @@ fn join_and_promote_step() -> Plan {
         initial: vec![member(0, 1), member(1, 1), member(2, 1)],
         steps: vec![vec![
             SystemOperation::Join {
+                system: common::system(3),
                 node: n(3),
                 position: 3,
             },
@@ -491,6 +500,7 @@ fn leader_emits_one_fuse_per_backup_for_a_whole_schedule() {
             &vec![
                 SystemOperation::Decrement(n(2)),
                 SystemOperation::Join {
+                    system: common::system(3),
                     node: n(3),
                     position: 2
                 },
@@ -521,6 +531,7 @@ fn leader_emits_one_fuse_per_backup_for_a_whole_schedule() {
     assert_eq!(
         entries[3].payload,
         Payload::System(SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 2
         })
@@ -610,6 +621,7 @@ fn fuseok_majority_commits_every_slot_and_emits_commitbatch() {
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3
         },
@@ -673,6 +685,7 @@ fn fuseok_is_one_atomic_vote_telescoping_the_batch() {
         initial: vec![member(0, 1), member(1, 1), member(2, 1), member(3, 1)],
         steps: vec![vec![
             SystemOperation::Join {
+                system: common::system(4),
                 node: n(4),
                 position: 4,
             },
@@ -770,6 +783,7 @@ fn fuseok_is_one_atomic_vote_telescoping_the_batch() {
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Join {
+            system: common::system(4),
             node: n(4),
             position: 4
         },
@@ -834,6 +848,7 @@ fn the_riderless_slab_commits_as_the_view_paces_its_eras() {
         initial: vec![member(0, 1), member(1, 1), member(2, 1)],
         steps: vec![vec![
             SystemOperation::Join {
+                system: common::system(3),
                 node: n(3),
                 position: 3,
             },
@@ -889,6 +904,7 @@ fn the_riderless_slab_commits_as_the_view_paces_its_eras() {
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3
         },
@@ -954,8 +970,9 @@ fn oversized_schedule_falls_back_to_ordinary_prepares() {
     // 1300-byte payload check in `tests/wire_contract.rs`).
     let joins: Vec<SystemOperation> = (0..8)
         .map(|i| SystemOperation::Join {
-            node: n(i + 3),
-            position: u32::try_from(i + 3).expect("eight positions fit a u32"),
+            system: common::system(i + 3),
+            node: n(usize::try_from(i + 3).expect("fits")),
+            position: i + 3,
         })
         .collect();
     let plan = Plan {
@@ -996,7 +1013,11 @@ fn oversized_schedule_falls_back_to_ordinary_prepares() {
         .and_then(|void| {
             void.apply(
                 &SystemOperation::Init {
-                    order: vec![n(0), n(1), n(2)],
+                    order: vec![
+                        common::member(0, 1),
+                        common::member(1, 1),
+                        common::member(2, 1),
+                    ],
                 },
                 uvr::configuration::INIT_SLOT,
             )
@@ -1030,6 +1051,7 @@ fn leadership_loss_kills_the_pending_fuse_slots() {
         initial: vec![member(0, 1), member(1, 1), member(2, 1), member(3, 1)],
         steps: vec![vec![
             SystemOperation::Join {
+                system: common::system(4),
                 node: n(4),
                 position: 4,
             },
@@ -1088,6 +1110,7 @@ fn leadership_loss_kills_the_pending_fuse_slots() {
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Join {
+            system: common::system(4),
             node: n(4),
             position: 4
         },
@@ -1164,6 +1187,7 @@ fn client_operations_are_not_blocked_by_the_fuse_round() {
     assert_eq!(
         h.journal_entry(n(0), Slot(3)).expect("packed").payload,
         Payload::System(SystemOperation::Join {
+            system: common::system(3),
             node: n(3),
             position: 3
         })
@@ -1373,6 +1397,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
                 ops: vec![
                     SystemOperation::Decrement(n(2)),
                     SystemOperation::Join {
+                        system: common::system(3),
                         node: n(3),
                         position: 2
                     },
@@ -1408,6 +1433,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
         record.establishing_operation,
         SystemOperation::Batch(vec![
             SystemOperation::Join {
+                system: common::system(3),
                 node: n(3),
                 position: 2
             },
@@ -1512,6 +1538,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
             vec![SystemOperation::Double],
             vec![
                 SystemOperation::Join {
+                    system: common::system(5),
                     node: n(5),
                     position: 4,
                 },
@@ -1605,6 +1632,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Join {
+            system: common::system(5),
             node: n(5),
             position: 4
         },
@@ -1846,6 +1874,7 @@ fn even_sized_four_node_cluster_commits_the_fused_batch_with_an_eager_majority()
             initial: vec![member(0, 1), member(1, 1), member(2, 1), member(3, 1)],
             steps: vec![vec![
                 SystemOperation::Join {
+                    system: common::system(4),
                     node: n(4),
                     position: 4,
                 },
@@ -1926,6 +1955,7 @@ fn even_sized_four_node_cluster_commits_the_fused_batch_with_an_eager_majority()
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Join {
+            system: common::system(4),
             node: n(4),
             position: 4
         },
@@ -1968,6 +1998,7 @@ fn even_sized_six_node_cluster_commits_the_fused_batch_with_an_eager_majority() 
             ],
             steps: vec![vec![
                 SystemOperation::Join {
+                    system: common::system(6),
                     node: n(6),
                     position: 6,
                 },
@@ -2014,6 +2045,7 @@ fn even_sized_six_node_cluster_commits_the_fused_batch_with_an_eager_majority() 
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Join {
+            system: common::system(6),
             node: n(6),
             position: 6
         },

@@ -28,7 +28,7 @@ use std::sync::Arc;
 
 use uvr::configuration::{EraTable, INIT_SLOT, SystemOperation, VOID_SLOT};
 use uvr::effects::{Effect, Stability, StabilityResult};
-use uvr::ids::{Ballot, Era, Fault, NodeId, OperationId, Slot, Tick, View};
+use uvr::ids::{Ballot, Era, Fault, OperationId, Slot, Tick, View};
 use uvr::journal::{LogEntry, Payload};
 use uvr::message::{Body, Message};
 use uvr::progress::{ProgressSnapshot, Status};
@@ -113,14 +113,28 @@ fn genesis_log(order: &[u32]) -> Vec<LogEntry> {
             slot: INIT_SLOT,
             era: Era(1),
             payload: Payload::System(SystemOperation::Init {
-                order: order.iter().map(|&id| n(id)).collect(),
+                order: order
+                    .iter()
+                    .map(|&id| uvr::configuration::Member {
+                        system: uvr::conformance::harness::provisioned_system(id as usize),
+                        node: n(id),
+                        weight: uvr::configuration::Weight(1),
+                    })
+                    .collect(),
             }),
         },
     ]
 }
 
 fn era_table(order: &[u32]) -> Arc<EraTable> {
-    let order: Vec<NodeId> = order.iter().map(|&id| n(id)).collect();
+    let order: Vec<uvr::configuration::Member> = order
+        .iter()
+        .map(|&id| uvr::configuration::Member {
+            system: uvr::conformance::harness::provisioned_system(id as usize),
+            node: n(id),
+            weight: uvr::configuration::Weight(1),
+        })
+        .collect();
     Arc::new(
         EraTable::genesis()
             .extend(&SystemOperation::Void, VOID_SLOT)

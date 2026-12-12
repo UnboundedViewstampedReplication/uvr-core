@@ -882,13 +882,30 @@ fn entry_cases() -> Vec<LogEntry> {
             slot: Slot(2),
             era: Era(1),
             payload: Payload::System(SystemOperation::Init {
-                order: vec![NodeId(1), NodeId(2), NodeId(3)],
+                order: vec![
+                    uvr::configuration::Member {
+                        system: uvr::ids::SystemId::new(1).expect("non-zero"),
+                        node: NodeId(1),
+                        weight: uvr::configuration::Weight(1),
+                    },
+                    uvr::configuration::Member {
+                        system: uvr::ids::SystemId::new(2).expect("non-zero"),
+                        node: NodeId(2),
+                        weight: uvr::configuration::Weight(1),
+                    },
+                    uvr::configuration::Member {
+                        system: uvr::ids::SystemId::new(3).expect("non-zero"),
+                        node: NodeId(3),
+                        weight: uvr::configuration::Weight(1),
+                    },
+                ],
             }),
         },
         LogEntry {
             slot: Slot(4),
             era: Era(2),
             payload: Payload::System(SystemOperation::Join {
+                system: uvr::ids::SystemId::new(10).expect("non-zero"),
                 node: NodeId(9),
                 position: 3,
             }),
@@ -988,7 +1005,7 @@ proptest! {
         node in any::<u32>(),
     ) {
         let payload = if is_system {
-            Payload::System(SystemOperation::Increment(NodeId(node)))
+            Payload::System(SystemOperation::Increment(NodeId(node.into())))
         } else {
             Payload::Operation {
                 id: OperationId { msb, lsb },

@@ -23,7 +23,7 @@
 //! [`crate::wire::Header`]: crate::wire::Header
 
 use crate::configuration::SystemOperation;
-use crate::ids::{Ballot, NodeId, Slot};
+use crate::ids::{Ballot, NodeId, Slot, SystemId};
 use crate::journal::LogEntry;
 use crate::wire::{Header, Malformed, Pack, PackWriter, Tag, Unpack, UnpackCursor, UnpackError};
 
@@ -142,9 +142,13 @@ pub enum Body {
     /// phase-2 messages to it for as long as it is outside the cluster
     /// (§7's standby streaming).
     Reincarnation {
-        /// The identity the node operated under before the volatile loss.
-        old: NodeId,
-        /// The bumped identity the node now operates under.
+        /// The durable system identifier whose current committed identity the
+        /// leader resolves when the announcement does not carry one.
+        system: SystemId,
+        /// The identity the node operated under before the volatile loss, or
+        /// `None` when a dirty boot could not read it.
+        old: Option<NodeId>,
+        /// The fresh identity the node now operates under.
         new: NodeId,
         /// The slot the node had committed in its past life
         /// ([`crate::ids::Slot::NONE`] when it had committed nothing).
@@ -419,12 +423,18 @@ impl Pack for Body {
                 more: _,
             } => entries_packed_len(entries) + through.packed_len() + committed.packed_len() + 1,
             Body::Reincarnation {
+                system,
                 old,
                 new,
                 committed,
                 prepared,
             } => {
-                old.packed_len() + new.packed_len() + committed.packed_len() + prepared.packed_len()
+                system.packed_len()
+                    + 1
+                    + old.map_or(0, |old| old.packed_len())
+                    + new.packed_len()
+                    + committed.packed_len()
+                    + prepared.packed_len()
             }
             Body::Fuse { ops } => counted_packed_len(ops),
             Body::FuseOk { acks } => counted_packed_len(acks),
@@ -485,12 +495,17 @@ impl Pack for Body {
                 w.bool(*more);
             }
             Body::Reincarnation {
+                system,
                 old,
                 new,
                 committed,
                 prepared,
             } => {
-                old.pack(w);
+                system.pack(w);
+                w.bool(old.is_some());
+                if let Some(old) = old {
+                    old.pack(w);
+                }
                 new.pack(w);
                 committed.pack(w);
                 prepared.pack(w);
@@ -566,12 +581,21 @@ impl Unpack for Body {
                 committed: Slot::unpack(c)?,
                 more: c.bool()?,
             },
-            Tag::Reincarnation => Body::Reincarnation {
-                old: NodeId::unpack(c)?,
-                new: NodeId::unpack(c)?,
-                committed: Slot::unpack(c)?,
-                prepared: Slot::unpack(c)?,
-            },
+            Tag::Reincarnation => {
+                let system = SystemId::unpack(c)?;
+                let old = if c.bool()? {
+                    Some(NodeId::unpack(c)?)
+                } else {
+                    None
+                };
+                Body::Reincarnation {
+                    system,
+                    old,
+                    new: NodeId::unpack(c)?,
+                    committed: Slot::unpack(c)?,
+                    prepared: Slot::unpack(c)?,
+                }
+            }
             Tag::Fuse => Body::Fuse {
                 ops: unpack_counted(c)?,
             },

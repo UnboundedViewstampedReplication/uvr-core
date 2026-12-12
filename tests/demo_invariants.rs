@@ -9,14 +9,14 @@
 #![cfg(feature = "demo")]
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use uvr::demo::{
     ClientId, DemoNode, FileBootFence, FileStateStore, NoOpHook, Request, Response, Service,
     Transport,
 };
-use uvr::ids::{CrashCounter, Era, NodeId, Operation, OperationId, Slot, SystemId};
+use uvr::ids::{Era, NodeId, Operation, OperationId, Slot, SystemId};
 use uvr::message::Message;
 use uvr::progress::Status;
 use uvr::replica::ViewChangeKnobs;
@@ -25,10 +25,15 @@ use uvr::replica::ViewChangeKnobs;
 const TIMEOUT: u64 = 3;
 
 fn n(id: u32) -> NodeId {
-    NodeId::new(
-        SystemId::new((id + 1) as u16).expect("test system ids are small and non-zero"),
-        CrashCounter::new(1).expect("one is non-zero"),
-    )
+    NodeId(id.into())
+}
+
+fn member(id: u32) -> uvr::configuration::Member {
+    uvr::configuration::Member {
+        system: SystemId::new((id + 1) as u16).expect("test system ids are small and non-zero"),
+        node: n(id),
+        weight: uvr::configuration::Weight(1),
+    }
 }
 
 /// A client identity through the public mint, which refuses the nil pair:
@@ -107,14 +112,14 @@ impl Transport for MemTransport {
 struct Cluster {
     bus: Bus,
     nodes: Vec<Option<DemoNode>>,
-    slot_of: BTreeMap<NodeId, usize>,
+    slot_of: HashMap<NodeId, usize>,
     clock: u64,
 }
 
 impl Cluster {
     fn provision(size: usize) -> Self {
         let bus = Bus::new();
-        let genesis: Vec<NodeId> = (0..size as u32).map(n).collect();
+        let genesis: Vec<uvr::configuration::Member> = (0..size as u32).map(member).collect();
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("the system clock is after the epoch")
@@ -124,12 +129,14 @@ impl Cluster {
             std::process::id()
         ));
         let mut nodes = Vec::with_capacity(size);
-        let mut slot_of = BTreeMap::new();
-        for (index, &id) in genesis.iter().enumerate() {
+        let mut slot_of = HashMap::new();
+        for (index, member) in genesis.iter().enumerate() {
+            let id = member.node;
             let dir = root.join(format!("node{index}"));
             std::fs::create_dir_all(&dir).expect("the node directory creates");
             let node = DemoNode::first(
                 id,
+                member.system,
                 genesis.clone(),
                 Box::new(FileBootFence::new(&dir.join("fence"))),
                 Box::new(FileStateStore::new(&dir.join("locks"))),
