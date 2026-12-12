@@ -277,10 +277,11 @@ view's quorum family is unchanged by the crash; what changes is availability.
 Four unit voters survive against one unavailable: the available mass is $A=4$,
 the unavailable mass is $D=1$, and $A>D$.
 
-The crashed process restarts dirty and bumps its own identity: it reincarnates
-as $n_6=n_5{+}1$, the own-id-increments rule of the reincarnation wire
-(\path{Reincarnation.bump} in the Lean development), and announces the pair
-$(n_5,n_6)$ to all; only the leader responds. The fresh identity lands in the
+The crashed process restarts dirty and mints a fresh identity: it reincarnates
+as $n_6$, the succession rule of the reincarnation wire
+(\path{Reincarnation.bump} in the Lean development names the abstract
+succession, not a counter), and announces the new identity with its system
+identifier to all; only the leader responds. The fresh identity lands in the
 preallocated phantom slot --- which is why the slot was preallocated --- and
 lights it up as a live standby of weight zero. Until a committed membership
 change assigns it weight, $n_6$ votes nowhere.

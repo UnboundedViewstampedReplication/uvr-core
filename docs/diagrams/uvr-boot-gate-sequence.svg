@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="820" viewBox="0 0 1200 820" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="780" viewBox="0 0 1200 780" role="img" aria-labelledby="title desc">
   <title id="title">The three boot classifications at the boot gate</title>
-  <desc id="desc">Sequence diagram of the three starts. Clean start: a FLUSHED quorum vouches, one round writes RUNNING, the process reads its era and re-syncs in-cluster. Controlled halt then clean start: two rounds down, one round up. Dirty fast start: no FLUSHED quorum; the bumped identity pair is flushed before any emission — the identity law — and the process then gossips, catches up, rejoins, writing the deferred RUNNING latch only after the rejoin.</desc>
+  <desc id="desc">Sequence diagram of the three starts. Controlled halt: two rounds, STOPPED then FLUSHED after the drain, and the record vouches for the state beneath it. Clean start: a FLUSHED quorum whose record names this cluster number and this system identifier, so the process resumes the recorded identity, era and view and writes nothing. Dirty start: no FLUSHED quorum, so the process mints 128 random bits, writes nothing, and announces them with its system identifier; the leader resolves the old identity from committed membership, streams from the frontier, and the node is seated at weight zero before it votes.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0l10 5-10 5z" fill="#243447"/></marker>
     <marker id="greenArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0l10 5-10 5z" fill="#157f3d"/></marker>
@@ -18,45 +18,41 @@
       .rule{stroke:#d0d5dd;stroke-width:2}
     </style>
   </defs>
-  <rect width="1200" height="856" fill="#ffffff"/>
-  <text x="48" y="48" class="title">The boot gate: three starts, three write schedules</text>
-  <text x="48" y="76" class="sub">One question from durable state — did the previous process reach its drain point? — chooses the path.</text>
+  <rect width="1200" height="780" fill="#ffffff"/>
+  <text x="48" y="48" class="title">The boot gate: three starts, one write schedule</text>
+  <text x="48" y="76" class="sub">One question from durable state, did the previous process reach its drain point, chooses the path. Only the stop writes.</text>
 
   <rect x="150" y="110" width="180" height="44" rx="8" class="head"/><text x="240" y="138" class="h">process</text>
   <rect x="510" y="110" width="220" height="44" rx="8" class="disk"/><text x="620" y="138" class="h">superblock quorum (4)</text>
   <rect x="890" y="110" width="180" height="44" rx="8" class="head"/><text x="980" y="138" class="h">cluster</text>
-  <line x1="240" y1="154" x2="240" y2="826" class="lane"/>
-  <line x1="620" y1="154" x2="620" y2="826" class="lane"/>
-  <line x1="980" y1="154" x2="980" y2="826" class="lane"/>
+  <line x1="240" y1="154" x2="240" y2="700" class="lane"/>
+  <line x1="620" y1="154" x2="620" y2="700" class="lane"/>
+  <line x1="980" y1="154" x2="980" y2="700" class="lane"/>
 
-  <text x="48" y="196" class="banner">1. Controlled halt — two rounds</text>
-  <line x1="240" y1="228" x2="616" y2="228" class="msg"/>
-  <text x="420" y="216" class="label">round 1: 4× STOPPED (read loop halted, handlers drained)</text>
-  <text x="380" y="256" class="small">the dual-ring WAL is forced to stable storage</text>
-  <line x1="240" y1="284" x2="616" y2="284" class="msg"/>
-  <text x="420" y="272" class="label">round 2: 4× FLUSHED — vouches for everything beneath; exit</text>
+  <text x="48" y="196" class="banner">1. Controlled halt: two rounds, the one required durable write</text>
+  <line x1="240" y1="232" x2="616" y2="232" class="msg"/>
+  <text x="420" y="220" class="label">round 1: 4x STOPPED (read loop halted, handlers drained)</text>
+  <text x="380" y="258" class="small">the dual-ring WAL is forced to stable storage, then the application's own state</text>
+  <line x1="240" y1="290" x2="616" y2="290" class="msg"/>
+  <text x="420" y="278" class="label">round 2: 4x FLUSHED (identity, era, view): vouches for all beneath, exit</text>
 
-  <line x1="48" y1="316" x2="1152" y2="316" class="rule"/>
-  <text x="48" y="352" class="banner">2. Clean start — one round</text>
-  <line x1="616" y1="384" x2="244" y2="384" class="good"/>
-  <text x="420" y="372" class="label">read quorum: FLUSHED — the state beneath is vouched</text>
-  <line x1="240" y1="420" x2="616" y2="420" class="msg"/>
-  <text x="420" y="408" class="label">one round: 4× RUNNING (the latch), before the first message</text>
-  <line x1="240" y1="456" x2="976" y2="456" class="good"/>
-  <text x="600" y="444" class="label">read the era from the vouched state; re-sync in-cluster — a partition heal, not a crash</text>
+  <line x1="48" y1="320" x2="1152" y2="320" class="rule"/>
+  <text x="48" y="354" class="banner">2. Clean start: read the record, write nothing</text>
+  <line x1="616" y1="392" x2="244" y2="392" class="good"/>
+  <text x="420" y="380" class="label">read quorum: FLUSHED, and the record names this cluster and this box</text>
+  <line x1="240" y1="452" x2="976" y2="452" class="good"/>
+  <text x="600" y="440" class="label">resume the recorded identity, era and view; re-sync in-cluster, a partition heal, not a crash</text>
+  <text x="380" y="480" class="small">no commit on this path: the record read is the whole of the evidence</text>
 
-  <line x1="48" y1="488" x2="1152" y2="488" class="rule"/>
-  <text x="48" y="524" class="banner">3. Dirty fast start — no round now, one round later</text>
-  <line x1="616" y1="556" x2="244" y2="556" class="good"/>
-  <text x="420" y="544" class="label">read quorum: no FLUSHED — crashed; uninitialised; time is of the essence</text>
-  <line x1="240" y1="592" x2="616" y2="592" class="msg"/>
-  <text x="420" y="580" class="label">the identity gate: increment {systemIdentifier, crashCounter}, 4× commit — before any emission</text>
-  <line x1="240" y1="628" x2="976" y2="628" class="msg"/>
-  <text x="600" y="616" class="label">rejoin gossip to every known node, carrying frontiers</text>
-  <line x1="976" y1="664" x2="244" y2="664" class="good"/>
-  <text x="600" y="652" class="label">the leader streams from the frontier, then a fresh commit; catch up, rejoin</text>
-  <line x1="240" y1="712" x2="616" y2="712" class="msg"/>
-  <text x="420" y="700" class="label">deferred: 4× RUNNING — the latch is written only after the rejoin</text>
-  <text x="380" y="752" class="small">a second crash before the deferred latch still reads no FLUSHED quorum — crashed again, and the counter increments again</text>
-  <text x="380" y="776" class="small">the state flush is never paid at the boundary; the identity flush always is (§5)</text>
+  <line x1="48" y1="508" x2="1152" y2="508" class="rule"/>
+  <text x="48" y="542" class="banner">3. Dirty start: mint an identity, write nothing</text>
+  <line x1="616" y1="580" x2="244" y2="580" class="good"/>
+  <text x="420" y="568" class="label">read quorum: no FLUSHED, so there is no clean record to resume</text>
+  <text x="420" y="606" class="label">mint 128 random bits in the process: no counter, no box name, no commit of any kind</text>
+  <line x1="240" y1="646" x2="976" y2="646" class="msg"/>
+  <text x="600" y="634" class="label">rejoin gossip to every known node: system identifier, new identity, frontiers</text>
+  <line x1="976" y1="686" x2="244" y2="686" class="good"/>
+  <text x="600" y="674" class="label">the leader resolves the old identity from committed membership and streams the frontier</text>
+  <text x="380" y="724" class="small">seated at weight zero, then promoted: only a committed reconfiguration gives the fresh identity a vote</text>
+  <text x="380" y="748" class="small">a second crash before the rejoin reads no clean record and mints again: an identity is never recycled</text>
 </svg>

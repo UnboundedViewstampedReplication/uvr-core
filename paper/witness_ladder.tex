@@ -23,9 +23,9 @@ cluster has not committed. The guard:
 \begin{enumerate}
 \item adopts the maximum reported era and the membership that response
   carried --- the true era is that or something ahead of it, never behind;
-\item flushes the adopted (era, membership) to durable storage whenever the
-  adoption changes, so a crash during acquisition restarts from the best
-  known pair rather than from blank;
+\item may keep the adopted (era, membership) locally as a convenience for
+  logging; acquisition is correct without it, and a crash during acquisition
+  asks the cluster again rather than trusting local memory;
 \item runs its own retransmission loop until acquisition completes --- the
   first responder may be stale or partitioned, and the leader may move
   while the responses are in flight.

@@ -16,48 +16,45 @@ has found useful and nothing more.
 
 ## The system-identifier practice
 
-- The system identifier is sysadmin-assigned. It is burnt into the boot
+- The system identifier is sysadmin-assigned. It is recorded in the boot
   marker before first boot, and where the deployment keeps a WAL or
-  superblock header, the same identifier may be burnt there for the same
+  superblock header, the same identifier may be recorded there for the same
   reason: every durable artifact names the system it belongs to.
 - A separate genesis command is the only writer of that field. It runs
   once, under the operator's hand, and the running process never mints a
   system identifier of its own.
 - The process command line takes its system identifier and aborts on a
   boot-fence mismatch. The identifier never begins at zero: a zero read is
-  an uninitialised field or a corrupt marker, never an identity.
+  an uninitialised field or a corrupt marker, never a name.
+- The cluster number travels the same way and with the same force: it is
+  mandatory on the command line, it is presented to the marker store when
+  the store is created and on every boot, and a mismatch refuses the boot.
+  It selects the environment, so a state directory carried into the wrong
+  one cannot speak.
 
 ## The halt-and-move practice
 
 Cluster nodes may be halted, their files moved between machines, and the
 system booted elsewhere. Opening the durable artifacts against the
-command-line system identifier is what prevents a node from accidentally
-mixing state between machines: a file that names another system is refused
-at open, before any protocol state is read.
+command-line cluster number and system identifier is what prevents a node
+from accidentally mixing state between machines or environments: a file
+that names another system or another cluster is refused at open, before any
+protocol state is read.
 
 ## The crash-loop practice
 
-The identity bump refuses at the counter bound: the sixteenth bit of lives
-is the last the packing holds, and a bump past it is a refusal, never a
-wrap. A host process monitor that retries a failing node indefinitely
-walks that bound one life at a time. Kubernetes-style health and readiness
-checks are the sharp edge: a node whose startup is slow can be killed and
-retried before it ever joins, and a perma crash loop depletes the
-deployment's headroom one burned identity per attempt.
+A crash loop mints one fresh identity per attempt and burns no counter,
+because an identity is 128 random bits and nothing in the protocol counts
+lives. There is therefore no headroom to deplete and no bound to walk.
+Kubernetes-style health and readiness checks remain the sharp edge: a node
+whose startup is slow can be killed and retried before it ever joins, and
+every attempt that reached the cluster costs one reconfiguration to retire
+its predecessor. That budget is cluster reconfigurations, not identities.
 
-A node that was never able to join the cluster owes the cluster nothing,
-and its counter carries no commitment the cluster ever saw. Resetting such
-a node's counter to a number just above its last committed membership
-value does not harm safety: the identity law rules the identities the
-cluster has seen, and a life that never joined was never seen. The reset
-is the host's deliberate act, taken with the same care as the genesis
-mint, and never applied to a node the cluster has seated.
-
-This suggests what the cluster-membership history should record: the host
-id alongside the separate halves. The actual limit is the highest
-committed crash counter any node has held while a member of the cluster at
-any point, which exhausts at `u16::MAX` rejoins of the cluster: a minimum
-of `u16::MAX` cluster reconfigurations of headroom, which is ample.
+A node that was never able to join the cluster owes the cluster nothing:
+its identity carries no commitment the cluster ever saw, and the harness or
+the operator may simply start it again. Once the cluster has seated an
+identity, only the reincarnation path retires it.
 
 ## The goalpost practices
 
@@ -184,10 +181,11 @@ answer is proposed.
   binaries' genesis flag or its own writer. This is a recommendation, not
   an obligation: a host that bootstraps its markers another way is the
   host's business, provided what it writes satisfies the boot gate.
-- The system identifier a genesis write burns never begins at zero, for the
+- The system identifier a genesis write records never begins at zero, for the
   reason the identity law states: a zero read is an uninitialised field or
-  a corrupt marker, never an identity. The crash-restart counter of the
-  identity the host names on a restart obeys the same rule.
+  a corrupt record, never a name. Identity needs no such rule: it is 128
+  random bits with no reserved value, and what rules it is that a boot which
+  cannot resume a record mints a fresh one.
 - The worked example is the TigerBeetle-superblock demo
   (`examples/uvr-reincarnation/`), whose own README states what it
   demonstrates; nothing here is kept current.

@@ -37,35 +37,52 @@
 \thispagestyle{fancy}
 
 \begin{abstract}
-Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where cluster membership may be
-reconfigured while client operations run concurrently.
-It retains Viewstamped Replication Revisited (VRR) for normal operation and leader
-failover. Cluster reconfiguration uses an era-chained, non-stop, crash-consistent quorum protocol.
-UVR replaces the VRR Crash-Recovery (CR) with a Crash-Stop-Reincarnation (CSR) protocol.
-A fresh unique identity is generated when a crashed replica restarts.
-The old identity remains crash-stopped permanently. A reincarnated identity
-joins the cluster as a fresh node using the VRR data synchronisation protocol.
+Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where normal client
+operations run uninterrupted during cluster membership changes.
+Cluster reconfiguration uses an era-chained, non-stop, crash-consistent quorum protocol.
+This allows the cluster to run non-stop while replicas are upgraded or security patched.
+UVR retains Viewstamped Replication Revisited (VRR) for normal operation and leader
+failover. It replaces the Crash-Recovery (CR) with Crash-Stop-Reincarnation (CSR).
+This removes the requirement to flush protocol state to stable storage from the critical path.
 
-A reincarnated replica first locates the current VR leader and informs it of its new identity.
-The leader then uses a runtime solver to generate a cluster reconfiguration solution.
-The solution adds the new identity into the cluster and then evicts old identity.
-Crash-safety is maintained throughout as the leader maintains overlapping quorums between adjacent eras.
-The solution also increments the view as the cluster expands and contracts.
-This retains the stable leader at each era.
-A fused envelope carries a full reconfiguration solution in a single datagram of batched operations.
-The fused batch is applied instantaneously at every replica using the standard VR consensus protocol.
-This allows reincarnated processes to gain voting rights under a single replication round-trip.
+When a UVR replica restarts without evidence of a clean shutdown it generates a
+new unique identity. It then locates the current VR leader by broadcasting the fresh identity.
+The leader responds by reconfiguring the cluster to join the new identity into the cluster.
+Each replica applies the reconfiguration to its local copy of the cluster configuration
+state using the normal VR protocol. Only after cluster reconfiguration does a fresh identity
+obtain voting rights. The VRR data synchronisation protocol can be used to bring the fresh
+identity up to date before the replica obtains voting rights.
+
 Normal client operations run fully concurrent with cluster reconfigurations using a leader casting vote.
-If the leader crashes the standard VR view change protocol is used to rotate the VR leadership.
+Only if the leader crashes is the standard VR view change protocol used to rotate the cluster leadership.
+To take a cluster offline and bring it back under the same identities, each replica records
+its identity, its era and its view at a clean shutdown, and that record is the one durable
+write the protocol requires.
+If a replica crashes the old identity remains permanently crash-stopped.
+The leader resolves the crashed replica's old identity from committed membership by its system
+identifier, and evicts that identity after the fresh one has joined the cluster.
 
-Raft and \mbox{(multi-)Paxos} randomise cluster leadership; UVR rotates it in a fixed order. Raft and \mbox{(multi-)Paxos} depend on stable storage that hardware failures destroy; UVR is diskless, enabling certain workloads to
-run entirely in-memory using only background flushes to periodically checkpoint data to stable storage.
-This makes UVR simpler to support in production while making it more resilient to hardware failures than the alternatives that use the traditional crash-recovery with stable storage model.
+The leader uses a runtime solver to generate a cluster reconfiguration solution.
+Crash-safety is maintained throughout a solution by maintaining overlapping quorums between adjacent eras.
+Solutions may increment the view of an era to maintain a stable leader as the cluster expands or contracts.
+Incrementing the view through cluster reconfiguration allows the leadership to change without running the VRR
+view change protocol. This allows an entire cluster to be security patched without interrupting
+normal client processing during business hours.
 
-The contribution of Unbounded Viewstamped Replication (UVR) is the composition of identity fencing,
-constructive reconfiguration and fused execution. The accompanying artefacts includes a
-Rust implementation, its solver, exhaustive transition and property tests,
-Lean safety proofs, TLA+ models and Maelstrom fault-injection harness.
+A fused envelope carries the era-chained reconfiguration solution in a single datagram of batched operations.
+The fused batch is applied instantaneously at every replica using the standard VR consensus protocol.
+Batched reconfiguration solutions allow reincarnated processes to gain voting rights in a single replication
+round-trip.
+
+Raft and \mbox{(multi-)Paxos} depend on stable storage that hardware failures destroy; UVR is diskless outside of
+scheduled server maintenance. As UVR is diskless on the critical path it enables certain workloads to run entirely in-memory for latency sensitive applications. Raft and \mbox{(multi-)Paxos} randomise cluster leadership; UVR rotates it in a fixed order. This makes UVR simpler to support in production while making it more resilient to hardware failures than alternatives that use a traditional crash-recovery with stable storage model.
+
+The contribution of Unbounded Viewstamped Replication (UVR) is the composition of existing
+techniques with the addition of identity fencing, era-chained reconfiguration, and fused execution
+of solutions that increment the VR view to retain a stable leadership. The accompanying artefacts includes a
+Rust implementation, its reconfiguration solver, exhaustive transition and property tests,
+Lean formal specification, TLA+ models and Maelstrom fault-injection harness. An accompanying demonstration
+application written in Rust implements a minimal advisory locking service as a complete example.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -228,35 +245,53 @@ defines how these operations compose into a certified schedule.
 \subsection{Processes, State and Identity}\label{sec:lifecycle}
 A delayed message retains the identity under which it was sent. The lifecycle
 must therefore prevent an old identity from producing new protocol actions
-after its replacement has started. An incarnation identifier must never be
-reused. A host can pair a stable per-host component with a high-resolution clock, random data
-or another fresh value; it need not commit that identifier durably before
-announcing it. Michael \emph{et al.} explicitly permit randomness or the local
-processor clock to supply the fresh incarnation~\cite{diskless,diskless-tr}.
-This applies the nonreuse obligation on Paxos proposal numbers to process
-identity~\cite{pms}. The implementation's durable pair \{system identifier,
-counter\} follows Disk Paxos ballot numbering~\cite{diskpaxos}, but persistence
-of that pair is an implementation choice, not a safety prerequisite.
+after its replacement has started, which is the nonreuse obligation that
+Paxos places on proposal numbers, applied to process identity~\cite{pms}.
+Michael \emph{et al.} require a fresh incarnation identifier and permit
+randomness or the local processor clock to supply it~\cite{diskless,diskless-tr}.
 
-A clean stop quiesces protocol processing, records the state required for
-restart, and finally records a durable stopped marker. A valid marker permits
-a clean restart under the same identity. Before that process emits protocol
-messages, a boot fence records that it is running again, preventing a later
-dirty stop from being mistaken for the earlier clean shutdown. Persisting the
-identity and state is useful for observability, logging and avoiding an
-unnecessary replacement; it is not what makes reincarnation safe.
+Three names are kept apart, and no two of them are interchangeable. The
+\emph{cluster number} selects the environment: it is mandatory configuration,
+it is presented to the durable store on every boot, and a boot whose cluster
+number does not match the record refuses before it touches the wire. The
+\emph{system identifier} names the box: it is a fixed descriptor of the
+machine, it is checked against the record on every boot, and a mismatch
+refuses in the same way. Together they are the two boot guards. The third
+name is the identity itself: 128 random bits that the core carries, compared
+for equality and never for order, minted fresh by every boot that cannot
+resume one. It is never derived from a counter and never derived from the
+system identifier, because a name built from what the machine already knows
+gives up the property that makes reuse improbable: two boxes must not mint
+the same name, and one box must not mint the same name twice.
 
-Without a valid clean-stop marker, startup enters \emph{Joining} under a fresh
+A clean stop quiesces protocol processing, drains the handlers, and records
+the identity, the era and the view it had reached. That record is the one
+durable write the protocol requires, and it is required because the state
+beneath it is the state the identity resumes. A clean boot therefore reads
+the record, checks both guards against it, and continues under the same
+identity at the same era and view, having written nothing. A boot that finds
+no completed record, whether the process was killed outright or died midway
+through its own stop, mints a fresh identity and writes nothing: the two
+guards have established the environment and the machine, and no durability is
+asked of a process with nothing to resume. A host that also flushes
+application state in the clean stop's window is making an application choice,
+and the protocol neither demands that flush nor forbids it.
+
+Without a valid clean record, startup enters \emph{Joining} under the fresh
 identity. The old identity is crash-stopped. Cached data may reduce transfer
 work but carries no voting authority. The joiner neither votes nor initiates a
 view change. It receives state as a standby while committed reconfiguration
-retires the old identity and admits its replacement. Authority follows the
-committed configuration, not physical continuity of a host.
+retires the old identity and admits its replacement. A random identity links
+no life to the next, so the box is what links them: committed membership keeps
+the association from system identifier to current identity, the announcement
+carries the system identifier, and the leader resolves the old identity from
+that association. Authority follows the committed configuration, not physical
+continuity of a host.
 
-The marker implementation uses replicated, checksummed superblock copies and
+The record uses replicated, checksummed superblock copies and
 majority interpretation rather than trusting one flag. It follows
 TigerBeetle's spaced-write and double-write patterns. These writes concern
-clean-stop classification and operational evidence, not the agreement path.
+clean-stop classification, not the agreement path.
 Real storage can lose acknowledged writes or return a successful flush for
 data that never reached durable media~\cite{par,norris2024}; production
 systems have lost large numbers of acknowledged operations under such
@@ -702,8 +737,8 @@ Michael \emph{et al.} reached the same conclusion from the protocol side:
 protocol's critical path is often [a] performance concern, diskless
 recovery protocols are needed''~\cite{diskless}. This design therefore keeps
 the agreement path free of local persistence entirely; its only durable
-writes happen at clean shutdown and boot, quad-written and checksummed, off
-the critical path (\S\ref{sec:lifecycle}). TigerBeetleDB is a financial
+write is the clean stop's record, quad-written and checksummed, off the
+critical path (\S\ref{sec:lifecycle}). TigerBeetleDB is a financial
 transactions database engineered for mission-critical safety and performance
 that uses Viewstamped Replication with fixed cluster membership and persists
 state through multiple spaced writes to stable storage read back under quorum
@@ -765,12 +800,13 @@ A separately operated service also brings deployment and resource costs. For sca
 
 \subsection{The Host's Obligations}
 Identity and durability are first-class obligations of the host. No protocol
-message leaves before the boot fence classifies the start, and every announced
-incarnation identifier is fresh and never reused. After a cold stop of all
-replicas, a cold start can resume in the same era when the stopped marker and
-view record were persisted. That persistence aids observability and avoids
-unnecessary replacement; it is not an announcement-safety requirement. The
-marker is a quorum of copies because a single flushed flag is unreliable on
+message leaves before the boot gate has classified the start against the
+cluster number and the system identifier, and every announced identity is
+fresh, random and never reused. After a cold stop of all replicas, a cold
+start resumes the same identity, era and view from the records the clean stop
+wrote; a boot that finds no completed record mints an identity instead, and
+writes nothing while it does so. The record is a quorum of copies because a
+single flushed flag is unreliable on
 real file systems~\cite{allfs,optimistic-crash}; the spaced-write and
 quorum-read-back scheme it follows is TigerBeetleDB's~\cite{tigerbeetle}.
 
@@ -806,9 +842,11 @@ the core and owns the lock state machine.
 \subsection{Components}
 The adapter instantiates the concrete core replica over a segmented log with
 weighted-majority quorums, running volatile stability: protocol state lives
-in quorum memory, an empty journal is provisioned or rebuilt at boot, and
-the prototype's optional durable writes are confined to the lifecycle identity
-marker and the clean-stop view record. The adapter retains a monotonic wall-clock tick
+in quorum memory, an empty journal is provisioned or rebuilt at boot, and the
+protocol's one required durable write is the identity, era and view recorded
+at a clean stop, which the demonstration extends by flushing its own lock
+table alongside it. Every boot reads that record and writes nothing. The
+adapter retains a monotonic wall-clock tick
 clamped against regression, exactly-once reply correlation keyed by the
 client's message identifier, and guard checks that re-validate every
 replicated operation entry (in Prepare, DoViewChange, StartView and NewState
@@ -828,14 +866,14 @@ service's event loop. The reused code is vendored under the project's
 upstream terms and the required attribution~\cite{tbio-license}.
 
 \subsection{Recovery and Rejoin Paths}
-Every boot enters a fenced startup. A clean stop resumes under the same
-identity after its clean latch and may restore the durable view record. A
-dirty start derives a fresh, never-reused identity. The prototype chooses to
-commit that pair through its emission gate before announcing, which is
-stronger than the protocol requires; the later running latch still waits for
-the seated observation. The recovery drive re-announces that pair until the
-node seats. The tick is a monotonic wall-clock value clamped against
-regression, not the identity counter. A rolling restart can then rejoin from
+Every boot enters a fenced startup and writes nothing. A clean stop resumes
+under the same identity, at the era and view it recorded. A dirty start mints
+128 random bits and announces them with its system identifier; the recovery
+drive re-announces until the node seats, and the leader resolves the old
+identity from committed membership. Neither path commits before it speaks,
+and the seated observation, not a write, is what opens the way to voting
+weight. The tick is a monotonic wall-clock value clamped against
+regression and nothing else. A rolling restart can then rejoin from
 quorum memory by installing the latest fenced view's history and replaying
 its committed suffix. Simultaneous loss of the whole cluster forfeits the
 state held only in quorum memory; an operator must not bootstrap an empty
