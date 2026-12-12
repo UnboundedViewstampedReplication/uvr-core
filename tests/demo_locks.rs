@@ -42,6 +42,17 @@ fn n(id: u32) -> NodeId {
     NodeId(id.into())
 }
 
+/// A host-minted opaque identity, drawn independently of the old life.
+fn fresh_identity(old: NodeId) -> NodeId {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let drawn = NodeId(nanos ^ (u128::from(std::process::id()) << 64) | 1);
+    assert_ne!(drawn, old, "the host draws a fresh identity");
+    drawn
+}
+
 fn member(id: u32) -> uvr::configuration::Member {
     uvr::configuration::Member {
         system: SystemId::new((id + 1) as u16).expect("test system ids are small and non-zero"),
@@ -339,7 +350,7 @@ impl Cluster {
         let disk = self.disks[index]
             .take()
             .unwrap_or_else(|| panic!("{old:?} has no recorded disk; crash it first"));
-        let new = NodeId(old.0 | (1u128 << 127));
+        let new = fresh_identity(old);
         let bus = self.bus.clone();
         let node = DemoNode::reincarnate(
             SystemId::new((index as u16) + 1).expect("non-zero"),
@@ -572,7 +583,7 @@ fn the_graceful_stop_flushes_state_and_lands_the_clean_word() {
     let boot = DemoNode::reincarnate(
         SystemId::new(3).expect("non-zero"),
         n(2),
-        NodeId(n(2).0 | (1u128 << 127)),
+        NodeId(fresh_identity(n(2)).0),
         cluster.node(n(2)).record_disk(),
         Seams {
             fence: Box::new(FileBootFence::new(&dir.join("fence"))),
@@ -705,17 +716,13 @@ fn the_fence_words_round_trip_and_a_torn_file_reads_unproven() {
     let path = temp_dir().join("fence");
     let mut fence = FileBootFence::new(&path);
     let read = |fence: &FileBootFence| fence.read().expect("the read never refuses");
-    assert_eq!(read(&fence), None, "no fence yet: the first life");
-    for word in [
-        FenceWord::Stopping,
-        FenceWord::Stopped,
-        FenceWord::Flushed,
-        FenceWord::Stopping,
-    ] {
+    assert_eq!(read(&fence), None, "no fence yet: no stop has run");
+    assert!(!path.exists(), "a first boot creates no fence");
+    for word in [FenceWord::Stopping, FenceWord::Flushed, FenceWord::Stopping] {
         fence.write(word).expect("the forced write lands");
         assert_eq!(read(&fence), Some(word), "the word reads back as written");
     }
-    // Content the fence did not write reads as the anchor, never clean.
+    // Content the fence did not write reads as the unproven halt, never clean.
     let torn: [&[u8]; 4] = [b"not-a-word", b"", b"FLUSHED", b"flushed\n\nflushed"];
     for bytes in torn {
         std::fs::write(&path, bytes).expect("the torn file writes");
@@ -799,11 +806,11 @@ fn a_crash_at_a_named_commit_reincarnates_and_the_locks_survive() {
         assert_eq!(live_lease(&reply, id), granted, "one record everywhere");
     }
 
-    // No state file was written, and the fence still reads the anchor.
+    // No state file or boot fence was written by first life or crash.
     cluster.crash(n(2));
     assert!(!cluster.has_state_file(n(2)), "a crash never flushes state");
-    let anchor = cluster.fence_word(n(2));
-    assert_eq!(anchor.as_deref(), Some("stopping"), "the anchor stands");
+    let fence = cluster.fence_word(n(2));
+    assert_eq!(fence, None, "the boot fence is absent");
 
     // The ledger holds what the dead identity never answered.
     let leader = cluster.node(n(0));
@@ -821,6 +828,11 @@ fn a_crash_at_a_named_commit_reincarnates_and_the_locks_survive() {
     // The rebirth: the fence's verdict, the bump, the announcement.
     let bumped = cluster.reincarnate(n(2));
     assert_ne!(bumped, n(2), "the replacement identity is fresh");
+    assert_eq!(
+        cluster.fence_word(bumped),
+        None,
+        "the dirty restart writes no fence"
+    );
     let announced = cluster.bus.sent(bumped, Tag::Reincarnation);
     assert!(announced, "the announcement went out");
 

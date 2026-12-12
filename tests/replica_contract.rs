@@ -188,7 +188,6 @@ impl QuorumStrategy for AnythingQuorums {
 // The boot-gate token helper: a minimal in-test store whose stopped quorum
 // mints the clean start's `Vouched`, the only same-identity proof.
 // ---------------------------------------------------------------------------
-
 struct CopiesStore {
     copies: Option<SuperblockCopies>,
 }
@@ -221,7 +220,7 @@ fn clean_vouched() -> Vouched {
         }),
     };
     match boot(store) {
-        Ok(BootOutcome::Clean(clean)) => clean.latch().expect("the clean latch writes").1,
+        Ok(BootOutcome::Clean(clean)) => clean.start().1,
         _ => panic!("a stopped quorum classifies clean"),
     }
 }

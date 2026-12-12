@@ -86,6 +86,17 @@ fn n(id: u32) -> NodeId {
     NodeId(id.into())
 }
 
+/// A host-minted opaque identity, drawn independently of the old life.
+fn fresh_identity(old: NodeId) -> NodeId {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let drawn = NodeId(nanos ^ (u128::from(std::process::id()) << 64) | 1);
+    assert_ne!(drawn, old, "the host draws a fresh identity");
+    drawn
+}
+
 fn member(id: u32) -> uvr::configuration::Member {
     uvr::configuration::Member {
         system: SystemId::new((id + 1) as u16).expect("test system ids are small and non-zero"),
@@ -238,6 +249,7 @@ struct Cluster {
     /// The paxe identity the incarnation will hold: one past every genesis
     /// identity, so the reborn link is a link of its own.
     reborn_paxe: u16,
+    /// The host-minted identity the crashed life will take.
     reborn_identity: NodeId,
     disks: Vec<Option<DemoDisk>>,
     slot_of: HashMap<NodeId, usize>,
@@ -305,11 +317,10 @@ impl Cluster {
     /// name.
     fn provision(size: usize) -> Self {
         let genesis: Vec<uvr::configuration::Member> = (0..size as u32).map(member).collect();
-        // The incarnation the crash will produce: one past the paxe
-        // identity of the slot the crash hook hangs on, which is the last
-        // genesis slot, and one past that slot's own identity.
+        // The transport names the incarnation before it boots. The host
+        // draws its opaque identity here and supplies it again at boot.
         let reborn_paxe = size as u16 + 1;
-        let reborn_identity = NodeId(n(size as u32 - 1).0 | (1u128 << 127));
+        let reborn_identity = fresh_identity(n(size as u32 - 1));
         let sockets: Vec<UdpSocket> = (0..=size).map(|_| bind()).collect();
         let addresses: Vec<SocketAddr> = sockets.iter().map(address).collect();
         let reborn_socket = sockets[size].try_clone().expect("the socket duplicates");
@@ -552,7 +563,7 @@ impl Cluster {
         let disk = self.disks[index]
             .take()
             .unwrap_or_else(|| panic!("{old:?} has no recorded disk; crash it first"));
-        let new = NodeId(old.0 | (1u128 << 127));
+        let new = self.reborn_identity;
         assert_eq!(
             new, self.reborn_identity,
             "the configured incarnation is this one"
@@ -793,11 +804,11 @@ fn a_crash_at_a_named_commit_reincarnates_over_the_encrypted_link_and_the_locks_
         assert_eq!(wire.io_failures(), 0, "{id:?} had no socket failure");
     }
 
-    // No state file was written, and the fence still reads the anchor.
+    // No state file or boot fence was written by first life or crash.
     cluster.crash(n(2));
     assert!(!cluster.has_state_file(n(2)), "a crash never flushes state");
-    let anchor = cluster.fence_word(n(2));
-    assert_eq!(anchor.as_deref(), Some("stopping"), "the anchor stands");
+    let fence = cluster.fence_word(n(2));
+    assert_eq!(fence, None, "the boot fence is absent");
 
     // The ledger holds what the dead identity never answered.
     let leader = cluster.node(n(0));
@@ -817,6 +828,11 @@ fn a_crash_at_a_named_commit_reincarnates_over_the_encrypted_link_and_the_locks_
     let reborn_slot = cluster.index_of(n(2));
     let bumped = cluster.reincarnate(n(2));
     assert_ne!(bumped, n(2), "the replacement identity is fresh");
+    assert_eq!(
+        cluster.fence_word(bumped),
+        None,
+        "the dirty restart writes no fence"
+    );
     let released = cluster.wire(reborn_slot).borrow().sent();
     assert!(released > 0, "the announcement went onto the wire");
 

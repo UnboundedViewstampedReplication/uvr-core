@@ -77,8 +77,7 @@ use crate::effects::{Effect, PlanVerdict, Stability, StabilityResult};
 use crate::ids::{Ballot, Era, Fault, NodeId, Operation, OperationId, Slot, SystemId, Tick, View};
 use crate::journal::{Journal, JournalView, LogEntry, Payload, RangeOutcome, SegmentedLog};
 use crate::lifecycle::{
-    BootError, BootOutcome, CopyState, Crashed, LifecycleStore, Marker, Running, SuperblockCopies,
-    boot,
+    BootError, BootOutcome, CopyState, LifecycleStore, Marker, Session, SuperblockCopies, boot,
 };
 use crate::message::Message;
 use crate::observe::Diagnostic;
@@ -95,26 +94,34 @@ use crate::wire::Tag;
 /// parallel test targets never share marker directories.
 static GATE_ROOT_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// A lawful random pair, minted from the clock and process id. The system
-/// identifier is non-zero and the identity is a host-assigned opaque value.
+/// The identity mint sequence, so successive draws within one process
+/// cannot repeat a clock sample.
+static MINT_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// A lawful random pair, minted from the clock, process id and sequence.
+/// The system identifier is non-zero and the identity is a host-assigned
+/// opaque value.
 #[must_use]
 pub fn mint_pair() -> (SystemId, NodeId) {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.subsec_nanos() as u64)
+        .map(|d| d.as_nanos())
         .unwrap_or(0x9e37_79b9);
-    let mut state = nanos ^ (u64::from(std::process::id()) << 32) | 1;
-    let mut draw = || -> u64 {
+    let mut state = nanos
+        ^ (u128::from(std::process::id()) << 64)
+        ^ (u128::from(MINT_SEQ.fetch_add(1, Ordering::SeqCst)) << 32)
+        | 1;
+    let mut draw = || -> u128 {
         state ^= state << 13;
         state ^= state >> 7;
         state ^= state << 17;
         state
     };
-    let system = SystemId::new(u16::try_from((draw() % (u16::MAX as u64 - 1)) + 1).unwrap_or(1))
+    let system = SystemId::new(u16::try_from((draw() % (u16::MAX as u128 - 1)) + 1).unwrap_or(1))
         .expect("the draw is non-zero");
     let hi = draw();
     let lo = draw();
-    let identity = ((hi as u128) << 64) | (lo as u128);
+    let identity = (hi << 64) | lo;
     (system, NodeId(identity | 1))
 }
 
@@ -706,19 +713,12 @@ pub struct Harness {
     /// directory a restart boots over. Persists across crash and halt,
     /// exactly like the disk.
     gates: Vec<Option<PathBuf>>,
-    /// The live node's gate session: the running process's marker store,
-    /// consumed by [`crate::conformance::harness::Harness::halt`]. A node still awaiting its deferred
-    /// latch (a reincarnation not yet seated) holds `None` here and its
-    /// session in [`crate::conformance::harness::Harness::pending`] instead.
-    sessions: Vec<Option<Running<TmpGate>>>,
+    /// The live node's gate session, consumed by the clean stop.
+    sessions: Vec<Option<Session<TmpGate>>>,
     /// The retained operation log of each index's most recent gate,
     /// survives the session that wrote it, so a halt's schedule stays
     /// assertable after the session is consumed.
     gate_logs: Vec<Option<std::rc::Rc<std::cell::RefCell<Vec<String>>>>>,
-    /// A reincarnation's deferred latch: the crashed session, held until
-    /// the engine's seated observation mints the witness
-    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
-    pending: Vec<Option<Crashed<TmpGate>>>,
     /// Per-node pending fault declarations (`expect_fault`).
     declared_faults: Vec<bool>,
     /// Per-node faults already observed and accounted for.
@@ -870,7 +870,6 @@ impl Harness {
         let mut gates = Vec::with_capacity(n);
         let mut sessions = Vec::with_capacity(n);
         let mut gate_logs = Vec::with_capacity(n);
-        let mut pending: Vec<Option<Crashed<TmpGate>>> = Vec::with_capacity(n);
         for (index, member) in genesis_order.iter().enumerate() {
             let id = member.node;
             let replica = Replica::provision(
@@ -885,19 +884,17 @@ impl Harness {
             .map(|replica| replica.with_witnesses(witnesses))
             .expect("the genesis order 0..n provisions");
             let observer = replica.observer();
-            // The first life latches its anchor: `(identity, Joining)` 4x
-            // (`docs/uvr-io-obligations.md`, the boot-gate chapter §3), so a later crash reads as a
-            // crash, never as a clean stop.
+            // The first boot reads and starts the host-named identity;
+            // it writes no marker.
             let dir = gate_root.join(format!("n{index}"));
             let gate = TmpGate::open(dir.clone()).expect("the gate directory opens");
-            let mut session = match boot(gate) {
-                Ok(BootOutcome::First(first)) => first.latch(id).expect("the first latch writes"),
+            let session = match boot(gate) {
+                Ok(BootOutcome::First(first)) => first.start(id),
                 _ => panic!("a fresh gate directory classifies first"),
             };
-            gate_logs.push(Some(session.store_mut().ops_handle()));
+            gate_logs.push(Some(session.store().ops_handle()));
             gates.push(Some(dir));
             sessions.push(Some(session));
-            pending.push(None);
             nodes.push(Some(Node {
                 replica,
                 observer,
@@ -934,7 +931,6 @@ impl Harness {
             gates,
             sessions,
             gate_logs,
-            pending,
             declared_faults: vec![false; n],
             faulted_known: vec![false; n],
             trace: VecDeque::new(),
@@ -1553,7 +1549,6 @@ impl Harness {
             .take()
             .unwrap_or_else(|| panic!("n={} is already down", id.0));
         self.sessions[index] = None;
-        self.pending[index] = None;
         self.disks[index] = Some(Disk {
             persisted: PersistedProgress::from(node.replica.progress()),
             journal: clone_journal(node.replica.journal(), self.tail_capacity),
@@ -1575,7 +1570,7 @@ impl Harness {
             .unwrap_or_else(|| panic!("n={} is already down", id.0));
         let session = self.sessions[index]
             .take()
-            .unwrap_or_else(|| panic!("n={} has not latched its identity; a node still awaiting its deferred latch cannot halt, it can only crash", id.0));
+            .unwrap_or_else(|| panic!("n={} has no running session to halt", id.0));
         let session = session
             .begin_stop()
             .expect("round one writes")
@@ -1605,7 +1600,6 @@ impl Harness {
             .take()
             .unwrap_or_else(|| panic!("n={} is already down", id.0));
         self.sessions[index] = None;
-        self.pending[index] = None;
         let view = node.replica.journal().view();
         let frontier = view
             .accepted()
@@ -1657,8 +1651,8 @@ impl Harness {
             .clone()
             .unwrap_or_else(|| panic!("n={} has no gate directory", id.0));
         let gate = TmpGate::open(dir).expect("the gate directory opens");
-        let (mut session, vouched) = match boot(gate) {
-            Ok(BootOutcome::Clean(clean)) => clean.latch().expect("the clean latch writes"),
+        let (session, vouched) = match boot(gate) {
+            Ok(BootOutcome::Clean(clean)) => clean.start(),
             Ok(BootOutcome::Crashed { .. }) => panic!(
                 "n={} restart_with refused: the markers classify crashed, error-on-crashed is the contract; halt the node for the clean path or restart_as for reincarnation",
                 id.0
@@ -1681,7 +1675,7 @@ impl Harness {
             ),
             None => panic!("n={} has no recorded disk; halt or crash it first", id.0),
         };
-        self.gate_logs[index] = Some(session.store_mut().ops_handle());
+        self.gate_logs[index] = Some(session.store().ops_handle());
         match Replica::resume(
             vouched,
             id,
@@ -1711,12 +1705,9 @@ impl Harness {
     /// same journal, new `own`. The new identity is not a member until the
     /// forced sequence joins it; addressable from this moment on.
     ///
-    /// The restart routes through the boot gate: the markers must classify
-    /// `Crashed`. The replacement pair is decided by the gate, and the
-    /// durable latch DEFERS to the engine's seated observation, the
-    /// harness latches automatically on the first step after which
-    /// [`crate::replica::Replica::rejoined`] mints its witness (`docs/uvr-io-obligations.md`, the boot-gate chapter
-    /// §3).
+    /// The restart routes through the read-only boot gate. `Crashed`
+    /// supplies the saved identity; `First` has none, so the recorded
+    /// `id` is the old identity. Both paths write no marker.
     ///
     /// Identity is not reused: the identity that crashed is never resumed
     /// (same-identity recovery after volatile-state loss is
@@ -1729,19 +1720,19 @@ impl Harness {
             id.0
         );
         assert_ne!(id, new, "reincarnation always changes the identity");
-        assert_ne!(id, new, "reincarnation always changes the identity");
         let dir = self.gates[old_index]
             .clone()
             .unwrap_or_else(|| panic!("n={} has no gate directory", id.0));
         let gate = TmpGate::open(dir.clone()).expect("the gate directory opens");
-        let crashed = match boot(gate) {
-            Ok(BootOutcome::Crashed(crashed)) => crashed,
+        let (session, pair) = match boot(gate) {
+            Ok(BootOutcome::Crashed(crashed)) => crashed
+                .start(new)
+                .expect("the host supplied a fresh replacement identity"),
+            Ok(BootOutcome::First(first)) => first
+                .start_replacement(id, new)
+                .expect("the host supplied a fresh replacement identity"),
             Ok(BootOutcome::Clean { .. }) => panic!(
                 "n={} restart_as refused: the markers classify a clean stop, restart_with is the path",
-                id.0
-            ),
-            Ok(BootOutcome::First { .. }) => panic!(
-                "n={} restart_as refused: the markers hold no life to reincarnate",
                 id.0
             ),
             Err((_, BootError::QuorumLost)) => panic!(
@@ -1750,11 +1741,7 @@ impl Harness {
             ),
             Err((_, error)) => panic!("n={} restart_as refused: {error:?}", id.0),
         };
-        let crashed = crashed.with_replacement(new);
-        self.gate_logs[old_index] = Some(crashed.store().ops_handle());
-        let pair = crashed
-            .pair()
-            .expect("the host supplied a replacement identity");
+        self.gate_logs[old_index] = Some(session.store().ops_handle());
         let (journal, persisted, config) = match self.disks[old_index].as_ref() {
             Some(disk) => (
                 clone_journal(&disk.journal, self.tail_capacity),
@@ -1781,7 +1768,7 @@ impl Harness {
                 ));
                 self.gates[new_index] = Some(dir);
                 self.gate_logs[new_index] = self.gate_logs[old_index].take();
-                self.pending[new_index] = Some(crashed);
+                self.sessions[new_index] = Some(session);
                 self.install(new_index, replica);
                 self.record(format!("n={:?} restart_as(old n={:?})", new, id));
                 Ok(())
@@ -1863,14 +1850,12 @@ impl Harness {
             None,
         )
         .map_err(LifecycleRefusal::Progress)?;
-        // The fresh joiner is a first life: no durable identity yet, so the
-        // gate latches its anchor and the replica enters through the
-        // checked fresh-joiner constructor.
+        // The fresh joiner's first boot writes no marker.
         let index = self.grow_to(id);
         let dir = self.gate_root.join(format!("n{index}"));
         let gate = TmpGate::open(dir.clone()).expect("the gate directory opens");
-        let mut session = match boot(gate) {
-            Ok(BootOutcome::First(first)) => first.latch(id).expect("the first latch writes"),
+        let session = match boot(gate) {
+            Ok(BootOutcome::First(first)) => first.start(id),
             _ => panic!("a fresh gate directory classifies first"),
         };
         match Replica::join(
@@ -1884,7 +1869,7 @@ impl Harness {
         ) {
             Ok(replica) => {
                 self.gates[index] = Some(dir);
-                self.gate_logs[index] = Some(session.store_mut().ops_handle());
+                self.gate_logs[index] = Some(session.store().ops_handle());
                 self.sessions[index] = Some(session);
                 self.install(index, replica);
                 self.record(format!("n={id:?} boot_as (fresh joiner)"));
@@ -1912,12 +1897,18 @@ impl Harness {
         self.gates.push(None);
         self.sessions.push(None);
         self.gate_logs.push(None);
-        self.pending.push(None);
         self.declared_faults.push(false);
         self.faulted_known.push(false);
         self.slot_ids.push(id);
         self.slots.insert(id, index);
         index
+    }
+
+    /// Associates a host-named identity with its system.
+    pub fn associate_system(&mut self, id: NodeId, system: SystemId) {
+        if self.system_of(id).is_none() {
+            self.known_systems.push((id, system));
+        }
     }
 
     /// The durable system associated with `id`, when the harness knows it.
@@ -1928,10 +1919,8 @@ impl Harness {
     }
 
     /// The boot gate's operation log for a node, `read`, `commit:<marker>@<identity>`,
-    /// `drain`, in order, from whichever holder rides the gate (the
-    /// running session, the deferred crashed session, or nothing). The
-    /// fixed write schedules of `docs/uvr-io-obligations.md`, the boot-gate chapter §3 assert
-    /// against this.
+    /// `drain`, in order. Boot contributes only a read; a clean stop
+    /// contributes the two marker rounds and the drain.
     pub fn gate_ops(&self, id: NodeId) -> Vec<String> {
         let index = self.index_of(id);
         self.gate_logs[index]
@@ -1941,12 +1930,8 @@ impl Harness {
     }
 
     /// The node's marker-state write schedule, in order: every marker
-    /// round the gate wrote, as `<Marker>@<system>:<counter>`, and the
-    /// `drain` the halt schedule forces strictly between its rounds. The
-    /// compliance corpus asserts the protocol's marker states through
-    /// this, never the store's raw operation log
-    /// (`docs/uvr-host-compliance.md` §3): the reads are the host's own
-    /// business and carry no marker state, so they are not listed.
+    /// round the clean stop wrote, and the `drain` strictly between its
+    /// rounds. Boot performs no write and contributes no marker state.
     #[must_use]
     pub fn marker_states(&self, id: NodeId) -> Vec<String> {
         self.gate_ops(id)
@@ -1965,36 +1950,6 @@ impl Harness {
                 Some(format!("{name}@{}", system.get()))
             })
             .collect()
-    }
-
-    /// Fires every deferred latch whose seated observation has arrived: a
-    /// reincarnated node that has reached [`crate::progress::Status::Normal`] at voting weight mints
-    /// its witness, and the gate writes the deferred `(new, Joining)` 4x
-    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3). Called at the end of every step, so
-    /// no script can forget it.
-    fn settle_pending(&mut self) {
-        for index in 0..self.nodes.len() {
-            if self.pending[index].is_none() {
-                continue;
-            }
-            let Some(witness) = self.nodes[index]
-                .as_ref()
-                .and_then(|node| node.replica.rejoined())
-            else {
-                continue;
-            };
-            let crashed = self.pending[index].take().expect("checked above");
-            match crashed.latch(witness) {
-                Ok(session) => {
-                    self.sessions[index] = Some(session);
-                    self.record(format!(
-                        "n={} latch (deferred, seated)",
-                        self.slot_ids[index].0
-                    ));
-                }
-                Err((_, error)) => panic!("the deferred latch refused: {error:?}"),
-            }
-        }
     }
 
     /// Feeds the node's `Input::Reincarnate { old }` (`docs/uvr-protocols.md`, the reincarnation chapter §4): the
@@ -2236,7 +2191,6 @@ impl Harness {
             self.route_effect(index, effect);
         }
         self.record(format!("{summary} -> {outcome:?}"));
-        self.settle_pending();
         outcome
     }
 

@@ -9,10 +9,8 @@
 //! superblock, no snapshotting; an industrial host mounts its superblock
 //! behind the same trait and changes nothing above it.
 //!
-//! The demo performs no graceful stop, so its fences read the anchor
-//! forever: every boot after the first classifies the previous life as
-//! crashed, which is the truthful verdict for this scaffold, whose stop
-//! path exists for the seam's sake and for the industrial host's.
+//! The demo's first boot and dirty restart write nothing, so an absent
+//! fence is the ordinary shape. Only a controlled stop writes the fence.
 
 use std::io;
 use std::path::{Path, PathBuf};

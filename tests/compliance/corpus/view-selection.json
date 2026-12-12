@@ -91,9 +91,7 @@
           "journal": [],
           "members": null,
           "weights": null,
-          "markers": [
-            "Joining@1"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -118,9 +116,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@2"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -145,9 +141,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@3"
-          ],
+          "markers": [],
           "witnesses": []
         }
       ]
@@ -246,9 +240,7 @@
           "journal": [],
           "members": null,
           "weights": null,
-          "markers": [
-            "Joining@1"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -274,9 +266,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@2"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -302,9 +292,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@3"
-          ],
+          "markers": [],
           "witnesses": []
         }
       ]

@@ -23,31 +23,18 @@
 //!   ordinary reconfiguration pipeline, one establishing operation at a
 //!   time, each commit a distinct era (§5), every step gated by the same
 //!   closed gates any host-proposed operation passes.
-//! * **The marker transition machine** (`docs/uvr-io-obligations.md`, the boot-gate chapter §2, the boot decision of `docs/uvr-protocols.md`, the reincarnation chapter §1): the pure Rust twin
-//!   of the vendored TigerBeetle store (`zig/uvr/store.zig`). The four
-//!   superblock markers are an ordered transition system,
-//!   `Running ──stop──> Stopping ──drain──> Stopped ──boot, 2-of-4──>
-//!   Restarting`, and `Running ──crash──> (markers unchanged) ──boot, no
-//!   2-of-4 Stopped──> Joining`, each state naming the transition that must
-//!   have completed for it to exist. UVR performs **no disk flushes on the
-//!   normal path**: the stop command writes [`crate::lifecycle::Marker::Stopping`] 4x
-//!   ([`crate::lifecycle::SuperblockCopies::begin_stop`]), the HOST drains, flushes WALs and
-//!   grids, strictly between the two marker writes, and
-//!   [`crate::lifecycle::SuperblockCopies::finish_stop`] writes [`crate::lifecycle::Marker::Stopped`] 4x; the marker order
-//!   is the drain's proof, so a [`crate::lifecycle::Marker::Stopped`] copy vouches for the WAL under it.
-//!   At boot the quorum read answers one question, *did the transition
-//!   complete?*, with 2-of-4 copies holding [`crate::lifecycle::Marker::Stopped`] (the twin's open
-//!   threshold), the working quorum resolving the identity
-//!   higher-identity-wins INSIDE the quorum: a stopped quorum continues under
-//!   the same identity and writes [`crate::lifecycle::Marker::Restarting`] 4x, a member with complete
-//!   state, no amnesia, ticking the full protocol; no stopped quorum, a
-//!   crash, a torn marker set, or death mid-join, means the identity is
-//!   dead: the node bumps it and reincarnates, writing [`crate::lifecycle::Marker::Joining`] 4x, not a
-//!   member, no vote, no view change. No `Started` state is written: no
-//!   safety logic looks for `Started`, it looks for [`crate::lifecycle::Marker::Stopped`], the extra
+//! * **The marker transition machine** (`docs/uvr-io-obligations.md`, the boot-gate chapter §2):
+//!   the pure Rust twin of the vendored TigerBeetle store
+//!   (`zig/uvr/store.zig`). The only writes are the controlled stop's two
+//!   rounds: `Running ──stop──> Stopping ──drain──> Stopped`. The host
+//!   drains strictly between them, so the marker order is the drain's
+//!   proof. Every boot only reads: 2-of-4 [`crate::lifecycle::Marker::Stopped`]
+//!   continues the saved identity, and any other classification kills it
+//!   and requires a fresh host-supplied identity. Neither path writes a
+//!   marker. No `Started` state is written: no safety logic looks for
+//!   `Started`, it looks for [`crate::lifecycle::Marker::Stopped`], the extra
 //!   superblock write buys no safety and is elided. The marker writes are
-//!   durable-on-write (flushed), the only disk traffic outside the stop
-//!   path.
+//!   durable-on-write, and belong to the stop path alone.
 
 use crate::configuration::SystemOperation;
 use crate::effects::Effect;

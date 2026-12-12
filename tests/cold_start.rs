@@ -34,9 +34,9 @@
 //!    operations past the genesis plus one committed reconfiguration era,
 //!    then the HOST performs the controlled stop of each node,
 //!    `begin_stop`, the drain, `finish_stop`, and the boot's quorum read
-//!    ([`uvr::lifecycle::SuperblockCopies::restart`]) answers the one question it asks: the
-//!    2-of-4 [`uvr::lifecycle::Marker::Stopped`] verdict is the clean stop, the identity continues,
-//!    and the node boots as [`uvr::progress::Status::Restarting`], a member with complete state
+//!    ([`uvr::lifecycle::SuperblockCopies::classify`]) answers the one question it asks: the
+//!    2-of-4 [`uvr::lifecycle::Marker::Stopped`] verdict is the clean stop. Boot writes nothing,
+//!    the identity continues, and the node boots as [`uvr::progress::Status::Restarting`], a member with complete state
 //!    and no amnesia. Staggered: n(0) restarts and ticks ALONE through
 //!    several timeout windows, it ticks the FULL protocol, so it now
 //!    suspects the silent primary and issues [`uvr::wire::Tag::StartViewChange`]; no quorum
@@ -48,8 +48,8 @@
 //!    old cold-start "wedge" was a test's misunderstanding of UVR, and
 //!    under the marker machine it does not exist.
 //! 3. **The crash-shape Joining pin**: a node restarted through the
-//!    machine with a NON-stopped marker set, the markers its boot wrote,
-//!    the crash shape, bumps and enters [`uvr::progress::Status::Joining`]. It is not a member: it
+//!    machine with a NON-stopped marker set receives a fresh host-supplied
+//!    identity and writes nothing. The node enters [`uvr::progress::Status::Joining`]. It is not a member: it
 //!    neither votes nor view-changes (its tick drives only its own
 //!    re-drive, and its solo windows emit not one datagram), and anything
 //!    it emits is dropped by the §6 membership checks, a fabricated
@@ -67,7 +67,7 @@ use common::{
 use harness::{Harness, StepOutcome};
 use uvr::configuration::{INIT_SLOT, SystemOperation};
 use uvr::ids::{Ballot, Era, NodeId, Slot, View};
-use uvr::lifecycle::{CopyState, Marker, RestartDecision, SuperblockCopies};
+use uvr::lifecycle::{CopyState, Marker, RestartClass, SuperblockCopies};
 use uvr::message::{Body, Message};
 use uvr::observe::Diagnostic;
 use uvr::progress::Status;
@@ -171,9 +171,9 @@ fn copies(marker: Marker, identity: u128) -> SuperblockCopies {
 /// the drain (the host flushes WALs and grids, strictly between the two
 /// marker writes, here it is work the host does outside the core, and it
 /// is protocol-invisible), `finish_stop` (the drain's proof), then the
-/// boot's quorum read: 2-of-4 [`uvr::lifecycle::Marker::Stopped`] is the clean stop, the identity
-/// continues.
-fn host_stop(identity: u128) -> (RestartDecision, SuperblockCopies) {
+/// boot's quorum read: 2-of-4 [`uvr::lifecycle::Marker::Stopped`] is the clean
+/// stop, the identity continues, and the boot writes nothing.
+fn host_stop(identity: u128) -> (RestartClass, SuperblockCopies) {
     let stopping = copies(Marker::Restarting, identity).begin_stop();
     assert!(
         stopping
@@ -183,9 +183,8 @@ fn host_stop(identity: u128) -> (RestartDecision, SuperblockCopies) {
         "the stop command wrote `Stopping` 4x"
     );
     let stopped = stopping.finish_stop();
-    stopped
-        .restart(NodeId(identity | (1u128 << 127)))
-        .expect("a clean restart continues")
+    let (class, _) = stopped.classify().expect("a stopped quorum classifies");
+    (class, stopped)
 }
 
 /// Builds the post-genesis history the cold restart reopens over: two
@@ -321,7 +320,7 @@ fn staggered_genesis_start_completes() {
 /// ticks the full protocol.
 ///
 /// The boot-gate chapter §3: the HOST performs the stop, `begin_stop`, the drain,
-/// `finish_stop`, and the boot's quorum read ([`uvr::lifecycle::SuperblockCopies::restart`])
+/// `finish_stop`, and the boot's quorum read ([`uvr::lifecycle::SuperblockCopies::classify`])
 /// proves the clean stop: 2-of-4 [`uvr::lifecycle::Marker::Stopped`] means the transition completed,
 /// the drain completed, there is no amnesiac risk, and the identity
 /// continues as [`uvr::progress::Status::Restarting`], a member with complete state ticking the
@@ -353,18 +352,18 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
     // n(0) stops and boots through the machine: the host stop, then the
     // quorum read continuing the identity as `Restarting`.
     let (_, minted) = harness::mint_pair();
-    let (decision, written) = host_stop(minted.0);
+    let (class, stopped) = host_stop(minted.0);
     assert_eq!(
-        decision,
-        RestartDecision::Continue { identity: minted },
+        class,
+        RestartClass::Stopped,
         "the stopped quorum continues the identity"
     );
     assert!(
-        written
+        stopped
             .copies
             .iter()
-            .all(|copy| copy.marker == Marker::Restarting),
-        "the boot wrote `Restarting` 4x"
+            .all(|copy| copy.marker == Marker::Stopped && copy.identity == minted),
+        "the clean stop leaves the saved identity in stopped markers"
     );
     h.halt(n(0));
     h.restart_with(n(0))
@@ -393,18 +392,18 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
 
     // n(1) stops and boots through the machine the same way.
     let (_, minted) = harness::mint_pair();
-    let (decision, written) = host_stop(minted.0);
+    let (class, stopped) = host_stop(minted.0);
     assert_eq!(
-        decision,
-        RestartDecision::Continue { identity: minted },
+        class,
+        RestartClass::Stopped,
         "the stopped quorum continues the identity"
     );
     assert!(
-        written
+        stopped
             .copies
             .iter()
-            .all(|copy| copy.marker == Marker::Restarting),
-        "the boot wrote `Restarting` 4x"
+            .all(|copy| copy.marker == Marker::Stopped && copy.identity == minted),
+        "the clean stop leaves the saved identity in stopped markers"
     );
     h.halt(n(1));
     h.restart_with(n(1))
@@ -517,10 +516,11 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
 /// The crash-shape Joining pin (the boot-gate chapter §2's anything-else
 /// classification).
 ///
-/// A running node's markers hold the [`uvr::progress::Status::Restarting`] 4x its boot wrote, so a
-/// crash leaves exactly the no-controlled-shutdown evidence: no 2-of-4
-/// [`uvr::lifecycle::Marker::Stopped`]. The boot's quorum read ([`uvr::lifecycle::SuperblockCopies::restart`]) bumps
-/// the identity and writes [`uvr::progress::Status::Joining`] 4x. The bumped node is NOT a member:
+/// A running node's markers hold the [`uvr::progress::Status::Restarting`] 4x
+/// left by its controlled stop, so a later crash leaves no 2-of-4
+/// [`uvr::lifecycle::Marker::Stopped`]. The boot's quorum read classifies the
+/// identity as dead and the host supplies a fresh identity without a
+/// marker write. The bumped node is NOT a member:
 /// it neither votes nor view-changes, its tick drives only its own
 /// re-drive, so its solo windows emit not one datagram, and anything it
 /// emits is dropped by the §6 membership checks: a fabricated
@@ -532,23 +532,13 @@ fn crash_shape_bumps_and_joins_without_membership() {
     bootstrap(&mut h);
     commit_quiet(&mut h, n(0), 1, b"one");
 
-    // The crash shape: n(1) died while running, the markers on disk are
-    // the `Restarting` 4x its boot wrote, no `Stopped` in sight.
+    // The crash shape: n(1) died while running, leaving no stopped quorum.
     h.crash(n(1));
-    // Minted once: the crash bumps this exact pair, the counter one past
-    // the minted life, the system half unmoved, nothing reverting.
     let (_, life) = harness::mint_pair();
-    let bumped = NodeId(life.0 ^ (1u128 << 127));
-    let (decision, _boot_writes) = copies(Marker::Restarting, life.0)
-        .restart(bumped)
-        .expect("the host supplies a replacement");
     assert_eq!(
-        decision,
-        RestartDecision::Bump {
-            old: life,
-            new: bumped
-        },
-        "no stopped quorum bumps the identity"
+        copies(Marker::Restarting, life.0).classify(),
+        Some((RestartClass::NotStopped, life)),
+        "no stopped quorum kills the identity"
     );
 
     // The harness restart idiom for the bump: the new identity reopens

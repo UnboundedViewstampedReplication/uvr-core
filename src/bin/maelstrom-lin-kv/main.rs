@@ -21,8 +21,8 @@
 //! - **Volatile, the default.** `MAELSTROM_UVR_STATE_DIR` unset or
 //!   empty: no store at all, no file is opened, written or fsynced, and
 //!   every construction takes the [`uvr::effects::Stability::Volatile`] provision path:
-//!   first boot or kill-nemesis restart alike provisions fenced
-//!   [`uvr::lifecycle::Marker::Joining`] (the genesis ruling, §1.3), and a node becomes [`uvr::progress::Status::Normal`]
+//!   first boot provisions fenced [`uvr::progress::Status::Joining`] (the genesis
+//!   ruling, §1.3), and a node becomes [`uvr::progress::Status::Normal`]
 //!   only through the bootstrap adoption (the reincarnation chapter §4). A voter whose volatile
 //!   state vanished while retaining authority is unrepresentable in this
 //!   host: a restarted node rejoins fenced, and the next view change
@@ -65,8 +65,8 @@
 //! In the persisted mode the state dir is the persistence home, and the
 //! state file's four superblock copies are the core's marker transition
 //! machine, the host invents no rule, it writes the markers exactly
-//! where the machine puts them (startup and shutdown only; the
-//! write-through below carries them untouched in between):
+//! where the machine puts them (shutdown only; the write-through below
+//! carries them untouched in between):
 //!
 //! - **T1, a clean stop (stdin EOF):** [`uvr::lifecycle::SuperblockCopies::begin_stop`]
 //!   writes [`uvr::lifecycle::Marker::Stopping`] 4x, durable; the host then drains, flushes the
@@ -78,35 +78,23 @@
 //! - **T2, a clean restart.** A boot whose quorum read (the lifecycle
 //!   gate's classification) sees 2-of-4 [`uvr::lifecycle::Marker::Stopped`] has the transition's
 //!   proof, the drain completed, no amnesiac risk, so the node
-//!   continues under the same identity and the gate latches [`uvr::lifecycle::Marker::Restarting`]
-//!   4x; the [`uvr::lifecycle::Vouched`] token it mints is the only same-identity resume.
+//!   continues under the same identity without writing a marker; the
+//!   [`uvr::lifecycle::Vouched`] token the classification mints is the only
+//!   same-identity resume.
 //! - **T3, a resurrect.** No stopped quorum, a crash, a torn marker
-//!   set, or death mid-join, means the identity is dead: the gate's
-//!   `Bumped` pair is the commitment and the host reopens under the
-//!   bumped identity through [`uvr::replica::Replica::reincarnate`], reporting
-//!   `Input::Reincarnate { old }`,
+//!   set, or death mid-join, means the identity is dead: the host mints
+//!   a fresh identity, the gate's `Bumped` pair names the replacement,
+//!   and the host reopens through [`uvr::replica::Replica::reincarnate`] without
+//!   writing a marker, reporting `Input::Reincarnate { old }`,
 //!   from which point the core's reincarnation machinery owns the
 //!   restart: the announcement (the reincarnation chapter §4), the leader's forced weight
 //!   sequence (the reincarnation chapter §5, one era per batch), and the re-announce this host
 //!   re-drives on every tick until the identity is a voting member
 //!   again (the reincarnation chapter §8).
 //!
-//! A first life writes its boot markers ([`uvr::lifecycle::Marker::Joining`], the genesis
-//! incarnation) before `init_ok` is answered, and a running node's
-//! markers hold its boot write until the next clean stop, so a kill
-//! leaves exactly the no-controlled-shutdown evidence the next boot
-//! needs.
-//!
-//! The bump's durable [`uvr::lifecycle::Marker::Joining`] write DEFERS to the engine's seated
-//! observation (`docs/uvr-io-obligations.md`, the boot-gate chapter §3, the flush is never paid at
-//! the boundary of an uninitialised start): the announcement carries the
-//! pair while the markers still hold the state as loaded, and the latch
-//! fires, over the then-current running state, once the reincarnated
-//! identity is [`uvr::progress::Status::Normal`] at voting weight. The re-crash replay makes the
-//! deferral safe: a crash before the latch re-reads the old markers,
-//! re-classifies crashed, and re-decides the same pair (the bump is a
-//! pure function of the quorum-resolved identity), and the announcement
-//! is idempotent at the leader (the reincarnation chapter §4), so the replay is absorbed.
+//! A first life writes no marker. Every boot leaves the durable copies
+//! unchanged, so a kill leaves no controlled-shutdown evidence and the
+//! next boot supplies another fresh identity.
 //!
 //! Torn or corrupt state files are crash artifacts, not inputs: the host
 //! refuses the reopen by name (the core's [`uvr::replica::LifecycleRefusal`] path),
@@ -115,19 +103,15 @@
 //!
 //! # Identity mapping (host-side, transparent to Maelstrom)
 //!
-//! The core's [`uvr::ids::NodeId`] is the durable pair (`docs/uvr-io-obligations.md`, the boot-gate chapter §5):
-//! the system half names the node, the crash-counter half names the life;
-//! the Maelstrom transport names a fixed roster. The host maps between
-//! them ([`Identity`]): a genesis identity is the sorted-roster position
-//! as the system half with counter one, a bumped identity is the same
-//! system half with the counter one past, and the system half always
-//! resolves a core identity back to the Maelstrom node string it
-//! reincarnated under. A `Reincarnation(old, new)` announcement remaps the
-//! sender's transport id onto the announced new identity (§6's attribution
-//! rule, enforced host-side); before an announcement arrives, traffic from
-//! a restarted node is attributed to its genesis identity, the boot fence
-//! and the durable identity the node carries make that the same stance the
-//! provision-fresh host already took, and the announcement closes it.
+//! The core's [`uvr::ids::NodeId`] is 128 opaque host-assigned bits. The
+//! roster position names the system identifier and the Maelstrom node
+//! string stays fixed across reincarnations. The host maps between them
+//! ([`Identity`]): it records each process's current identity and the
+//! system each observed identity belongs to. A `Reincarnation(old, new)`
+//! announcement remaps the sender's transport id onto the announced new
+//! identity (§6's attribution rule, enforced host-side). Before a peer's
+//! process reports in, its durable configuration member supplies the
+//! current identity and system association.
 //!
 //! # Time (S4)
 //!
@@ -185,7 +169,7 @@ use uvr::ids::SystemId;
 use uvr::ids::{Era, NodeId, Operation, OperationId, Slot, Tick};
 use uvr::journal::{Journal, LogEntry, Payload, SegmentedLog};
 use uvr::lifecycle::{
-    BootError, BootOutcome, Clean, CopyState, Crashed, LifecycleStore, Marker, Running,
+    BootError, BootOutcome, Clean, CopyState, Crashed, LifecycleStore, Marker, Session,
     SuperblockCopies, boot,
 };
 use uvr::message::{Body, Message};
@@ -263,7 +247,7 @@ fn main() {
             // the markers walk `Stopping` → drain → `Stopped`, so the
             // next init under the same state dir reads the stopped
             // quorum and reopens cleanly under the same identity (T2).
-            // A kill leaves the boot write in the file: the next init
+            // A kill leaves the markers unchanged: the next init
             // reads no stopped quorum and resurrects (T3). The volatile
             // mode has nothing to stop; EOF is just exit.
             Event::Eof => {
@@ -274,14 +258,10 @@ fn main() {
     }
 }
 
-/// The host-side identity map: a core identity is the durable pair
-/// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5), the roster position naming the system
-/// half and the life naming the crash-counter half; the Maelstrom transport
-/// names a fixed roster. Transparent to Maelstrom: a bumped identity
-/// resolves to the same Maelstrom node string it reincarnated under, and
-/// traffic from a node string resolves to the identity the host currently
-/// attributes to it (the genesis pair until a `Reincarnation` announcement
-/// remaps it, §4, §6).
+/// The host-side identity map: a core identity is 128 opaque bits. The
+/// roster position names the system identifier and the Maelstrom node
+/// string stays fixed across reincarnations. The host records which
+/// identity currently belongs to each string.
 #[derive(Default)]
 struct Identity {
     /// The sorted genesis roster, fixed by `node_ids` (§8.7.2's genesis
@@ -302,16 +282,31 @@ impl Identity {
             .expect("a system identifier is non-zero")
     }
 
-    /// The deterministic genesis identity of a roster position.
-    fn genesis(index: usize) -> NodeId {
-        NodeId(u128::try_from(index + 1).expect("a roster position fits an identity"))
+    /// The deterministic genesis identity shared by every process in a
+    /// Maelstrom run. Maelstrom supplies only the roster, so the fixture
+    /// must be reproducible across processes; this is not the host's
+    /// dirty-boot mint, which always draws a fresh identity.
+    fn genesis(roster: &[String], index: usize) -> NodeId {
+        const OFFSET: u128 = 0x6c62_272e_85bb_3af6_7f53_7c4e_19a2_8d31;
+        const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_01b3;
+        let mut hash = OFFSET;
+        for byte in b"uvr-maelstrom-genesis-v1\0".iter().chain(
+            roster
+                .iter()
+                .flat_map(|member| member.as_bytes())
+                .chain(index.to_le_bytes().iter()),
+        ) {
+            hash ^= u128::from(*byte);
+            hash = hash.wrapping_mul(PRIME);
+        }
+        if hash == 0 { NodeId(1) } else { NodeId(hash) }
     }
 
     /// A genesis member at a roster position.
-    fn member(index: usize) -> Member {
+    fn member(roster: &[String], index: usize) -> Member {
         Member {
             system: Self::system(index),
-            node: Self::genesis(index),
+            node: Self::genesis(roster, index),
             weight: uvr::configuration::Weight(1),
         }
     }
@@ -322,22 +317,35 @@ impl Identity {
         (id.is_lawful() && self.system_of(id) == Some(system)).then_some(id)
     }
 
-    /// The Maelstrom node string a core identity resolves to: the roster
-    /// position carried in the low bits. Total over every identity the
-    /// core can name, genesis and bumped alike, and `None` for an
+    /// The Maelstrom node string a core identity resolves to: the current
+    /// identity attributed to each roster name, or the persisted genesis
+    /// identity before this process has observed the remap. `None` for an
     /// identity outside the roster's reach, which the transport drops.
     fn string_of(&self, id: NodeId) -> Option<&str> {
-        let index = self
+        if let Some(name) = self
             .current
             .iter()
             .find_map(|(name, current)| (*current == id).then_some(name))
-            .and_then(|name| self.roster.iter().position(|member| member == name))
-            .or_else(|| {
-                self.roster
-                    .iter()
-                    .position(|name| self.attributed(name) == Some(id))
-            })?;
-        self.roster.get(index).map(String::as_str)
+        {
+            return self
+                .roster
+                .iter()
+                .find(|member| *member == name)
+                .map(String::as_str);
+        }
+        self.roster
+            .iter()
+            .find(|member| self.genesis_identity(member) == Some(id))
+            .map(String::as_str)
+    }
+
+    /// The genesis identity persisted for a roster name, when this process
+    /// has observed that roster's durable state.
+    fn genesis_identity(&self, name: &str) -> Option<NodeId> {
+        self.known.iter().find_map(|(id, system)| {
+            let expected = self.systems.get(name).copied();
+            (*system == expected?).then_some(*id)
+        })
     }
 
     /// The durable system associated with an identity.
@@ -352,14 +360,18 @@ impl Identity {
     }
 
     /// The identity the host's transport attributes an incoming datagram
-    /// to: what it last learned for the sender, else the sender's genesis
-    /// position.
+    /// to: the identity the sender's process announced for itself.
     fn attributed(&self, src: &str) -> Option<NodeId> {
         self.current.get(src).copied().or_else(|| {
             self.roster
                 .iter()
-                .position(|member| member == src)
-                .map(Identity::genesis)
+                .find(|member| *member == src)
+                .and_then(|name| {
+                    let system = self.systems.get(name).copied()?;
+                    self.known
+                        .iter()
+                        .find_map(|(id, known)| (*known == system).then_some(*id))
+                })
         })
     }
 
@@ -435,16 +447,9 @@ struct NodeRunner {
     /// the boot gate at init and rides inside the marker session for the
     /// rest of the life; this slot is the pre-boot resting place only.
     store: Option<Store>,
-    /// The running marker session: latched at init (the first life's
-    /// anchor, or the clean start's boot-gate latch), consumed by the
-    /// clean shutdown's two-round halt.
-    session: Option<Running<Gate>>,
-    /// A reincarnation's deferred latch: the crashed session held until
-    /// the engine's seated observation mints the witness, at which point
-    /// the bumped [`uvr::lifecycle::Marker::Joining`] markers become durable (`docs/uvr-io-obligations.md`, the boot-gate chapter
-    /// §3, the flush is never paid at the boundary of an uninitialised
-    /// start; the re-crash replay re-decides the same pair).
-    deferred: Option<Crashed<Gate>>,
+    /// The running marker session, consumed by the clean shutdown's
+    /// two-round halt.
+    session: Option<Session<Gate>>,
     /// The boot-gate chapter §2 four-superblock copies this node carries, written on every
     /// persist. `None` before the first init completes, and always in
     /// the volatile mode, which carries no restart model and writes
@@ -474,8 +479,8 @@ impl NodeRunner {
     /// environment selects (volatile default, persisted opt-in), and, in
     /// the persisted mode, decide the restart (§2): provision a first
     /// life, or reopen the durable evidence, cleanly (the stopped
-    /// quorum, T2) under the same identity, or dirty (no stopped
-    /// quorum, T3) under the bumped identity,
+    /// quorum, T2) under the saved identity, or dirty (no stopped
+    /// quorum, T3) under a fresh host identity,
     /// whose restart the core's reincarnation machinery then owns. A
     /// state file the host cannot vouch for is the reopen refusal path:
     /// named, answered `error`, exit nonzero.
@@ -541,7 +546,9 @@ impl NodeRunner {
             // the historical provision path.
             _ => None,
         };
-        let genesis_order = (0..members.len()).map(Identity::member).collect::<Vec<_>>();
+        let genesis_order = (0..members.len())
+            .map(|index| Identity::member(&members, index))
+            .collect::<Vec<_>>();
         for member in &genesis_order {
             self.identity.known.insert(member.node, member.system);
         }
@@ -561,9 +568,10 @@ impl NodeRunner {
         match gate {
             None => {
                 // The volatile default: no store, no markers, the
-                // historical provision path.
+                // historical provision path under a fresh host identity.
+                let own = genesis_order[index].node;
                 match Node::provision(
-                    Identity::genesis(index),
+                    own,
                     Identity::system(index),
                     genesis_order,
                     WeightedMajority,
@@ -575,6 +583,8 @@ impl NodeRunner {
                         eprintln!(
                             "uvr-init: node {node_id} provisions a fresh identity (volatile mode)"
                         );
+                        self.identity.known.insert(own, Identity::system(index));
+                        self.identity.current.insert(node_id.clone(), own);
                         self.replica = Some(replica);
                     }
                     Err(reason) => {
@@ -584,13 +594,12 @@ impl NodeRunner {
             }
             Some(gate) => match boot(gate) {
                 Ok(BootOutcome::First(first)) => {
-                    // A first life: the genesis ruling, and the gate
-                    // latches the anchor, `Joining` at the genesis
-                    // incarnation, durable before `init_ok` is answered,
-                    // so a later kill reads exactly the no-clean-stop
-                    // evidence the next boot needs.
+                    // The first life starts under a host-drawn identity.
+                    // Boot writes no marker; the clean stop is the only
+                    // marker writer.
+                    let own = genesis_order[index].node;
                     match Node::provision(
-                        Identity::genesis(index),
+                        own,
                         Identity::system(index),
                         genesis_order,
                         WeightedMajority,
@@ -602,34 +611,12 @@ impl NodeRunner {
                             eprintln!(
                                 "uvr-init: node {node_id} provisions a fresh identity (first life)"
                             );
-                            let gate = first.store();
-                            gate.stage_create(
-                                members.clone(),
-                                uvr::replica::PersistedProgress::from(replica.progress()),
-                                replica.journal().view(),
-                            );
-                            let anchored = Identity::genesis(index);
-                            self.identity
-                                .known
-                                .insert(anchored, Identity::system(index));
-                            match first.latch(anchored) {
-                                Ok(session) => {
-                                    self.replica = Some(replica);
-                                    self.session = Some(session);
-                                    // The write-through beneath the first
-                                    // life re-encodes the anchor the latch
-                                    // already wrote: the genesis pair's
-                                    // `Joining` set, never a zero pattern,
-                                    // zero is no identity, and a restart
-                                    // resolving it would refuse as spent.
-                                    self.copies =
-                                        Some(lifecycle_markers(anchored, Marker::Joining));
-                                }
-                                Err((_, reason)) => self.refuse_node(
-                                    message,
-                                    format!("the first life's anchor cannot latch: {reason}"),
-                                ),
-                            }
+                            let session = first.start(own);
+                            self.identity.known.insert(own, Identity::system(index));
+                            self.identity.current.insert(node_id.clone(), own);
+                            self.replica = Some(replica);
+                            self.session = Some(session);
+                            self.copies = Some(lifecycle_markers(own, Marker::Joining));
                         }
                         Err(reason) => {
                             self.refuse_node(message, format!("provision refused: {reason:?}"))
@@ -655,30 +642,28 @@ impl NodeRunner {
                         format!("the persisted state is unreadable: {reason}"),
                     );
                 }
-                Err((_, BootError::InvalidReplacement(_))) => self.refuse_node(
-                    message,
-                    "a dirty boot has no valid replacement identity".into(),
-                ),
             },
         }
 
-        // The boot write, durable before the node answers anything: the
-        // first life's anchor or the clean start's latch already wrote
-        // through the gate; the write-through below carries the fresh
-        // running state. The volatile mode has no file to write.
+        // Initialise the running state after the read-only boot. The
+        // volatile mode has no file to write.
         if let Err(reason) = self.write_state() {
             self.refuse_node(message, format!("the state file is unwritable: {reason}"));
         }
         if let Some(msg_id) = message.msg_id() {
             self.reply(&message.src, msg_id, serde_json::json!({"type": "init_ok"}));
         }
+        // The handshake completes before the first protocol emission.
+        // A dirty boot has no marker write to precede its announcement,
+        // so the init reply is the boundary the host controls.
+        if let Some((system, old)) = self.announce {
+            self.drive(Input::Reincarnate { system, old });
+        }
     }
 
-    /// The clean start (T2): the stopped quorum proved the drain, the
-    /// same identity continues, complete state, no amnesia. The gate
-    /// latches [`uvr::lifecycle::Marker::Restarting`] 4x over the loaded state (the boot-gate
-    /// latch, before the first message), the [`uvr::lifecycle::Vouched`] token constructs
-    /// the resume, and no announcement runs.
+    /// The clean start (T2): the stopped quorum proved the drain and the
+    /// saved identity continues. Boot writes no marker; the [`Vouched`]
+    /// token constructs the same-identity resume.
     fn reopen_clean(
         &mut self,
         message: &Incoming,
@@ -704,6 +689,7 @@ impl NodeRunner {
         self.identity
             .known
             .insert(identity, Identity::system(index));
+        self.identity.current.insert(self.id.clone(), identity);
         let own = match self.identity.of(identity, Identity::system(index)) {
             Some(own) => own,
             None => self.refuse_node(
@@ -719,17 +705,7 @@ impl NodeRunner {
             Some(built) => built,
             None => return,
         };
-        // The latch writes `Restarting` 4x over the state as loaded,
-        // durable before the resume runs, so a kill reads the honest
-        // not-stopped evidence and the next boot resurrects (T3).
-        clean.store().stage_state(state.progress, journal.view());
-        let (session, vouched) = match clean.latch() {
-            Ok(latched) => latched,
-            Err((_, reason)) => self.refuse_node(
-                message,
-                format!("the clean start's latch cannot write: {reason}"),
-            ),
-        };
+        let (session, vouched) = clean.start();
         match Replica::resume(
             vouched,
             own,
@@ -747,20 +723,16 @@ impl NodeRunner {
                 );
                 self.replica = Some(replica);
                 self.session = Some(session);
-                self.copies = Some(lifecycle_markers(identity, Marker::Restarting));
+                self.copies = Some(state.copies);
             }
             Err(reason) => self.refuse_node(message, format!("resume refused: {reason:?}")),
         }
     }
 
-    /// The reincarnation (T3): no stopped quorum, the identity is dead,
-    /// the gate's pair is the commitment, and the announcement follows.
-    /// The bumped [`uvr::lifecycle::Marker::Joining`] markers are NOT written here: the latch
-    /// defers to the engine's seated observation
-    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3). A crash before the latch re-reads
-    /// the old markers, re-classifies crashed, and re-decides the same
-    /// pair, the announcement is idempotent at the leader (§4), so the
-    /// replay is absorbed.
+    /// The reincarnation (T3): no stopped quorum, so the saved identity is
+    /// dead and the host mints a fresh one. Boot writes no marker, and
+    /// the announcement follows immediately. A crash before the seat
+    /// re-reads the old markers and mints another identity.
     fn reopen_crashed(
         &mut self,
         message: &Incoming,
@@ -782,18 +754,9 @@ impl NodeRunner {
                 ),
             );
         }
-        let new = NodeId(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-                ^ u128::from(index as u64)
-                ^ (u128::from(std::process::id()) << 64)
-                | 1,
-        );
-        let crashed = crashed.with_replacement(new);
-        let pair = match crashed.pair() {
-            Ok(pair) => pair,
+        let new = fresh_identity();
+        let (session, pair) = match crashed.start(new) {
+            Ok(started) => started,
             Err(uvr::lifecycle::RestartRefusal::InvalidReplacement(identity)) => self.refuse_node(
                 message,
                 format!("the replacement identity is invalid: {identity}"),
@@ -809,6 +772,7 @@ impl NodeRunner {
         self.identity
             .known
             .insert(pair.new, Identity::system(index));
+        self.identity.current.insert(self.id.clone(), pair.new);
         let own = match self.identity.of(pair.new, Identity::system(index)) {
             Some(own) => own,
             None => self.refuse_node(
@@ -847,7 +811,7 @@ impl NodeRunner {
         ) {
             Ok(replica) => {
                 eprintln!(
-                    "uvr-init: node {} reopens dirty: identity bumps {} -> {} (the latch defers to the seated witness)",
+                    "uvr-init: node {} reopens dirty under a fresh identity: {} -> {}",
                     self.id, crashed_identity, own
                 );
                 self.replica = Some(replica);
@@ -856,16 +820,10 @@ impl NodeRunner {
                     .insert(crashed_identity, Identity::system(index));
                 self.identity.known.insert(own, Identity::system(index));
                 self.announce = Some((Identity::system(index), Some(crashed_identity)));
-                self.deferred = Some(crashed);
-                // The write-through keeps writing the state as loaded,
-                // the honest not-stopped markers, until the deferred
-                // latch fires; a kill in the window reads a crash and the
-                // replay re-decides the same pair.
+                self.session = Some(session);
+                // The markers stay exactly as read. Runtime persistence
+                // writes the running state beneath them.
                 self.copies = Some(state.copies);
-                self.drive(Input::Reincarnate {
-                    system: Identity::system(index),
-                    old: Some(crashed_identity),
-                });
             }
             Err(reason) => self.refuse_node(message, format!("reincarnate refused: {reason:?}")),
         }
@@ -944,7 +902,7 @@ impl NodeRunner {
     /// the last good file) rather than serving on a store it cannot vouch
     /// for.
     fn persist(&mut self) {
-        if self.store.is_none() || self.replica.is_none() {
+        if self.replica.is_none() {
             return;
         }
         if let Err(reason) = self.write_state() {
@@ -956,9 +914,8 @@ impl NodeRunner {
     /// Builds the snapshot and writes it: the first life creates the
     /// whole file; an armed store commits the delta, the new entries
     /// append, then the header slot rewrites (the store's own barrier).
-    /// The store rides wherever the marker machine holds it, the running
-    /// session, the deferred crashed session, or the pre-boot resting
-    /// place, and the write reaches it there.
+    /// The store rides inside the running session, or in its pre-boot
+    /// resting place, and the write reaches it there.
     fn write_state(&mut self) -> Result<(), String> {
         let Some(replica) = &self.replica else {
             return Ok(());
@@ -980,9 +937,6 @@ impl NodeRunner {
         if let Some(session) = self.session.as_mut() {
             return session.store_mut().write_through(write);
         }
-        if let Some(crashed) = self.deferred.as_ref() {
-            return crashed.store().write_through(write);
-        }
         if let Some(store) = self.store.as_mut() {
             return write(store);
         }
@@ -994,9 +948,9 @@ impl NodeRunner {
     /// strictly between the marker writes, and
     /// [`uvr::lifecycle::SuperblockCopies::finish_stop`] writes [`uvr::lifecycle::Marker::Stopped`] 4x, the
     /// drain's proof, so a [`uvr::lifecycle::Marker::Stopped`] copy vouches for the WAL under it.
-    /// Any failure is logged, not fatal: the markers keep the honest
-    /// reading (the boot write, no stopped quorum) and the next init
-    /// resurrects (T3), never a [`uvr::lifecycle::Marker::Stopped`] claim the drain did not earn
+    /// Any failure is logged, not fatal: the markers keep the last honest
+    /// reading (no stopped quorum) and the next init resurrects (T3), never
+    /// a [`uvr::lifecycle::Marker::Stopped`] claim the drain did not earn
     /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
     /// The volatile mode carries no markers; EOF is just exit.
     fn clean_shutdown(&mut self) {
@@ -1004,7 +958,7 @@ impl NodeRunner {
             return;
         }
         let Some(mut session) = self.session.take() else {
-            // No markers latched: the volatile mode. EOF is just exit.
+            // No marker session: the volatile mode. EOF is just exit.
             return;
         };
         // Stage the current running state beneath both marker writes.
@@ -1017,7 +971,7 @@ impl NodeRunner {
         session.store_mut().stage_state(progress, view);
         // T1, the two-round halt: `Stopping` 4x, the drain, `Stopped` 4x,
         // the typestate owns the order; a failure at any round leaves the
-        // honest markers on disk (a boot write, no stopped quorum) and
+        // honest markers on disk (no stopped quorum) and
         // the next init resurrects (T3), never a `Stopped` claim the
         // drain did not earn.
         match session.begin_stop() {
@@ -1036,41 +990,6 @@ impl NodeRunner {
             Err((session, reason)) => {
                 eprintln!("uvr-init: the clean stop did not write the stopping marker: {reason}");
                 self.session = Some(session);
-            }
-        }
-    }
-
-    /// Fires the deferred latch when the engine's seated observation
-    /// arrives: the bumped [`uvr::lifecycle::Marker::Joining`] markers become durable over the
-    /// current running state (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
-    fn settle_deferred(&mut self) {
-        let Some(crashed) = self.deferred.take() else {
-            return;
-        };
-        let Some(witness) = self.replica.as_ref().and_then(|replica| replica.rejoined()) else {
-            self.deferred = Some(crashed);
-            return;
-        };
-        let Some(replica) = self.replica.as_ref() else {
-            self.deferred = Some(crashed);
-            return;
-        };
-        let progress = uvr::replica::PersistedProgress::from(replica.progress());
-        let view = replica.journal().view();
-        crashed.store().stage_state(progress, view);
-        match crashed.latch(witness) {
-            Ok(session) => {
-                let new = session.identity();
-                eprintln!(
-                    "uvr-init: the deferred latch fired (identity {} seated; markers Joining)",
-                    new.0
-                );
-                self.copies = Some(lifecycle_markers(new, Marker::Joining));
-                self.session = Some(session);
-            }
-            Err((crashed, error)) => {
-                eprintln!("uvr-init: the deferred latch refused: {error:?}");
-                self.deferred = Some(crashed);
             }
         }
     }
@@ -1108,13 +1027,31 @@ impl NodeRunner {
                 self.identity.known.insert(*new, *system);
                 *new
             }
-            _ => match self.identity.attributed(&message.src) {
-                Some(from) => from,
-                None => {
+            _ => {
+                let system = self.identity.systems.get(&message.src).copied();
+                let association = system.and_then(|system| {
+                    self.replica.as_ref().and_then(|replica| {
+                        replica
+                            .progress()
+                            .config()
+                            .current()
+                            .config
+                            .order()
+                            .iter()
+                            .find(|member| member.system == system)
+                            .map(|member| (member.node, member.system))
+                    })
+                });
+                if let Some((node, system)) = association {
+                    self.identity.known.insert(node, system);
+                    self.identity.current.insert(message.src.clone(), node);
+                }
+                let Some(from) = self.identity.attributed(&message.src) else {
                     eprintln!("peer message from unknown node {}", message.src);
                     return;
-                }
-            },
+                };
+                from
+            }
         };
         self.drive(Input::Peer {
             from,
@@ -1299,6 +1236,29 @@ impl NodeRunner {
             );
             return;
         };
+        // A peer that gossips a view before it sends a commit still
+        // identifies its sender's current core identity. Persisted peers
+        // have no transport map until their process reports in, so the
+        // system association is reconstructed from the configuration.
+        for member in self
+            .replica
+            .as_ref()
+            .map(|replica| replica.progress().config().current().config.order())
+            .unwrap_or_default()
+        {
+            self.identity
+                .known
+                .entry(member.node)
+                .or_insert(member.system);
+        }
+        if !self.identity.roster.iter().any(|member| member == target) {
+            self.membership_error(
+                &waiter,
+                error::MALFORMED_REQUEST,
+                format!("membership verb names {target}, which is not a bench node"),
+            );
+            return;
+        }
         let Some(node) = self.identity.attributed(target) else {
             self.membership_error(
                 &waiter,
@@ -1514,10 +1474,46 @@ impl NodeRunner {
         })
     }
 
+    /// Reconstructs the transport attribution of a configured peer from
+    /// the replicated system-to-identity association.
+    fn observe_membership(&mut self) {
+        let members = self
+            .replica
+            .as_ref()
+            .map(|replica| {
+                replica
+                    .progress()
+                    .config()
+                    .current()
+                    .config
+                    .order()
+                    .to_vec()
+            })
+            .unwrap_or_default();
+        for member in members {
+            self.identity
+                .known
+                .entry(member.node)
+                .or_insert(member.system);
+            if let Some(name) = self
+                .identity
+                .roster
+                .iter()
+                .find(|name| self.identity.systems.get(*name) == Some(&member.system))
+            {
+                self.identity
+                    .current
+                    .entry(name.clone())
+                    .or_insert(member.node);
+            }
+        }
+    }
+
     fn on_tick(&mut self) {
         let Some(_replica) = &self.replica else {
             return;
         };
+        self.observe_membership();
 
         // The tick drives the bootstrap promotion path's decisions and the
         // view-change suspicion timeout (S4).
@@ -1540,9 +1536,6 @@ impl NodeRunner {
                 self.drive(Input::Reincarnate { system, old });
             } else {
                 self.announce = None;
-                // The seated observation has arrived: the reincarnation's
-                // deferred latch fires now, if it has not already.
-                self.settle_deferred();
             }
         }
     }
@@ -1792,6 +1785,16 @@ impl NodeRunner {
     }
 }
 
+/// A fresh opaque identity minted by the host for a first or dirty boot.
+/// No relationship to a system identifier or an earlier identity is used.
+fn fresh_identity() -> NodeId {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    NodeId(nanos ^ (u128::from(std::process::id()) << 64) ^ (nanos >> 64) | 1)
+}
+
 /// Four uniform copies of one marker state, the shape every marker
 /// write leaves on disk.
 fn lifecycle_markers(identity: NodeId, marker: Marker) -> SuperblockCopies {
@@ -1800,38 +1803,18 @@ fn lifecycle_markers(identity: NodeId, marker: Marker) -> SuperblockCopies {
     }
 }
 
-/// The bench host's [`LifecycleStore`] (`docs/uvr-io-obligations.md`, the boot-gate chapter §6):
-/// the state file lent to the marker machine for a life. The host plugs
-/// in the writes, the quorum read is the store's load, the 4x marker
-/// write is the store's commit, the drain is the file's fsync, and the
-/// machine owns which marker, when, and in what order.
-///
-/// The store rides inside a `RefCell` so the runtime's write-through
-/// (`persist`) reaches it through a shared reference while a deferred
-/// session holds the gate; the state a marker commit writes beneath the
-/// markers is staged by the runtime before each transition.
+/// The boot gate's host store: read the durable marker copies and run
+/// the controlled stop. Boot is read-only; the stop writes state beneath
+/// its marker rounds through the gate's staged snapshot.
 struct Gate {
     store: std::cell::RefCell<Option<Store>>,
-    staged: std::cell::RefCell<StagedBeneath>,
+    staged: std::cell::RefCell<Option<StagedBeneath>>,
     loaded: std::cell::RefCell<Option<NodeState>>,
 }
 
 /// What a marker commit writes beneath the markers.
 enum StagedBeneath {
-    /// Nothing staged: a marker commit would write over nothing and is
-    /// refused, the runtime must stage before driving a transition.
-    Nothing,
-    /// The first life's anchor: the file is created with this content
-    /// under the markers.
-    Create {
-        /// The genesis roster the file is born with.
-        roster: Vec<String>,
-        /// The genesis progress record.
-        progress: uvr::replica::PersistedProgress,
-        /// The (empty) journal the file is born with.
-        view: <SegmentedLog as Journal>::View,
-    },
-    /// A boot's or a halt's marker rewrite over this durable state.
+    /// The durable state beneath the controlled stop's marker rounds.
     State {
         /// The progress record written beneath the markers.
         progress: uvr::replica::PersistedProgress,
@@ -1845,7 +1828,7 @@ impl Gate {
     fn new(store: Store) -> Gate {
         Gate {
             store: std::cell::RefCell::new(Some(store)),
-            staged: std::cell::RefCell::new(StagedBeneath::Nothing),
+            staged: std::cell::RefCell::new(None),
             loaded: std::cell::RefCell::new(None),
         }
     }
@@ -1856,27 +1839,13 @@ impl Gate {
         self.loaded.borrow_mut().take()
     }
 
-    /// Stages the first life's create beneath the anchor's markers.
-    fn stage_create(
-        &self,
-        roster: Vec<String>,
-        progress: uvr::replica::PersistedProgress,
-        view: <SegmentedLog as Journal>::View,
-    ) {
-        *self.staged.borrow_mut() = StagedBeneath::Create {
-            roster,
-            progress,
-            view,
-        };
-    }
-
     /// Stages the durable state a marker rewrite lands over.
     fn stage_state(
         &self,
         progress: uvr::replica::PersistedProgress,
         view: <SegmentedLog as Journal>::View,
     ) {
-        *self.staged.borrow_mut() = StagedBeneath::State { progress, view };
+        *self.staged.borrow_mut() = Some(StagedBeneath::State { progress, view });
     }
 
     /// The runtime's write-through: its own durable write (progress and
@@ -1923,18 +1892,10 @@ impl LifecycleStore for Gate {
         // for), so a stage set before round one still stands at round
         // two.
         let staged = self.staged.borrow();
-        match &*staged {
-            StagedBeneath::Nothing => Err("a marker commit with nothing staged beneath it".into()),
-            StagedBeneath::Create {
-                roster,
-                progress,
-                view,
-            } => {
-                let state = NodeState::snapshot(*copies, roster.clone(), *progress, view)?;
-                store.create(&state)
-            }
-            StagedBeneath::State { progress, view } => store.commit(*copies, *progress, view),
-        }
+        let Some(StagedBeneath::State { progress, view }) = staged.as_ref() else {
+            return Err("a marker commit with nothing staged beneath it".into());
+        };
+        store.commit(*copies, *progress, view)
     }
 
     fn drain(&mut self) -> Result<(), String> {

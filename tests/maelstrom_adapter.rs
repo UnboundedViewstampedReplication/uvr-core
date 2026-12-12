@@ -252,6 +252,24 @@ impl Node {
                 "node_ids": node_ids,
             }),
         );
+        let reply = self.recv();
+        assert_reply(&reply, 1, "init_ok");
+    }
+
+    /// Sends an init that is expected to refuse, returning its error body.
+    fn init_refusal(&self, node_id: &str, node_ids: &[&str]) -> Value {
+        self.send(
+            node_id,
+            node_id,
+            json!({
+                "type": "init",
+                "msg_id": 1,
+                "node_id": node_id,
+                "node_ids": node_ids,
+            }),
+        );
+        let reply = self.recv();
+        assert_reply(&reply, 1, "error")
     }
 }
 
@@ -392,7 +410,6 @@ impl RelayedCluster {
 fn init_handshake_answers_init_ok() {
     let node = Node::spawn();
     node.init("n0", &["n0"]);
-    assert_reply(&node.recv(), 1, "init_ok");
 }
 
 /// A two-node cluster with the client addressing the primary directly: the
@@ -479,7 +496,6 @@ fn two_node_cluster_replicates_a_forwarded_write() {
 fn join_refuses_an_id_outside_the_bench_roster() {
     let node = Node::spawn();
     node.init("n0", &["n0"]);
-    assert_reply(&node.recv(), 1, "init_ok");
     node.send(
         "c1",
         "n0",
@@ -898,9 +914,9 @@ fn a_clean_shutoff_reopens_under_the_same_identity() {
 #[test]
 fn a_corrupt_state_file_refuses_to_start() {
     let dir = state_dir("corrupt");
-    let n0 = Node::spawn_with(Some(&dir.to_string_lossy()));
+    let mut n0 = Node::spawn_with(Some(&dir.to_string_lossy()));
     n0.init("n0", &["n0"]);
-    assert_reply(&n0.recv(), 1, "init_ok");
+    n0.kill();
     let file = dir.join("n0.uvr-state");
     let bytes = std::fs::read(&file).expect("the state file is written at init");
     std::fs::write(&file, &bytes[..bytes.len() / 2]).expect("the file truncates");
@@ -908,9 +924,7 @@ fn a_corrupt_state_file_refuses_to_start() {
     // The respawn against the torn file: the named refusal, then the
     // nonzero exit.
     let mut n0 = Node::spawn_with(Some(&dir.to_string_lossy()));
-    n0.init("n0", &["n0"]);
-    let reply = n0.recv();
-    let body = assert_reply(&reply, 1, "error");
+    let body = n0.init_refusal("n0", &["n0"]);
     assert_eq!(
         body.get("code").and_then(Value::as_u64),
         Some(11),

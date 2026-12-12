@@ -578,10 +578,8 @@ pub fn lazy_load(
 /// The fence's status word, the one value the single file carries.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FenceWord {
-    /// The boot anchor: this life's writes are unproven.
-    Stopping,
     /// The halt has begun; the flush is unproven under it.
-    Stopped,
+    Stopping,
     /// The flush was forced over the halt; the clean word. Only a stop
     /// that completed its flush writes it, so only a stop can make a
     /// boot clean.
@@ -594,7 +592,6 @@ impl FenceWord {
     pub const fn as_str(self) -> &'static str {
         match self {
             FenceWord::Stopping => "stopping",
-            FenceWord::Stopped => "stopped",
             FenceWord::Flushed => "flushed",
         }
     }
@@ -605,7 +602,6 @@ impl FenceWord {
     pub fn of_str(word: &str) -> Option<Self> {
         match word {
             "stopping" => Some(FenceWord::Stopping),
-            "stopped" => Some(FenceWord::Stopped),
             "flushed" => Some(FenceWord::Flushed),
             _ => None,
         }
@@ -626,8 +622,8 @@ pub trait BootFence: Send + Sync {
     /// # Errors
     ///
     /// The disk refused. A stop that cannot advance its fence word is a
-    /// failed stop, and a boot that cannot write its anchor refuses to
-    /// start; the caller surfaces the error in both cases.
+    /// failed stop; the caller surfaces the error. A boot never writes
+    /// the fence.
     fn write(&mut self, word: FenceWord) -> io::Result<()>;
 
     /// The word at boot, or `None` when no fence was ever written (the
@@ -636,13 +632,10 @@ pub trait BootFence: Send + Sync {
     /// the past conservatively and never invents the clean word.
     ///
     /// The clean word is the stop's to write and never the boot's. A boot
-    /// that reads [`FenceWord::Flushed`] refuses to start on it, and a
-    /// boot that reads anything else has no ground on which to promote
-    /// itself by writing it: the word vouches for a flush the boot did
-    /// not perform, and a fence that let a life buy its own clean verdict
-    /// would make the third word worthless. Every boot's own durable act
-    /// is the [`FenceWord::Stopping`] anchor, which says nothing and
-    /// proves nothing, which is exactly what a boot may claim.
+    /// that reads [`FenceWord::Flushed`] refuses to reincarnate on it.
+    /// Every boot is read-only: the word vouches for a flush the boot did
+    /// not perform, and writing an unproven word cannot buy a clean
+    /// verdict. Only the controlled stop writes the fence.
     ///
     /// # Errors
     ///
