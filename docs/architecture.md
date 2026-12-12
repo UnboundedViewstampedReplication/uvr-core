@@ -311,11 +311,10 @@ supplies it. The core never mints one.
 
 **Consequence.** A host that wants UUIDv4 identifiers can produce them; a host with an
 existing correlation-id discipline uses that instead; a deterministic simulation harness
-uses counters. For **node identities** hosts mint uuids, type 7 by
-convention for leadership stability across membership changes (see
-`docs/uvr-io-obligations.md` §5); the core stays sans-I/O and never mints
-one. Combined with W3 this makes the non-optional dependency set empty,
-which is what `tests/manifest_contract.rs` gates.
+uses counters. For **node identities** hosts mint a boot uuid
+identity (`docs/uvr-io-obligations.md` §5); the core stays sans-I/O and
+never mints one. Combined with W3 this makes the non-optional dependency
+set empty, which is what `tests/manifest_contract.rs` gates.
 
 #### W3, Own binary codec in `wire`, optional serde derives, JSON debug bridge
 

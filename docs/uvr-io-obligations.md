@@ -38,7 +38,7 @@ Three separate names, and no two of them are interchangeable:
   system identifier. The core does not mint it and treats it as opaque:
   equality is the only relation the protocol asks of it. A replica is named
   on the wire by this value and by nothing else. Hosts mint identities as
-  uuids (type 7 recommended, §5).
+  uuids (§5).
 
 The cluster number and the system identifier are the host's configuration and
 survive a crash because an operator wrote them down. The identity is protocol
@@ -116,8 +116,8 @@ rewrote it would pay for a guarantee it already holds.
 **Dirty start, no round.** The read shows no `FLUSHED` quorum: the previous
 process never reached its drain point and the identity in the record, if any,
 is crashed. The boot mints a fresh uuid, never derived from a counter
-and never derived from the system identifier, and announces it
-(type 7 recommended, §5). It writes nothing. Two dirty boots of one box
+and never derived from the system identifier, and announces it (§5).
+It writes nothing. Two dirty boots of one box
 therefore mint two unrelated identities, and the announcement carries the
 system identifier so that the leader can resolve which committed identity
 on that box is being replaced (`docs/uvr-protocols.md`, the reincarnation
