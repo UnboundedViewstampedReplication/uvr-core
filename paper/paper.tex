@@ -185,36 +185,28 @@ implementation results of the demonstration.
 \section{System Model}\label{sec:background}
 
 \subsection{Assumptions}
-Processes are non-Byzantine and crash-stop: while up, a process follows the
-protocol; after a crash it produces no new protocol action until restarted.
+Processes are non-Byzantine and crash-stop.
 The network is asynchronous. Messages may be lost, delayed, duplicated and
 reordered, and retransmission is required while an acknowledgement is absent.
-Messages are not modified in transit; transport authentication and integrity
-checks reject corruption and messages from outside the deployment. A process
-can obtain an incarnation identifier distinct from every identifier it has
-used before. Progress requires sufficiently long periods in which a quorum and
-its would-be leader can exchange messages; safety does not require those
+Transport authentication and integrity
+checks reject modified or corruption messages and messages from outside the cluster.
+The replicas within a cluster configuration are sequentially numbered.
+For example the replica with the smallest IP address is replica 0, the next is replica 1.
+If a client crashes and recovers it must start up with fresh unique identifier such as a Version 7 UUID. An identifier once assigned is never reused by another incarnation. Progress requires sufficiently long periods in which a quorum and
+its would-be leader can exchange messages. Safety does not require those
 periods.
 
 \subsection{System Model}
-At any era, a cluster has a finite configuration of logical identities and
-integer voting weights. Membership may change at an era boundary, so the set is
-not fixed for the lifetime of the deployment. A logical identity is distinct
-from the physical host on which it happens to run.
+At any era a cluster has a finite configuration of logical identities and
+integer voting weights. Membership may change at an era boundary. A logical
+identity is distinct from the physical replica and host on which it happens to run.
 
-An execution proceeds through discrete input, message, crash and restart
-steps. A crashed process loses its volatile protocol state and stops receiving
-inputs. On restart it can classify the stop as clean or dirty, recover the
-configuration metadata needed to contact the cluster, and obtain a fresh
-incarnation identifier. A dirty start does not inherit voting authority from
-the identity previously running on that host. Configuration membership
-determines whose messages may contribute to a quorum in each era.
+An execution proceeds through discrete input of message, clean-stop, crash and restart steps. After a clean stop a replica may resume under the same UUID identifier. Otherwise the replica choosesa fresh UUID identifier. The identity remains crash-stopped. The fresh incarnation
+of a crashed replica only acquires voting authority with a reconfiguration that add the new UUID into the cluster membership.
 
-Under ordinary operation the positive-weight members have a stable order and
-the leader is selected by the view number modulo their count. Dynamic
-membership changes that sequence, so Section~\ref{sec:solver} introduces a
-committed nomination rider that preserves the intended leader across a
-reconfiguration boundary.
+Under ordinary operation the positive-weight members have a stable order. The leader is selected by the view number modulo their count. Dynamic membership changes that sequence
+when the cluster configuration era. To retain a stable leader across era boundaries the
+view number can be increment bumped view number modulo the count selects the same replica.
 
 \section{The UVR Protocol}\label{sec:protocol}
 UVR retains VRR's normal message processing and view-change protocol. The
