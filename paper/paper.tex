@@ -43,26 +43,31 @@ Cluster reconfiguration uses an era-chained, non-stop, crash-consistent quorum p
 This allows the cluster to run non-stop while replicas are upgraded or security patched.
 UVR retains Viewstamped Replication Revisited (VRR) for normal operation and leader
 failover. It replaces the Crash-Recovery (CR) with Crash-Stop-Reincarnation (CSR).
-This removes the requirement to flush protocol state to stable storage from the critical path.
+This removes the requirement to flush protocol state to stable storage from the critical path
+when replicas are deployed using zonal redundancy.
 
 When a UVR replica restarts without evidence of a clean shutdown it generates a
-new unique identity. It then locates the current VR leader by broadcasting the fresh identity.
+fresh unique identity. It then locates the current VR leader by broadcasting the new identity.
 The leader responds by reconfiguring the cluster to join the new identity into the cluster.
 Each replica applies the reconfiguration to its local copy of the cluster configuration
-state using the normal VR protocol. Only after cluster reconfiguration does a fresh identity
-obtain voting rights. The VRR data synchronisation protocol can be used to bring the fresh
-identity up to date before the replica obtains voting rights.
+using the normal VR protocol. Only after cluster reconfiguration does a fresh identity
+obtain voting rights. The VRR data synchronisation protocol is used to bring the rejoined replica
+up to date.
 
-Normal client operations run fully concurrent with cluster reconfigurations using a leader casting vote.
+Normal client operations run fully concurrent with cluster reconfigurations when the stable leader
+retains a casting vote between overlapping eras. The leader uses a runtime solver to generate
+a reconfiguration solution that preserves all the invariants necessary for crash safety using crash-consistent
+quorums. The solver also increments the view between chained eras so that the stable leader instantly
+re-elects the same replica for consecutive terms.
 Only if the leader crashes is the standard VR view change protocol used to rotate the cluster leadership.
-To take a cluster offline and bring it back under the same identities, each replica records
-its identity, its era and its view at a clean shutdown, and that record is the one durable
-write the protocol requires.
+In order to take the entire cluster offline and bring it back under the same identities, the identity,
+era and view of each replica must be flushed to stable storage during a clean shutdown, and that record
+is the one durable write the protocol requires.
 If a replica crashes the old identity remains permanently crash-stopped.
-The leader resolves the crashed replica's old identity from committed membership by its system
-identifier, and evicts that identity after the fresh one has joined the cluster.
+The leader uses the solver to generate a solution that evicts the old identity of a crashed replica
+after it has joined the fresh reincarnated identity into the cluster, resolving that identity from
+committed membership by its system identifier.
 
-The leader uses a runtime solver to generate a cluster reconfiguration solution.
 Crash-safety is maintained throughout a solution by maintaining overlapping quorums between adjacent eras.
 Solutions may increment the view of an era to maintain a stable leader as the cluster expands or contracts.
 Incrementing the view through cluster reconfiguration allows the leadership to change without running the VRR
@@ -77,10 +82,10 @@ round-trip.
 Raft and \mbox{(multi-)Paxos} depend on stable storage that hardware failures destroy; UVR is diskless outside of
 scheduled server maintenance. As UVR is diskless on the critical path it enables certain workloads to run entirely in-memory for latency sensitive applications. Raft and \mbox{(multi-)Paxos} randomise cluster leadership; UVR rotates it in a fixed order. This makes UVR simpler to support in production while making it more resilient to hardware failures than alternatives that use a traditional crash-recovery with stable storage model.
 
-The contribution of Unbounded Viewstamped Replication (UVR) is the composition of existing
+The contribution of Unbounded Viewstamped Replication (UVR) is the recomposition of existing
 techniques with the addition of identity fencing, era-chained reconfiguration, and fused execution
 of solutions that increment the VR view to retain a stable leadership. The accompanying artefacts includes a
-Rust implementation, its reconfiguration solver, exhaustive transition and property tests,
+Rust implementation, its embeddable reconfiguration solver, exhaustive transition and property tests,
 Lean formal specification, TLA+ models and Maelstrom fault-injection harness. An accompanying demonstration
 application written in Rust implements a minimal advisory locking service as a complete example.
 \end{abstract}
