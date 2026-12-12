@@ -97,8 +97,8 @@ node take to rejoin serving after reincarnation?
 **Procedure.** For each iteration: wait for steady state (all replicas
 `normal`, leader serving); kill the selected node's process
 (Crash-Stop: volatile state lost, the node is by construction a different node
-on reopen); the cluster continues serving at quorum; the killed node bumps its
-crash counter under the identity law (`docs/uvr-io-obligations.md`, the boot-gate chapter §5), rejoins as
+on reopen); the cluster continues serving at quorum; the killed node mints a
+fresh random identity under the identity law (`docs/uvr-io-obligations.md`, the boot-gate chapter §5), rejoins as
 a weight-0 member, and is walked back to voting
 weight by the leader's forced reconfiguration sequence; the iteration ends when
 the reincarnated node is again a voting, serving replica.

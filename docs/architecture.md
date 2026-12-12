@@ -165,11 +165,13 @@ from. A node that lost volatile state is by construction a different node
 through reincarnation, not
 recovery. Nothing in the clean stop/start/sync path or the reincarnation path may
 deviate from that: clean stop/start/sync runs the ordinary restart (all four
-superblocks read `flushed`), reincarnation runs the crash-stop-self-evict sequence.
+superblocks read `flushed` and both boot guards match), reincarnation runs the
+crash-stop-self-evict sequence.
 
 ### Reincarnation: the leader's obligations on hearing the announcement
 
-A bumped node announces `(old, new)` to **all** nodes; **only the leader
+A reincarnated node announces its system identifier, the old identity where it
+knows it, and the fresh identity, to **all** nodes; **only the leader
 responds**, and it does so immediately, before it starts the cluster's forced
 reconfiguration, because the announcement is safe to answer at once: the
 announcer is not a member of the cluster, its messages are discarded by the
@@ -688,24 +690,24 @@ peer-input maybes: total, named, never faulting the node. An `assert!` is never
 a stand-in for a hostile-input check, and a hostile-input check is never a
 stand-in for an `assert!`.
 
-#### G2, Identity monotonicity is an asserted invariant
+#### G2, Identity nonreuse is a law, not an assertion
 
-**Context.** The bump is the sole constructor of a higher identity. A wrapped
-or recycled identity would make a superseded one indistinguishable from a
-current one, the amnesiac voter of §14.2 by another name.
+**Context.** An identity is 128 random bits with no order, so there is no
+arithmetic to wrap and no counter to exhaust. A recycled identity would make a
+superseded one indistinguishable from a current one, the amnesiac voter of
+§14.2 by another name.
 
-**Decision.** Identity monotonicity is asserted at the bump: the pair identity
-the bump returns is strictly beyond the one it supersedes in the lawful
-ordering of `docs/uvr-io-obligations.md`, the boot-gate chapter §5, so a
-superseded pair never re-enters
-circulation. The surrounding bounded arithmetic establishes the impossibility;
-the `assert!` at the bump site is the tripwire, release included. The
-exhaustion refusal (the bump at the counter bound returning `None`) is the
-refusal path, not a violation.
+**Decision.** Nonreuse is discharged by the mint, not by an assertion: a dirty
+boot draws fresh bits and writes nothing, so there is no bump site and no
+ordering to assert. The law is stated at `docs/uvr-io-obligations.md`, the
+boot-gate chapter §5, and mechanised as `IdentityLaw.random_draw_unique`
+(`formal/uvr-lean/`) over the explicit premise that distinct draws differ. The
+system identifier is separate metadata and no longer participates.
 
-**Consequence.** A future change to the identity arithmetic that could recycle
-a superseded pair into circulation faults at the bump instead of circulating
-silently.
+**Consequence.** A future change that derived an identity from a counter or
+from the box name would have to delete the law rather than trip an `assert!`;
+the type carries no field for either, and the two boot guards reject the
+records of another environment or another machine.
 
 #### G3, Maybes surface through the Diagnostic they already flow through
 

@@ -268,7 +268,8 @@ Cluster state is **folded history, never ambient mutation**:
 ### 10. No Crash-Recover, by design
 
 There is no amnesia recovery protocol. A node that loses volatile state is a
-**different node**: it bumps its identity, re-announces `(old, new)`, and the
+**different node**: it mints a fresh random identity, re-announces it with its
+system identifier, and the
 leader drives the reincarnation sequence of §6 above. Same-identity recovery after
 volatile-state loss is unrepresentable; classic VRR-2012 diskless quorum recovery
 is literature about a design this protocol does not implement.
@@ -307,52 +308,65 @@ Classic VRR's published recovery failure (the DISC'17 Appendix B.1 amnesia class
 Michael et al.) is literature about the classic crash-recover class; UVR eliminates
 the class by construction rather than repairing it.
 
-### 2. Durable identity contract: the four superblocks
+### 2. Durable record and the two boot guards
 
-Durable state is **four TigerBeetle-style superblocks**. Node restart reads all four.
+Durable state is **four TigerBeetle-style superblocks**. Node restart reads all
+four. What they hold is the record of the last clean stop: the cluster number,
+the system identifier, the identity that stopped, and the era and view it had
+reached. Nothing else is durable, and no boot path writes anything.
 
 **Marker semantics**:
 
-- `flushed` = "my on-disk state is a self-consistent checkpoint of identity X".
-  Written at **clean shutdown** (node stopped responding, flushed all writes, fsynced)
-  and at the **bump** (after rewriting all four superblocks as the new identity).
-- `unflushed` = running state, written when a node **starts** operating.
+- `flushed` = "my on-disk state is a self-consistent checkpoint of identity X
+  at era e, view v". Written at **clean shutdown** only: the node stopped
+  responding, drained its writes, and forced them to stable storage.
+- `stopping` = the halt has begun and the write beneath it is still in
+  flight.
+
+**Two boot guards, both compulsory.** The cluster number selects the
+environment: it is presented to the marker store when the store is created and
+on every boot, and a mismatch refuses the boot. The system identifier names
+the box: it is checked against the record on every boot, and a mismatch
+refuses the boot. A process that passes both guards has proved which
+environment and which machine it is. What it has not proved is which life it
+is, and the record answers that next.
+
+**Read rule.** A `flushed` quorum carries the record; nothing is decided by
+one copy alone, and no copy is trusted on its own. Identity has no order, so
+no read compares identities and no read adopts "the higher" one.
 
 Startup classification:
 
-1. All four read `flushed` → mark `unflushed`, continue normally. This is the
-   ordinary CR-free path: no recovery protocol runs.
-2. Any of the four reads `unflushed` → the node is **dirty**.
+1. A `flushed` quorum whose record names this cluster number and this system
+   identifier is **clean**. The node resumes the recorded identity, era and
+   view and continues normally: no recovery protocol runs and nothing is
+   written.
+2. Anything less than that quorum is **dirty**: absent, torn, or `stopping`
+   with no completed write beneath it.
 
-**Dirty path:** announce a fresh, never-reused identity, then enter the wire
+**Dirty path:** mint 128 random bits and announce them, then enter the wire
 phase (§4). The identity law of `docs/uvr-io-obligations.md`, the boot-gate
-chapter §5, requires nonreuse, not durable commitment before announcement. A
-host may derive that identity from a stable per-host component and a high-resolution clock,
-random data or another fresh value. The prototype additionally chooses to
-write the new identity and `flushed` to its markers as operational evidence;
-that is stronger than necessary, not a crash-safety obligation. Its optional
-state machine is:
+chapter §5, requires nonreuse and nothing else: not a counter, not a durable
+write before the announcement, and not a derivation from the system
+identifier. The boot writes nothing, so two dirty boots of one box mint two
+unrelated identities, and the announcement carries the system identifier so
+that the leader can resolve which committed identity that box is replacing
+(§6). The demonstration's whole lifecycle is the boot gate's two written
+states plus the wire phase:
 
 | State | Meaning |
 |---|---|
-| `flushed` | durable checkpoint of identity X; written at clean shutdown and after the bump |
-| `unflushed` | running sentinel; written at start of operating |
-| `dirty` | restart observed any-`unflushed`; eviction must begin |
-| `bumped` | incarnation incremented; all four superblocks rewritten as (new identity, `flushed`) |
+| `flushed` | durable record of identity X at era e, view v; written at clean shutdown |
+| `stopping` | halt begun, the record's write in flight |
 | `reincarnating` | wire phase: old identity pending eviction, new identity a weight-0 standby |
 
-The prototype names its identity by the pair `{systemIdentifier, crashCounter}`
-(`docs/uvr-io-obligations.md`, the boot-gate chapter §5). Both are one-indexed
-and never read as zero, and a bumped value is never revisited. Persisting the
-pair is optional evidence and can avoid unnecessary replacement; uniqueness
-and nonreuse remain mandatory.
+The system identifier is separate metadata, not a component of identity. It
+names the box, committed membership retains it between lives, and it is never
+mixed into the 128 bits.
 
 A **standby** is TigerBeetle's term for its non-voting cluster members (this document's
 older drafts called it a learner). Standby nodes have a zero voting weight so cannot
 form part of any quorum nor actively participate in the VSR algorithm.
-
-**Read rule (higher-identity-wins):** any read of the superblocks may observe a higher
-identity than the reader last knew; the reader adopts the higher identity.
 
 **Continuation commitment:** once Crash-Stop-Eviction is initiated it MUST continue;
 the forced sequence of §5 is never aborted mid-way.
@@ -370,8 +384,13 @@ per operation as a flush.
 
 ### 4. Wire message
 
-A new **reincarnation** message carries the pair `(old identity, new identity)`,
-sent by the bumped node to **all** nodes. **Only the leader responds**, and it
+A new **reincarnation** message carries the system identifier, the old
+identity where the announcer knows it, the new identity, and the frontiers the
+announcer holds. A dirty boot cannot know the old identity, so the leader
+resolves it from committed membership: membership retains the association from
+system identifier to current identity, which is precisely the fact that
+survives a crash. The message is sent to **all** nodes. **Only the leader
+responds**, and it
 responds immediately, before it starts the cluster's forced reconfiguration (§5)
 with an ack that carries the new era and the state the node missed: the
 announcement names the slot the reincarnated node had committed in its past life
@@ -471,7 +490,7 @@ eviction of the old identity until a stable leader exists to drive it.
   weighted-overlap argument, and the leader-overlap round is rung 6's casting vote.
 - Rung 22 (`Reincarnation.lean`, `ReincarnationGeneral.lean`): the definitions and
   state machine above, with the four general theorems discharged at arbitrary scale:
-  bumped-identity non-membership from eviction on (`evicted_never_voting`), quorum
+  the reincarnated identity's non-membership from eviction on (`evicted_never_voting`), quorum
   safety of every intermediate era (`forced_sequence_era_safe`), unreachability of
   the classic amnesia trace (`amnesia_unreachable`), and continuation commitment
   (`forced_run_committed`, `forced_run_terminal_flushed`).
@@ -1020,13 +1039,13 @@ The scenarios, in order:
    wraps; four steps, four riders, the plan ends at view 12 with the old
    identity evicted and the fresh one seated at unit weight.
 3. **The five-node crash-reincarnation replace** at serving view 5,
-   leader `n(0)`: crash `n(4)`, reopen its bumped life, and the solver
-   from the unit five to the bumped identity in the old one's seat: join
-   the bumped identity at weight zero, promote it, drain the old
+   leader `n(0)`: crash `n(4)`, reopen its reincarnated life, and the solver
+   from the unit five to the reincarnated identity in the old one's seat: join
+   the reincarnated identity at weight zero, promote it, drain the old
    identity, evict it. The four steps carry their riders, the moving
-   wraps (the bumped identity's promotion, voters 5 to 6, and the old
+   wraps (the reincarnated identity's promotion, voters 5 to 6, and the old
    identity's drain, voters 6 to 5) re-electing; the plan ends at view
-   20 with the unit-weight five, the bumped identity in the old seat.
+   20 with the unit-weight five, the reincarnated identity in the old seat.
 
 The Red rung is the ladder run against the un-nominated solver, and it
 fails twice over: the assertion fails at the first wrap's committed slot,

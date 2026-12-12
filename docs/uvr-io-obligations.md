@@ -21,6 +21,30 @@ unsafe, full stop.
 
 ### 1. The words are ruled
 
+Three separate names, and no two of them are interchangeable:
+
+- The **cluster number** selects the environment. It is mandatory host
+  configuration, it is presented to the marker store when the store is
+  created and on every boot, and a boot whose cluster number does not match
+  the record refuses before it touches the wire. This is the first boot
+  guard: durable state carried into the wrong environment cannot speak.
+- The **system identifier** names the box. It is a fixed, human-assigned
+  descriptor of the machine, it is checked against the record on every boot,
+  and a boot whose system identifier does not match refuses. This is the
+  second boot guard: a record copied from another machine cannot be resumed
+  as this machine's own.
+- The **identity** is 128 random bits the core carries. It is minted fresh on
+  every dirty boot, never derived from a counter, never derived from the
+  system identifier, and never ordered against another identity; equality is
+  the only relation the protocol asks of it. A replica is named on the wire
+  by this value and by nothing else.
+
+The cluster number and the system identifier are the host's configuration and
+survive a crash because an operator wrote them down. The identity is protocol
+state, and it is minted by the boot that cannot resume one.
+
+The lifecycle words are ruled the same way:
+
 - A **controlled halt** is not a crash. The host stops the read loop, drains
   the handlers, forces the durable state to storage, and records the halt.
   Nothing was lost; nothing needs recovering.
@@ -47,29 +71,29 @@ quorum throughout, and the returning node re-synchronises in-cluster exactly
 as though a network partition had healed. `Crash → … → Reincarnate` is the
 reconfiguration path of `docs/uvr-protocols.md` (the reincarnation chapter).
 
-### 2. Why three marker states
+### 2. The durable record, written in two rounds
 
-The classification reads a durable marker. Two marker states are not enough.
-A marker written as several spaced copies can tear: a process killed
-mid-write leaves some copies advanced and some not. With only *running* and
-*stopped*, a torn write presents a mix, and the mix is ambiguous, the
-reader cannot tell a start from a halt. Three states remove the ambiguity,
-because each transition is logged at its beginning and at its end:
+The only durable protocol state is the record of the last clean stop: the
+cluster number, the system identifier, the identity that stopped, and the era
+and view it had reached. No other path writes it.
 
-| marker | written | vouches for |
+| state | written | vouches for |
 |---|---|---|
-| `RUNNING` | at boot, before the first message is processed | nothing, the process is up and the state beneath is unvouched |
 | `STOPPED` | when the halt begins: the wire closed, the handlers drained | nothing yet, the durable write beneath is still in flight |
 | `FLUSHED` | when the durable state write has completed | everything beneath it |
 
-A read of `RUNNING` mixed with `STOPPED` is a process that died halting: no
-`FLUSHED` quorum exists, nothing is vouched, crashed. A read of `STOPPED`
-mixed with `FLUSHED` is a process that died completing its flush: the
-`FLUSHED` copies vouch for the state beneath them, clean. Every mix
-classifies; no mix is ambiguous. The classification takes the *minimum*
-progress observed across the working copies, because a crash during the
-marker writes must never read as a clean stop
-(the termination chapter §3).
+A read of `STOPPED` mixed with `FLUSHED` is a process that died completing
+its flush: the `FLUSHED` copies vouch for the state beneath them, clean. A
+read with no `FLUSHED` quorum is a process that never reached its drain
+point: nothing is vouched, and the identity the record names, if it names
+one, is crashed. Every mix classifies; no mix is ambiguous.
+
+One flag is not enough. A marker written as several spaced copies can tear: a
+process killed mid-write leaves some copies advanced and some not, and one
+advanced copy is indistinguishable from a flag that was never set. Writing
+each transition at its beginning and at its end makes the torn shape read
+closed rather than open, because a quorum must reach `FLUSHED` before any
+clean interpretation is available, and a crash writes nothing at all.
 
 ### 3. The write schedules
 
@@ -82,24 +106,20 @@ forced to stable storage; the second round writes `FLUSHED`. The deferred
 application-state write follows, and the process exits. The shutdown monitor
 watches the marker, not the process.
 
-**Clean start, one round.** Read the copies; a `FLUSHED` quorum vouches for
-the state beneath. One round writes `RUNNING`, the boot-gate latch,
-before the first message is processed, so that a later crash can never be
-mistaken for this clean start. The process reads its era from the vouched
-state and runs.
+**Clean start, no round.** Read the copies. A `FLUSHED` quorum vouches for
+the state beneath it, so the process resumes the identity, the era and the
+view the record holds, and runs. It writes nothing: the record it read is
+already the evidence that this identity may speak again, and a boot that
+rewrote it would pay for a guarantee it already holds.
 
-**Dirty fast start: announce fresh, latch later.** The read shows no
-`FLUSHED` quorum: the previous process never reached its drain point and the
-old identity is crashed. The replacement needs a fresh, never-reused
-identifier, which a host can derive from a stable per-host component and
-a high-resolution clock, random data, or another fresh value. It need not commit that
-identifier before the first announcement. The `RUNNING` latch and state flush
-wait until the process has found the cluster, caught up, and rejoined
-(`docs/uvr-protocols.md`, the rejoin chapter §2). Persisting identity and
-state is useful operational evidence and can avoid unnecessary replacement,
-but it is not a crash-safety prerequisite. A crash before that later write
-classifies crashed again, and the next start must again announce a fresh
-identity.
+**Dirty start, no round.** The read shows no `FLUSHED` quorum: the previous
+process never reached its drain point and the identity in the record, if any,
+is crashed. The boot mints 128 random bits, never derived from a counter and
+never derived from the system identifier, and announces them. It writes
+nothing. Two dirty boots of one box therefore mint two unrelated identities,
+and the announcement carries the system identifier so that the leader can
+resolve which committed identity on that box is being replaced
+(`docs/uvr-protocols.md`, the reincarnation chapter §4).
 
 ### 4. The era rule
 
@@ -111,36 +131,42 @@ durable state and re-synchronises in-cluster from that era; a blank or dirty
 start adopts the cluster's era through the gossip before its engine sees
 traffic.
 
-### 5. The identity law: unique and never recycled
+### 5. The identity law: random, fresh and never recycled
 
 A node identity is **unique and never recycled**. That is the obligation
 Paxos Made Simple puts on ballots, applied to incarnations. Michael et al.
-require a fresh incarnation identifier, not a durable write before startup
-emission: a host may combine a stable per-host component with a high-resolution clock,
-random data, or another fresh value. The only prohibition is reuse.
+require a fresh incarnation identifier, and they permit randomness or the
+local processor clock to supply it. Here the identity is 128 random bits the
+core carries: two machine words, equality and hashing only, with no order, no
+arithmetic and no counter anywhere in it. Nothing about a boot makes the draw
+less random, so nothing about a boot has to be durable before the draw may be
+announced.
 
-One implementation can name that identity by the pair
-`{systemIdentifier, crashCounter}`, both one-indexed and never read as zero.
-The system identifier separates deployments and the counter separates lives;
-the wire carries the packed pair in `u32`. This is a construction, not a
-requirement to flush it before announcing. A crashed boot may therefore
-announce a freshly computed pair immediately. Persisting the pair is a
-stronger implementation policy that helps observability and can avoid an
-unnecessary reconfiguration, not a protocol prerequisite.
+The only prohibition is reuse, and the prohibition is what rules the
+construction. An identity derived from anything the machine already knows, a
+counter carried forward or the system identifier itself, gives up the
+property that makes reuse improbable: two boxes must not be able to mint the
+same name, and one box must not be able to mint the same name twice. The
+system identifier is therefore separate metadata, not a component of
+identity. It names the box, it is what committed membership remembers about
+that box between lives, and it is how a leader resolves which identity a
+reincarnation is replacing.
 
-A clean stop is different: its durable stopped marker and view record let a
-process resume under the old identity because it preserved protocol state.
-The boot's running latch then records that the process is up before its first
-message, so a later crash cannot be mistaken for that clean stop. This is
-optional clean-shutdown persistence, not a requirement to make a dirty start
-durable before it speaks.
+A clean stop is the one durable write the protocol requires, and it is
+required because the state beneath it is the state the identity resumes. Its
+record carries the identity, the era and the view, and that is what makes a
+clean start a continuation rather than a reincarnation. A host that also
+writes application state in that window is making an application choice: the
+demonstration flushes its own lock table alongside the record so that the
+service comes back holding its leases, and the protocol neither demands that
+flush nor forbids it.
 
 A pure witness is a passive data sink outside the roster
-(`docs/uvr-protocols.md`, the rejoin chapter §3): it owes no identity, latch or
-announcement. A weight-0 member is a learner, not an acceptor, and follows the
-same nonreuse law. The seated observation may be `Normal` at weight 0 because
-a weight-0 member is invisible to every majority, discharged as
-`IdentityLaw.weight0_majority_irrelevant` (`formal/uvr-lean/`).
+(`docs/uvr-protocols.md`, the rejoin chapter §3): it owes no identity,
+marker or announcement. A weight-0 member is a learner, not an acceptor, and
+follows the same nonreuse law. The seated observation may be `Normal` at
+weight 0 because a weight-0 member is invisible to every majority, discharged
+as `IdentityLaw.weight0_majority_irrelevant` (`formal/uvr-lean/`).
 
 ### 6. The construction the schedules assume
 
@@ -159,49 +185,39 @@ which is why the marker is a quorum of copies and not a flag.
 
 ### 7. The crate contract: `uvr::lifecycle`
 
-The crate owns the machine; the host owns the writes. `uvr::lifecycle`
-ships the marker state machine, the quorum-read classification, and a
-**typestate driver** whose types fix the write schedules of §3, a
+The crate owns the classification; the host owns the writes. `uvr::lifecycle`
+ships the marker state machine, the quorum-read classification, the two boot
+guards and a **typestate driver** whose types fix the write schedules of §3: a
 transition called out of order has no type to be called on.
 
 The host implements one trait, `LifecycleStore`, and nothing else:
 
 - `read_copies`, the quorum read: the working set of copies as the store
   observed them (§2; the termination chapter §4).
-- `commit`, the forced 4x write of a decided rewrite; the marker vouches
-  for what the drain has already put beneath it (§3).
+- `commit`, the forced 4x write of the clean stop's record; the marker
+  vouches for what the drain has already put beneath it (§3).
 - `drain`, the host forces its WALs and grids; strictly between the two
   halt rounds (the termination chapter §1).
 
 Downstream wraps its superblock quorum writes in the trait; a test host
-writes plain marker files. The driver calls the three operations in the
-legal order only: a controlled halt is `begin_stop` (round one), `drain`,
-`finish_stop` (round two), `finish_stop` is unreachable without the
-intervening drain because the drain is what the flushed marker vouches
-for. A clean start is one round: `latch` before the first message. The
-prototype may additionally commit the bumped pair before the first
-announcement as an optional observability policy; that stronger behaviour is
-not required by the protocol. The running `latch` stays unreachable until
-the node presents the engine's own seated observation (`Replica::rejoined`,
-`Normal` at any weight). A crash models as the absence of transitions, no
-write, no state, nothing.
+writes plain marker files. The driver calls the three operations in the legal
+order only: a controlled halt is `begin_stop` (round one), `drain`,
+`finish_stop` (round two), and `finish_stop` is unreachable without the
+intervening drain because the drain is what the flushed marker vouches for.
+Every boot is read-only: a first boot, a clean boot and a dirty boot commit
+nothing, and constructing a replica session commits nothing. A store that
+cannot answer the quorum read refuses the boot, and no refusal yields a
+resume.
 
-The classification's verdict is carried in **proof tokens** that no host
-can construct: a stopped-quorum read mints `Vouched`, the crashed branch
-mints the `Bumped` pair, and the seated observation mints `Rejoined`.
-The replica constructors take the tokens: `Replica::resume` requires
-`Vouched` and is the only same-identity path; `Replica::reincarnate`
-requires the `Bumped` pair. A blank or dirty boot holds no `Vouched`, and
-no function exists from a crashed classification to a same-identity
-replica: the amnesiac blank boot is unrepresentable by construction, not
-refused by a runtime check.
-
-The deferral's safety argument is the fresh-identity rule: a crash before
-the running latch requires another start with a fresh identity. The
-prototype's optional marker policy may instead replay its deterministic pair
-to make the retry observable as one logical reincarnation, but no durable
-commit is required to announce either form of safe retry. The running latch
-lands after the rejoin, off the critical path.
+The classification's verdict is carried in **proof tokens** that no host can
+construct: a clean record mints `Vouched`, a boot that read no clean record
+mints the reincarnation token, and the seated observation mints `Rejoined`.
+The replica constructors take the tokens: the same-identity resume requires
+`Vouched` and is the only same-identity path; the reincarnation constructor
+requires the reincarnation token together with the identity the boot minted.
+A blank or dirty boot holds no `Vouched`, and no function exists from a
+crashed classification to a same-identity replica: the amnesiac blank boot is
+unrepresentable by construction, not refused by a runtime check.
 
 ### 8. The test harness obligation
 
@@ -211,10 +227,10 @@ directory, no superblock writes are required of a test host, and routes
 every restart through the driver: `halt` drives the controlled halt;
 `restart_with` is the clean classification, the driver's `Vouched` token
 constructs the same-identity resume; `restart_as` is the crashed
-classification, the driver's `Bumped` pair constructs the reincarnation, and
-the harness applies the prototype's optional durable emission policy before
-observing any announcement. The deferred running latch fires when the seated
-observation mints `Rejoined`.
+classification, where the harness supplies a fresh random identity and the
+driver's reincarnation token constructs the replacement. Both boot paths are
+asserted to perform zero commits, so a startup write that reappears in a
+store is a test failure rather than a detail to explain away.
 What the harness must never do is restart a crashed node silently as a
 clean one, error-on-crashed is the contract
 (the termination chapter §3).
@@ -222,11 +238,11 @@ clean one, error-on-crashed is the contract
 ### Figures
 
 - [Figure 1, the marker state machine](diagrams/uvr-boot-gate-states.svg):
-  the three states, the transition that writes each, and the crash edges
-  that write nothing.
+  the record's two written states, the round that writes each, and the crash
+  edges that write nothing.
 - [Figure 2, the three boot classifications](diagrams/uvr-boot-gate-sequence.svg):
-  clean start, controlled halt and start, and the dirty fast start with its
-  deferred latch.
+  clean start, controlled halt and start, and the dirty fast start, which
+  mints a fresh identity and writes nothing.
 
 ## UVR termination obligations: what every host owes an embedded replica
 
@@ -271,17 +287,14 @@ makes it clean is that the wire is closed before the state is declared final.
 The lifecycle below is stated in marker-agnostic terms; the deployed marker
 transition machine (the boot-gate chapter §2; the code twins:
 `src/lifecycle.rs`, `zig/vsr/superblock.zig`) implements it with
-the ordered states `Stopping → Stopped → Restarting/Joining`. The
-terminology is one language: `running` here means the marker's **not-`Stopped`**
-operational states (`Restarting` after a clean stop, `Joining` after a bump,
-the `unflushed` of the reincarnation doc), and `flushed` here means the
-**`Stopped` quorum after the drain**, the copy that vouches for the WAL
-under it. `Running` itself is never written: the boot writes `Restarting`
-or `Joining` before the first message, and no safety logic looks for
-anything else.
+the ordered states `Stopping → Stopped → Flushed`. Both are written by the
+stop and by nothing else: a boot reads the record, so `stopped` and `flushed`
+name the two rounds of the one durable write the protocol requires, and
+`flushed` here means the **`Stopped` quorum after the drain**, the copy that
+vouches for the WAL under it.
 
 ```
-startup:  marker := running               (before the loop starts)
+startup:  marker unchanged                (the boot reads; it does not write)
 stop:     marker := stopped               (termination begins; wire closed)
 drained:  WAL write, marker := flushed    (at the drain point)
 ```
@@ -301,36 +314,41 @@ crash.
 
 ### 3. Startup classification
 
-On start the marker is read before the loop starts, and `running` is written
-before any message is processed. The classification reads the *minimum*
-progress observed across the marker copies, because a crash during the marker
-writes must never be mistaken for a clean stop:
+On start the marker is read before the loop starts, and nothing is written.
+The classification asks one question of the read: does a quorum of copies
+hold a completed clean-stop record that this cluster number and this system
+identifier both claim? A crash during the marker writes must never be
+mistaken for a clean stop, so only a completed record answers yes.
 
-- **Clean stop, no resurrection needed.** Every copy in the working read
-  shows `stopped` or `flushed` (a `flushed` copy mixed with `stopped` copies
-  is the normal mid-flush shape: the previous process got through the drain
-  point and was completing its flush). The state is final; the node continues
-  normally without the reincarnation path.
-- **Crashed, error on crashed.** Any copy in the working read is still at
-  `running`, whether the process was killed outright (all copies at
-  `running`) or died mid-shutdown (some copies at `stopped`, some still at
-  `running`), the previous process cannot be shown to have reached the drain
-  point. This is error-on-crashed: the reincarnation path runs, and the
-  runtime must not silently resume as a clean restart.
+- **Clean stop, no resurrection needed.** A `flushed` quorum is present, and
+  its record names this cluster and this box. The state is final, and the
+  process resumes the identity, era and view the record holds; the node
+  continues normally without the reincarnation path.
+- **Crashed, error on crashed.** No `flushed` quorum is present, whether the
+  process was killed outright (no record at all) or died mid-shutdown (a
+  `stopped` round with no completed write beneath it). The previous process
+  cannot be shown to have reached the drain point. This is error-on-crashed:
+  the reincarnation path runs, the boot mints a fresh random identity, and
+  the runtime must not silently resume as a clean restart.
+- **Refused.** The record names another cluster number or another system
+  identifier. This is not a classification of a start at all, it is the
+  wrong box or the wrong environment, and the boot refuses before it emits
+  a message.
 
-The classification applies to every identity start, the bumped one included:
-the bump write claims (X+1, `Joining`) as the wire-phase marker, it claims
-no `Stopped` checkpoint, because the bumped identity has no WAL under it to
-vouch for, so a second crash mid-wire-phase reads no stopped quorum and
-bumps again (X+2). The lifecycle makes same-identity re-entry after
-volatile-state loss unrepresentable **by construction**, not by argument.
+The classification applies to every start, the reincarnated one included. A
+dirty boot writes nothing, so it claims no checkpoint: the identity it mints
+has no state beneath it to vouch for, and a crash before the rejoin reads no
+clean record and mints again. The lifecycle makes same-identity re-entry
+after volatile-state loss unrepresentable **by construction**, not by
+argument.
 
 ### 4. The marker storage: expectation and example
 
-The lifecycle requires one durable marker write at each transition. The
+The lifecycle requires one durable record, written in the stop's two rounds,
+and no durable write at all on any boot path. The
 obligation is stated as an expectation, not a mechanism: whatever storage the
-host has that is reliable enough to answer "was this process stopped?" after
-a crash is acceptable. Superblock writes are not prescribed, because there
+host has that is reliable enough to answer "did this process stop cleanly?"
+after a crash is acceptable. Superblock writes are not prescribed, because there
 may be other very reliable storage to flush; the marker is the host's concern
 once the drain point has made the in-memory state final.
 

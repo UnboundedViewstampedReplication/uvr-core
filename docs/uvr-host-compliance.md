@@ -45,15 +45,15 @@ witness lists. A conforming harness MUST produce the exact outputs the
 case names; where a case names alternatives, the harness MUST produce
 one of them.
 
-Boot-up fence matters are emissions ordering: the storage emission of
-the bumped pair precedes the first wire emission from the reincarnated
-node. The corpus's host interface carries the order structurally — the
-`restart` of a crashed classification decides the pair, and the
-`announce` that emits on the wire exists only after it — and the marker
-schedule pins the deferral that follows: the durable `Joining` round at
-the bumped identity is deferred to the seated witness, so a crash
-between the announcement and the seat re-reads the old markers and
-re-decides the same pair.
+Boot-up fence matters are emissions ordering, and the ordering the corpus
+pins is the other way round: a dirty boot commits nothing, so its first
+emission on the wire is the announcement, minted in the process and
+carried with the system identifier. The corpus's host interface carries
+that structurally: the
+`restart` of a crashed classification mints the identity, and the
+`announce` that emits on the wire exists only after it. A crash
+between the announcement and the seat re-reads the old markers and mints
+a different identity, because nothing was written in between.
 
 ## 2. The abstract host interface
 
@@ -62,7 +62,7 @@ sans-I/O boundary the crate already defines, mirrored as data:
 
 | operation | meaning |
 |---|---|
-| `provision` | Build a genesis cluster: `nodes` members, each with the deterministic lawful identity half = roster position + 1, counter = 1. |
+| `provision` | Build a genesis cluster: `nodes` members, each with a distinct 128-bit identity drawn from the case's fixed seed, so the bytes of a case are reproducible. |
 | `settle` | Drive the deterministic bootstrap: repeat tick-all and deliver-all until the network is quiet and every node is `Normal`. MUST be implemented as a bounded, deterministic loop; no wall-clock waits. |
 | `propose` | Submit one operation for ordering from the named node. |
 | `reconfigure` | Submit one typed cluster operation for ordering from the named node, over the ordinary consensus pipeline. |
@@ -71,7 +71,7 @@ sans-I/O boundary the crate already defines, mirrored as data:
 | `deliver` | Deliver one wire datagram to the named node, attributed to the named sender. |
 | `deliver_all` | Drain the network once, delivering every queued datagram. |
 | `crash` | Kill the named node: volatile state is lost, the durable markers remain as they are. |
-| `restart` | Reopen the named node over its recorded disk: `clean` continues the identity, `crashed` bumps to the next life. |
+| `restart` | Reopen the named node over its recorded disk: `clean` resumes the recorded identity, era and view and writes nothing, `crashed` mints a fresh identity and writes nothing. |
 | `halt` | The controlled shutdown of the named node: both marker rounds with the drain between. |
 | `boot` | An outside identity boots over the deployment's genesis knowledge, as a joining member. |
 | `announce` | The reincarnated node announces its replacement pair to the cluster. |
@@ -124,21 +124,21 @@ A case is one JSON object:
 
 | field | meaning |
 |---|---|
-| `node` | The node's identity, as the explicit pair `system:counter`. The roster members of a provisioned cluster are `1:1` through `nodes:1`; a bumped life is `system:2` and onward; the gossip sender is `nodes+1:1`. |
+| `node` | The node's identity, as its 128 bits in lowercase hex. A provisioned cluster's roster members are the low-count constants from 1 to `nodes`; a reincarnated life is any other value; the gossip sender sits one above the roster's last constant. |
 | `status` | One of `Normal`, `ViewChange`, `Restarting`, `Replaying`, `Joining`; `null` when the node is down. |
 | `era`, `view` | The node's current era and view. |
 | `accepted`, `committed`, `applied` | The frontiers, as slot numbers. |
 | `journal` | The journal's entries in slot order, each rendered by the grammar below. |
 | `members`, `weights` | The configuration the node holds: the succession order as identities, and each member's weight in the same order. |
-| `markers` | The marker schedule: each marker round the boot gate wrote, as `Marker@system:counter` with `Marker` one of `Stopping`, `Stopped`, `Restarting`, `Joining`, interleaved with the `drain` the halt schedule forces between its rounds. |
+| `markers` | The marker schedule: each marker round the boot gate wrote, as `Marker@identity` with `Marker` one of `Stopping`, `Stopped`, `Joining`, interleaved with the `drain` the halt schedule forces between its rounds. A boot contributes no round. |
 | `witnesses` | The node's gossip-witness list, as identities. |
 
 The journal grammar states each entry's payload as abstract text: a
 host operation renders as its UTF-8 payload text; a typed cluster
 operation renders as its abstract operation name with identity
-arguments as `system:counter` pairs — `void`, `init order=1:1,2:1,3:1`,
-`increment 2:1`, `decrement 2:1`, `double`, `halve`, `join 4:1 at 3`,
-`leave 4:1`, and `batch [<op>, <op>]` for a batch's sub-operations.
+arguments as identity values: `void`, `init order=<id>,<id>,<id>`,
+`increment <id>`, `decrement <id>`, `double`, `halve`, `join <id> at 3`,
+`leave <id>`, and `batch [<op>, <op>]` for a batch's sub-operations.
 Rust debug formatting MUST NOT appear in journal content.
 
 The `reconfigure` operation's typed argument uses the same abstract
@@ -153,8 +153,9 @@ identities) inside its wire bytes, exactly as published test vectors pin
 fixed keys and nonces. The fixed identity is part of the fixture, not a
 claim that these values are privileged: the never-zero, never-recycled
 identity law is enforced separately by the mint-based invariant corpus,
-which draws random lawful identities per run. Durable emission gating is an
-optional stronger implementation policy, not a protocol prerequisite. A
+which draws random identities per run. Nothing about the fixture makes a
+startup write lawful or unlawful: no boot path writes at all, and the
+identity law rules the values. A
 conforming implementation MUST NOT special-case the vector identities; it
 MUST treat them as ordinary identities.
 
@@ -173,12 +174,12 @@ obligations:
   marker copy, force the drain strictly between the rounds, and write
   `Stopped` to every copy; the marker schedule MUST show the two rounds
   with the drain between, and the next clean boot MUST continue the
-  same identity.
+  same identity, era and view without writing a round of its own.
 - **The crash shape.** A crash MUST leave the markers as they are; the
-  next boot MUST read no stopped quorum, bump the identity exactly one
-  life, and reopen fenced; the durable `Joining` round at the bumped
-  pair defers to the seated witness, and nothing MUST self-reset to
-  zero.
+  next boot MUST read no stopped quorum, mint a fresh 128-bit identity,
+  write nothing, and reopen fenced under it. Two crashes MUST mint two
+  different identities, and nothing MUST be derived from a counter or
+  from the system identifier.
 - **Gossip and witnesses.** Every node that hears a join gossip MUST
   add the sender to its gossip-witness list, and the list MUST never
   name a voter; the leader MUST stream to the witness; a committed join
@@ -248,9 +249,9 @@ The families are seeded per Lean rung, and each case names its theorem:
 | `agreement` | `Synod.lean` | A proposal's identical commit everywhere. |
 | `casting-vote` | `CastingVote.lean` | A weighted member inside every majority. |
 | `reconfiguration` | `Eras.lean` | The establishing commit and the weight-0 join. |
-| `reincarnation-safety` | `ReincarnationGeneral.lean` | The forced sequence of a bumped life. |
+| `reincarnation-safety` | `ReincarnationGeneral.lean` | The forced sequence of a reincarnated life. |
 | `fuse` | `Fuse.lean` | The fused batch's atomic accept and refusal. |
-| `identity` | `IdentityLaw.lean` | The durable pair: the bump and the wire packing. |
+| `identity` | `IdentityLaw.lean` | Nonreuse over opaque 128-bit random identities, with the system identifier separate. |
 | `witness` | `Witness.lean` | The gossip-witness list and the leader's stream. |
 | `boot-gate` | the phase machine of `ReincarnationGeneral.lean` and `IdentityLaw.lean` | The marker schedules and the fence posts. |
 

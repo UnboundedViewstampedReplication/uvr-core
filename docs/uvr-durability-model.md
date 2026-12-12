@@ -164,7 +164,7 @@ The following cross-strategy invariants are mandatory:
 4. a durable frontier must not claim state which the host cannot recover under the same declared durability profile;
 5. after an indeterminate persistence result, `fault` is sticky until the host re-enters through a controlled start or reincarnation and establishes a coherent state.
 
-`status` is process control as well as protocol state. A reopened node which has not proved its state current starts fenced (`Restarting` on a vouched clean start, `Joining` on a bumped reincarnation) regardless of the last status observed before failure.
+`status` is process control as well as protocol state. A reopened node which has not proved its state current starts fenced (`Restarting` on a vouched clean start, `Joining` on a reincarnation) regardless of the last status observed before failure.
 
 The boot fence never self-arms from persisted knowledge: a reopened member promotes itself only over the pristine genesis, and only a normal member suspects a silent primary, so a post-genesis full-cluster cold start, every member reopened fenced, emits nothing until the host acts. The host arms the first fence through the host-forced view change (`Input::AdminForceView`, §14.2), which drives the ordinary fence/evidence/install pipeline; a real deployment's cluster manager does exactly this (the Maelstrom host's bounded force-feed on a dirty reopen is the same obligation).
 
@@ -320,7 +320,7 @@ V_g ⌢ V_g
 
 This self-intersection is not implied by `QI ⌢ QII` alone. It is required by this diskless VRR construction because a recovering replica must encounter the volatile evidence that an earlier view was fenced. A quorum policy is therefore not automatically a valid VRR-2012 policy merely because `QI ⌢ QII` holds.
 
-This section describes classic VRR-2012 diskless recovery (its §4.3) as literature, not UVR: UVR replaces the diskless recovery overlap with Crash-Stop-Self-Evict reincarnation. A crashed node whose superblocks record an unflushed session reopens under a new incarnation, the leader evicts the old identity through the forced weight sequence (exiting 1 to 0, joining at 0, then 0 to 1), and the new identity rejoins as a weight-0 standby, a **standby** is TigerBeetle's term for its non-voting cluster members (older drafts of this document called it a learner): standby nodes have a zero voting weight so cannot form part of any quorum nor actively participate in the VSR algorithm, so no recovery quorum meets a fence family, and the obligation above governs the classic design only.
+This section describes classic VRR-2012 diskless recovery (its §4.3) as literature, not UVR: UVR replaces the diskless recovery overlap with Crash-Stop-Self-Evict reincarnation. A crashed node whose superblocks record no completed clean stop reopens under a fresh random identity, minting and writing nothing, the leader evicts the old identity through the forced weight sequence (exiting 1 to 0, joining at 0, then 0 to 1), and the new identity rejoins as a weight-0 standby, a **standby** is TigerBeetle's term for its non-voting cluster members (older drafts of this document called it a learner): standby nodes have a zero voting weight so cannot form part of any quorum nor actively participate in the VSR algorithm, so no recovery quorum meets a fence family, and the obligation above governs the classic design only.
 
 ### 8.4 Weighted quorums
 
@@ -875,7 +875,7 @@ The current code does not provide:
 
 - a normative C ABI transition-ownership contract, no FFI module exists at present; the C ABI is planned work.
 
-The pre-rewrite `Replica::new` created an empty normal replica in view zero; used after loss of volatile state and fed normal input before recovery, it admitted an amnesiac voter and violated the failure model. That constructor no longer exists. `provision`, `join`, `resume`, and `reincarnate` all fence into `Restarting`/`Joining` and become normal only after local restoration establishes adequate state, and the later-life constructors require the boot gate's proof tokens, `resume` a vouched clean stop, `reincarnate` a crashed identity's bump, so the amnesiac-voter path and the blank same-identity boot are both unrepresentable.
+The pre-rewrite `Replica::new` created an empty normal replica in view zero; used after loss of volatile state and fed normal input before recovery, it admitted an amnesiac voter and violated the failure model. That constructor no longer exists. `provision`, `join`, `resume`, and `reincarnate` all fence into `Restarting`/`Joining` and become normal only after local restoration establishes adequate state, and the later-life constructors require the boot gate's proof tokens, the same-identity resume a vouched clean record, the reincarnation constructor a crashed classification together with the identity the boot minted, so the amnesiac-voter path and the blank same-identity boot are both unrepresentable.
 
 ## 15. Minimal proposal
 
