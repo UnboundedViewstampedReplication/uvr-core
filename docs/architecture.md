@@ -311,8 +311,12 @@ supplies it. The core never mints one.
 
 **Consequence.** A host that wants UUIDv4 identifiers can produce them; a host with an
 existing correlation-id discipline uses that instead; a deterministic simulation harness
-uses counters. Combined with W3 this makes the non-optional dependency set empty, which is
-what `tests/manifest_contract.rs` gates.
+uses counters. For **node identities** hosts mint uuids, type 7 recommended
+(`docs/uvr-io-obligations.md` §5): an operational convenience that keeps
+leadership stable across joins and leaves, not a correctness requirement.
+The core stays sans-I/O and never mints one. Combined with W3 this makes
+the non-optional dependency set empty, which is what `tests/manifest_contract.rs`
+gates.
 
 #### W3, Own binary codec in `wire`, optional serde derives, JSON debug bridge
 
@@ -692,10 +696,10 @@ stand-in for an `assert!`.
 
 #### G2, Identity nonreuse is a law, not an assertion
 
-**Context.** An identity is 128 random bits with no order, so there is no
-arithmetic to wrap and no counter to exhaust. A recycled identity would make a
-superseded one indistinguishable from a current one, the amnesiac voter of
-§14.2 by another name.
+**Context.** An identity is 128 bits minted by the host with no arithmetic
+the core performs on it, so there is no arithmetic to wrap and no counter to
+exhaust. A recycled identity would make a superseded one indistinguishable
+from a current one, the amnesiac voter of §14.2 by another name.
 
 **Decision.** Nonreuse is discharged by the mint, not by an assertion: a dirty
 boot draws fresh bits and writes nothing, so there is no bump site and no

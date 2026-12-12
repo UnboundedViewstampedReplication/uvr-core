@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="780" viewBox="0 0 1200 780" role="img" aria-labelledby="title desc">
   <title id="title">The three boot classifications at the boot gate</title>
-  <desc id="desc">Sequence diagram of the three starts. Controlled halt: two rounds, STOPPED then FLUSHED after the drain, and the record vouches for the state beneath it. Clean start: a FLUSHED quorum whose record names this cluster number and this system identifier, so the process resumes the recorded identity, era and view and writes nothing. Dirty start: no FLUSHED quorum, so the process mints 128 random bits, writes nothing, and announces them with its system identifier; the leader resolves the old identity from committed membership, streams from the frontier, and the node is seated at weight zero before it votes.</desc>
+  <desc id="desc">Sequence diagram of the three starts. Controlled halt: two rounds, STOPPED then FLUSHED after the drain, and the record vouches for the state beneath it. Clean start: a FLUSHED quorum whose record names this cluster number and this system identifier, so the process resumes the recorded identity, era and view and writes nothing. Dirty start: no FLUSHED quorum, so the process mints a uuid, writes nothing, and announces it with its system identifier; the leader resolves the old identity from committed membership, streams from the frontier, and the node is seated at weight zero before it votes.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0l10 5-10 5z" fill="#243447"/></marker>
     <marker id="greenArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0l10 5-10 5z" fill="#157f3d"/></marker>
@@ -48,7 +48,7 @@
   <text x="48" y="542" class="banner">3. Dirty start: mint an identity, write nothing</text>
   <line x1="616" y1="580" x2="244" y2="580" class="good"/>
   <text x="420" y="568" class="label">read quorum: no FLUSHED, so there is no clean record to resume</text>
-  <text x="420" y="606" class="label">mint 128 random bits in the process: no counter, no box name, no commit of any kind</text>
+  <text x="420" y="606" class="label">mint a uuid in the process: no counter, no box name, no commit of any kind</text>
   <line x1="240" y1="646" x2="976" y2="646" class="msg"/>
   <text x="600" y="634" class="label">rejoin gossip to every known node: system identifier, new identity, frontiers</text>
   <line x1="976" y1="686" x2="244" y2="686" class="good"/>

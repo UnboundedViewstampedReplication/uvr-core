@@ -44,8 +44,9 @@ protocol state is read.
 ## The crash-loop practice
 
 A crash loop mints one fresh identity per attempt and burns no counter,
-because an identity is 128 random bits and nothing in the protocol counts
-lives. There is therefore no headroom to deplete and no bound to walk.
+because an identity is a uuid minted by the host and nothing in the
+protocol counts lives. There is therefore no headroom to deplete and
+no bound to walk.
 Kubernetes-style health and readiness checks remain the sharp edge: a node
 whose startup is slow can be killed and retried before it ever joins, and
 every attempt that reached the cluster costs one reconfiguration to retire
@@ -183,8 +184,8 @@ answer is proposed.
   host's business, provided what it writes satisfies the boot gate.
 - The system identifier a genesis write records never begins at zero, for the
   reason the identity law states: a zero read is an uninitialised field or
-  a corrupt record, never a name. Identity needs no such rule: it is 128
-  random bits with no reserved value, and what rules it is that a boot which
+  a corrupt record, never a name. Identity needs no such rule: it is uuid
+  bits with no reserved value, and what rules it is that a boot which
   cannot resume a record mints a fresh one.
 - The worked example is the TigerBeetle-superblock demo
   (`examples/uvr-reincarnation/`), whose own README states what it

@@ -257,7 +257,7 @@ number does not match the record refuses before it touches the wire. The
 \emph{system identifier} names the box: it is a fixed descriptor of the
 machine, it is checked against the record on every boot, and a mismatch
 refuses in the same way. Together they are the two boot guards. The third
-name is the identity itself: 128 random bits that the core carries, compared
+name is the identity itself: a uuid the core carries, compared
 for equality and never for order, minted fresh by every boot that cannot
 resume one. It is never derived from a counter and never derived from the
 system identifier, because a name built from what the machine already knows
@@ -868,7 +868,7 @@ upstream terms and the required attribution~\cite{tbio-license}.
 \subsection{Recovery and Rejoin Paths}
 Every boot enters a fenced startup and writes nothing. A clean stop resumes
 under the same identity, at the era and view it recorded. A dirty start mints
-128 random bits and announces them with its system identifier; the recovery
+a uuid and announces it with its system identifier; the recovery
 drive re-announces until the node seats, and the leader resolves the old
 identity from committed membership. Neither path commits before it speaks,
 and the seated observation, not a write, is what opens the way to voting

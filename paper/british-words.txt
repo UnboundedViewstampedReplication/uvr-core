@@ -237,6 +237,7 @@ UseParallelGC
 uvr
 UVR
 UVR's
+uuid
 vCPU
 vendored
 ViewFence

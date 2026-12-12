@@ -268,7 +268,7 @@ Cluster state is **folded history, never ambient mutation**:
 ### 10. No Crash-Recover, by design
 
 There is no amnesia recovery protocol. A node that loses volatile state is a
-**different node**: it mints a fresh random identity, re-announces it with its
+**different node**: it mints a fresh uuid, re-announces it with its
 system identifier, and the
 leader drives the reincarnation sequence of §6 above. Same-identity recovery after
 volatile-state loss is unrepresentable; classic VRR-2012 diskless quorum recovery
@@ -344,15 +344,18 @@ Startup classification:
 2. Anything less than that quorum is **dirty**: absent, torn, or `stopping`
    with no completed write beneath it.
 
-**Dirty path:** mint 128 random bits and announce them, then enter the wire
+**Dirty path:** mint a fresh uuid and announce it, then enter the wire
 phase (§4). The identity law of `docs/uvr-io-obligations.md`, the boot-gate
 chapter §5, requires nonreuse and nothing else: not a counter, not a durable
 write before the announcement, and not a derivation from the system
-identifier. The boot writes nothing, so two dirty boots of one box mint two
-unrelated identities, and the announcement carries the system identifier so
-that the leader can resolve which committed identity that box is replacing
-(§6). The demonstration's whole lifecycle is the boot gate's two written
-states plus the wire phase:
+identifier. The host mints a uuid (type 7 recommended: `docs/uvr-io-obligations.md`
+§5); because that ordering is only partial, the solver sorts keys and finds
+the stable leader rather than assuming the newest identity is last. The boot
+writes nothing, so two dirty boots of one box mint two unrelated
+identities, and the announcement carries the system identifier so that the
+leader can resolve which committed identity that box is replacing (§6). The
+demonstration's whole lifecycle is the boot gate's two written states plus
+the wire phase:
 
 | State | Meaning |
 |---|---|
