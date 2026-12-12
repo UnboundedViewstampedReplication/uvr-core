@@ -33,11 +33,12 @@ Three separate names, and no two of them are interchangeable:
   and a boot whose system identifier does not match refuses. This is the
   second boot guard: a record copied from another machine cannot be resumed
   as this machine's own.
-- The **identity** is 128 random bits the core carries. It is minted fresh on
+- The **identity** is 128 bits the core carries, minted fresh on
   every dirty boot, never derived from a counter, never derived from the
-  system identifier, and never ordered against another identity; equality is
-  the only relation the protocol asks of it. A replica is named on the wire
-  by this value and by nothing else.
+  system identifier. The core does not mint it and treats it as opaque:
+  equality is the only relation the protocol asks of it. A replica is named
+  on the wire by this value and by nothing else. Hosts mint identities as
+  uuids (type 7 recommended, §5).
 
 The cluster number and the system identifier are the host's configuration and
 survive a crash because an operator wrote them down. The identity is protocol
@@ -114,12 +115,13 @@ rewrote it would pay for a guarantee it already holds.
 
 **Dirty start, no round.** The read shows no `FLUSHED` quorum: the previous
 process never reached its drain point and the identity in the record, if any,
-is crashed. The boot mints 128 random bits, never derived from a counter and
-never derived from the system identifier, and announces them. It writes
-nothing. Two dirty boots of one box therefore mint two unrelated identities,
-and the announcement carries the system identifier so that the leader can
-resolve which committed identity on that box is being replaced
-(`docs/uvr-protocols.md`, the reincarnation chapter §4).
+is crashed. The boot mints a fresh uuid, never derived from a counter
+and never derived from the system identifier, and announces it
+(type 7 recommended, §5). It writes nothing. Two dirty boots of one box
+therefore mint two unrelated identities, and the announcement carries the
+system identifier so that the leader can resolve which committed identity
+on that box is being replaced (`docs/uvr-protocols.md`, the reincarnation
+chapter §4).
 
 ### 4. The era rule
 
@@ -131,22 +133,32 @@ durable state and re-synchronises in-cluster from that era; a blank or dirty
 start adopts the cluster's era through the gossip before its engine sees
 traffic.
 
-### 5. The identity law: random, fresh and never recycled
+### 5. The identity law: fresh and never recycled
 
 A node identity is **unique and never recycled**. That is the obligation
 Paxos Made Simple puts on ballots, applied to incarnations. Michael et al.
 require a fresh incarnation identifier, and they permit randomness or the
-local processor clock to supply it. Here the identity is 128 random bits the
-core carries: two machine words, equality and hashing only, with no order, no
-arithmetic and no counter anywhere in it. Nothing about a boot makes the draw
-less random, so nothing about a boot has to be durable before the draw may be
-announced.
+local processor clock to supply it. Here the identity is 128 bits the core
+carries: equality and hashing only, with no arithmetic and no counter
+anywhere in it. Nothing about a boot makes the draw less random, so nothing
+about a boot has to be durable before the draw may be announced.
+
+**Convention, not law: hosts mint identities as uuids, type 7 recommended.**
+Type 7 is the time-ordered UUID: a millisecond time prefix and a random
+tail. Its ordering is partial, not guaranteed — clock skew can place a
+newly minted uuid mid-sequence — but nodes join minutes apart, so new
+identities in general sort to the back and leadership stays put across
+joins and leaves. An operational convenience for supportability, not a
+correctness requirement. Because the ordering is only partial, the solver
+sorts the keys and finds the view offset that yields the stable leader
+rather than assuming the newest identity is last; that resolution is
+required regardless of the mint, and it is the part that needs tests.
 
 The only prohibition is reuse, and the prohibition is what rules the
-construction. An identity derived from anything the machine already knows, a
-counter carried forward or the system identifier itself, gives up the
-property that makes reuse improbable: two boxes must not be able to mint the
-same name, and one box must not be able to mint the same name twice. The
+construction: two boxes must not be able to mint the same name, and one
+box must not be able to mint the same name twice. An identity derived from
+anything the machine already knows, a counter carried forward or the
+system identifier itself, gives up that property even with a time prefix. The
 system identifier is therefore separate metadata, not a component of
 identity. It names the box, it is what committed membership remembers about
 that box between lives, and it is how a leader resolves which identity a
@@ -227,7 +239,7 @@ directory, no superblock writes are required of a test host, and routes
 every restart through the driver: `halt` drives the controlled halt;
 `restart_with` is the clean classification, the driver's `Vouched` token
 constructs the same-identity resume; `restart_as` is the crashed
-classification, where the harness supplies a fresh random identity and the
+classification, where the harness supplies a fresh uuid and the
 driver's reincarnation token constructs the replacement. Both boot paths are
 asserted to perform zero commits, so a startup write that reappears in a
 store is a test failure rather than a detail to explain away.
@@ -328,7 +340,7 @@ mistaken for a clean stop, so only a completed record answers yes.
   process was killed outright (no record at all) or died mid-shutdown (a
   `stopped` round with no completed write beneath it). The previous process
   cannot be shown to have reached the drain point. This is error-on-crashed:
-  the reincarnation path runs, the boot mints a fresh random identity, and
+  the reincarnation path runs, the boot mints a fresh uuid, and
   the runtime must not silently resume as a clean restart.
 - **Refused.** The record names another cluster number or another system
   identifier. This is not a classification of a start at all, it is the

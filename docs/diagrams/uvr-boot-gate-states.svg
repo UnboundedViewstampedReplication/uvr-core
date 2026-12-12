@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700" role="img" aria-labelledby="title desc">
   <title id="title">The boot-gate record: two written states, every round logged</title>
-  <desc id="desc">The durable record holds the last clean stop: cluster number, system identifier, identity, era and view. Two written states: STOPPED, the halt has begun, the wire is closed and the handlers drained; and FLUSHED, the durable write beneath has completed and is vouched for. The clean stop writes both rounds and is the only durable write the protocol requires. A clean start reads a FLUSHED quorum and resumes the recorded identity, era and view without writing anything. A boot that reads no FLUSHED quorum mints 128 random bits and writes nothing. Crash edges write nothing: the record stays where it was.</desc>
+  <desc id="desc">The durable record holds the last clean stop: cluster number, system identifier, identity, era and view. Two written states: STOPPED, the halt has begun, the wire is closed and the handlers drained; and FLUSHED, the durable write beneath has completed and is vouched for. The clean stop writes both rounds and is the only durable write the protocol requires. A clean start reads a FLUSHED quorum and resumes the recorded identity, era and view without writing anything. A boot that reads no FLUSHED quorum mints a uuid and writes nothing. Crash edges write nothing: the record stays where it was.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0l10 5-10 5z" fill="#243447"/></marker>
     <marker id="greenArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0l10 5-10 5z" fill="#157f3d"/></marker>
@@ -64,6 +64,6 @@
   <text x="310" y="492" class="label">kill -9 / power</text>
   <text x="900" y="478" class="label">kill -9 / power</text>
 
-  <text x="600" y="660" class="label">dirty start: mint 128 random bits, write nothing,</text>
+  <text x="600" y="660" class="label">dirty start: mint a uuid, write nothing,</text>
   <text x="600" y="682" class="label">announce with the system identifier</text>
 </svg>
