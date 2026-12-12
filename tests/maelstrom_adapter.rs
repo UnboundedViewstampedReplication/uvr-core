@@ -746,9 +746,9 @@ fn committed_state_survives_a_kill_restart_with_the_same_state_dir() {
     n0.init("n0", &["n0", "n1", "n2"]);
     n1.init("n1", &["n0", "n1", "n2"]);
     n2.init("n2", &["n0", "n1", "n2"]);
-    n0.stderr_containing("provisions a fresh identity");
-    n1.stderr_containing("provisions a fresh identity");
-    n2.stderr_containing("provisions a fresh identity");
+    n0.stderr_containing("provisions a fresh identity (first life)");
+    n1.stderr_containing("provisions a fresh identity (first life)");
+    n2.stderr_containing("provisions a fresh identity (first life)");
     let cluster = RelayedCluster::start(&mut [&mut n0, &mut n1, &mut n2]);
     std::thread::sleep(Duration::from_millis(500));
 
@@ -837,8 +837,8 @@ fn a_fresh_state_dir_provisions_as_today() {
     let mut n1 = Node::spawn_with(Some(&dir.to_string_lossy()));
     n0.init("n0", &["n0", "n1"]);
     n1.init("n1", &["n0", "n1"]);
-    n0.stderr_containing("provisions a fresh identity");
-    n1.stderr_containing("provisions a fresh identity");
+    n0.stderr_containing("provisions a fresh identity (first life)");
+    n1.stderr_containing("provisions a fresh identity (first life)");
     let cluster = RelayedCluster::start(&mut [&mut n0, &mut n1]);
     std::thread::sleep(Duration::from_millis(500));
     client_ok(
@@ -871,9 +871,9 @@ fn a_clean_shutoff_reopens_under_the_same_identity() {
     n0.init("n0", &["n0", "n1", "n2"]);
     n1.init("n1", &["n0", "n1", "n2"]);
     n2.init("n2", &["n0", "n1", "n2"]);
-    n0.stderr_containing("provisions a fresh identity");
-    n1.stderr_containing("provisions a fresh identity");
-    n2.stderr_containing("provisions a fresh identity");
+    n0.stderr_containing("provisions a fresh identity (first life)");
+    n1.stderr_containing("provisions a fresh identity (first life)");
+    n2.stderr_containing("provisions a fresh identity (first life)");
     let cluster = RelayedCluster::start(&mut [&mut n0, &mut n1, &mut n2]);
     std::thread::sleep(Duration::from_millis(500));
     n0.send(
@@ -958,8 +958,8 @@ fn the_volatile_default_serves_with_no_file_io() {
     let mut n1 = Node::spawn_volatile(&tmp);
     n0.init("n0", &["n0", "n1"]);
     n1.init("n1", &["n0", "n1"]);
-    n0.stderr_containing("provisions a fresh identity");
-    n1.stderr_containing("provisions a fresh identity");
+    n0.stderr_containing("provisions the deterministic genesis identity");
+    n1.stderr_containing("provisions the deterministic genesis identity");
     let cluster = RelayedCluster::start(&mut [&mut n0, &mut n1]);
     std::thread::sleep(Duration::from_millis(500));
 

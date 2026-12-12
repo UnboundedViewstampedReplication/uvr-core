@@ -568,7 +568,13 @@ impl NodeRunner {
         match gate {
             None => {
                 // The volatile default: no store, no markers, the
-                // historical provision path under a fresh host identity.
+                // historical provision path. The identity is the
+                // deterministic genesis one, bitwise-recycled across
+                // boots within a run: a harness shortcut against the
+                // letter of the nonreuse law (uvr-io-obligations §5),
+                // its amnesiac-voter risk discharged by the Joining
+                // fence. The persisted mode draws a fresh identity per
+                // life and is fully lawful.
                 let own = genesis_order[index].node;
                 match Node::provision(
                     own,
@@ -581,7 +587,7 @@ impl NodeRunner {
                 ) {
                     Ok(replica) => {
                         eprintln!(
-                            "uvr-init: node {node_id} provisions a fresh identity (volatile mode)"
+                            "uvr-init: node {node_id} provisions the deterministic genesis identity (volatile mode; recycled across boots within a run)"
                         );
                         self.identity.known.insert(own, Identity::system(index));
                         self.identity.current.insert(node_id.clone(), own);
