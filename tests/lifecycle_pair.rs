@@ -9,8 +9,8 @@ mod harness;
 use harness::{TmpGate, mint_pair};
 use uvr::ids::NodeId;
 use uvr::lifecycle::{
-    CopyState, LifecycleStore, Marker, RestartClass, RestartDecision, RestartRefusal,
-    SuperblockCopies,
+    BootOutcome, CopyState, LifecycleStore, Marker, RestartClass, RestartDecision, RestartRefusal,
+    SuperblockCopies, boot,
 };
 
 fn gate_dir(tag: &str) -> PathBuf {
@@ -28,6 +28,99 @@ fn copies(identity: NodeId, marker: Marker) -> SuperblockCopies {
     SuperblockCopies {
         copies: core::array::from_fn(|_| CopyState { identity, marker }),
     }
+}
+
+#[derive(Debug)]
+struct CountingStore {
+    copies: Option<SuperblockCopies>,
+    commits: usize,
+    fail_read: bool,
+}
+
+impl LifecycleStore for CountingStore {
+    type Error = ();
+
+    fn read_copies(&mut self) -> Result<Option<SuperblockCopies>, Self::Error> {
+        if self.fail_read {
+            return Err(());
+        }
+        Ok(self.copies)
+    }
+
+    fn commit(&mut self, _copies: &SuperblockCopies) -> Result<(), Self::Error> {
+        self.commits += 1;
+        Ok(())
+    }
+
+    fn drain(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+}
+
+#[test]
+fn first_clean_and_crashed_boot_each_perform_zero_commits() {
+    let store = CountingStore {
+        copies: None,
+        commits: 0,
+        fail_read: false,
+    };
+    let session = match boot(store).expect("first boot classifies blank markers") {
+        BootOutcome::First(first) => first.start(NodeId(91)),
+        _ => panic!("blank markers classify first"),
+    };
+    assert_eq!(session.store().commits, 0, "first boot performs no commit");
+
+    let store = CountingStore {
+        copies: Some(copies(NodeId(17), Marker::Stopped)),
+        commits: 0,
+        fail_read: false,
+    };
+    let (session, vouched) = match boot(store).expect("clean boot classifies stopped markers") {
+        BootOutcome::Clean(clean) => clean.start(),
+        _ => panic!("stopped markers classify clean"),
+    };
+    assert_eq!(session.store().commits, 0, "clean boot performs no commit");
+    assert_eq!(
+        vouched.identity(),
+        NodeId(17),
+        "the saved identity continues"
+    );
+
+    let store = CountingStore {
+        copies: Some(copies(NodeId(17), Marker::Restarting)),
+        commits: 0,
+        fail_read: false,
+    };
+    match boot(store).expect("crashed boot classifies running markers") {
+        BootOutcome::Crashed(crashed) => {
+            let (session, pair) = crashed
+                .start(NodeId(91))
+                .expect("the host supplies a fresh identity");
+            assert_eq!(
+                session.store().commits,
+                0,
+                "crashed boot performs no commit"
+            );
+            assert_eq!(pair.old, NodeId(17));
+            assert_eq!(pair.new, NodeId(91));
+        }
+        _ => panic!("running markers classify crashed"),
+    }
+}
+
+#[test]
+fn a_failed_marker_read_still_refuses_boot() {
+    let store = CountingStore {
+        copies: None,
+        commits: 0,
+        fail_read: true,
+    };
+    let error = match boot(store) {
+        Err((store, error)) => (store, error),
+        Ok(_) => panic!("a failed read must refuse boot"),
+    };
+    assert_eq!(error.1, uvr::lifecycle::BootError::Store(()));
+    assert_eq!(error.0.commits, 0, "a refused read performs no commit");
 }
 
 #[test]
@@ -74,15 +167,18 @@ fn old_format_marker_refuses_as_incompatible() {
 #[test]
 fn clean_stop_continues_and_each_dirty_boot_uses_a_host_supplied_identity() {
     let (_, life) = mint_pair();
-    let first = NodeId(life.0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
-    let second = NodeId(life.0 ^ 0x4000_0000_0000_0000_0000_0000_0000_0001);
+    let (_, first) = mint_pair();
+    let (_, second) = mint_pair();
+    assert_ne!(life, first, "the first replacement is fresh");
+    assert_ne!(first, second, "the second replacement is fresh");
     let mut marker_set = copies(life, Marker::Joining);
     marker_set = marker_set.begin_stop();
     marker_set = marker_set.finish_stop();
-    let (decision, written) = marker_set.restart(first).expect("clean restart");
+    let (decision, unchanged) = marker_set.restart(first).expect("clean restart");
     assert_eq!(decision, RestartDecision::Continue { identity: life });
-    assert_eq!(written.copies[0].identity, life);
-    let (decision, written) = written.restart(first).expect("first dirty boot");
+    assert_eq!(unchanged, marker_set, "clean boot writes no marker");
+    let crashed = copies(life, Marker::Restarting);
+    let (decision, unchanged) = crashed.restart(first).expect("first dirty boot");
     assert_eq!(
         decision,
         RestartDecision::Bump {
@@ -90,8 +186,9 @@ fn clean_stop_continues_and_each_dirty_boot_uses_a_host_supplied_identity() {
             new: first
         }
     );
-    assert_eq!(written.copies[0].identity, first);
-    let (decision, written) = written.restart(second).expect("second dirty boot");
+    assert_eq!(unchanged, crashed, "dirty boot writes no marker");
+    let crashed = copies(first, Marker::Restarting);
+    let (decision, unchanged) = crashed.restart(second).expect("second dirty boot");
     assert_eq!(
         decision,
         RestartDecision::Bump {
@@ -99,11 +196,11 @@ fn clean_stop_continues_and_each_dirty_boot_uses_a_host_supplied_identity() {
             new: second
         }
     );
-    assert_eq!(written.copies[0].identity, second);
-    let stopped = written.finish_stop();
+    assert_eq!(unchanged, crashed, "dirty boot writes no marker");
+    let stopped = unchanged.finish_stop();
     let (decision, continued) = stopped.restart(second).expect("clean restart");
-    assert_eq!(decision, RestartDecision::Continue { identity: second });
-    assert_eq!(continued.copies[0].identity, second);
+    assert_eq!(decision, RestartDecision::Continue { identity: first });
+    assert_eq!(continued, stopped, "clean boot writes no marker");
 }
 
 #[test]

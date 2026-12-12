@@ -36,7 +36,6 @@
           "members": null,
           "weights": null,
           "markers": [
-            "Joining@1",
             "Stopping@1",
             "drain",
             "Stopped@1"
@@ -65,9 +64,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@2"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -92,9 +89,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@3"
-          ],
+          "markers": [],
           "witnesses": []
         }
       ]
@@ -152,9 +147,7 @@
             1,
             1
           ],
-          "markers": [
-            "Restarting@1"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -179,9 +172,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@2"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -206,9 +197,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@3"
-          ],
+          "markers": [],
           "witnesses": []
         }
       ]
@@ -266,9 +255,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@1"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -293,9 +280,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@2"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -396,9 +381,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@1"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -423,9 +406,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@2"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -519,9 +500,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@1"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -546,9 +525,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@2"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -573,9 +550,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@3"
-          ],
+          "markers": [],
           "witnesses": []
         }
       ]
@@ -639,9 +614,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@1"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -666,9 +639,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@2"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -693,9 +664,7 @@
             1,
             1
           ],
-          "markers": [
-            "Restarting@3"
-          ],
+          "markers": [],
           "witnesses": []
         }
       ]
@@ -759,9 +728,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@1"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {
@@ -786,9 +753,7 @@
             1,
             1
           ],
-          "markers": [
-            "Joining@2"
-          ],
+          "markers": [],
           "witnesses": []
         },
         {

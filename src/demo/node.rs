@@ -146,8 +146,8 @@ pub struct StopRefusal {
 pub enum BootRefusal {
     /// The core refused the construction.
     Lifecycle(LifecycleRefusal),
-    /// The fence refused the boot anchor write.
-    Fence(io::Error),
+    /// The fence refused the marker read.
+    Fence(Box<io::Error>),
     /// A read fence says the previous life stopped cleanly.
     NotCrashed,
     /// The host supplied an invalid replacement identity.
@@ -189,22 +189,18 @@ pub struct DemoNode {
 }
 
 impl DemoNode {
-    /// The first life: construct the genesis history, fence the anchor.
-    ///
-    /// The fence anchor is the boot's one durable act: any later boot
-    /// that does not read the clean word reads a crash. The fence
-    /// refuses, the node refuses to start.
+    /// The first life: construct the genesis history without writing a
+    /// boot fence. The clean stop alone writes the fence.
     ///
     /// # Errors
     ///
     /// [`BootRefusal::Lifecycle`] when the core refuses the genesis
-    /// construction; [`BootRefusal::Fence`] when the anchor write
-    /// failed.
+    /// construction.
     pub fn first(
         own: NodeId,
         system: SystemId,
         genesis_order: Vec<Member>,
-        mut seams: Seams,
+        seams: Seams,
         knobs: ViewChangeKnobs,
     ) -> Result<Self, BootRefusal> {
         let replica = Replica::provision(
@@ -217,10 +213,6 @@ impl DemoNode {
             knobs,
         )
         .map_err(BootRefusal::Lifecycle)?;
-        seams
-            .fence
-            .write(FenceWord::Stopping)
-            .map_err(BootRefusal::Fence)?;
         Ok(Self::assemble(replica, seams, false))
     }
 
@@ -242,7 +234,7 @@ impl DemoNode {
     /// [`BootRefusal::NotCrashed`] on a clean word,
     /// [`BootRefusal::InvalidReplacement`] on a zero or unchanged
     /// replacement,
-    /// [`BootRefusal::Fence`] when the read failed,
+    /// [`BootRefusal::Fence`] when the marker read failed,
     /// [`BootRefusal::Lifecycle`] when the core refused the crashed-life
     /// construction, [`BootRefusal::Step`] when the announcement
     /// refused.
@@ -254,9 +246,13 @@ impl DemoNode {
         seams: Seams,
         knobs: ViewChangeKnobs,
     ) -> Result<Self, BootRefusal> {
-        match seams.fence.read().map_err(BootRefusal::Fence)? {
+        match seams
+            .fence
+            .read()
+            .map_err(|error| BootRefusal::Fence(Box::new(error)))?
+        {
             Some(FenceWord::Flushed) => return Err(BootRefusal::NotCrashed),
-            Some(FenceWord::Stopping) | Some(FenceWord::Stopped) | None => {}
+            Some(FenceWord::Stopping) | None => {}
         }
         if new == NodeId(0) || new == old {
             return Err(BootRefusal::InvalidReplacement(new));
@@ -515,7 +511,7 @@ impl DemoNode {
     /// [`StopRefusal`] when the fence or the flush failed; the node does
     /// not report itself cleanly stopped in that case.
     pub fn stop(&mut self) -> Result<(), StopRefusal> {
-        if let Err(error) = self.fence.write(FenceWord::Stopped) {
+        if let Err(error) = self.fence.write(FenceWord::Stopping) {
             return Err(StopRefusal {
                 reason: "the halt's fence word did not land".to_owned(),
                 error: Some(error),

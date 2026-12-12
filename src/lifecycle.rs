@@ -1,15 +1,15 @@
 //! The boot gate: the marker transition machine, the host's durable-write
-//! boundary, and the typestate driver that owns the write schedules
-//! (`docs/uvr-io-obligations.md`, the boot-gate chapter).
+//! boundary, and the typestate driver that owns the clean-stop write
+//! schedule (`docs/uvr-io-obligations.md`, the boot-gate chapter).
 //!
 //! The crate owns the machine, which marker, which copies, when, and in
 //! what order. The host owns the writes: it implements
 //! [`LifecycleStore`] with its durable mechanics (a superblock quorum, or
-//! plain marker files in a test) and plugs it into the driver. Every
-//! schedule of `docs/uvr-io-obligations.md`, the boot-gate chapter §3 is fixed by the types: a
-//! transition called out of order has no type to be called on, and the
-//! classification's verdict is carried in proof tokens no host can
-//! construct.
+//! plain marker files in a test) and plugs it into the driver. The stop
+//! schedule is fixed by the types: a transition called out of order has
+//! no type to be called on. Every boot only reads and classifies the
+//! marker record, and the classification's verdict is carried in proof
+//! tokens no host can construct.
 //!
 //! A crash is the absence of transitions, no write, no state, nothing
 //! (`docs/uvr-protocols.md`, the reincarnation chapter §1: a crash is final for the protocol
@@ -22,11 +22,11 @@ use crate::ids::NodeId;
 /// completed for it to exist:
 ///
 /// ```text
-/// Running ──stop──> Stopping ──drain──> Stopped ──boot, 2-of-4──> Restarting
-///                   (4x write)  flush     (4x write)              (4x write)
+/// Running ──stop──> Stopping ──drain──> Stopped ──boot, 2-of-4──> same identity
+///                   (4x write)  flush     (4x write)             (no write)
 ///                               WALs + grids
-/// Running ──crash──> (markers unchanged) ──boot, no 2-of-4 Stopped──> Joining
-///                                                        (bump, 4x write)
+/// Running ──crash──> (markers unchanged) ──boot, no 2-of-4 Stopped──> fresh identity
+///                                                        (no write)
 /// ```
 ///
 /// No `Started` state is written: no safety logic looks for `Started`, it
@@ -41,18 +41,13 @@ pub enum Marker {
     /// The `Stopping ──drain──> Stopped` transition completed (4x). The
     /// drain happened strictly between the [`Marker::Stopping`] write and this one,
     /// so this state vouches for the WAL under it: there is no amnesiac risk
-    /// under a `Stopped` marker (the boot-gate chapter §3).
-    /// risk under a [`Marker::Stopped`] marker.
+    /// under a [`Marker::Stopped`] marker (the boot-gate chapter §3).
     Stopped,
-    /// The `Stopped ──boot, 2-of-4──> Restarting` transition completed
-    /// (4x). The node restarted a CONTROLLED shutdown under the same
-    /// identity: a member with complete state, no amnesia, ticking the
-    /// full protocol, suspecting a silent primary like any backup.
+    /// A legacy restart marker: a controlled shutdown under the saved
+    /// identity. A later life keeps that identity.
     Restarting,
-    /// The `crash ──boot, no 2-of-4 Stopped──> Joining` transition
-    /// completed (bump, 4x). The identity was reincarnated under a bumped
-    /// incarnation: NOT a member, it neither votes nor drives view
-    /// change, until the forced sequence seats it.
+    /// A legacy joining marker: the saved identity is dead and its
+    /// replacement must be supplied by the host.
     Joining,
 }
 
@@ -98,22 +93,18 @@ pub enum RestartRefusal {
 /// What a restart decided (the boot-gate chapter §2's classification).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RestartDecision {
-    /// A stopped quorum: continue under the same identity, a member with
-    /// complete state, no amnesia, and write [`Marker::Restarting`] to all four
-    /// copies (the boot of a controlled shutdown).
+    /// A stopped quorum: continue under the saved identity. The boot
+    /// writes nothing.
     Continue {
         /// The identity the node continues under.
         identity: NodeId,
     },
-    /// No stopped quorum: the identity is dead. Bump it, exactly one
-    /// past the quorum-resolved identity, and write [`Marker::Joining`] to all
-    /// four copies. The pair IS the commitment (`docs/uvr-protocols.md`, the
-    /// reincarnation chapter §4): the wire phase
-    /// always follows.
+    /// No stopped quorum: the saved identity is dead. The host supplies
+    /// a fresh identity and the boot writes nothing.
     Bump {
         /// The superseded identity.
         old: NodeId,
-        /// The bumped identity.
+        /// The host-supplied replacement identity.
         new: NodeId,
     },
 }
@@ -126,19 +117,16 @@ impl SuperblockCopies {
     ///
     /// The working quorum resolves the identity: the copies agreeing on one
     /// identity form a cohort; a cohort reaching the open threshold (2 of
-    /// 4) is a working cohort; the winner is the HIGHEST-identity working
-    /// cohort (higher-identity-wins INSIDE the working quorum, never the
-    /// highest identity observed across all copies, which a lone stale or
-    /// superseded copy cannot impose). The verdict reads the winner's
-    /// cohort: [`RestartClass::Stopped`] ⟺ it holds ≥2 [`Marker::Stopped`] copies;
-    /// anything else is not stopped.
+    /// 4) is a working cohort. The winner is the largest working cohort,
+    /// with a tie resolved by copy order. Identities are opaque, so no read
+    /// rule depends on their order. The verdict reads the winner's cohort:
+    /// [`RestartClass::Stopped`] if and only if it holds at least two
+    /// [`Marker::Stopped`] copies; anything else is not stopped.
     ///
-    /// Over the marker system's written states (four uniform 4x writes per
-    /// transition) the winner cohort is all four copies, so the read is
-    /// exactly "2-of-4 copies hold [`Marker::Stopped`]"; the cohort rule is what the
-    /// torn cases need to keep the twin's quorum structure (which orders
-    /// by sequence where this simplified twin, without the sequence
-    /// hash-chain, orders by identity).
+    /// Over the marker system's written states (four uniform writes per
+    /// stop transition) the winner cohort is all four copies, so the read
+    /// is exactly "2-of-4 copies hold [`Marker::Stopped`]". The cohort rule
+    /// keeps a lone stale copy from imposing its identity on a torn set.
     ///
     /// Returns `None` when no cohort reaches the threshold, the torn
     /// marker set with no quorum (the twin's `QuorumLost`).
@@ -198,25 +186,21 @@ impl SuperblockCopies {
     }
 
     /// The boot decision over this marker set, with the host-supplied
-    /// replacement identity the dirty path will use.
+    /// replacement identity the dirty path will use. The marker set is
+    /// returned unchanged: boot never writes.
     pub fn restart(
         &self,
         new: NodeId,
     ) -> Result<(RestartDecision, SuperblockCopies), RestartRefusal> {
-        let (class, identity) = self.classify().ok_or(RestartRefusal::QuorumLost)?;
-        match class {
-            RestartClass::Stopped => Ok((
-                RestartDecision::Continue { identity },
-                self.rewrite(identity, Marker::Restarting),
-            )),
-            RestartClass::NotStopped => {
-                if new == identity || new == NodeId(0) {
+        match self.classify().ok_or(RestartRefusal::QuorumLost)? {
+            (RestartClass::Stopped, identity) => {
+                Ok((RestartDecision::Continue { identity }, *self))
+            }
+            (RestartClass::NotStopped, old) => {
+                if new == old || new == NodeId(0) {
                     return Err(RestartRefusal::InvalidReplacement(new));
                 }
-                Ok((
-                    RestartDecision::Bump { old: identity, new },
-                    self.rewrite(new, Marker::Joining),
-                ))
+                Ok((RestartDecision::Bump { old, new }, *self))
             }
         }
     }
@@ -244,11 +228,9 @@ impl SuperblockCopies {
         self.rewrite(self.read_identity(), Marker::Stopped)
     }
 
-    /// The identity the node's own copies record: the highest of the four
-    /// (the reincarnation chapter §2's higher-identity-wins read rule). The live node's copies are
-    /// its own uniform 4x writes, the identity was resolved at boot by
-    /// the quorum read ([`SuperblockCopies::classify`]); this is that
-    /// identity's live read, not the boot resolution.
+    /// The identity the node's own copies record. Live copies are uniform
+    /// within a life, and the identity was resolved at boot by the quorum
+    /// read. This is the live read, not the boot resolution.
     fn read_identity(&self) -> NodeId {
         self.copies
             .first()
@@ -256,10 +238,8 @@ impl SuperblockCopies {
             .expect("four copies are always present")
     }
 
-    /// All four copies rewritten with `identity` and `marker`. The
-    /// marker writes are durable-on-write (flushed): the host applies the
-    /// returned state with its sync path, which is the only disk traffic
-    /// outside the stop path.
+    /// All four copies rewritten with `identity` and `marker`. The host
+    /// applies the returned state with its durable write path.
     fn rewrite(&self, identity: NodeId, marker: Marker) -> SuperblockCopies {
         SuperblockCopies {
             copies: self.copies.map(|_| CopyState { identity, marker }),
@@ -282,7 +262,7 @@ macro_rules! session_debug {
     )*};
 }
 
-session_debug!(First, Clean, Crashed, Running, Halting, Draining, Halted);
+session_debug!(First, Clean, Crashed, Session, Halting, Draining, Halted);
 
 // ---------------------------------------------------------------------------
 // The host boundary
@@ -328,20 +308,15 @@ pub trait LifecycleStore {
 // The proof tokens
 // ---------------------------------------------------------------------------
 
-/// Proof that a quorum read vouched the previous process's drain: a
-/// stopped quorum was read and the clean start's latch was written
-/// (`docs/uvr-io-obligations.md`, the boot-gate chapter §6). Minted only by [`Clean::latch`].
+/// Proof that a quorum read vouched the previous process's drain.
 ///
-/// The carried identity is the quorum-resolved one, for the host's
-/// bookkeeping; the engine does not interpret it (the durable identity is
-/// a host-side concept). The token's guarantee is the classification
-/// itself: no [`Vouched`], no same-identity resume.
+/// The stopped quorum itself is the proof. Constructing a session writes
+/// nothing; the carried identity is the quorum-resolved identity.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Vouched(NodeId);
 
 impl Vouched {
-    /// The quorum-resolved identity the clean start vouches for, the
-    /// identity the resume may take.
+    /// The quorum-resolved identity the clean start vouches for.
     #[must_use]
     pub fn identity(&self) -> NodeId {
         self.0
@@ -349,29 +324,14 @@ impl Vouched {
 }
 
 /// The crashed classification's replacement pair: the superseded identity
-/// and a host-supplied fresh identity.
+/// and a host-supplied fresh identity. The pair is volatile and is not a
+/// durable latch.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Bumped {
     /// The superseded identity.
     pub old: NodeId,
-    /// The bumped identity.
+    /// The host-supplied replacement identity.
     pub new: NodeId,
-}
-
-/// Proof that the engine itself observed the reincarnated node seated:
-/// [`crate::progress::Status::Normal`] at voting weight (`docs/uvr-io-obligations.md`, the boot-gate chapter §6, the deferred
-/// latch's witness). Minted only by
-/// [`crate::replica::Replica::rejoined`](crate::replica::Replica::rejoined); no host can
-/// construct it, so the dirty path's latch is unreachable until the
-/// rejoin has actually happened.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Rejoined(());
-
-impl Rejoined {
-    /// The one minter: the replica's seated observation.
-    pub(crate) fn mint() -> Rejoined {
-        Rejoined(())
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -381,94 +341,85 @@ impl Rejoined {
 /// Why [`boot`] refused.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BootError<E> {
-    /// The store refused: the read or the latch write failed. The store
-    /// is handed back to the caller with the error.
+    /// The store refused the marker read. The store is handed back with
+    /// the error.
     Store(E),
     /// The marker set is torn beyond the quorum read, no identity cohort
     /// reaches the open threshold. A host that cannot classify from
     /// durable state is unsafe (`docs/uvr-io-obligations.md`, the boot-gate chapter): it must refuse
     /// to start.
     QuorumLost,
-    /// The host supplied no replacement identity for a dirty boot.
-    InvalidReplacement(NodeId),
 }
 
 /// What the boot read decided (`docs/uvr-io-obligations.md`, the boot-gate chapter §1): the
 /// classification chooses the path.
 pub enum BootOutcome<S> {
-    /// No marker has ever been written: the first life, with no durable
-    /// identity yet. The host names its genesis incarnation and latches.
+    /// No marker has ever been written: the first life. The host names
+    /// its identity; the boot itself writes nothing.
     First(First<S>),
-    /// A stopped quorum: the previous process reached its drain point.
-    /// The clean start, one latch round, then the same-identity resume.
+    /// A stopped quorum vouches for the previous process's drain. The
+    /// saved identity continues and the boot writes nothing.
     Clean(Clean<S>),
-    /// No stopped quorum: the previous process crashed; the identity is
-    /// dead. The reincarnation, the pair is decided here, the latch
-    /// defers to the seated witness.
+    /// No stopped quorum: the previous identity is dead. The host
+    /// supplies a fresh identity and the boot writes nothing.
     Crashed(Crashed<S>),
 }
 
-/// The first life: no durable identity yet. The host names its genesis
-/// incarnation; the latch anchors it.
+/// The first life: no durable identity has been saved.
 pub struct First<S> {
     store: S,
 }
 
-/// The first latch's failure: the session back with the store's error.
-pub type FirstLatchFailure<S> = (First<S>, <S as LifecycleStore>::Error);
-
-/// The clean latch's failure: the session back with the store's error.
-pub type CleanLatchFailure<S> = (Clean<S>, <S as LifecycleStore>::Error);
-
-/// The halt's round-one failure: the running session back with the
-/// store's error.
-pub type HaltFailure<S> = (Running<S>, <S as LifecycleStore>::Error);
-
-/// The deferred latch's failure: the crashed session back with the boot
-/// error.
-pub type DeferredLatchFailure<S> = (Crashed<S>, BootError<<S as LifecycleStore>::Error>);
-
 impl<S: LifecycleStore> First<S> {
-    /// The session's store, read-only: the runtime stages what the
-    /// anchor will write beneath the markers.
+    /// The session's store, read-only.
+    #[must_use]
     pub fn store(&self) -> &S {
         &self.store
     }
 
-    /// The latch: `(identity, Joining)` written 4x, the anchor the next
-    /// boot reads. A first life has nothing to vouch for, so nothing is
-    /// checked; the write exists so that a crash later reads as a crash.
+    /// Starts the host-named identity without changing the markers.
+    #[must_use]
+    pub fn start(self, identity: NodeId) -> Session<S> {
+        Session {
+            store: self.store,
+            identity,
+        }
+    }
+    /// Starts a host-named replacement after a first life crashed. No
+    /// durable identity was saved, so the caller names the old identity
+    /// explicitly. The markers are unchanged.
     ///
     /// # Errors
     ///
-    /// [`BootError::Store`] hands the session back with the store error.
-    pub fn latch(mut self, identity: NodeId) -> Result<Running<S>, FirstLatchFailure<S>> {
-        let copies = SuperblockCopies {
-            copies: [CopyState {
-                identity,
-                marker: Marker::Joining,
-            }; 4],
-        };
-        match self.store.commit(&copies) {
-            Ok(()) => Ok(Running {
-                store: self.store,
-                identity,
-            }),
-            Err(error) => Err((self, error)),
+    /// [`RestartRefusal::InvalidReplacement`] when the replacement is
+    /// zero or repeats the old identity.
+    pub fn start_replacement(
+        self,
+        old: NodeId,
+        new: NodeId,
+    ) -> Result<(Session<S>, Bumped), RestartRefusal> {
+        if new == NodeId(0) || new == old {
+            return Err(RestartRefusal::InvalidReplacement(new));
         }
+        Ok((
+            Session {
+                store: self.store,
+                identity: new,
+            },
+            Bumped { old, new },
+        ))
     }
 }
 
-/// The clean start: the drain was vouched. One latch round, before the
-/// first message, then the same-identity resume.
+/// The clean start: a stopped quorum vouches for the drain.
 pub struct Clean<S> {
     store: S,
     identity: NodeId,
 }
 
 impl<S: LifecycleStore> Clean<S> {
-    /// The session's store, read-only: the runtime stages what the
-    /// latch will write beneath the markers.
+    /// The session's store, read-only.
+    #[must_use]
     pub fn store(&self) -> &S {
         &self.store
     }
@@ -479,150 +430,110 @@ impl<S: LifecycleStore> Clean<S> {
         self.identity
     }
 
-    /// The latch: `(identity, Restarting)` written 4x, the boot-gate
-    /// latch, before the first message is processed, so that a later
-    /// crash can never be mistaken for this clean start
-    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3). Returns the running session and
-    /// the [`Vouched`] token that [`crate::replica::Replica::resume`] requires: the only
-    /// same-identity constructor.
-    ///
-    /// # Errors
-    ///
-    /// [`BootError::Store`] hands the session back with the store error.
-    pub fn latch(mut self) -> Result<(Running<S>, Vouched), CleanLatchFailure<S>> {
-        let copies = SuperblockCopies {
-            copies: [CopyState {
+    /// Starts the same-identity resume without changing the markers.
+    #[must_use]
+    pub fn start(self) -> (Session<S>, Vouched) {
+        (
+            Session {
+                store: self.store,
                 identity: self.identity,
-                marker: Marker::Restarting,
-            }; 4],
-        };
-        match self.store.commit(&copies) {
-            Ok(()) => Ok((
-                Running {
-                    store: self.store,
-                    identity: self.identity,
-                },
-                Vouched(self.identity),
-            )),
-            Err(error) => Err((self, error)),
-        }
+            },
+            Vouched(self.identity),
+        )
     }
 }
 
-/// The crashed classification: the identity is dead. The replacement pair
-/// is decided here; the durable latch defers to the seated witness.
+/// The crashed classification: the saved identity is dead.
 pub struct Crashed<S> {
     store: S,
     identity: NodeId,
-    replacement: Option<NodeId>,
 }
 
 impl<S: LifecycleStore> Crashed<S> {
-    /// The session's store, read-only: the runtime stages what the
-    /// deferred latch will write beneath the markers (its own store
-    /// type's staging mechanism) without gaining a write path around
-    /// the machine.
+    /// The session's store, read-only.
+    #[must_use]
     pub fn store(&self) -> &S {
         &self.store
     }
 
-    /// Supplies the host's fresh replacement identity for a dirty boot.
-    pub fn with_replacement(mut self, new: NodeId) -> Self {
-        self.replacement = Some(new);
-        self
-    }
-
-    /// The replacement pair: the superseded identity and the host's fresh
-    /// replacement identity.
-    pub fn pair(&self) -> Result<Bumped, RestartRefusal> {
-        let new = self
-            .replacement
-            .ok_or(RestartRefusal::InvalidReplacement(NodeId(0)))?;
-        Ok(Bumped {
-            old: self.identity,
-            new,
-        })
-    }
-
-    /// The deferred latch: `(new, Joining)` written 4x, only after the
-    /// engine's seated observation ([`crate::replica::Replica::rejoined`]) mints the
-    /// [`Rejoined`] witness. The flush is never paid at the boundary of
-    /// an uninitialised start (`docs/uvr-io-obligations.md`, the boot-gate chapter §3); a crash
-    /// before this write re-reads the old markers, re-decides the same
-    /// pair, and replays, the deferral is safe by construction.
+    /// Starts the host's fresh replacement identity without changing
+    /// the markers.
     ///
     /// # Errors
     ///
-    /// [`BootError::Store`] hands the session back with the store error.
-    pub fn latch(mut self, _witness: Rejoined) -> Result<Running<S>, DeferredLatchFailure<S>> {
-        let new = match self.replacement {
-            Some(new) => new,
-            None => return Err((self, BootError::InvalidReplacement(NodeId(0)))),
-        };
-        let copies = SuperblockCopies {
-            copies: [CopyState {
-                identity: new,
-                marker: Marker::Joining,
-            }; 4],
-        };
-        match self.store.commit(&copies) {
-            Ok(()) => Ok(Running {
+    /// [`RestartRefusal::InvalidReplacement`] when the replacement is
+    /// zero or repeats the superseded identity.
+    pub fn start(self, new: NodeId) -> Result<(Session<S>, Bumped), RestartRefusal> {
+        if new == NodeId(0) || new == self.identity {
+            return Err(RestartRefusal::InvalidReplacement(new));
+        }
+        Ok((
+            Session {
                 store: self.store,
                 identity: new,
-            }),
-            Err(error) => Err((self, BootError::Store(error))),
-        }
+            },
+            Bumped {
+                old: self.identity,
+                new,
+            },
+        ))
     }
 }
 
-/// A running process's session with its marker store: created by a latch
-/// at boot, consumed by [`Running::begin_stop`] at halt. The store rides
-/// inside, the runtime reaches it with [`Running::store_mut`] for its own
-/// durable writes between the marker transitions.
-pub struct Running<S> {
+/// A lifecycle session: its host-supplied identity and marker store.
+///
+/// Only the controlled stop changes the markers. Constructing a session is
+/// read-only, so no startup transition or latch exists.
+pub struct Session<S> {
     store: S,
     identity: NodeId,
 }
 
-impl<S: LifecycleStore> Running<S> {
-    /// The runtime's reach into its store: between the latch and the
-    /// halt, the host's own durable writes (progress, journals) route
-    /// here. The marker machine itself touches the store only at its
-    /// transitions.
+impl<S: LifecycleStore> Session<S> {
+    /// The host's store, read-only.
+    #[must_use]
+    pub fn store(&self) -> &S {
+        &self.store
+    }
+
+    /// The host's store, for the host's own durable state transitions.
     pub fn store_mut(&mut self) -> &mut S {
         &mut self.store
     }
 
     /// The running identity.
+    #[must_use]
     pub fn identity(&self) -> NodeId {
         self.identity
     }
 
     /// Round one of the controlled halt: `(identity, Stopping)` written
-    /// 4x. The node has stopped sending; the drain, the host's, sits
-    /// strictly between this write and [`Draining::finish_stop`]
-    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
+    /// 4x. The drain sits strictly between this write and
+    /// [`Draining::finish_stop`].
     ///
     /// # Errors
     ///
-    /// The store refused; the running session is handed back with the
-    /// error.
-    pub fn begin_stop(mut self) -> Result<Halting<S>, HaltFailure<S>> {
+    /// The store refused; the session is handed back with the error.
+    pub fn begin_stop(self) -> Result<Halting<S>, (Self, S::Error)> {
+        let mut session = self;
         let copies = SuperblockCopies {
             copies: [CopyState {
-                identity: self.identity,
+                identity: session.identity,
                 marker: Marker::Stopping,
             }; 4],
         };
-        match self.store.commit(&copies) {
+        match session.store.commit(&copies) {
             Ok(()) => Ok(Halting {
-                store: self.store,
-                identity: self.identity,
+                store: session.store,
+                identity: session.identity,
             }),
-            Err(error) => Err((self, error)),
+            Err(error) => Err((session, error)),
         }
     }
 }
+
+/// The halt's round-one failure: the session back with the store's error.
+pub type HaltFailure<S> = (Session<S>, <S as LifecycleStore>::Error);
 
 /// The halt has begun: round one is durable. The drain is next, nothing
 /// else is legal.
@@ -723,10 +634,6 @@ pub fn boot<S: LifecycleStore>(mut store: S) -> Result<BootOutcome<S>, (S, BootE
     };
     Ok(match class {
         RestartClass::Stopped => BootOutcome::Clean(Clean { store, identity }),
-        RestartClass::NotStopped => BootOutcome::Crashed(Crashed {
-            store,
-            identity,
-            replacement: None,
-        }),
+        RestartClass::NotStopped => BootOutcome::Crashed(Crashed { store, identity }),
     })
 }

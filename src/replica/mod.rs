@@ -108,7 +108,7 @@ use crate::effects::{
 use crate::ids::{Ballot, Era, Fault, NodeId, Operation, Slot, SystemId, Tick, View};
 use crate::invariant::{InputKind, legal};
 use crate::journal::{Journal, JournalError, JournalView, LogEntry, Payload, SegmentedLog};
-use crate::lifecycle::{Bumped, Rejoined, Vouched};
+use crate::lifecycle::{Bumped, Vouched};
 use crate::message::{Body, EraProof, EvidenceKind, Message};
 use crate::observe::{Diagnostic, Observation};
 use crate::plan::Plan;
@@ -1375,16 +1375,15 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         Self::reopen_fenced(own, strategy, journal, persisted, config, stability, knobs)
     }
 
-    /// The same-identity resume of a controlled halt: the drain was
-    /// vouched by a stopped quorum, and the boot gate's clean start has
-    /// latched (`docs/uvr-io-obligations.md`, the boot-gate chapter §6).
+    /// The same-identity resume of a controlled halt: a stopped quorum
+    /// vouches for the drain. The boot is read-only.
     ///
-    /// The [`crate::lifecycle::Vouched`] token is minted only by the boot gate's clean
-    /// classification, a stopped-quorum read. No token, no same-identity
-    /// constructor: the amnesiac blank boot of classic crash-recovery is
-    /// unrepresentable, not refused. The persisted progress is evidence
-    /// about the past, not authority over the present: whatever status was
-    /// last observed before failure, the node reopens in
+    /// The [`crate::lifecycle::Vouched`] token is minted only by the clean
+    /// classification. No token, no same-identity constructor: the
+    /// amnesiac blank boot of classic crash-recovery is unrepresentable,
+    /// not refused. The persisted progress is evidence about the past,
+    /// not authority over the present: whatever status was last observed
+    /// before failure, the node reopens in
     /// [`crate::progress::Status::Restarting`] (§5's boot rule) and becomes normal only
     /// after local restoration establishes adequate state. The persisted
     /// fault, if any, is preserved, faults survive restart because they
@@ -1412,15 +1411,15 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     }
 
     /// The reincarnation of a crashed identity: the boot gate read no
-    /// stopped quorum, the identity is dead, and the replacement pair is
-    /// the commitment (`docs/uvr-protocols.md`, the reincarnation chapter §4).
+    /// stopped quorum, the saved identity is dead, and the host supplies
+    /// a fresh replacement. The boot writes nothing.
     ///
-    /// The [`Bumped`] pair is minted only by the boot gate's crashed
-    /// classification. The node reopens fenced in [`crate::progress::Status::Restarting`],
+    /// The [`Bumped`] pair is minted only by the crashed classification.
+    /// The node reopens fenced in [`crate::progress::Status::Restarting`],
     /// a weight-0 non-member until the forced sequence seats it; the
     /// cached journal and progress remain evidence, never authority. The
     /// engine does not interpret the durable identity, the pair is the
-    /// host's durable band, carried for the wire announcement.
+    /// host's band, carried for the wire announcement.
     ///
     /// # Refusals
     ///
@@ -1437,24 +1436,6 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         knobs: ViewChangeKnobs,
     ) -> Result<Self, LifecycleRefusal> {
         Self::reopen_fenced(own, strategy, journal, persisted, config, stability, knobs)
-    }
-
-    /// The seated observation: the deferred latch's witness
-    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3). `Some` iff this node is [`crate::progress::Status::Normal`] at
-    /// voting weight, the engine itself observed the rejoin complete.
-    /// Only this method mints [`Rejoined`]; the dirty fast start's latch
-    /// is unreachable without it.
-    #[must_use]
-    pub fn rejoined(&self) -> Option<Rejoined> {
-        let seated = matches!(self.progress.status(), Status::Normal)
-            && self
-                .progress
-                .config()
-                .current()
-                .config
-                .weight_of(self.own)
-                .is_some_and(|weight| weight.0 >= 1);
-        seated.then(Rejoined::mint)
     }
 
     /// The shared fenced reopen of both later-life constructors.

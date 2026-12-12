@@ -12,11 +12,12 @@
 //!   intermediate era quorum-safe, final membership correct (rejoin).
 //! * **D**, the marker transition machine (`docs/uvr-io-obligations.md`, the boot-gate chapter §2): the EXHAUSTIVE closed
 //!   4-copy domain (4⁴ = 256 assignments), 2-of-4 [`uvr::lifecycle::Marker::Stopped`] ⟺ the clean
-//!   stop, every other assignment bumps, the identity resolved INSIDE the
-//!   working quorum (higher-identity-wins, never across all copies),
-//!   all-[`uvr::progress::Status::Joining`] reincarnates again; plus the stop path
+//!   stop, every other assignment requires a fresh host identity, the
+//!   identity resolved inside the working quorum (largest cohort, ties by
+//!   copy order), all-[`uvr::progress::Status::Joining`] remains crashed;
+//!   boot always returns the markers unchanged. The stop path
 //!   (`begin_stop`/`finish_stop`, the marker order as the drain's proof)
-//!   and continuation commitment.
+//!   preserves the identity.
 //! * **E**, membership discard: messages from an unknown or superseded
 //!   identity ignored by the leader.
 //! * **F**, the reincarnated weight-0 standby: the memo stream keeps it
@@ -101,16 +102,16 @@ enum Stop {
 /// identity at the requested stopping point.
 fn reincarnate_backup(h: &mut Harness, stop: Stop) -> NodeId {
     bootstrap(h);
-    // The node is RUNNING when the volatile state is lost: an accepted
-    // operation, then the crash, the superblocks hold the running
-    // sentinel, so the restart is dirty by construction (§2).
+    // The node was running when its volatile state was lost. With no
+    // durable marker written at boot, a crash leaves no stopped quorum,
+    // so the restart requires a fresh identity (§2).
     let outcome = h.propose(n(0), op_id(1), b"x");
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     h.crash(n(2));
 
     // The dirty path: bump the identity, reopen, announce.
-    let bumped = NodeId(n(2).0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
+    let bumped = mint_pair().1;
     h.restart_as(n(2), bumped).expect("the bumped node reopens");
     assert!(
         h.snapshot(bumped).is_some(),
@@ -437,7 +438,7 @@ fn b_announcement_carries_past_life_frontiers() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     h.crash(n(2));
-    let bumped = NodeId(n(2).0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
+    let bumped = mint_pair().1;
     h.restart_as(n(2), bumped).expect("the bumped node reopens");
     assert!(
         h.snapshot(bumped).is_some(),
@@ -500,7 +501,7 @@ fn b_leader_crash_mid_sequence_memo_dies_and_resumes() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     h.crash(n(4));
-    let bumped = NodeId(n(4).0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
+    let bumped = mint_pair().1;
     h.restart_as(n(4), bumped).expect("the bumped node reopens");
 
     // The leader acks at once and proposes the first forced step.
@@ -638,22 +639,21 @@ fn copies(marks: [Marker; 4], identity: u128) -> SuperblockCopies {
 /// * the verdict is [`uvr::lifecycle::Marker::Stopped`] ⟺ ≥2 copies hold [`uvr::lifecycle::Marker::Stopped`], 2-of-4 of the
 ///   state right of the Stopping→Stopped transition, the clean stop;
 /// * the quorum-resolved identity is the single written identity;
-/// * a stopped quorum continues: `Continue { identity }` and
-///   `(identity, Restarting)` 4x, a member with complete state;
-/// * EVERY non-clean assignment bumps: `Bump { old, new }` and
-///   `(new, Joining)` 4x, a crash, a torn marker set, and death
-///   mid-join all reincarnate.
+/// * a stopped quorum continues under the resolved identity;
+/// * EVERY non-clean assignment requires a fresh host-supplied identity;
+/// * the returned marker set is unchanged in every case.
 ///
-/// The mid-join case falls out of the table and is asserted explicitly:
-/// all-[`uvr::progress::Status::Joining`] reads no stopped quorum, bumps, writes [`uvr::progress::Status::Joining`] again,
-/// and the rewritten set reincarnates AGAIN, the commitment never wedges.
+/// The mid-join case falls out of the table: all-[`uvr::progress::Status::Joining`]
+/// remains a crashed classification and requires another fresh identity.
 #[test]
 fn d_marker_domain_exhaustive() {
-    // Minted once: the whole exhaustive domain runs at the drawn identity,
-    // and the bump chain advances the counter lawfully.
+    // Minted once: the exhaustive domain runs at the drawn identity;
+    // every dirty boot names a separately drawn replacement.
     let (_, life) = mint_pair();
-    let life1 = NodeId(life.0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
-    let life2 = NodeId(life.0 ^ 0x4000_0000_0000_0000_0000_0000_0000_0001);
+    let (_, life1) = mint_pair();
+    let (_, life2) = mint_pair();
+    assert_ne!(life, life1, "the first replacement is fresh");
+    assert_ne!(life1, life2, "the second replacement is fresh");
     let states = [
         Marker::Stopping,
         Marker::Stopped,
@@ -682,9 +682,10 @@ fn d_marker_domain_exhaustive() {
             clean,
             "the verdict must follow the 2-of-4 Stopped rule: {marks:?}"
         );
-        let (decision, _boot_writes) = stored
+        let (decision, unchanged) = stored
             .restart(life1)
             .expect("the host supplies a replacement");
+        assert_eq!(unchanged, stored, "boot never rewrites the markers");
         if clean {
             assert_eq!(
                 decision,
@@ -703,11 +704,14 @@ fn d_marker_domain_exhaustive() {
         }
     }
 
-    // Death mid-join: all-`Joining` reincarnates again, and again.
+    // Death mid-join: all-`Joining` stays crashed, the read-only boot
+    // leaves the markers untouched, and the next boot supplies another
+    // fresh identity.
     let mid_join = copies([Marker::Joining; 4], life.0);
-    let (decision, rejoined) = mid_join
-        .restart(NodeId(life.0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001))
+    let (decision, unchanged) = mid_join
+        .restart(life1)
         .expect("the host supplies a replacement");
+    assert_eq!(unchanged, mid_join);
     assert_eq!(
         decision,
         RestartDecision::Bump {
@@ -715,13 +719,13 @@ fn d_marker_domain_exhaustive() {
             new: life1
         }
     );
-    let (again, reincarnated) = rejoined
-        .restart(NodeId(life.0 ^ 0x4000_0000_0000_0000_0000_0000_0000_0001))
-        .expect("the host supplies a replacement");
+    let (again, reincarnated) = unchanged
+        .restart(life2)
+        .expect("the host supplies another replacement");
     assert_eq!(
         again,
         RestartDecision::Bump {
-            old: life1,
+            old: life,
             new: life2
         }
     );
@@ -729,7 +733,7 @@ fn d_marker_domain_exhaustive() {
         reincarnated
             .copies
             .iter()
-            .all(|copy| copy.identity == life2 && copy.marker == Marker::Joining)
+            .all(|copy| copy.identity == life && copy.marker == Marker::Joining)
     );
 }
 
@@ -738,8 +742,8 @@ fn d_marker_domain_exhaustive() {
 /// drain, flush WALs and grids, is the HOST's and sits strictly
 /// between the two marker writes; after it `finish_stop` writes
 /// [`uvr::lifecycle::Marker::Stopped`] 4x. The marker order is the drain's proof, so the completed
-/// stop boots as a member with complete state: `Continue` and
-/// [`uvr::progress::Status::Restarting`] 4x under the same identity.
+/// stop boots as a member with complete state: `Continue` under the same
+/// identity, with the markers unchanged by the boot.
 #[test]
 fn d_stop_path_marks_the_drain() {
     let (_, life) = mint_pair();
@@ -761,29 +765,22 @@ fn d_stop_path_marks_the_drain() {
             .all(|copy| copy.marker == Marker::Stopped)
     );
     assert_eq!(stopped.classify(), Some((RestartClass::Stopped, life)));
+    let (_, replacement) = mint_pair();
     let (decision, restarted) = stopped
-        .restart(NodeId(life.0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001))
+        .restart(replacement)
         .expect("a clean restart continues");
     assert_eq!(decision, RestartDecision::Continue { identity: life });
-    assert!(
-        restarted
-            .copies
-            .iter()
-            .all(|copy| copy.marker == Marker::Restarting)
-    );
+    assert_eq!(restarted, stopped, "a clean boot writes no marker");
 }
 
-/// The identity is resolved INSIDE the working quorum
-/// (higher-identity-wins), never highest-observed-across-all: the
-/// highest identity whose cohort reaches the open threshold, 2 of 4,
-/// wins; a lone copy at a higher identity cannot impose it.
+/// The identity is resolved inside the working quorum, never from all
+/// copies: the largest cohort reaching the open threshold, 2 of 4, wins;
+/// a lone copy cannot impose its identity.
 #[test]
 fn d_identity_resolved_inside_the_working_quorum() {
-    // Minted once: the low cohort at the drawn life, the high cohort one
-    // counter past it, so the packed order is the pair's order at values
-    // nothing memorised chose.
     let (_, low) = mint_pair();
-    let high = NodeId(low.0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
+    let (_, high) = mint_pair();
+    assert_ne!(low, high, "the cohort identities are distinct");
     let mut higher_cohort = copies([Marker::Joining; 4], low.0);
     higher_cohort.copies[0].identity = high;
     higher_cohort.copies[1].identity = high;
@@ -791,21 +788,23 @@ fn d_identity_resolved_inside_the_working_quorum() {
         higher_cohort.classify(),
         Some((RestartClass::NotStopped, high))
     );
+    let (_, replacement) = mint_pair();
+    assert_ne!(replacement, high, "the replacement is fresh");
     let (decision, _) = higher_cohort
-        .restart(NodeId(high.0 ^ 0x4000_0000_0000_0000_0000_0000_0000_0001))
+        .restart(replacement)
         .expect("the host supplies a replacement");
     assert_eq!(
         decision,
         RestartDecision::Bump {
             old: high,
-            new: NodeId(high.0 ^ 0x4000_0000_0000_0000_0000_0000_0000_0001),
+            new: replacement,
         },
-        "the highest identity reaching the open threshold wins"
+        "the largest cohort reaching the open threshold wins"
     );
 
-    // A second mint for the lone-imposer case.
     let (_, lone_low) = mint_pair();
-    let imposter = NodeId(lone_low.0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
+    let (_, imposter) = mint_pair();
+    assert_ne!(lone_low, imposter, "the lone copy has another identity");
     let mut lone_higher = copies([Marker::Joining; 4], lone_low.0);
     lone_higher.copies[2].identity = imposter;
     assert_eq!(
@@ -825,52 +824,43 @@ fn d_identity_resolved_inside_the_working_quorum() {
     );
 }
 
-/// Continuation commitment: once bumped, the node ALWAYS continues under
-/// the bumped identity, the identity never regresses, and the next
-/// restart re-enters the same protocol from it.
+/// The host chooses another identity for every dirty boot. The markers
+/// remain unchanged until the controlled stop, which preserves the
+/// identity it is given.
 #[test]
 fn d_continuation_commitment() {
     let (_, life) = mint_pair();
+    let (_, replacement) = mint_pair();
+    let (_, second_replacement) = mint_pair();
     let mut marks = [Marker::Restarting; 4];
     marks[3] = Marker::Stopping;
-    let (decision, bumped) = copies(marks, life.0)
-        .restart(NodeId(life.0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001))
-        .expect("the bump succeeds");
-    let RestartDecision::Bump { new, .. } = decision else {
-        panic!("no stopped quorum bumps");
+    let stored = copies(marks, life.0);
+    let (decision, unchanged) = stored
+        .restart(replacement)
+        .expect("the host supplies a replacement");
+    assert_eq!(unchanged, stored);
+    let RestartDecision::Bump { new: _, .. } = decision else {
+        panic!("no stopped quorum requires a replacement");
     };
-    // The wire phase runs; the node then restarts AGAIN: no stopped
-    // quorum once more, and the identity only moves forward, each step
-    // the counter one past, by the machine's own lawful bump, never by
-    // arithmetic on the packed value.
-    let (second, rebumped) = bumped
-        .restart(NodeId(new.0 ^ 0x4000_0000_0000_0000_0000_0000_0000_0001))
-        .expect("the second bump succeeds");
+    let (second, unchanged) = unchanged
+        .restart(second_replacement)
+        .expect("the host supplies another replacement");
     assert_eq!(
         second,
         RestartDecision::Bump {
-            old: new,
-            new: NodeId(new.0 ^ 0x4000_0000_0000_0000_0000_0000_0000_0001),
+            old: life,
+            new: second_replacement,
         }
     );
-    // A clean stop then a restart continues the committed identity,
-    // never a reversion to anything lower.
-    let stopped = rebumped.finish_stop();
+    assert_eq!(unchanged, stored, "dirty boots leave the markers unchanged");
+    // The controlled stop preserves the identity it is given, and the
+    // next boot continues that identity without rewriting the markers.
+    let stopped = unchanged.finish_stop();
     let (third, continued) = stopped
-        .restart(NodeId(life.0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001))
+        .restart(replacement)
         .expect("the clean path continues");
-    assert_eq!(
-        third,
-        RestartDecision::Continue {
-            identity: NodeId(new.0 ^ 0x4000_0000_0000_0000_0000_0000_0000_0001),
-        }
-    );
-    assert!(
-        continued
-            .copies
-            .iter()
-            .all(|copy| copy.marker == Marker::Restarting)
-    );
+    assert_eq!(third, RestartDecision::Continue { identity: life });
+    assert_eq!(continued, stopped, "a clean boot writes no marker");
 }
 
 /// The host must supply a non-zero replacement distinct from the old identity.
@@ -1065,7 +1055,7 @@ fn f_boot_fetch_route_acquires_the_admitting_era() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     h.crash(n(2));
-    let bumped = NodeId(n(2).0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
+    let bumped = mint_pair().1;
     h.restart_as(n(2), bumped).expect("the bumped node reopens");
     assert!(
         h.snapshot(bumped).is_some(),
@@ -1183,7 +1173,8 @@ fn b_ack_pushes_missed_range_and_proposes_first_step_in_one_transition() {
     assert_eq!(current_era(&h, n(0)), Era(1));
     assert_eq!(snap(&h, n(0)).committed, 4);
 
-    let bumped = NodeId(n(2).0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
+    let bumped = mint_pair().1;
+    h.associate_system(bumped, common::system(2));
     h.restart_as(n(2), bumped).expect("the bumped node reopens");
     assert!(
         h.snapshot(bumped).is_some(),
@@ -1225,8 +1216,7 @@ fn b_ack_pushes_missed_range_and_proposes_first_step_in_one_transition() {
         "the chunk ends at the leader's committed frontier"
     );
     assert!(!(*more), "the whole missed range fits one chunk");
-    // The armed machine proposes the first forced step in the SAME
-    // transition: no waiting for an era to commit.
+    // The recompute's first step is the forced schedule's first batch.
     assert!(
         effects.iter().any(|effect| matches!(
             effect,
@@ -1239,16 +1229,14 @@ fn b_ack_pushes_missed_range_and_proposes_first_step_in_one_transition() {
                                 &entry.payload,
                                 uvr::journal::Payload::System(
                                     SystemOperation::Batch(ops)
-                                )                                 if *ops
-                                    == vec![
+                                ) if *ops == vec![
                                         SystemOperation::Decrement(n(2)),
-                                        SystemOperation::Join { system: common::system(bumped.0 as u32), node: bumped, position: 2
-                                         }
+                                        SystemOperation::Join { system: common::system(2), node: bumped, position: 2 }
                                     ]
                             )
                     )
         )),
-        "the first forced step is proposed in the same transition"
+        "the first forced step is proposed in the same transition: {effects:?}"
     );
     // A memo'd copy of that establishing prepare is addressed to the
     // standby too: the memo stream's first beat.
@@ -1628,7 +1616,7 @@ fn h_the_announcement_must_be_attributed_to_the_new_identity() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     h.crash(n(2));
-    let bumped = NodeId(n(2).0 ^ 0x8000_0000_0000_0000_0000_0000_0000_0001);
+    let bumped = mint_pair().1;
     h.restart_as(n(2), bumped).expect("the bumped node reopens");
     assert!(
         h.snapshot(bumped).is_some(),

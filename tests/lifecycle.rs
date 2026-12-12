@@ -7,24 +7,15 @@
 //!   with mixed identities, exhaustively enumerated over three
 //!   identities and four markers (12⁴ = 20 736 assignments), every
 //!   verdict checked against an independently recomputed oracle, the
-//!   working cohort, higher-identity-wins inside it, [`uvr::lifecycle::Marker::Stopped`] ⟺ the
+//!   working cohort, ties resolved by copy order, [`uvr::lifecycle::Marker::Stopped`] ⟺ the
 //!   winner cohort holds ≥2 [`uvr::lifecycle::Marker::Stopped`], and `QuorumLost` ⟺ no cohort
 //!   reaches the open threshold.
-//! * **B**, the fixed write schedules, asserted against the harness
-//!   gate's operation log: the first life's anchor, the controlled
-//!   halt's two rounds with the drain strictly between, the clean
-//!   start's single latch round, and the dirty fast start's deferred
-//!   latch.
-//! * **C**, the deferral witness: the reincarnation's latch is
-//!   unreachable until the engine's seated observation mints it; the
-//!   markers hold the honest not-stopped evidence throughout the
-//!   catch-up.
+//! * **B**, the clean stop's fixed write schedule, asserted against the
+//!   harness gate's operation log: the stopping and stopped rounds with
+//!   the drain strictly between. Every boot is read-only.
 //! * **D**, the wedge guard: the kill-shape markers classify crashed,
 //!   the same-identity resume refuses (error-on-crashed is the
 //!   contract), and the only path onward is reincarnation.
-//! * **E**, the re-crash replay: a crash between the pair's decision
-//!   and the deferred latch re-reads the old markers and re-decides
-//!   the same pair.
 
 mod harness;
 
@@ -149,16 +140,29 @@ fn a_the_identity_marker_cohort_matrix_is_exhaustive() {
     assert!(lost > 0, "the domain includes quorum-lost assignments");
 }
 
-// ---------------------------------------------------------------------------
-// D. The wedge guard
-// ---------------------------------------------------------------------------
-
-/// The kill shape, markers left at the running sentinel by a crash,
-/// classify crashed, and the same-identity resume refuses loudly. The
-/// blank same-identity boot that wedged downstream has no constructor:
-/// error-on-crashed is the contract.
+/// The controlled stop writes its two marker rounds in order, with the
+/// drain strictly between them.
 #[test]
-#[should_panic(expected = "error-on-crashed is the contract")]
+fn clean_stop_keeps_its_two_rounds_in_order() {
+    let mut h = three_node_cluster(TIMEOUT);
+    bootstrap(&mut h);
+    h.halt(n(1));
+    assert_eq!(
+        h.gate_ops(n(1)),
+        vec![
+            "read".to_owned(),
+            "commit:Stopping@2".to_owned(),
+            "drain".to_owned(),
+            "commit:Stopped@2".to_owned(),
+        ]
+    );
+}
+
+/// A first life leaves no durable identity. A crash before any clean
+/// stop therefore has no life to resume, and restart_with must refuse
+/// rather than silently join the dead identity.
+#[test]
+#[should_panic(expected = "the markers hold no life to resume")]
 fn d_a_crashed_identity_cannot_resume() {
     let mut h = three_node_cluster(TIMEOUT);
     bootstrap(&mut h);
@@ -166,8 +170,7 @@ fn d_a_crashed_identity_cannot_resume() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     h.crash(n(2));
-    // The markers hold the running sentinel: restart_with must refuse,
-    // and the harness refuses by contract, not by returning an error
-    // silently misread as a join.
+    // No durable life was written at first boot, so restart_with must
+    // refuse rather than return an error silently misread as a join.
     h.restart_with(n(2)).expect("refuses before this point");
 }
