@@ -13,7 +13,7 @@ and the DISC'17 Appendix B.1 amnesia class it exposes are therefore avoided by
 construction in UVR; those mechanisms are literature about classic
 crash-recovery designs, not open problems here, and the ladder carries no
 crash-recovery exchange: a reincarnated node is a joiner, caught up by ordinary
-state transfer. The protocol specification is [docs/uvr-reincarnation.md](../../docs/uvr-reincarnation.md);
+state transfer. The protocol specification is [docs/uvr-protocols.md](../../docs/uvr-protocols.md);
 the target theorem is rung 25, agreement across the two-era evict/join of a
 reincarnated node under every view schedule.
 
@@ -30,7 +30,7 @@ reading copies into `docs/site`.
 The current [LaTeX manuscript](../../paper/paper.tex) and the published PDFs
 `docs/site/paper.pdf`, `docs/site/uvr-extended.pdf` and `docs/site/exceeding.pdf`
 state the results through rung 20 and the remaining end-to-end proof obligations.
-The [laboratory book](LAB-BOOK.md) records commands, failures, bounded Leanstral
+The [laboratory book](../../docs/labbook/) records commands, failures, bounded Leanstral
 experiments, and commit checkpoints (its counterexample-era entries are dated
 history about the classic crash-recovery attempt that reincarnation removed).
 The original DOCX and rungs 1–8 remain
@@ -75,7 +75,7 @@ cd formal/uvr-lean
 showboat verify REPRODUCE.md
 ```
 
-[REPRODUCE.md](REPRODUCE.md) is the single executable reproduction document:
+REPRODUCE.md is the single executable reproduction document:
 exact tool versions, the library build, the axiom audit, every rung replay,
 the mutation controls, the two TLC runs from a hash-pinned jar, the Rust
 gates, the paper build and input digests.
