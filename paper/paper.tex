@@ -370,7 +370,7 @@ Decision quorums follow the era of the \emph{slot}, not simply the era associate
 
 Table~\ref{tab:reincarnationweights} is the three-node schedule: $n_0$ fails and is replaced by its fresh identity $n_3$, while $n_1,n_2$ survive. A join inserts a zero-weight identity; an increment grants its voting weight. A leave removes the old identity after its weight reaches zero.
 
-Each boundary preserves cross-era majority intersection by a unit change or exact scaling. Figure~\ref{fig:overlap} illustrates the promotion boundary.
+Each boundary preserves cross-era majority intersection by a unit change or exact scaling. At promotion, the active decision quorum $\{n_1,n_2\}$ remains a majority in both eras, while $\{n_1,n_3\}$ first becomes a phase-one quorum in the new era. Their sole common member is the leader $n_1$, as in Figure~\ref{fig:overlap}.
 
 The leader stays live for client requests and drives a forced weight sequence from
 the voting-weights rules \cite{votingweights}: the exiting node's weight goes
