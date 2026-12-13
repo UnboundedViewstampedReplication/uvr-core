@@ -200,12 +200,23 @@ periods.
 At any era a cluster has a finite configuration of logical identities and
 integer voting weights. Membership may change at an era boundary. A logical identity is distinct from the physical replica and host on which it happens to run. The application defines the operations submitted by its module and the meaning of a reply. The module may be embedded in a file system or database driver, or it may accept requests through a network service.
 
-An execution proceeds through discrete input of message, clean-stop, crash and restart steps. After a clean stop a replica may resume under the same UUID identifier. Otherwise the replica chooses a fresh UUID identifier. The identity remains crash-stopped. The fresh incarnation
-of a crashed replica only acquires voting authority with a reconfiguration that add the new UUID into the cluster membership.
+An execution proceeds in discrete steps: message input, clean-stop, crash and
+restart. After a clean-stop, a replica may resume under the same UUID. Once it
+has stopped responding to messages, the replica may write a clean-stop boot
+fence marker to stable storage. A replica that restarts without the marker is
+treated as crashed and must generate a fresh UUID. Its prior identity remains
+crash-stopped. The fresh incarnation acquires voting authority only once a
+membership reconfiguration admits its new UUID with positive voting weight.
 
-Under ordinary operation the positive-weight members have a stable order. The leader is selected by the view number modulo their count. Dynamic membership changes that sequence
-when the cluster configuration era. To retain a stable leader across era boundaries the
-view number can be increment bumped view number modulo the count selects the same replica.
+An era $e$ indexes the configuration history. Each configuration transition
+advances the era by one. A view $v$ identifies a leadership term and may
+advance by more than one. UVR represents a ballot as $b = (e, v)$, ordered
+lexicographically with the era first. Within an era, the view selects the
+leader by indexing the ordered positive-weight membership modulo its size. To
+retain leadership across an era boundary, the leader selects the ballot
+$b' = (e + 1, v + \Delta v)$. The view bump $\Delta v$ is the least positive
+integer for which $v + \Delta v$, taken modulo the number of positive-weight
+members in the new configuration, indexes the same leader in their new order.
 
 \section{The UVR Protocol}\label{sec:protocol}
 UVR retains VRR's normal message processing and view-change protocol. The
