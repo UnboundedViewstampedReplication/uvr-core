@@ -5,6 +5,12 @@
 //!   * the copy layout (`superblock_copy_size * copy_index`)
 //!   * the 3-of-4 write / 2-of-4 read quorums (via vendored superblock_quorums.zig)
 //!   * the hash-chained `parent` across sequence numbers
+//!   * the record shape of the crate's lifecycle marker record (the
+//!     `tbio-core` storage): no format-version field and no version
+//!     refusal path — the header carries no `version`/`release_format`
+//!     at all — with the host coordinates `cluster: u128` and `system:
+//!     u16` checksummed on every copy and checked on every read and
+//!     write.
 //!
 //! Patches (all listed in PATCH_MANIFEST.md):
 //!   * sizes/shapes for the tiny UVR data file: no TB WAL ring buffers, no
@@ -35,10 +41,10 @@ pub const Quorums = @import("superblock_quorums.zig").QuorumsType(.{
     .superblock_copies = constants.superblock_copies,
 });
 
-/// PATCH: TB derives this from constants.config.process.release; our data
-/// file format is fixed for release builds.
-pub const superblock_format: u16 = 2;
-
+/// PATCH (the format-version purge): the record carries NO version field
+/// and NO read refuses on one. The `version`/`release_format` pair and the
+/// fixed `superblock_format` constant are gone; the header's identity is
+/// its host coordinates (cluster + system) and the checksum chain.
 /// PATCH: TB computes the reserved suffix so that the view headers end on a
 /// sector boundary. Kept verbatim in form, with our tiny view_headers_max.
 const view_headers_reserved_size = constants.sector_size -
@@ -54,8 +60,8 @@ const SuperBlockHeaderFixedPrefix = extern struct {
     checksum: u128 = undefined,
     checksum_padding: u128 = 0,
     copy: u16 = 0,
-    version: u16,
-    release_format: vsr.Release,
+    system: u16,
+    coordinates_reserved: u32 = 0,
     sequence: u64,
     cluster: u128,
     parent: u128,
@@ -141,11 +147,18 @@ pub const SuperBlockHeader = extern struct {
     /// the same checksum. This simplifies writing and comparing multiple copies.
     copy: u16 = 0,
 
-    /// The version of the superblock format in use.
-    version: u16,
-
-    /// The release that the data file was originally formatted by.
-    release_format: vsr.Release,
+    /// PATCH (the format-version purge, per the lifecycle marker record):
+    /// TB's `version: u16` and `release_format: Release` are deleted — the
+    /// record has no format version and no read refuses on one. In their
+    /// place sits the second host coordinate, `system` (the deployment
+    /// identifier pairing with `cluster`): checksummed on every copy and
+    /// checked on every read and write. Zero is the unassigned sentinel
+    /// and is never legal in a stored header.
+    system: u16,
+    /// Explicit alignment padding (declared, to keep no_padding honest);
+    /// the pair keeps `sequence` at TB's offset 40, so every field after
+    /// keeps its byte offset.
+    coordinates_reserved: u32 = 0,
 
     /// A monotonically increasing counter to locate the latest superblock.
     sequence: u64,
@@ -236,8 +249,8 @@ pub const SuperBlockHeader = extern struct {
         // set afterwards, so only the range is asserted.
         assert(superblock.copy < constants.superblock_copies);
 
-        assert(superblock.version == superblock_format);
-        assert(superblock.release_format.value > 0);
+        assert(superblock.system != 0);
+        assert(superblock.coordinates_reserved == 0);
         assert(superblock.flags == 0);
 
         assert(stdx.zeroed(&superblock.reserved));

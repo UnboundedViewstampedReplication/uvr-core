@@ -1,39 +1,91 @@
-# uvr-reincarnation — vendored TigerBeetle storage-stack demo
+# uvr-reincarnation — the lifecycle superblock demo (vendored TigerBeetle storage stack)
 
 Drives the vendored TigerBeetle 0.17.9 IO + superblock stack (`zig/` — see
 `zig/PATCH_MANIFEST.md` for every patched line) through a C-ABI static library
 (`libuvr_sb.a`), built with TB's pinned **Zig 0.14.1**.
 
+The component demonstrated is **the lifecycle superblock**: the
+off-critical-path durable record of the node's lifecycle boundary — clean
+stop and boot — built on TigerBeetle's superblock discipline (four spaced,
+checksummed, hash-chained copies; 3-of-4 verified writes, 2-of-4 quorum
+reads, forced I/O; credit to TigerBeetle for the construction). Disk is
+untrustworthy, so the redundant tear-proof writes are paid exactly where the
+model needs them: at the lifecycle boundary, never on the request path.
+
+## The record
+
+Aligned with the crate's latest marker record shape:
+
+* **no format-version field** — the record carries none, and no read
+  refuses on one (the version/`IncompatibleVersion` concept is gone);
+* the **host coordinates** — `cluster` u128 and `system` u16 — stamped into
+  every copy, checksummed, and checked on every read and write, so a
+  misdirected open refuses;
+* the opaque **128-bit identity** (the incarnation), stored verbatim at
+  full width — uuid-shaped, bumped only ever forward, never a counter,
+  never a version number.
+
 ## Paths demonstrated
 
-The marker transition machine (§5.1 of `docs/uvr-durability-model.md`; the
-Rust twin `src/replica/reincarnation.rs`), over TB's actual code paths
-(darwin: `O_DSYNC` + `F_NOCACHE` + `F_FULLFSYNC` flush; linux: `O_DIRECT`):
+The marker transition machine (`docs/uvr-io-obligations.md`, the boot-gate
+chapter §2 “The durable record, written in two rounds” and §3 “The write
+schedules”, the termination chapter §2 “The lifecycle” and §4 “The marker
+storage: expectation and example”; the Rust twin `src/replica/reincarnation.rs`),
+over TB's actual code paths (darwin: `O_DSYNC` + `F_NOCACHE` + `F_FULLFSYNC`
+flush; linux: `O_DIRECT`):
 
-1. **T1 — the stop** — `uvr_begin_stop` writes `stopping` 4x; the host
+1. **T1 — the stop** (termination chapter §1 “The obligations, ranked”,
+   §2 “The lifecycle”) — `uvr_begin_stop` writes `stopping` 4x; the host
    drain (flush WALs and grids) sits strictly between; `uvr_finish_stop`
    writes `stopped` 4x. The marker order IS the drain's proof: a `stopped`
    copy vouches for the WAL under it. Each marker write is a new
    parent-chained copyset.
-2. **T2 — the clean stop boots** — `uvr_open` reads the working quorum at
-   the 2-of-4 open threshold; 2-of-4 `stopped` proves the controlled
-   shutdown, so the node continues under the same identity and writes
-   `restarting` 4x (the boot's uniform write is also the repair).
-3. **T3 — the reincarnation** — a boot reading no stopped quorum (a crash
-   that left the running state's `restarting` markers, or death mid-join
-   with `joining` markers) bumps the identity and writes `joining` 4x; the
-   identity only moves forward, and no `started` state is ever written.
+2. **T2 — the clean stop boots** (boot-gate chapter §2) — `uvr_open` reads
+   the working quorum at the 2-of-4 open threshold; 2-of-4 `stopped`
+   proves the controlled shutdown, so the node continues under the same
+   identity and writes `restarting` 4x (the boot's uniform write is also
+   the repair). A misdirected open — wrong `cluster` or wrong `system` —
+   refuses; no format version is consulted.
+3. **T3 — the reincarnation** (boot-gate chapter §5 “The identity law:
+   fresh and never recycled”; `docs/uvr-durability-model.md` §8.3 names
+   the classic mechanism UVR removes) — a boot reading no stopped quorum
+   (a crash that left the running state's `restarting` markers, or death
+   mid-join with `joining` markers) bumps the 128-bit identity and writes
+   `joining` 4x; the identity only moves forward, and no `started` state is
+   ever written.
 4. **Membership replay** — voting-weights ops (`add_one`, `remove_one`,
    `double`, `halve`) appended to the ops WAL (checksum hash-chain,
-   direct-IO writes), checkpointed into one 4 KiB block before the WAL wraps
-   or every N ops, and replayed (checkpoint + WAL suffix) on reopen.
+   direct-IO writes), checkpointed into one 4 KiB block before the WAL
+   wraps or every N ops, and replayed (checkpoint + WAL suffix) on reopen.
+
+## Minimum exercising tests
+
+`zig/build.sh` runs the vendored module's tests (`zig test` over
+`zig/root.zig`, TB's pinned Zig 0.14.1): the exhaustive 4⁴ marker-assignment
+corpus over the pure machine plus the disk paths — format/boot/stop
+round-trips, the torn cases, the misdirected host-coordinate refusal, and
+the full-width 128-bit identity crossing format → clean-stop boot → crash
+boot bit-exact.
+
+`examples/uvr-reincarnation/build.sh` additionally runs the example's Rust
+tests (`cargo test --example uvr-reincarnation --features uvr`): start,
+clean stop, load, save, crash-reopen round-trips, with the identities
+asserted bit-exact at full 128-bit width, the marker transitions, the
+host-coordinate refusal, and the membership replay through checkpoint and
+WAL wrap.
 
 ## Build
 
 `./build.sh` — compiles `zig/root.zig` with TB's pinned Zig 0.14.1 into
-`libuvr_sb.a`, then runs the demo with `RUSTFLAGS="-L native=…"`. No new Rust
-dependencies; the feature gate `uvr` is unchanged
-(`cargo run --example uvr-reincarnation --features uvr`).
+`libuvr_sb.a`, then runs the demo and its tests with
+`RUSTFLAGS="-L native=…"`. No new Rust dependencies; the feature gate `uvr`
+is unchanged (`cargo run --example uvr-reincarnation --features uvr`).
+
+The demo's constants are obviously-demo magic values (cluster
+`0xDEADBEEF_DEADBEEF_DEADBEEF_DEADBEEF`, system `0xBEEF`, the incarnation
+seed `0xFEED_FACE_CAFE_BABE_DEAD_C0DE_BABE_0001`) — a real deployment takes
+its coordinates and identity from its environment; here they only need to
+be unmistakably not version numbers.
 
 ## Darwin note (fact-checked)
 

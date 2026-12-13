@@ -29,3 +29,8 @@ mkdir -p "$OUT"
 # fingerprint external .a inputs):
 touch examples/uvr-reincarnation/main.rs
 RUSTFLAGS="-L native=$OUT" cargo run --example uvr-reincarnation --features uvr
+
+# The minimum exercising tests: the lifecycle round-trips (start, clean stop,
+# load, save, crash-reopen) against the same vendored bytes, with the
+# identities asserted bit-exact at full 128-bit width.
+RUSTFLAGS="-L native=$OUT" cargo test --example uvr-reincarnation --features uvr

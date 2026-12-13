@@ -319,11 +319,13 @@ pub const Store = struct {
     /// header — the pristine DRAINED copyset, marker `stopped` (everything
     /// format wrote is already on disk through the sync path, so the empty
     /// WAL is vouchsafed and the first boot's 2-of-4 `stopped` read is the
-    /// clean stop) — a zeroed WAL, and the empty checkpoint block.
-    pub fn format(self: *Store, cluster: u128, incarnation: u128) !void {
+    /// clean stop) — a zeroed WAL, and the empty checkpoint block. The host
+    /// coordinates (`cluster: u128`, `system: u16`, the lifecycle marker
+    /// record's coordinate pair) are stamped into every copy; no format
+    /// version is written — the record carries none.
+    pub fn format(self: *Store, cluster: u128, system: u16, incarnation: u128) !void {
         var header = SuperBlockHeader{
-            .version = superblock_mod.superblock_format,
-            .release_format = vsr.Release.minimum,
+            .system = system,
             .sequence = 0,
             .cluster = cluster,
             .parent = 0,
@@ -365,7 +367,12 @@ pub const Store = struct {
     /// marker vouches for the WAL under it (T1's drain proof), and a
     /// bumped identity still replays its past-life state — the
     /// announcement carries it.
-    pub fn open(self: *Store) !Info {
+    ///
+    /// The host coordinates are checked against the working quorum before
+    /// anything is decided — a misdirected read (wrong `cluster` or wrong
+    /// `system`) refuses with `error.HostMismatch` and nothing is
+    /// rewritten. No format version is consulted: the record carries none.
+    pub fn open(self: *Store, cluster: u128, system: u16) !Info {
         // The store owns one data-file fd; opening replaces it.
         if (self.fd != IO.INVALID_FILE) {
             posix.close(self.fd);
@@ -389,6 +396,14 @@ pub const Store = struct {
         // The working quorum at the open threshold: 2 of 4.
         var quorums = superblock_mod.Quorums{};
         const working = try quorums.working(&copies, .open);
+
+        // The host coordinates: the lifecycle marker record's coordinate
+        // pair, checked before the boot decides anything. A misdirected
+        // read refuses; no format version is consulted (the record carries
+        // none).
+        if (working.header.cluster != cluster or working.header.system != system) {
+            return error.HostMismatch;
+        }
 
         // The cohort view: the working copyset's (identity, marker) pairs
         // — the Rust twin's `SuperblockCopies`. Copies outside the working
@@ -673,7 +688,10 @@ fn VSRStateForCluster(cluster: u128) superblock_mod.VSRState {
 const testing = std.testing;
 
 const test_file_name: [:0]const u8 = "uvr-store-test.bin";
-const test_cluster: u128 = 0xBEEF;
+/// Obviously-demo host coordinates (never version numbers): the record's
+/// coordinate pair as magic hex.
+const test_cluster: u128 = 0xDEADBEEF_DEADBEEF_DEADBEEF_DEADBEEF;
+const test_system: u16 = 0xBEEF;
 
 /// A uniform copyset at one identity, `marks` in slot order.
 fn copiesOf(marks: [superblock_copies]Marker, identity: u128) CohortView {
@@ -861,7 +879,7 @@ fn formattedStore(incarnation: u128) !TestStore {
     const dir_path = try tmp.dir.realpath(".", &buf);
     var store = try Store.init(dir_path, test_file_name);
     errdefer store.deinit();
-    try store.format(test_cluster, incarnation);
+    try store.format(test_cluster, test_system, incarnation);
     return .{
         .tmp = tmp,
         .dir_path_buf = buf,
@@ -877,7 +895,7 @@ test "the boot continues a stopped store under the same identity and writes rest
     var ts = try formattedStore(1);
     defer ts.deinit();
 
-    const info = try ts.store.open();
+    const info = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u128, 1), info.identity);
     try testing.expectEqual(@as(u128, 1), info.incarnation);
     try testing.expectEqual(Marker.restarting, info.marker);
@@ -908,7 +926,7 @@ test "the boot continues a stopped store under the same identity and writes rest
 
     // The controlled restart boots clean and continues the identity.
     ts.store = try ts.reopen();
-    const again = try ts.store.open();
+    const again = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u128, 1), again.identity);
     try testing.expectEqual(@as(u128, 1), again.incarnation);
     try testing.expectEqual(Marker.restarting, again.marker);
@@ -922,9 +940,9 @@ test "a crash while running bumps the identity and writes joining" {
     var ts = try formattedStore(1);
     defer ts.deinit();
 
-    _ = try ts.store.open(); // the running state's boot write: restarting 4x
+    _ = try ts.store.open(test_cluster, test_system); // the running state's boot write: restarting 4x
     ts.store = try ts.reopen(); // the crash: no stop, markers unchanged
-    const first = try ts.store.open();
+    const first = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u128, 1), first.identity);
     try testing.expectEqual(@as(u128, 2), first.incarnation);
     try testing.expectEqual(Marker.joining, first.marker);
@@ -937,7 +955,7 @@ test "a crash while running bumps the identity and writes joining" {
     // Death mid-join: the joining copyset still proves no controlled
     // shutdown, so the node reincarnates again.
     ts.store = try ts.reopen();
-    const second = try ts.store.open();
+    const second = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u128, 2), second.identity);
     try testing.expectEqual(@as(u128, 3), second.incarnation);
     try testing.expectEqual(Marker.joining, second.marker);
@@ -947,7 +965,7 @@ test "a crash while running bumps the identity and writes joining" {
     try ts.store.begin_stop();
     try ts.store.finish_stop();
     ts.store = try ts.reopen();
-    const clean = try ts.store.open();
+    const clean = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u128, 3), clean.identity);
     try testing.expectEqual(@as(u128, 3), clean.incarnation);
     try testing.expectEqual(Marker.restarting, clean.marker);
@@ -960,7 +978,7 @@ test "a torn stop reads clean on the surviving quorum" {
     var ts = try formattedStore(1);
     defer ts.deinit();
 
-    _ = try ts.store.open();
+    _ = try ts.store.open(test_cluster, test_system);
     try ts.store.begin_stop();
     // T1's second half lands on only two copies (the crash tore it):
     var torn = ts.store.working;
@@ -971,7 +989,7 @@ test "a torn stop reads clean on the surviving quorum" {
     try ts.store.write_copies(&torn, &[_]u8{ 0, 1 });
 
     ts.store = try ts.reopen();
-    const info = try ts.store.open();
+    const info = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u128, 1), info.identity);
     try testing.expectEqual(@as(u128, 1), info.incarnation);
     try testing.expectEqual(Marker.restarting, info.marker);
@@ -988,11 +1006,11 @@ test "a stop that dies before the drain bumps" {
     var ts = try formattedStore(1);
     defer ts.deinit();
 
-    _ = try ts.store.open();
+    _ = try ts.store.open(test_cluster, test_system);
     try ts.store.begin_stop();
     ts.store = try ts.reopen(); // the crash: no drain, no `stopped` write
 
-    const info = try ts.store.open();
+    const info = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u128, 1), info.identity);
     try testing.expectEqual(@as(u128, 2), info.incarnation);
     try testing.expectEqual(Marker.joining, info.marker);
@@ -1010,7 +1028,7 @@ test "a marker set torn beyond the open threshold refuses with quorum lost" {
     }
 
     ts.store = try ts.reopen();
-    try testing.expectError(error.QuorumLost, ts.store.open());
+    try testing.expectError(error.QuorumLost, ts.store.open(test_cluster, test_system));
 }
 
 test "membership replays across the boot" {
@@ -1020,7 +1038,7 @@ test "membership replays across the boot" {
     var ts = try formattedStore(1);
     defer ts.deinit();
 
-    const info = try ts.store.open();
+    const info = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u32, 0), info.member_count);
     try ts.store.op(.add_one, 1, 1, false);
     try ts.store.op(.add_one, 2, 2, false);
@@ -1029,12 +1047,60 @@ test "membership replays across the boot" {
     try ts.store.finish_stop();
 
     ts.store = try ts.reopen();
-    const clean = try ts.store.open();
+    const clean = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u32, 2), clean.member_count);
 
     ts.store = try ts.reopen(); // the crash: the state survives, the identity does not
-    const bumped = try ts.store.open();
+    const bumped = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u128, 2), bumped.incarnation);
     try testing.expectEqual(Marker.joining, bumped.marker);
     try testing.expectEqual(@as(u32, 2), bumped.member_count);
+}
+
+test "a misdirected open refuses on the host coordinates, not a version" {
+    // The record carries no format version, so no read refuses on one; the
+    // boot's refusal coordinate is the host pair (cluster u128, system u16):
+    // a wrong cluster or a wrong system refuses with nothing rewritten.
+    var ts = try formattedStore(1);
+    defer ts.deinit();
+
+    try testing.expectError(
+        error.HostMismatch,
+        ts.store.open(test_cluster, test_system + 1),
+    );
+    try testing.expectError(
+        error.HostMismatch,
+        ts.store.open(test_cluster + 1, test_system),
+    );
+    // The refused boot rewrote nothing: the pristine copyset is intact and
+    // the correct coordinates still boot clean.
+    const clean = try ts.store.open(test_cluster, test_system);
+    try testing.expectEqual(@as(u128, 1), clean.incarnation);
+    try testing.expectEqual(Marker.restarting, clean.marker);
+}
+
+test "a full-width 128-bit identity survives the stop and the crash bit-exact" {
+    // The identity is uuid-shaped and opaque: every one of the 128 bits
+    // crosses format -> clean-stop boot -> crash boot bit-exact, and the
+    // bump is the only constructor of the next value.
+    const seed: u128 = 0xFEED_FACE_CAFE_BABE_DEAD_C0DE_BABE_0001;
+    var ts = try formattedStore(seed);
+    defer ts.deinit();
+
+    const clean = try ts.store.open(test_cluster, test_system);
+    try testing.expectEqual(seed, clean.identity);
+    try testing.expectEqual(seed, clean.incarnation);
+    for (0..superblock_copies) |i| {
+        const copy = try ts.store.read_copy(@intCast(i));
+        try testing.expectEqual(seed, copy.uvr_incarnation);
+    }
+
+    ts.store = try ts.reopen(); // the crash: no stop
+    const bumped = try ts.store.open(test_cluster, test_system);
+    try testing.expectEqual(seed, bumped.identity);
+    try testing.expectEqual(seed + 1, bumped.incarnation);
+    for (0..superblock_copies) |i| {
+        const copy = try ts.store.read_copy(@intCast(i));
+        try testing.expectEqual(seed + 1, copy.uvr_incarnation);
+    }
 }

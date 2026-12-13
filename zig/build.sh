@@ -17,3 +17,10 @@ mkdir -p "$OUT"
   -Mstdx=zig/stdx/stdx.zig \
   --name uvr_sb \
   -femit-bin="$OUT/libuvr_sb.a"
+
+# The module tests (the Zig convention: with the module) — the lifecycle
+# round-trips over the real IO layer, including the host-coordinate
+# misdirected-open refusal and the full-width 128-bit identity.
+"$SRC/zig/zig/zig" test -lc \
+  --dep stdx -Mroot=zig/root.zig \
+  -Mstdx=zig/stdx/stdx.zig
