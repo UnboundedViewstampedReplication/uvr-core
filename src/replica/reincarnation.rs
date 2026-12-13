@@ -23,9 +23,9 @@
 //!   ordinary reconfiguration pipeline, one establishing operation at a
 //!   time, each commit a distinct era (§5), every step gated by the same
 //!   closed gates any host-proposed operation passes.
-//! * **The marker transition machine** (`docs/uvr-io-obligations.md`, the boot-gate chapter §2):
-//!   the pure Rust twin of the vendored TigerBeetle store
-//!   (`zig/uvr/store.zig`). The only writes are the controlled stop's two
+//! * **The marker transition machine** (`docs/uvr-io-obligations.md`, the boot-gate chapter §2;
+//!   the machine itself is [`crate::lifecycle`], the pure Rust twin of the
+//!   vendored TigerBeetle store `zig/uvr/store.zig`): the only writes are the controlled stop's two
 //!   rounds: `Running ──stop──> Stopping ──drain──> Stopped`. The host
 //!   drains strictly between them, so the marker order is the drain's
 //!   proof. Every boot only reads: 2-of-4 [`crate::lifecycle::Marker::Stopped`]
