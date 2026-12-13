@@ -231,14 +231,14 @@ near-zero `ok-count` as a vacuous pass.
 
 ## Status
 
-**Release advisory.** v0.13.0 is buggy on the fused-reconfiguration acceptance
-path: the per-slot `Prepare` acceptance perimeter judged a system entry against
+**Advisory.** The fused-reconfiguration acceptance path had a bug: the
+per-slot `Prepare` acceptance perimeter judged a system entry against
 the committed configuration alone, so the accepted-but-uncommitted predecessors
 the `Fuse` envelope folds whole were invisible to it, and a schedule the envelope
 accepted and committed entire was dropped entry by entry when it arrived as
-individual `Prepare`s (`docs/uvr-fuse.md` §6). Fixed in 0.13.1.
+individual `Prepare`s (`docs/uvr-fuse.md` §6). Fixed.
 
-The naming of everything is subject to change until the final paper is published. Naming is hard, so expect lots and lots of renaming. I probably will publish a v1.0.x simply at some point to show that the solution is seen as complete to some definition of complete where I can find some external definitions of "complete" to align to.
+The naming of everything is subject to change until the final paper is published. Naming is hard, so expect lots and lots of renaming. I probably will publish a stable release simply at some point to show that the solution is seen as complete to some definition of complete where I can find some external definitions of "complete" to align to.
 
 ## Attribution
 

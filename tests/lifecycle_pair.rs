@@ -136,7 +136,10 @@ fn identity_survives_the_marker_write_and_read_exactly() {
         .expect("copies");
     assert!(read.copies.iter().all(|copy| copy.identity == id));
     let raw = fs::read_to_string(dir.join("copy0")).expect("the raw file reads");
-    assert!(raw.starts_with("v1\n"), "the format stamp remains: {raw:?}");
+    assert!(
+        raw.starts_with("gate\n"),
+        "the format stamp remains: {raw:?}"
+    );
     assert!(
         raw.contains(&id.0.to_string()),
         "the raw identity is exact: {raw:?}"
@@ -148,19 +151,21 @@ fn identity_survives_the_marker_write_and_read_exactly() {
 fn zero_identity_under_a_real_marker_refuses() {
     let dir = gate_dir("zero");
     let mut gate = TmpGate::open(dir.clone()).expect("the gate opens");
-    fs::write(dir.join("copy0"), "v1\n0\nStopped\n").expect("write");
+    fs::write(dir.join("copy0"), "gate\n0\nStopped\n").expect("write");
     let refusal = gate.read_copies().expect_err("zero is no identity");
     assert!(refusal.to_string().contains("corrupt"), "{refusal}");
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn old_format_marker_refuses_as_incompatible() {
+fn unrecognised_marker_refuses() {
     let dir = gate_dir("old");
     let mut gate = TmpGate::open(dir.clone()).expect("the gate opens");
     fs::write(dir.join("copy0"), "123\nStopped\n").expect("write");
-    let refusal = gate.read_copies().expect_err("old format is incompatible");
-    assert!(refusal.to_string().contains("incompatible"), "{refusal}");
+    let refusal = gate
+        .read_copies()
+        .expect_err("an unrecognised stamp refuses");
+    assert!(refusal.to_string().contains("unrecognised"), "{refusal}");
     let _ = fs::remove_dir_all(&dir);
 }
 

@@ -766,7 +766,7 @@ The plan travels as JSONL, one JSON object per line: a header line, then one
 step line per era.
 
 ```
-{"kind":"plan","version":1,"initial":[{"id":0,"weight":1},{"id":1,"weight":1},{"id":2,"weight":1}],"target":[{"id":0,"weight":1},{"id":1,"weight":1},{"id":3,"weight":1}]}
+{"kind":"plan","initial":[{"id":0,"weight":1},{"id":1,"weight":1},{"id":2,"weight":1}],"target":[{"id":0,"weight":1},{"id":1,"weight":1},{"id":3,"weight":1}]}
 {"kind":"step","ops":[{"op":"decrement","node":2},{"op":"join","node":3,"position":2},{"op":"nominate","from":0,"offset":2}]}
 {"kind":"step","ops":[{"op":"increment","node":3},{"op":"leave","node":2},{"op":"nominate","from":2,"offset":1}]}
 ```
@@ -800,7 +800,7 @@ side is the `Input::SubmitPlan` input and the `Effect::AdminResponse` verdict
 effect.
 
 The submission is one datagram to the leader's admin ingress: the header
-line `{"kind":"plan_submit","version":1}`, then the plan JSONL; a
+line `{"kind":"plan_submit"}`, then the plan JSONL; a
 serialised submission larger than 60 000 bytes is refused at the
 perimeter. The verdict is one JSON line,
 `{"kind":"plan_response","verdict":"accepted"}` or

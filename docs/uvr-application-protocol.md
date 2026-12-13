@@ -82,7 +82,13 @@ A gateway MUST satisfy all of the following.
    that the outcome was not learned. The application re-drives by
    establishing a new session; a re-drive is a new command, never a
    resurrection of the old one.
-6. A gateway MUST NOT rely on a load balancer for session affinity. A
+6. A gateway MUST time out and drop inactive sessions, and MUST release
+   every nexus entry and socket it owns on shutdown, on a refused
+   membership change, and on any error path, so that no entry outlives
+   its socket. An entry that outlives its socket is a reply written to a
+   dead handle: the at-most-once failure of obligation 4 seen from the
+   resource side.
+7. A gateway MUST NOT rely on a load balancer for session affinity. A
    balancer terminates nothing: it distributes connections. A session's
    authority is the leader's, not the connection's.
 

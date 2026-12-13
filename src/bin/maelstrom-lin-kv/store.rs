@@ -83,11 +83,9 @@ use uvr::wire::{Pack, Unpack};
 /// File magic, as a big-endian word. A slot not opening with it is not
 /// a committed header.
 const MAGIC: u32 = u32::from_be_bytes(*b"UVRS");
-/// Format version. Bench-internal: an unknown version is a refusal,
-/// not a compatibility surface. Format 3 renumbers the marker words to
-/// the core's four-state marker transition machine; a format-2 file's
-/// words would misread, so it refuses rather than decodes.
-const VERSION: u32 = 5;
+/// Format byte. Bench-internal: an unknown format is a refusal,
+/// not a compatibility surface.
+const FORMAT: u32 = 5;
 
 /// Marker words, stated as a table so reordering this source cannot
 /// renumber the file (the core's [`uvr::progress::Status::to_word`] discipline). The
@@ -599,7 +597,7 @@ impl SlotBytes {
         }
         buf.fill(0);
         put_u32(buf, 0, MAGIC);
-        put_u32(buf, 4, VERSION);
+        put_u32(buf, 4, FORMAT);
         put_u64(buf, AT_SEQ, self.seq);
         for (index, copy) in self.copies.copies.iter().enumerate() {
             buf[AT_COPIES + index * 17..AT_COPIES + index * 17 + 16]
@@ -643,7 +641,7 @@ impl SlotBytes {
     /// Reads one slot. `None` is an uncommitted or torn slot, not an
     /// error: the other slot may vouch for the file.
     fn decode(buf: &[u8]) -> Option<SlotBytes> {
-        if get_u32(buf, 0) != MAGIC || get_u32(buf, 4) != VERSION {
+        if get_u32(buf, 0) != MAGIC || get_u32(buf, 4) != FORMAT {
             return None;
         }
         if get_u64(buf, AT_CHECKSUM) != fnv1a(&buf[..AT_CHECKSUM]) {

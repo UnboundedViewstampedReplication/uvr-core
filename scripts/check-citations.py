@@ -17,7 +17,7 @@ Usage:
   python3 scripts/check-citations.py --live --only 65,73   # tex line numbers
   python3 scripts/check-citations.py --live --skip_cached  # resume
 
-Each live verdict is appended to .tmp/citation-verdicts-v2.jsonl, the resume
+Each live verdict is appended to .tmp/citation-verdicts.jsonl, the resume
 cache; delete it to re-check every site from scratch. Verdicts are evidence
 for review, not truth: the gate routes low confidence and insufficiency to a
 human, and never contradicts automatically.
@@ -35,7 +35,7 @@ from copy import deepcopy
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 PAPER = os.path.join(ROOT, "paper", "paper.tex")
-VERDICTS = os.path.join(ROOT, ".tmp", "citation-verdicts-v2.jsonl")
+VERDICTS = os.path.join(ROOT, ".tmp", "citation-verdicts.jsonl")
 MODEL = "jev-1.13"
 HTTP_TIMEOUT = 30
 

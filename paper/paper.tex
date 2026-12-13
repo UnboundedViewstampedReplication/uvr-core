@@ -201,7 +201,7 @@ At any era a cluster has a finite configuration of logical identities and
 integer voting weights. Membership may change at an era boundary. A logical
 identity is distinct from the physical replica and host on which it happens to run.
 
-An execution proceeds through discrete input of message, clean-stop, crash and restart steps. After a clean stop a replica may resume under the same UUID identifier. Otherwise the replica choosesa fresh UUID identifier. The identity remains crash-stopped. The fresh incarnation
+An execution proceeds through discrete input of message, clean-stop, crash and restart steps. After a clean stop a replica may resume under the same UUID identifier. Otherwise the replica chooses a fresh UUID identifier. The identity remains crash-stopped. The fresh incarnation
 of a crashed replica only acquires voting authority with a reconfiguration that add the new UUID into the cluster membership.
 
 Under ordinary operation the positive-weight members have a stable order. The leader is selected by the view number modulo their count. Dynamic membership changes that sequence

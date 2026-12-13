@@ -25,15 +25,13 @@ use std::sync::Arc;
 use crate::demo::disk::{Disk, std_disk, write_atomically};
 use crate::locks::{StateSnapshot, StateStore};
 
-/// The on-disk format's version byte. Bump it when the payload's schema
-/// changes; a reader that does not recognise the byte refuses the file.
-/// There is no conversion and no fallback: this crate is alpha and
-/// unreleased, and old files are deleted.
-///
-/// Byte two carries the lock table's generation watermarks beside its
-/// records. Byte one did not, and a table that read a byte-one file as
-/// carrying no watermark would hand out a generation twice.
-const FORMAT_VERSION: u8 = 2;
+/// The on-disk format's magic byte: a reader that does not recognise it
+/// refuses the file. There is no conversion and no fallback: this crate
+/// is alpha and unreleased, and old files are deleted. The byte also
+/// marks that the lock table carries its generation watermarks beside
+/// its records; a table that read the frame as carrying no watermark
+/// would hand out a generation twice.
+const FORMAT: u8 = 2;
 
 /// The in-tree store: one file, written through the disk seam.
 ///
@@ -71,12 +69,12 @@ impl FileStateStore {
         &self.path
     }
 
-    /// The framed bytes for a snapshot: version, length, payload,
+    /// The framed bytes for a snapshot: magic byte, length, payload,
     /// checksum. One function so the writer and the reader cannot drift.
     fn frame(snap: &StateSnapshot) -> io::Result<Vec<u8>> {
         let payload = serde_json::to_vec(snap)?;
         let mut framed = Vec::with_capacity(5 + payload.len() + 4);
-        framed.push(FORMAT_VERSION);
+        framed.push(FORMAT);
         framed.extend_from_slice(
             &u32::try_from(payload.len())
                 .map_err(|_| {
@@ -95,12 +93,12 @@ impl FileStateStore {
 
     /// The snapshot a framed file carries, or `None` when the frame is
     /// not one this build trusts. Every refusal is a content refusal:
-    /// wrong version, a length that does not match the bytes present, a
+    /// wrong magic byte, a length that does not match the bytes present, a
     /// short file, a rotted checksum, or a payload that does not decode.
     fn unframe(bytes: &[u8]) -> Option<StateSnapshot> {
         const HEADER: usize = 1 + 4;
         const CHECKSUM: usize = 4;
-        if bytes.len() < HEADER + CHECKSUM || bytes[0] != FORMAT_VERSION {
+        if bytes.len() < HEADER + CHECKSUM || bytes[0] != FORMAT {
             return None;
         }
         let length = u32::from_be_bytes(bytes[1..HEADER].try_into().ok()?) as usize;

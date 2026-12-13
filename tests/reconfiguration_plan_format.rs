@@ -59,7 +59,7 @@ fn plan_replacement(start: &Configuration, old: NodeId, new: NodeId) -> Plan {
 /// identifier because only the identity is fresh.
 #[cfg(feature = "serde")]
 const THREE_NODE_PLAN: &str = concat!(
-    "{\"kind\":\"plan\",\"version\":1,\"initial\":[{\"id\":1,\"system\":1,\"weight\":1},",
+    "{\"kind\":\"plan\",\"initial\":[{\"id\":1,\"system\":1,\"weight\":1},",
     "{\"id\":2,\"system\":2,\"weight\":1},{\"id\":3,\"system\":3,\"weight\":1}],",
     "\"target\":[{\"id\":1,\"system\":1,\"weight\":1},{\"id\":2,\"system\":2,\"weight\":1},",
     "{\"id\":4,\"system\":3,\"weight\":1}]}\n",
@@ -382,24 +382,19 @@ mod jsonl {
             .expect("the round trip is valid");
     }
 
-    /// The codec refuses, by name: a non-header first line, an unsupported
-    /// version, a misplaced kind, an operation outside the alphabet, and a
-    /// declared target the steps do not reach.
+    /// The codec refuses, by name: a non-header first line, a misplaced
+    /// kind, an operation outside the alphabet, and a declared target
+    /// the steps do not reach.
     #[test]
     fn the_codec_refuses_malformed_plans_by_name() {
         // A well-formed header under the current schema: an opaque identity
         // and the system identifier it represents.
-        let header = "{\"kind\":\"plan\",\"version\":1,\
+        let header = "{\"kind\":\"plan\",\
                       \"initial\":[{\"id\":1,\"system\":1,\"weight\":1}],\
                       \"target\":[{\"id\":1,\"system\":1,\"weight\":1}]}";
 
-        let bad_kind =
-            Plan::from_jsonl("{\"kind\":\"step\",\"version\":1,\"initial\":[],\"target\":[]}");
+        let bad_kind = Plan::from_jsonl("{\"kind\":\"step\",\"initial\":[],\"target\":[]}");
         assert!(matches!(bad_kind, Err(PlanCodecError::Shape(_))));
-
-        let bad_version =
-            Plan::from_jsonl("{\"kind\":\"plan\",\"version\":2,\"initial\":[],\"target\":[]}");
-        assert!(matches!(bad_version, Err(PlanCodecError::Shape(_))));
 
         let bad_step_kind =
             Plan::from_jsonl(&format!("{header}\n{{\"kind\":\"plan\",\"ops\":[]}}"));
@@ -414,7 +409,7 @@ mod jsonl {
         ));
 
         // The declared target is not what the steps reach.
-        let lying_target = "{\"kind\":\"plan\",\"version\":1,\
+        let lying_target = "{\"kind\":\"plan\",\
                             \"initial\":[{\"id\":1,\"system\":1,\"weight\":1},\
                             {\"id\":2,\"system\":2,\"weight\":1}],\
                             \"target\":[{\"id\":1,\"system\":1,\"weight\":1},\
@@ -426,7 +421,7 @@ mod jsonl {
         ));
 
         // A weight outside the domain {0, 1, 2} refuses at the perimeter.
-        let over = "{\"kind\":\"plan\",\"version\":1,\
+        let over = "{\"kind\":\"plan\",\
                     \"initial\":[{\"id\":1,\"system\":1,\"weight\":9}],\
                     \"target\":[{\"id\":1,\"system\":1,\"weight\":9}]}";
         assert!(matches!(
@@ -443,7 +438,7 @@ mod jsonl {
         let start = config((0..5).map(|id| m(id, 1)).collect());
         let plan = plan_replacement(&start, n(4), n(5));
         let text = plan.to_jsonl().expect("the plan serialises");
-        let submission = "{\"kind\":\"plan_submit\",\"version\":1}".len() + 1 + text.len();
+        let submission = "{\"kind\":\"plan_submit\"}".len() + 1 + text.len();
         assert!(submission < 60_000, "the submission fits one datagram");
     }
 

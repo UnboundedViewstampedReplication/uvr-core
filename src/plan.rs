@@ -158,7 +158,7 @@ pub enum PlanCodecError {
         detail: String,
     },
     /// The line sequence was not a plan: the header is missing or misplaced,
-    /// the version is unsupported, or an operation is outside the alphabet.
+    /// or an operation is outside the alphabet.
     Shape(&'static str),
     /// The initial membership is not a legal configuration.
     Initial(ConfigError),
@@ -253,8 +253,6 @@ mod jsonl {
     pub struct PlanLine {
         /// Always `"plan"`.
         pub kind: String,
-        /// Always `1`.
-        pub version: u32,
         /// The membership the plan was computed against.
         pub initial: Vec<JsonMember>,
         /// The membership the steps reach.
@@ -430,7 +428,6 @@ impl Plan {
             .map_err(|(index, refusal)| PlanCodecError::Step { index, refusal })?;
         let header = jsonl::PlanLine {
             kind: "plan".to_string(),
-            version: 1,
             initial: self.initial.iter().map(jsonl::json_of).collect(),
             target: target.order().iter().map(jsonl::json_of).collect(),
         };
@@ -483,9 +480,6 @@ impl Plan {
                     return Err(PlanCodecError::Shape(
                         "the first line is not the plan header",
                     ));
-                }
-                if line.version != 1 {
-                    return Err(PlanCodecError::Shape("unsupported plan version"));
                 }
                 header = Some((
                     line.initial.iter().map(jsonl::member_of).collect(),

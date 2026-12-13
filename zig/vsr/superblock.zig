@@ -35,9 +35,9 @@ pub const Quorums = @import("superblock_quorums.zig").QuorumsType(.{
     .superblock_copies = constants.superblock_copies,
 });
 
-/// PATCH: TB derives this from constants.config.process.release; our data file
-/// format is fixed at 2 (TB's current SuperBlockVersion) for release builds.
-pub const SuperBlockVersion: u16 = 2;
+/// PATCH: TB derives this from constants.config.process.release; our data
+/// file format is fixed for release builds.
+pub const superblock_format: u16 = 2;
 
 /// PATCH: TB computes the reserved suffix so that the view headers end on a
 /// sector boundary. Kept verbatim in form, with our tiny view_headers_max.
@@ -228,7 +228,7 @@ pub const SuperBlockHeader = extern struct {
         // set afterwards, so only the range is asserted.
         assert(superblock.copy < constants.superblock_copies);
 
-        assert(superblock.version == SuperBlockVersion);
+        assert(superblock.version == superblock_format);
         assert(superblock.release_format.value > 0);
         assert(superblock.flags == 0);
 

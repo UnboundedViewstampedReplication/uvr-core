@@ -864,11 +864,11 @@ impl Tag {
     /// The tag a discriminant names, or `None` if it names none.
     ///
     /// `None` for `0`, which is reserved, and for everything above the table. An unknown
-    /// tag from a newer peer is refused rather than guessed at: a message whose meaning
+    /// tag is refused rather than guessed at: a message whose meaning
     /// is unknown cannot be safely ignored by a replica that may be the only one holding
     /// a committed operation (W4).
     /// a committed operation, so the refusal has to be visible to the host that decides
-    /// what to do about a version skew.
+    /// what to do about an unrecognised peer.
     #[must_use]
     pub fn from_u32(value: u32) -> Option<Tag> {
         match value {
