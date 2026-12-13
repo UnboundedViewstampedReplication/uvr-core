@@ -307,8 +307,15 @@ pub const Store = struct {
     dir_fd: IO.fd_t,
     fd: IO.fd_t = IO.INVALID_FILE,
     file_name: [:0]const u8,
-    /// Working superblock header (TB's "working" header).
+    /// Working superblock header (TB's "working" header). UNDEFINED until
+    /// a format or open completes — the `booted` flag below is the only
+    /// legal guard against reading it, and every caller that can see an
+    /// incomplete store (the C-ABI accessors) refuses while it is down.
     working: SuperBlockHeader = undefined,
+    /// Set ONLY when a format or open completed: the working record and
+    /// the replayed membership state are defined. Never zero-initialised
+    /// to mask an unbooted read — the boundary refuses instead.
+    booted: bool = false,
     /// Checkpoint-interval knob (host concern; 0 = only before WAL wrap).
     checkpoint_interval: u64 = constants.membership_checkpoint_interval_default,
     /// Replayed membership state.
@@ -334,7 +341,11 @@ pub const Store = struct {
     }
 
     pub fn deinit(self: *Store) void {
-        posix.close(self.fd);
+        // A boot that failed before the data file opened leaves `fd` at
+        // its INVALID_FILE default — closing that is a race-class BADF.
+        // Same unbooted-state discipline as the capi gate: the incomplete
+        // store is refused, never operated on.
+        if (self.fd != IO.INVALID_FILE) posix.close(self.fd);
         posix.close(self.dir_fd);
         self.io.deinit();
     }
@@ -374,6 +385,7 @@ pub const Store = struct {
         self.wal_last_checksum = 0;
         self.wal_last_sequence = 0;
         self.wal_count = 0;
+        self.booted = true;
     }
 
     /// THE BOOT (§5.1's decision table): read all four copies, resolve the
@@ -471,6 +483,7 @@ pub const Store = struct {
         header.set_checksum();
         try self.write_all_copies(&header);
         self.working = header;
+        self.booted = true;
 
         return .{
             .identity = quorum_identity,
