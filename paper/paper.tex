@@ -200,12 +200,23 @@ periods.
 At any era a cluster has a finite configuration of logical identities and
 integer voting weights. Membership may change at an era boundary. A logical identity is distinct from the physical replica and host on which it happens to run. The application defines the operations submitted by its module and the meaning of a reply. The module may be embedded in a file system or database driver, or it may accept requests through a network service.
 
-An execution proceeds through discrete input of message, clean-stop, crash and restart steps. After a clean stop a replica may resume under the same UUID identifier. Otherwise the replica chooses a fresh UUID identifier. The identity remains crash-stopped. The fresh incarnation
-of a crashed replica only acquires voting authority with a reconfiguration that add the new UUID into the cluster membership.
+An execution proceeds in discrete steps: message input, clean-stop, crash and
+restart. After a clean-stop, a replica may resume under the same UUID. Once it
+has stopped responding to messages, the replica may write a clean-stop boot
+fence marker to stable storage. A replica that restarts without the marker is
+treated as crashed and must generate a fresh UUID. Its prior identity remains
+crash-stopped. The fresh incarnation acquires voting authority only once a
+membership reconfiguration admits its new UUID with positive voting weight.
 
-Under ordinary operation the positive-weight members have a stable order. The leader is selected by the view number modulo their count. Dynamic membership changes that sequence
-when the cluster configuration era. To retain a stable leader across era boundaries the
-view number can be increment bumped view number modulo the count selects the same replica.
+An era $e$ indexes the configuration history. Each configuration transition
+advances the era by one. A view $v$ identifies a leadership term and may
+advance by more than one. UVR represents a ballot as $b = (e, v)$, ordered
+lexicographically with the era first. Within an era, the view selects the
+leader by indexing the ordered positive-weight membership modulo its size. To
+retain leadership across an era boundary, the leader selects the ballot
+$b' = (e + 1, v + \Delta v)$. The view bump $\Delta v$ is the least positive
+integer for which $v + \Delta v$, taken modulo the number of positive-weight
+members in the new configuration, indexes the same leader in their new order.
 
 \section{The UVR Protocol}\label{sec:protocol}
 UVR retains VRR's normal message processing and view-change protocol. The
@@ -357,13 +368,13 @@ sharp. The theorem applies where the Rust transition path preserves these
 history conditions and the host preserves the identity and crash boundaries.
 
 \section{Three-Node Crash-Stop-Reincarnation}\label{sec:csr}
-Suppose a leader $\ell$ uses ballot $b$ with an active decision quorum $q$. To prepare ballot $b'>b$ for the next era, it chooses a prospective phase-one quorum $q'$ with
+Suppose a leader $\ell$ serves at ballot $b=(e,v)$ with an active decision quorum $q$. To prepare ballot $b'=(e+1,v')$ for the next era, it chooses a prospective phase-one quorum $q'$ with
 \begin{equation}
 q\in\QII_e,\qquad q'\in\QI_{e+1},\qquad q\cap q'=\{\ell\}.
 \end{equation}
 This is Turner's casting-vote condition. The leader first sends prepare requests only to $q'\setminus\{\ell\}$. Their promises do not disable an acceptor in $q$. The leader withholds its own promise and may continue proposing at $b$, provided no other event invalidates the old ballot's guards.
 
-After receiving those promises, the leader chooses the suffix boundary $k$ and makes its own promise locally. Phase one is then complete without another network exchange for the leader's response. Figure~\ref{fig:overlap} reproduces Turner's casting-vote construction during reconfiguration involving the nodes $a_1$ and $a_2$ and the leader $\ell$. The system starts in era $e$ where $\{\ell,a_1\}\in\QI_e$ and $\{\ell,a_2\}\in\QII_e$, and moves to era $e+1$ where $\{\ell,a_1\}\in\QI_{e+1}$ and $\{\ell,a_2\}\in\QII_{e+1}$ too. Because of these quorums, the leader only needs a response from node $a_1$ to complete phase I, and similarly only needs a response from node $a_2$ to complete phase II and choose a value. Successful responses (promises and acceptances from $a_1$ and $a_2$ respectively) are left unlabelled for clarity.
+After receiving those promises, the leader makes its own promise locally. Phase one is then complete without another network exchange for the leader's response. Figure~\ref{fig:overlap} reproduces Turner's casting-vote construction during reconfiguration involving the nodes $a_1$ and $a_2$ and the leader $\ell$. The system starts in era $e$ where $\{\ell,a_1\}\in\QI_e$ and $\{\ell,a_2\}\in\QII_e$, and moves to era $e+1$ where $\{\ell,a_1\}\in\QI_{e+1}$ and $\{\ell,a_2\}\in\QII_{e+1}$ too. Because of these quorums, the leader only needs a response from node $a_1$ to complete phase I, and similarly only needs a response from node $a_2$ to complete phase II and choose a value. Successful responses (promises and acceptances from $a_1$ and $a_2$ respectively) are left unlabelled for clarity.
 
 Decision quorums follow the era of the \emph{slot}, not simply the era associated with a ballot. Consequently, continuing to decide later-era slots at $b$ also requires a quorum valid for those slots. A value accepted by a crash-consistent quorum under a leader that has failed is committed at the same slot by the new leader's per-slot install under a new view; it is not a new value at the slot and not a violation. In the concrete pivot below, the active quorum is a majority in both adjoining eras supplying a crash-stable majority.
 

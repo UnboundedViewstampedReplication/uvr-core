@@ -155,7 +155,7 @@ MATH_SYMBOLS = [
     ("subset", "⊂"), ("supseteq", "⊇"), ("supset", "⊃"),
     ("times", "×"), ("cdot", "·"), ("bullet", "•"), ("circ", "∘"),
     ("infty", "∞"), ("varphi", "φ"), ("alpha", "α"), ("beta", "β"),
-    ("gamma", "γ"), ("delta", "δ"), ("epsilon", "ε"), ("lambda", "λ"),
+    ("gamma", "γ"), ("delta", "δ"), ("Delta", "Δ"), ("epsilon", "ε"), ("lambda", "λ"),
     ("sigma", "σ"), ("omega", "ω"), ("forall", "∀"), ("exists", "∃"),
     ("approx", "≈"), ("simeq", "≃"), ("propto", "∝"), ("equiv", "≡"),
     ("preceq", "⪯"), ("succeq", "⪰"), ("prec", "≺"), ("succ", "≻"),

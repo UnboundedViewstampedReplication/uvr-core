@@ -888,6 +888,25 @@ fn formattedStore(incarnation: u128) !TestStore {
     };
 }
 
+/// A store over a fresh testing directory at a chosen host coordinate pair
+/// (cluster, system) and incarnation — the alternating-bit pair and other
+/// coordinate-specific cases format at their own coordinates.
+fn formattedStoreAt(cluster: u128, incarnation: u128) !TestStore {
+    var tmp = testing.tmpDir(.{});
+    errdefer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const dir_path = try tmp.dir.realpath(".", &buf);
+    var store = try Store.init(dir_path, test_file_name);
+    errdefer store.deinit();
+    try store.format(cluster, test_system, incarnation);
+    return .{
+        .tmp = tmp,
+        .dir_path_buf = buf,
+        .dir_path_len = dir_path.len,
+        .store = store,
+    };
+}
+
 test "the boot continues a stopped store under the same identity and writes restarting" {
     // T2 on disk: the pristine `stopped` copyset (and the stopped copyset
     // T1 leaves) reads clean at 2-of-4, so the node continues under the
@@ -1102,5 +1121,140 @@ test "a full-width 128-bit identity survives the stop and the crash bit-exact" {
     for (0..superblock_copies) |i| {
         const copy = try ts.store.read_copy(@intCast(i));
         try testing.expectEqual(seed + 1, copy.uvr_incarnation);
+    }
+}
+
+/// Byte-exact member-list comparison: the full checkpoint-entry encoding of
+/// both states (every entry byte — identity, weight, learner, reserved — plus
+/// the count) must match, so the read-back is exact at the record level, not
+/// merely field-equal.
+fn expectSameMembers(want: *const membership.State, got: *const membership.State) !void {
+    try testing.expectEqual(want.count, got.count);
+    const want_block = membership.Checkpoint.encode(want, 0, 0);
+    const got_block = membership.Checkpoint.encode(got, 0, 0);
+    try testing.expect(mem.eql(
+        u8,
+        mem.asBytes(&want_block.entries),
+        mem.asBytes(&got_block.entries),
+    ));
+}
+
+test "the max-members boundary: the full-capacity record round-trips byte-exact" {
+    // The record's member cap is the capacity of the checkpoint block's
+    // entries array (`members_capacity` = replicas_max + standbys_max =
+    // 6 + 6 = 12); no capi or membership layer caps the count lower, so
+    // the boundary IS the capacity. The VSRState the copies carry is
+    // pinned at 240 bytes — the members list sits inside it and the
+    // boundary write must not move either edge. Fill the record to the
+    // cap, refuse the op past it, then read the FULL list back
+    // byte-exact after the clean stop and after the crash-reopen.
+    comptime {
+        assert(membership.members_capacity == constants.members_max);
+        assert(constants.members_max == constants.replicas_max + constants.standbys_max);
+        assert(@sizeOf(superblock_mod.VSRState) == 240);
+    }
+
+    var ts = try formattedStore(1);
+    defer ts.deinit();
+
+    _ = try ts.store.open(test_cluster, test_system);
+    // Fill to the cap: distinct full-width identities, mixed weights,
+    // learners among the tail — every byte of every entry is load-bearing.
+    const cap = membership.members_capacity;
+    var expected: membership.State = .{};
+    for (0..cap) |i| {
+        const identity: u128 = @as(u128, 0xDADA_0000_0000_0000) + @as(u128, @intCast(i));
+        const weight: u16 = @intCast((i % 5) + 1);
+        const learner = i >= cap - 3;
+        try ts.store.op(.add_one, identity, weight, learner);
+        _ = try expected.apply(.add_one, identity, weight, learner);
+    }
+    try testing.expectEqual(@as(u32, cap), ts.store.state.count);
+    try expectSameMembers(&expected, &ts.store.state);
+
+    // The boundary refuses the op past the cap: the 13th member cannot
+    // exist in the record.
+    try testing.expectError(
+        error.MembersFull,
+        ts.store.op(.add_one, 0xEEEE_EEEE_EEEE_EEEE, 1, false),
+    );
+    try testing.expectEqual(@as(u32, cap), ts.store.state.count);
+
+    // The clean stop: the full list reads back byte-exact.
+    try ts.store.begin_stop();
+    try ts.store.finish_stop();
+    ts.store = try ts.reopen();
+    const clean = try ts.store.open(test_cluster, test_system);
+    try testing.expectEqual(@as(u32, cap), clean.member_count);
+    try expectSameMembers(&expected, &ts.store.state);
+
+    // The crash-reopen: the identity bumps, the past-life list still
+    // replays byte-exact.
+    ts.store = try ts.reopen(); // the crash: no stop
+    const bumped = try ts.store.open(test_cluster, test_system);
+    try testing.expectEqual(@as(u128, 2), bumped.incarnation);
+    try testing.expectEqual(Marker.joining, bumped.marker);
+    try testing.expectEqual(@as(u32, cap), bumped.member_count);
+    try expectSameMembers(&expected, &ts.store.state);
+}
+
+test "the alternating-bit pair 0xAAAA.../0x5555... crosses the boot bit-exact" {
+    // The complementary alternating-bit patterns: any truncation, byte
+    // swap, or sign-extension of the lo/hi pair flips one into the other,
+    // so the pair crossing the record bit-exact is the flip detector on
+    // the C-ABI lo/hi split (and on every wider/narrower coercion in
+    // between). Each pattern takes both host-coordinate seats: cluster
+    // and incarnation, round-tripped through the clean stop and the
+    // crash bump.
+    const alt_a: u128 = 0xAAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA;
+    const alt_5: u128 = 0x5555_5555_5555_5555_5555_5555_5555_5555;
+    try testing.expectEqual(~@as(u128, 0), alt_a ^ alt_5);
+
+    for ([_]struct { cluster: u128, incarnation: u128 }{
+        .{ .cluster = alt_a, .incarnation = alt_5 },
+        .{ .cluster = alt_5, .incarnation = alt_a },
+    }) |case| {
+        var ts = try formattedStoreAt(case.cluster, case.incarnation);
+        defer ts.deinit();
+
+        // The pristine stopped copyset boots clean: both coordinates and
+        // the identity are read back at full width.
+        const clean = try ts.store.open(case.cluster, test_system);
+        try testing.expectEqual(case.incarnation, clean.identity);
+        try testing.expectEqual(case.incarnation, clean.incarnation);
+        try testing.expectEqual(Marker.restarting, clean.marker);
+        for (0..superblock_copies) |i| {
+            const copy = try ts.store.read_copy(@intCast(i));
+            try testing.expect(copy.valid_checksum());
+            try testing.expectEqual(case.cluster, copy.cluster);
+            try testing.expectEqual(case.incarnation, copy.uvr_incarnation);
+        }
+
+        // A misdirected open on the complement refuses: the two patterns
+        // are never confused for one another.
+        try testing.expectError(
+            error.HostMismatch,
+            ts.store.open(case.cluster ^ alt_a ^ alt_5, test_system),
+        );
+
+        // The clean stop keeps the identity; the crash bumps it exactly
+        // one step — still at full width, still alternating.
+        try ts.store.begin_stop();
+        try ts.store.finish_stop();
+        ts.store = try ts.reopen();
+        const again = try ts.store.open(case.cluster, test_system);
+        try testing.expectEqual(case.incarnation, again.incarnation);
+        try testing.expectEqual(Marker.restarting, again.marker);
+
+        ts.store = try ts.reopen(); // the crash: no stop
+        const bumped = try ts.store.open(case.cluster, test_system);
+        try testing.expectEqual(case.incarnation, bumped.identity);
+        try testing.expectEqual(case.incarnation + 1, bumped.incarnation);
+        try testing.expectEqual(Marker.joining, bumped.marker);
+        for (0..superblock_copies) |i| {
+            const copy = try ts.store.read_copy(@intCast(i));
+            try testing.expectEqual(case.cluster, copy.cluster);
+            try testing.expectEqual(case.incarnation + 1, copy.uvr_incarnation);
+        }
     }
 }

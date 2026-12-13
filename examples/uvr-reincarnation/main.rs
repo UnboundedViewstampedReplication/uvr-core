@@ -535,6 +535,111 @@ mod demo {
             unsafe { uvr_close() };
         }
 
+        /// The record's member cap: the checkpoint block's entries-array
+        /// capacity (replicas_max + standbys_max = 6 + 6 on the zig side).
+        const MEMBERS_CAPACITY: u32 = 12;
+
+        /// add_one at full 128-bit identity with a learner flag: the
+        /// identity crosses the C ABI as a lo/hi pair.
+        fn member_add_wide(identity: u128, weight: u16, learner: bool) {
+            let lo = identity as u64;
+            let hi = (identity >> 64) as u64;
+            check(
+                unsafe { uvr_op(OP_ADD_ONE, lo, hi, weight, learner as c_int) },
+                "op add_one",
+            );
+        }
+
+        fn the_max_members_boundary_round_trips_byte_exact() {
+            // Fill the record to its member capacity — no capi layer caps
+            // the count lower — refuse the op past the cap, then read the
+            // full list back byte-exact after the clean stop and after the
+            // crash-reopen (identity bumps, past-life membership replays).
+            let f = File::fresh("maxmembers");
+            f.format(TEST_CLUSTER, TEST_SYSTEM, TEST_INCARNATION);
+            let _ = f.open(TEST_CLUSTER, TEST_SYSTEM).expect("boot");
+
+            let mut want: Vec<(u128, u16, bool)> = Vec::new();
+            for i in 0..MEMBERS_CAPACITY {
+                let identity = 0xDADA_0000_0000_0000u128 + i as u128;
+                let weight = (i % 5 + 1) as u16;
+                let learner = i >= MEMBERS_CAPACITY - 3;
+                member_add_wide(identity, weight, learner);
+                want.push((identity, weight, learner));
+            }
+            assert_eq!(unsafe { uvr_member_count() }, MEMBERS_CAPACITY);
+
+            // The op past the cap refuses: the 13th member cannot exist.
+            let rc = unsafe { uvr_op(OP_ADD_ONE, 0xEEEE_EEEE_EEEE_EEEE, 0, 1, 0) };
+            assert_ne!(rc, 0, "the op past the member cap refuses");
+            assert_eq!(unsafe { uvr_member_count() }, MEMBERS_CAPACITY);
+
+            f.stop();
+            let (_, marker) = f
+                .open(TEST_CLUSTER, TEST_SYSTEM)
+                .expect("the clean stop boots");
+            assert_eq!(marker, MARKER_RESTARTING);
+            assert_members(&want);
+
+            f.crash();
+            let (identity, marker) = f.open(TEST_CLUSTER, TEST_SYSTEM).expect("crash boot");
+            assert_eq!(identity, TEST_INCARNATION + 1, "the crash bumps once");
+            assert_eq!(marker, MARKER_JOINING);
+            assert_members(&want);
+            unsafe { uvr_close() };
+        }
+
+        /// Read every member back through the C ABI: identity, weight and
+        /// learner byte-exact, in order.
+        fn assert_members(want: &[(u128, u16, bool)]) {
+            assert_eq!(unsafe { uvr_member_count() }, want.len() as u32);
+            for (i, (want_identity, want_weight, want_learner)) in want.iter().enumerate() {
+                let mut lo = 0u64;
+                let mut hi = 0u64;
+                let mut weight = 0u16;
+                let mut learner: c_int = 0;
+                check(
+                    unsafe { uvr_member(i as u32, &mut lo, &mut hi, &mut weight, &mut learner) },
+                    "member read",
+                );
+                assert_eq!(((hi as u128) << 64) | lo as u128, *want_identity);
+                assert_eq!(weight, *want_weight);
+                assert_eq!(learner, *want_learner as c_int);
+            }
+        }
+
+        fn the_alternating_bit_pair_round_trips_bit_exact() {
+            // The complementary alternating-bit patterns 0xAAAA... and
+            // 0x5555...: any truncation, byte swap, or sign-extension of
+            // the lo/hi pair flips one into the other, so the pair crossing
+            // format -> clean-stop boot -> crash boot bit-exact is the flip
+            // detector on the C-ABI lo/hi split. Each pattern takes both
+            // seats: cluster and incarnation.
+            const ALT_A: u128 = 0xAAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA;
+            const ALT_5: u128 = 0x5555_5555_5555_5555_5555_5555_5555_5555;
+            assert_eq!(ALT_A ^ ALT_5, !0u128);
+
+            for (cluster, incarnation) in [(ALT_A, ALT_5), (ALT_5, ALT_A)] {
+                let f = File::fresh("altbits");
+                f.format(cluster, TEST_SYSTEM, incarnation);
+
+                let (identity, marker) = f.open(cluster, TEST_SYSTEM).expect("clean boot");
+                assert_eq!(identity, incarnation, "the identity is bit-exact");
+                assert_eq!(marker, MARKER_RESTARTING);
+
+                f.stop();
+                let (identity, marker) = f.open(cluster, TEST_SYSTEM).expect("stop boot");
+                assert_eq!(identity, incarnation);
+                assert_eq!(marker, MARKER_RESTARTING);
+
+                f.crash();
+                let (identity, marker) = f.open(cluster, TEST_SYSTEM).expect("crash boot");
+                assert_eq!(identity, incarnation + 1, "the crash bumps once");
+                assert_eq!(marker, MARKER_JOINING);
+                unsafe { uvr_close() };
+            }
+        }
+
         #[test]
         fn lifecycle_round_trips() {
             // The C-ABI store handle is one global (not thread-safe by
@@ -544,6 +649,8 @@ mod demo {
             crash_reopen_bumps_the_identity_one_step_forward();
             a_misdirected_open_refuses_on_the_host_coordinates();
             save_load_membership_replays_through_checkpoint_and_wal();
+            the_max_members_boundary_round_trips_byte_exact();
+            the_alternating_bit_pair_round_trips_bit_exact();
         }
     }
 }
