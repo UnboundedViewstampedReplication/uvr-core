@@ -51,7 +51,7 @@
 //!     not fork the checksum; see calculate_checksum).
 //!   * the identity mint and the marker transitions live in the synchronous
 //!     store (zig/uvr/store.zig), the twin of
-//!     `src/replica/reincarnation.rs`.
+//!     `src/lifecycle.rs`.
 //!   * the async SuperBlockType(Storage) state machine is replaced by the
 //!     synchronous store in zig/uvr/store.zig (callbacks remain in quorums).
 
@@ -134,7 +134,7 @@ pub const SuperBlockHeader = extern struct {
 
     /// PATCH: the reincarnation marker (§5.1 of
     /// `docs/uvr-durability-model.md`; the Rust twin
-    /// `src/replica/reincarnation.rs`), widened u8 -> u32: one of the four
+    /// `src/lifecycle.rs`), widened u8 -> u32: one of the four
     /// ordered states `stopping`, `stopped`, `restarting`, `joining`. The
     /// marker is per-copy durability state like `copy` — masked out of the
     /// checksum so the four copies of one copyset share one checksum even
@@ -302,7 +302,7 @@ comptime {
 ///
 /// PATCH (the marker transition machine, §5.1 of
 /// `docs/uvr-durability-model.md`; the Rust twin
-/// `src/replica/reincarnation.rs`): every marker transition is a new
+/// `src/lifecycle.rs`): every marker transition is a new
 /// copyset — sequence advanced, the deleted `parent` chain with it —
 /// written to all four copies. `begin_stop` writes `stopping`, the host
 /// drains strictly between, `finish_stop` writes `stopped`; the boot reads

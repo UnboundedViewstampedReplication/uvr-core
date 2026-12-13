@@ -13,7 +13,7 @@ Zig 0.14.1 (`zig/toolchain/download.sh`, ZIG_RELEASE="0.14.1").
 | `superblock_copies = 4`, 4/6/8 configurable | VERIFIED | `src/vsr/superblock.zig:595` compile switch `{4,6,8}`; default 4 via config. |
 | write quorum 3-of-4, read quorum 2-of-4 | VERIFIED | `src/vsr/superblock_quorums.zig` `Threshold.count()`: verify=3, open=2 for 4 copies ("write quorum plus read quorum must be exactly copies + 1"). |
 | copies at different byte offsets in the SAME single data file, same node | VERIFIED | `superblock_copy_size * copy_index` offsets (`superblock.zig:602-611`); one `data_file_size_min` file per replica. |
-| header: checksum u128, sequence, cluster, parent hash-chain, vsr_state, view_headers_all | VERIFIED | `SuperBlockHeader` fields at `superblock.zig:54-107`; `parent` = "checksum of the previous superblock to hash chain across sequence numbers". |
+| header: checksum u128, sequence, cluster, parent hash-chain, vsr_state, view_headers_all | VERIFIED (upstream) | `SuperBlockHeader` fields at upstream `src/vsr/superblock.zig` (the claim is TB's record; the vendored record DELETES `parent` and the view-headers suffix — see the superblock.zig section below); `parent` = "checksum of the previous superblock to hash chain across sequence numbers". |
 | set_checksum asserts flags==0 | VERIFIED | `superblock.zig:426`. |
 | Grid = 512KiB blocks, CoW, hash-chained, LSM + FreeSet | VERIFIED | `block_size = 512 KiB` default (`config.zig:161`); grid blocks addressed by u64 (`grid.zig:27`), cache hash (`grid.zig:139`); LSM tables immutable → blocks written once (copy-on-write) (`lsm/tree.zig:70-140`); FreeSet tracks free grid blocks (`vsr/free_set.zig`). |
 | WAL = 2 ring buffers (headers + prepares) | VERIFIED | `vsr.Zone.wal_headers` / `wal_prepares` (`vsr.zig:125-141`); journal headers "circular buffer" (`vsr/journal.zig:17-24`). |
@@ -38,9 +38,11 @@ byte-identical to upstream `src/*` except where listed below.
 - Changed: `block_size` 512 KiB → **4096** (checkpoint zone block size).
 - Kept: `superblock_copies` (4; compile switch for 4/6/8 preserved in
   superblock.zig).
-- New: `view_headers_max = 2` (TB default 7), `members_max = 12` (= TB's
-  replicas_max 6 + standbys_max 6), `verify = true` (TB config default),
-  `membership_checkpoint_interval_default = 4`.
+- New: `members_max = 12` (TB's replicas_max 6 + standbys_max 6 — the
+  membership WAL subsystem's cap; the record's own members table carries the
+  larger layout capacity, see the superblock.zig section below),
+  `verify = true` (TB config default), `membership_checkpoint_interval_default = 4`.
+  `view_headers_max` is deleted with the view-headers suffix (see below).
 
 ### zig/vsr/superblock.zig (PATCHED — current state)
 - THE TWO-SECTION RECORD of exactly one 4 KiB sector, ordered large->small
@@ -144,7 +146,7 @@ byte-identical to upstream `src/*` except where listed below.
   {identity u128, weight u16, learner u8}; capacity 12 members), checkpoint
   before WAL wrap or every N ops (N = host param), replay on open.
 - `uvr/store.zig` — sync driver and the marker transition machine (§5.1 of
-  `docs/uvr-durability-model.md`; the twin of `src/replica/reincarnation.rs`):
+  `docs/uvr-durability-model.md`; the twin of `src/lifecycle.rs`):
   `format`/`open` take the Host Coordinate Pair (`cluster: u128`,
   `system: u128` — full identity width on both seats, the record's guard —
   no format-version field): format stamps both into every copy; the boot
