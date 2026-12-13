@@ -327,6 +327,13 @@ therefore accompany a unit change. A crash alone changes no weight: only a
 committed configuration command changes the quorum family.
 
 \subsection{The Conditional Agreement Theorem}\label{sec:agreement}
+Turner's agreement theorem uses ballots drawn from a well-founded strict total
+order, with the associated era nondecreasing in that order. UVR's era--view
+pairs satisfy these requirements. For a UVR history satisfying the quorum and
+history conditions below, Turner's theorem therefore gives agreement at each
+slot. The extended version gives the corresponding Lean proof specialised to
+these ballots.
+
 The formal core is the per-slot agreement theorem. Suppose ballots form a
 well-founded strict total order and every decision quorum is nonempty. The history
 conditions are the within-era and adjacent-era intersections
