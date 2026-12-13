@@ -368,7 +368,7 @@ sharp. The theorem applies where the Rust transition path preserves these
 history conditions and the host preserves the identity and crash boundaries.
 
 \section{Three-Node Crash-Stop-Reincarnation}\label{sec:csr}
-Suppose a leader $\ell$ uses ballot $b$ with an active decision quorum $q$. To prepare ballot $b'>b$ for the next era, it chooses a prospective phase-one quorum $q'$ with
+Suppose a leader $\ell$ serves at ballot $b=(e,v)$ with an active decision quorum $q$. To prepare ballot $b'=(e+1,v')$ for the next era, it chooses a prospective phase-one quorum $q'$ with
 \begin{equation}
 q\in\QII_e,\qquad q'\in\QI_{e+1},\qquad q\cap q'=\{\ell\}.
 \end{equation}
