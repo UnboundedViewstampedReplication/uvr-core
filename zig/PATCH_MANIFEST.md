@@ -43,8 +43,23 @@ byte-identical to upstream `src/*` except where listed below.
   `membership_checkpoint_interval_default = 4`.
 
 ### zig/vsr/superblock.zig (PATCHED)
-- superblock_format: fixed at 2 (TB derives its SuperBlockVersion from
-  `constants.config.process.release`; config module not vendored).
+- The format-version purge, per the crate's latest marker record: TB's
+  `version: u16` and `release_format: Release` fields are DELETED from
+  `SuperBlockHeaderFixedPrefix` and `SuperBlockHeader`, together with the
+  patched `superblock_format` constant and the
+  `assert(version == superblock_format)` / `assert(release_format.value > 0)`
+  checks in `set_checksum` — the record carries no format version and no
+  read refuses on one. In their place sits the second host coordinate
+  `system: u16` (the deployment identifier pairing with `cluster`), plus an
+  explicit `coordinates_reserved: u32 = 0` alignment pad so `sequence`
+  keeps TB's byte offset 40 and every field after it keeps its offset;
+  `set_checksum` instead asserts `system != 0` and
+  `coordinates_reserved == 0`. The header keeps its total size
+  (2 sectors), so the copy layout and every comptime offset assert are
+  unchanged.
+- superblock_format: removed (was fixed at 2; TB derives its
+  SuperBlockVersion from `constants.config.process.release`; config module
+  not vendored).
 - `VSRState` slimmed: keeps `replica_id`, `members` (TB `vsr.Members` layout),
   `commit_max`, `log_view`, `view`, `replica_count`; drops the 2048-byte
   `CheckpointState` (manifest/FreeSet/client-sessions references) — size 240.
@@ -105,7 +120,13 @@ byte-identical to upstream `src/*` except where listed below.
   before WAL wrap or every N ops (N = host param), replay on open.
 - `uvr/store.zig` — sync driver and the marker transition machine (§5.1 of
   `docs/uvr-durability-model.md`; the twin of `src/replica/reincarnation.rs`):
-  format (pristine `stopped` copyset), open = the boot (TB's 2-of-4 open
+  `format`/`open` take the host coordinate pair (`cluster: u128`,
+  `system: u16`, the latest marker record's shape — no format-version
+  field): format stamps both into every copy; the boot checks them against
+  the working quorum and refuses with `error.HostMismatch` on a
+  misdirected read (the coordinate refusal that replaces the deleted
+  version refusal path), nothing rewritten. format (pristine `stopped`
+  copyset), open = the boot (TB's 2-of-4 open
   quorum over the sequence hash-chain, higher-identity-wins inside the
   working quorum, the 2-of-4 `stopped` verdict, and the T2/T3 decision's
   uniform 4x write — `.restarting` under the continued identity, `.joining`
@@ -116,7 +137,14 @@ byte-identical to upstream `src/*` except where listed below.
   checkpoint, WAL replay. Tests in-module: the exhaustive 4⁴ marker-
   assignment corpus over the pure machine (modelled on the Rust twin's
   `tests/reincarnation.rs`) plus the T1/T2/T3 disk paths.
-- `uvr/capi.zig` — `pub export fn … callconv(.C)` surface.
+- `uvr/capi.zig` — `pub export fn … callconv(.C)` surface;
+  `uvr_format`/`uvr_open` carry the coordinate pair (cluster lo/hi,
+  `system: u16`, nonzero — zero refuses).
+- The demo constants in `examples/uvr-reincarnation/main.rs` and the
+  module tests are obviously-demo magic hex values (cluster
+  `0xDEADBEEF_DEADBEEF_DEADBEEF_DEADBEEF`, system `0xBEEF`), never
+  version numbers; the 128-bit incarnation is asserted bit-exact across
+  the format → clean-stop boot → crash-boot round-trips.
 - `root.zig` — build root. `zig/README.md`.
 
 ## Data-file layout (tiny)

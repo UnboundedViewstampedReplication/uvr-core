@@ -32,6 +32,9 @@ pub export fn uvr_superblock_copies() callconv(.C) u32 {
 
 /// Format a fresh data file: the pristine drained copyset (marker
 /// `stopped`) at `incarnation`, which seeds the reincarnation identity.
+/// The record carries no format version — the host coordinates are the
+/// coordinate pair `cluster` (u128, as a lo/hi pair) and `system` (u16,
+/// nonzero); both are stamped into every copy and checked on every open.
 /// The incarnation is uuid-shaped (128 bits) and crosses the C ABI as a
 /// lo/hi pair, exactly like the cluster. Returns 0 on success, -1 on error.
 pub export fn uvr_format(
@@ -39,13 +42,15 @@ pub export fn uvr_format(
     file_name: [*:0]const u8,
     cluster_lo: u64,
     cluster_hi: u64,
+    system: u16,
     incarnation_lo: u64,
     incarnation_hi: u64,
 ) callconv(.C) i32 {
+    if (system == 0) return -1;
     close();
     store = Store.init(std.mem.span(dir_path), std.mem.span(file_name)) catch return -1;
     const s = &store.?;
-    s.format(u128From(cluster_lo, cluster_hi), u128From(incarnation_lo, incarnation_hi)) catch return -1;
+    s.format(u128From(cluster_lo, cluster_hi), system, u128From(incarnation_lo, incarnation_hi)) catch return -1;
     return 0;
 }
 
@@ -53,20 +58,23 @@ pub export fn uvr_format(
 /// `docs/uvr-durability-model.md`). The working quorum at the open
 /// threshold (2-of-4) resolves the identity; 2-of-4 `stopped` is the
 /// clean stop and continues under the same identity, writing `restarting`
-/// 4x; anything else bumps the identity and writes `joining` 4x. Returns
-/// 0 on success.
+/// 4x; anything else bumps the identity and writes `joining` 4x. The
+/// host coordinates (`cluster` u128 as a lo/hi pair, `system` u16
+/// nonzero) must match the stored record — a misdirected open refuses;
+/// no format version is consulted, the record carries none. Returns
+/// 0 on success, -1 on error.
 pub export fn uvr_open(
     dir_path: [*:0]const u8,
     file_name: [*:0]const u8,
     cluster_lo: u64,
     cluster_hi: u64,
+    system: u16,
 ) callconv(.C) i32 {
+    if (system == 0) return -1;
     close();
     store = Store.init(std.mem.span(dir_path), std.mem.span(file_name)) catch return -1;
     const s = &store.?;
-    const cluster = u128From(cluster_lo, cluster_hi);
-    _ = s.open() catch return -1;
-    if (s.working.cluster != cluster) return -1;
+    _ = s.open(u128From(cluster_lo, cluster_hi), system) catch return -1;
     return 0;
 }
 
