@@ -4,24 +4,52 @@
 //!   * the SuperBlockHeader checksum scheme (calculate/set/valid_checksum)
 //!   * the copy layout (`superblock_copy_size * copy_index`)
 //!   * the 3-of-4 write / 2-of-4 read quorums (via vendored superblock_quorums.zig)
-//!   * the hash-chained `parent` across sequence numbers
-//!   * the record shape of the crate's lifecycle marker record (the
-//!     `tbio-core` storage): no format-version field and no version
-//!     refusal path — the header carries no `version`/`release_format`
-//!     at all — with the host coordinates `cluster: u128` and `system:
-//!     u16` checksummed on every copy and checked on every read and
-//!     write.
+//!   * the sequence-progression table (latest sequence wins; the
+//!     hash-chained `parent` across sequence numbers is DELETED — see the
+//!     record shape below).
+//!
+//! THE RECORD SHAPE (the tbio-core marker record's shape, `zig/src/marker.zig`
+//! at tbio-core b0f779a): a two-section record of exactly one sector, ordered
+//! large->small so natural alignment yields zero internal padding, with every
+//! alignment pad a declared, checksummed-or-zeroed field.
+//!   * Section 1, the node's own fixed 256-byte record: the u128 seats
+//!     (checksum, the host coordinate pair `cluster` + `system` — `system`
+//!     widened u16 -> u128, its C ABI and Rust twin with it — the
+//!     reincarnation identity `uvr_incarnation`, and `replica_id`), the u64
+//!     seats (`sequence`, `commit_max`), then the u32s (`members_count`,
+//!     `uvr_marker` widened u8 -> u32, `view`, `log_view`, `era`, `flags`,
+//!     `copy` widened u16 -> u32), and ONE zero tail to the 256 boundary.
+//!     NO `parent`: the TB lying-disk hash chain is deleted — redundant
+//!     under checksum=validity, sequence=latest-wins, the host coordinate
+//!     guard, the identity cohort, and the marker machine. All the
+//!     scattered padding seats (`checksum_padding`, `parent_padding`,
+//!     `coordinates_reserved`, `uvr_marker_padding`) are deleted with it;
+//!     the comptime block pins zero padding fields.
+//!   * Section 2, the members table: `[members_capacity]u128`, sorted,
+//!     zero-padded past `members_count`, filling the remainder of the
+//!     sector. `members_capacity` is a comptime constant derived from the
+//!     layout.
+//!   * One reserved tail to exactly 4096; this landing ends exactly on the
+//!     boundary, so the tail is zero bytes — the comptime block pins that.
+//!
+//! DISPOSITION of the view-headers suffix: TB's `view_headers_all` /
+//! `view_headers_count` / `view_headers_reserved` fields are GONE — moved OUT
+//! of this record. The host owns view-change recovery via the checkpoint WAL
+//! (the membership checkpoint + ops WAL zone of `vsr.Zone` is the recovery
+//! substrate; the vendored record carries no view-change traffic to
+//! reconstruct). No format-version field and no version refusal path exist
+//! either: the header's identity is its host coordinate pair and the
+//! checksum.
 //!
 //! Patches (all listed in PATCH_MANIFEST.md):
 //!   * sizes/shapes for the tiny UVR data file: no TB WAL ring buffers, no
-//!     512KiB LSM grid, no client-replies zone; VSRState slimmed to the
-//!     membership fields the reincarnation protocol needs.
-//!   * `uvr_incarnation` (u128) and `uvr_marker` (u8, the four-state
+//!     512KiB LSM grid, no client-replies zone, no view-headers suffix.
+//!   * `uvr_incarnation` (u128) and `uvr_marker` (u32, the four-state
 //!     reincarnation marker `stopping`/`stopped`/`restarting`/`joining` of
 //!     `docs/uvr-durability-model.md` §5.1) as declared fields; the marker
 //!     is masked out of the checksum like `copy` (torn marker writes must
 //!     not fork the checksum; see calculate_checksum).
-//!   * the identity bump and the marker transitions live in the synchronous
+//!   * the identity mint and the marker transitions live in the synchronous
 //!     store (zig/uvr/store.zig), the twin of
 //!     `src/replica/reincarnation.rs`.
 //!   * the async SuperBlockType(Storage) state machine is replaced by the
@@ -30,206 +58,155 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const mem = std.mem;
-const meta = std.meta;
 
 const constants = @import("../constants.zig");
 const stdx = @import("stdx");
 const vsr = @import("../vsr.zig");
-const log = std.log.scoped(.superblock);
+
+comptime {
+    switch (constants.superblock_copies) {
+        4, 6, 8 => {},
+        else => @compileError("superblock_copies must be either { 4, 6, 8 } for flexible quorums."),
+    }
+}
 
 pub const Quorums = @import("superblock_quorums.zig").QuorumsType(.{
     .superblock_copies = constants.superblock_copies,
 });
 
-/// PATCH (the format-version purge): the record carries NO version field
-/// and NO read refuses on one. The `version`/`release_format` pair and the
-/// fixed `superblock_format` constant are gone; the header's identity is
-/// its host coordinates (cluster + system) and the checksum chain.
-/// PATCH: TB computes the reserved suffix so that the view headers end on a
-/// sector boundary. Kept verbatim in form, with our tiny view_headers_max.
-const view_headers_reserved_size = constants.sector_size -
-    ((constants.view_headers_max * @sizeOf(vsr.Header.Prepare)) % constants.sector_size);
+/// The VSR state's monotonicity, its own pure IO-free module (direct tests
+/// there; the quorum machinery reaches it through vsr_state() below).
+pub const VSRState = @import("state.zig").VSRState;
 
-const reserved_size = constants.sector_size -
-    (@offsetOf(SuperBlockHeaderFixedPrefix, "view_headers_count") + @sizeOf(u32));
+/// Section 1: the node's own fixed record, ordered large->small. 5 × u128 +
+/// 2 × u64 + 7 × u32 = 124 bytes, then one zero tail to the 256-byte
+/// boundary.
+pub const node_section_size = 256;
 
-/// The bytes of SuperBlockHeader that precede `view_headers_count`. Declared as
-/// a struct only so `reserved_size` can be computed at comptime; the actual
-/// layout lives in SuperBlockHeader (the field order is identical).
-const SuperBlockHeaderFixedPrefix = extern struct {
-    checksum: u128 = undefined,
-    checksum_padding: u128 = 0,
-    copy: u16 = 0,
-    system: u16,
-    coordinates_reserved: u32 = 0,
-    sequence: u64,
-    cluster: u128,
-    parent: u128,
-    parent_padding: u128 = 0,
-    vsr_state: VSRState,
-    /// PATCH: the reincarnation identity, uuid-shaped (128 bits, never a
-    /// counter). The widened slot sits 16-byte aligned and its width comes
-    /// out of the reserved tail, not the record size.
-    uvr_incarnation: u128 = 0,
-    /// Reserved for future minor features (kept zero; see set_checksum).
-    flags: u64 = 0,
-    uvr_marker: u8 = 0,
-    uvr_marker_padding: [3]u8 = @splat(0),
-    view_headers_count: u32,
-};
+/// Section 2: the members table's capacity, derived from the layout — the
+/// u128 identities filling the remainder of the sector after the node
+/// section. 240 seats; the store's membership WAL subsystem caps the live
+/// list lower (its own checkpoint zone), the record's table carries what the
+/// node knows, sorted, zero-padded past `members_count`.
+pub const members_capacity = (constants.sector_size - node_section_size) / @sizeOf(u128);
 
-pub const VSRState = extern struct {
-    /// Globally unique identifier of the replica, must be non-zero.
-    replica_id: u128,
+/// The one reserved tail of the node section: zero-filled slack from the
+/// ordered fields to the 256-byte boundary (the section's own alignment).
+pub const node_reserved_len = node_section_size -
+    (5 * @sizeOf(u128) + 2 * @sizeOf(u64) + 7 * @sizeOf(u32));
 
-    /// Set of replica_ids of cluster members, where order of ids determines
-    /// replica indexes (TB vsr.Members).
-    members: vsr.Members,
-
-    /// The highest operation up to which we may commit.
-    commit_max: u64,
-
-    /// The last view in which the replica's status was normal.
-    log_view: u32,
-
-    /// The current view number of the replica.
-    view: u32,
-
-    /// Number of replicas (determines sizes of the quorums).
-    replica_count: u8,
-
-    reserved: [15]u8 = @splat(0),
-
-    comptime {
-        assert(@sizeOf(VSRState) == 240);
-        assert(stdx.no_padding(VSRState));
-    }
-
-    /// PATCH: monotonicity over the slimmed VSRState (TB's version checks the
-    /// full CheckpointState; ours keeps the same view/commit_max/log_view rules).
-    pub fn monotonic(old: VSRState, new: VSRState) bool {
-        assert(old.replica_id == new.replica_id);
-        assert(old.replica_count == new.replica_count);
-        assert(std.mem.eql(u8, std.mem.asBytes(&old.members), std.mem.asBytes(&new.members)));
-
-        if (old.view > new.view) return false;
-        if (old.log_view > new.log_view) return false;
-        if (old.commit_max > new.commit_max) return false;
-        return true;
-    }
-
-    pub fn root(options: struct {
-        cluster: u128,
-        replica_id: u128,
-        members: vsr.Members,
-        replica_count: u8,
-        view: u32,
-    }) VSRState {
-        _ = options.cluster;
-        return .{
-            .replica_id = options.replica_id,
-            .members = options.members,
-            .commit_max = 0,
-            .log_view = options.view,
-            .view = options.view,
-            .replica_count = options.replica_count,
-        };
-    }
-};
+/// The one reserved tail of the record: slack from the members table to the
+/// sector boundary. This landing ends exactly on the boundary, so the tail
+/// is zero bytes — the comptime block below pins that.
+pub const reserved_len = constants.sector_size -
+    node_section_size - members_capacity * @sizeOf(u128);
 
 /// Fields are aligned to work as an extern or packed struct.
 pub const SuperBlockHeader = extern struct {
     checksum: u128 = undefined,
-    checksum_padding: u128 = 0,
 
-    /// Protects against misdirected reads at startup.
-    /// Excluded from the checksum calculation to ensure that all copies have
-    /// the same checksum. This simplifies writing and comparing multiple copies.
-    copy: u16 = 0,
-
-    /// PATCH (the format-version purge, per the lifecycle marker record):
-    /// TB's `version: u16` and `release_format: Release` are deleted — the
-    /// record has no format version and no read refuses on one. In their
-    /// place sits the second host coordinate, `system` (the deployment
-    /// identifier pairing with `cluster`): checksummed on every copy and
-    /// checked on every read and write. Zero is the unassigned sentinel
-    /// and is never legal in a stored header.
-    system: u16,
-    /// Explicit alignment padding (declared, to keep no_padding honest);
-    /// the pair keeps `sequence` at TB's offset 40, so every field after
-    /// keeps its byte offset.
-    coordinates_reserved: u32 = 0,
-
-    /// A monotonically increasing counter to locate the latest superblock.
-    sequence: u64,
-
-    /// Protects against writing to or reading from the wrong data file.
-    cluster: u128,
-
-    /// The checksum of the previous superblock to hash chain across sequence
-    /// numbers.
-    parent: u128,
-    parent_padding: u128 = 0,
-
-    vsr_state: VSRState,
+    /// The host coordinate pair, the record's guard against misdirected
+    /// reads at startup: `cluster` names the cluster, `system` (widened
+    /// u16 -> u128, matching the tbio-core record) names the deployment.
+    /// Both are checksummed on every copy and checked on every read and
+    /// write; zero is the unassigned sentinel for `system` and is never
+    /// legal in a stored header.
+    cluster: u128 = 0,
+    system: u128 = 0,
 
     /// PATCH: the reincarnation identity, uuid-shaped (128 bits, never a
-    /// counter). Bumped at a boot that reads no stopped quorum; among
-    /// copies with the same sequence, the highest identity wins on read.
-    /// The widened slot sits 16-byte aligned (immediately after
-    /// `vsr_state`) and its width comes out of the reserved tail, not the
-    /// record size.
+    /// counter). A boot that reads no stopped quorum MINTS a fresh random
+    /// UUIDv7 — never a "+1" bump, never derived from the dead identity.
     uvr_incarnation: u128 = 0,
 
-    /// Reserved for future minor features (kept zero; see set_checksum).
-    flags: u64 = 0,
+    /// The node's own replica id (TB vsr_state.replica_id seat): the quorum
+    /// machinery's cohort invariant across the sequence chain.
+    replica_id: u128 = 0,
+
+    /// A monotonically increasing counter to locate the latest superblock.
+    sequence: u64 = 0,
+
+    /// The highest operation up to which we may commit.
+    commit_max: u64 = 0,
+
+    /// The number of member identities the members table carries.
+    members_count: u32 = 0,
 
     /// PATCH: the reincarnation marker (§5.1 of
     /// `docs/uvr-durability-model.md`; the Rust twin
-    /// `src/replica/reincarnation.rs`): one of the four ordered states
-    /// `stopping`, `stopped`, `restarting`, `joining`. The marker is
-    /// per-copy durability state like `copy` — masked out of the checksum
-    /// so the four copies of one copyset share one checksum even when a
-    /// torn marker write leaves them holding different states.
-    uvr_marker: u8 = 0,
-    /// Explicit alignment padding (declared, to keep no_padding honest).
-    uvr_marker_padding: [3]u8 = @splat(0),
+    /// `src/replica/reincarnation.rs`), widened u8 -> u32: one of the four
+    /// ordered states `stopping`, `stopped`, `restarting`, `joining`. The
+    /// marker is per-copy durability state like `copy` — masked out of the
+    /// checksum so the four copies of one copyset share one checksum even
+    /// when a torn marker write leaves them holding different states.
+    uvr_marker: u32 = 0,
 
-    /// The number of headers in view_headers_all.
-    view_headers_count: u32 = 0,
+    /// The current view number of the replica.
+    view: u32 = 0,
 
-    reserved: [reserved_size]u8 = @splat(0),
+    /// The last view in which the replica's status was normal.
+    log_view: u32 = 0,
 
-    /// View/JV header suffix (zeroed; we carry no view-change traffic).
-    view_headers_all: [constants.view_headers_max]vsr.Header.Prepare,
-    view_headers_reserved: [view_headers_reserved_size]u8 = @splat(0),
+    /// The configuration era the record's view belongs to.
+    era: u32 = 0,
+
+    /// Reserved for future minor features (kept zero; see set_checksum).
+    flags: u32 = 0,
+
+    /// Excluded from the checksum, like the marker: the copy's own seat
+    /// index, stamped per write (widened u16 -> u32).
+    copy: u32 = 0,
+
+    /// The one reserved tail of the node section (declared, zeroed; the
+    /// comptime block pins the layout).
+    reserved: [node_reserved_len]u8 = @splat(0),
+
+    /// Section 2: the members table — the node's member identities, sorted,
+    /// zero-padded past `members_count` (the store stamps it at every
+    /// copyset write; capacity above).
+    members: [members_capacity]u128 = @splat(0),
+
+    /// The one reserved tail to exactly one sector (zero bytes here; the
+    /// comptime block pins that).
+    reserved_tail: [reserved_len]u8 = @splat(0),
 
     comptime {
-        assert(@sizeOf(SuperBlockHeader) % constants.sector_size == 0);
-        assert(@divExact(@sizeOf(SuperBlockHeader), constants.sector_size) >= 2);
-        assert(@offsetOf(SuperBlockHeader, "parent") % @sizeOf(u256) == 0);
-        assert(@offsetOf(SuperBlockHeader, "vsr_state") % @sizeOf(u256) == 0);
-        assert(@offsetOf(SuperBlockHeader, "uvr_incarnation") % @sizeOf(u128) == 0);
-        assert(@offsetOf(SuperBlockHeader, "view_headers_all") == constants.sector_size);
+        assert(node_reserved_len == 132);
+        assert(members_capacity == 240);
+        assert(reserved_len == 0);
+        assert(@sizeOf(SuperBlockHeader) == constants.sector_size);
+        assert(@alignOf(SuperBlockHeader) == @sizeOf(u128));
+        assert(@offsetOf(SuperBlockHeader, "cluster") == 16);
+        assert(@offsetOf(SuperBlockHeader, "system") == 32);
+        assert(@offsetOf(SuperBlockHeader, "uvr_incarnation") == 48);
+        assert(@offsetOf(SuperBlockHeader, "replica_id") == 64);
+        assert(@offsetOf(SuperBlockHeader, "sequence") == 80);
+        assert(@offsetOf(SuperBlockHeader, "commit_max") == 88);
+        assert(@offsetOf(SuperBlockHeader, "members_count") == 96);
+        assert(@offsetOf(SuperBlockHeader, "uvr_marker") == 100);
+        assert(@offsetOf(SuperBlockHeader, "view") == 104);
+        assert(@offsetOf(SuperBlockHeader, "log_view") == 108);
+        assert(@offsetOf(SuperBlockHeader, "era") == 112);
+        assert(@offsetOf(SuperBlockHeader, "flags") == 116);
+        assert(@offsetOf(SuperBlockHeader, "copy") == 120);
+        assert(@offsetOf(SuperBlockHeader, "reserved") == 124);
+        assert(@offsetOf(SuperBlockHeader, "members") == node_section_size);
+        assert(@offsetOf(SuperBlockHeader, "reserved_tail") == constants.sector_size);
+        // Zero padding fields: every deleted pad (checksum_padding,
+        // parent_padding, coordinates_reserved, uvr_marker_padding) stays
+        // deleted, and the natural large->small order leaves no implicit
+        // padding anywhere in the record.
         assert(stdx.no_padding(SuperBlockHeader));
     }
 
     pub fn calculate_checksum(superblock: *const SuperBlockHeader) u128 {
-        comptime assert(meta.fieldIndex(SuperBlockHeader, "checksum") == 0);
-        comptime assert(meta.fieldIndex(SuperBlockHeader, "checksum_padding") == 1);
-        comptime assert(meta.fieldIndex(SuperBlockHeader, "copy") == 2);
+        comptime assert(@offsetOf(SuperBlockHeader, "checksum") == 0);
+        comptime assert(@offsetOf(SuperBlockHeader, "copy") == 120);
 
-        const checksum_size = @sizeOf(@TypeOf(superblock.checksum));
-        comptime assert(checksum_size == @sizeOf(u128));
-
-        const checksum_padding_size = @sizeOf(@TypeOf(superblock.checksum_padding));
-        comptime assert(checksum_padding_size == @sizeOf(u128));
-
-        const copy_size = @sizeOf(@TypeOf(superblock.copy));
-        comptime assert(copy_size == 2);
-
-        const ignore_size = checksum_size + checksum_padding_size + copy_size;
-
+        // The ignored lead is the checksum field itself; the seat's `copy`
+        // index rides mid-record after the large->small reorder and is
+        // skipped where it sits.
+        //
         // PATCH: `uvr_marker` is excluded from the checksum by masking (all
         // copies of one sequence share one checksum; the marker is a
         // per-copy durability state, like `copy`). Without the mask, a torn
@@ -238,7 +215,11 @@ pub const SuperBlockHeader = extern struct {
         // same sequence, and TB's quorum logic reports that as a fork.
         var masked: SuperBlockHeader = superblock.*;
         masked.uvr_marker = 0;
-        return vsr.checksum(std.mem.asBytes(&masked)[ignore_size..]);
+        const bytes = mem.asBytes(&masked);
+        var stream = vsr.ChecksumStream.init();
+        stream.add(bytes[@sizeOf(u128)..@offsetOf(SuperBlockHeader, "copy")]);
+        stream.add(bytes[@offsetOf(SuperBlockHeader, "copy") + @sizeOf(u32) ..]);
+        return stream.checksum();
     }
 
     pub fn set_checksum(superblock: *SuperBlockHeader) void {
@@ -250,53 +231,55 @@ pub const SuperBlockHeader = extern struct {
         assert(superblock.copy < constants.superblock_copies);
 
         assert(superblock.system != 0);
-        assert(superblock.coordinates_reserved == 0);
         assert(superblock.flags == 0);
 
         assert(stdx.zeroed(&superblock.reserved));
-        assert(stdx.zeroed(&superblock.vsr_state.reserved));
-        assert(stdx.zeroed(&superblock.view_headers_reserved));
-        assert(superblock.view_headers_count == 0);
-
-        assert(superblock.checksum_padding == 0);
-        assert(superblock.parent_padding == 0);
+        assert(superblock.members_count <= members_capacity);
+        for (superblock.members[superblock.members_count..]) |seat| {
+            assert(seat == 0);
+        }
 
         superblock.checksum = superblock.calculate_checksum();
     }
 
     pub fn valid_checksum(superblock: *const SuperBlockHeader) bool {
-        return superblock.checksum == superblock.calculate_checksum() and
-            superblock.checksum_padding == 0;
+        return superblock.checksum == superblock.calculate_checksum();
     }
 
-    /// PATCH: byte-equality modulo the checksum-protected `copy` field.
+    /// PATCH: byte-equality modulo the checksum-ignored `copy` field and the
+    /// checksum-masked `uvr_marker` (per-copy durability states).
     pub fn equal(a: *const SuperBlockHeader, b: *const SuperBlockHeader) bool {
         var x = a.*;
         var y = b.*;
         x.copy = 0;
         y.copy = 0;
-        // PATCH: uvr_marker is per-copy durability state (not covered by the
-        // checksum), so copies of one sequence may differ in it.
         x.uvr_marker = 0;
         y.uvr_marker = 0;
         return std.mem.eql(u8, std.mem.asBytes(&x), std.mem.asBytes(&y));
     }
+
+    /// The quorum-comparable slice of the node record (zig/vsr/state.zig):
+    /// the monotone seats the quorum read may demand agree, or move
+    /// forward, across the sequence chain.
+    pub fn vsr_state(superblock: *const SuperBlockHeader) VSRState {
+        return .{
+            .replica_id = superblock.replica_id,
+            .commit_max = superblock.commit_max,
+            .log_view = superblock.log_view,
+            .view = superblock.view,
+        };
+    }
 };
 
-comptime {
-    switch (constants.superblock_copies) {
-        4, 6, 8 => {},
-        else => @compileError("superblock_copies must be either { 4, 6, 8 } for flexible quorums."),
-    }
-}
-
 /// The size of the entire superblock storage zone.
-/// PATCH: no copy padding (TB pads for potential extra view headers; we carry
-/// no view-change traffic).
+/// PATCH: no copy padding (TB pads for potential extra view headers; the
+/// view-headers suffix is gone from this record — the host owns recovery
+/// via the checkpoint WAL).
 pub const superblock_zone_size = superblock_copy_size * constants.superblock_copies;
 
 pub const superblock_copy_size = @sizeOf(SuperBlockHeader);
 comptime {
+    assert(superblock_copy_size == constants.sector_size);
     assert(superblock_copy_size % constants.sector_size == 0);
 }
 
@@ -320,12 +303,12 @@ comptime {
 /// PATCH (the marker transition machine, §5.1 of
 /// `docs/uvr-durability-model.md`; the Rust twin
 /// `src/replica/reincarnation.rs`): every marker transition is a new
-/// copyset — sequence advanced, `parent` hash-chained — written to all four
-/// copies. `begin_stop` writes `stopping`, the host drains strictly between,
-/// `finish_stop` writes `stopped`; the boot reads the working quorum and
-/// writes `restarting` (a 2-of-4 `stopped` quorum continues under the same
-/// identity) or `joining` (anything else bumps the identity). Among copies
-/// with the same sequence, the highest `uvr_incarnation` wins on read.
+/// copyset — sequence advanced, the deleted `parent` chain with it —
+/// written to all four copies. `begin_stop` writes `stopping`, the host
+/// drains strictly between, `finish_stop` writes `stopped`; the boot reads
+/// the working quorum and writes `restarting` (a 2-of-4 `stopped` quorum
+/// continues under the same identity) or `joining` (anything else MINTS a
+/// fresh UUIDv7 identity — never a bump, never derived).
 pub fn copy_offset(copy_index: u32) u64 {
     assert(copy_index < constants.superblock_copies);
     return superblock_copy_size * copy_index;

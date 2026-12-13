@@ -40,7 +40,8 @@ Three separate names, and no two of them are interchangeable:
   on the wire by this value and by nothing else. Hosts mint identities as
   uuids (§5).
 
-The cluster number and the system identifier are the host's configuration and
+The cluster number and the system identifier — together the Host
+Coordinate Pair, the record's guard — are the host's configuration and
 survive a crash because an operator wrote them down. The identity is protocol
 state, and it is minted by the boot that cannot resume one.
 

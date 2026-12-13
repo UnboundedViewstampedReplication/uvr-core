@@ -39,7 +39,6 @@ pub fn QuorumsType(comptime options: Options) type {
             Fork,
             NotFound,
             QuorumLost,
-            ParentNotConnected,
             ParentSkipped,
             VSRStateNotMonotonic,
         };
@@ -81,8 +80,11 @@ pub fn QuorumsType(comptime options: Options) type {
 
         /// Returns the working superblock according to the quorum with the highest sequence number.
         ///
-        /// * When a member of the parent quorum is still present, verify that the highest quorum is
-        ///   connected.
+        /// * The deleted parent-link chain is gone from the record (the
+        ///   PATCHED header carries no `parent` field): checksum validity,
+        ///   the latest-sequence rule, and the monotonic VSR state are the
+        ///   whole chain now, so a stale adjacent-sequence quorum still
+        ///   present is checked for monotonicity only.
         /// * When there are 2 quorums: 1/4 new and 3/4 old, favor the 3/4 old since it is safer to
         ///   repair.
         ///   TODO Re-examine this now that there are no superblock trailers to worry about.
@@ -103,19 +105,17 @@ pub fn QuorumsType(comptime options: Options) type {
 
             for (quorums.slice()) |quorum| {
                 if (quorum.copies.full()) {
-                    log.debug("quorum: checksum={x:0>32} parent={x:0>32} sequence={} count={} " ++
+                    log.debug("quorum: checksum={x:0>32} sequence={} count={} " ++
                         "valid={}", .{
                         quorum.header.checksum,
-                        quorum.header.parent,
                         quorum.header.sequence,
                         quorum.copies.count(),
                         quorum.valid,
                     });
                 } else {
-                    log.warn("quorum: checksum={x:0>32} parent={x:0>32} sequence={} count={} " ++
+                    log.warn("quorum: checksum={x:0>32} sequence={} count={} " ++
                         "valid={}", .{
                         quorum.header.checksum,
-                        quorum.header.parent,
                         quorum.header.sequence,
                         quorum.copies.count(),
                         quorum.valid,
@@ -138,8 +138,8 @@ pub fn QuorumsType(comptime options: Options) type {
             // Even the best copy with the most quorum still has inadequate quorum.
             if (!b.valid) return error.QuorumLost;
 
-            // If a parent quorum is present (either complete or incomplete) it must be connected to
-            // the new working quorum. The parent quorum can exist due to:
+            // A stale adjacent-sequence quorum can still be present (either complete or
+            // incomplete). The stale quorum can exist due to:
             // - a crash during checkpoint()/view_change() before writing all copies
             // - a lost or misdirected write
             // - a latent sector error that prevented a write
@@ -153,11 +153,11 @@ pub fn QuorumsType(comptime options: Options) type {
                     continue;
                 }
 
-                if (a.header.vsr_state.replica_id != b.header.vsr_state.replica_id) {
+                if (a.header.replica_id != b.header.replica_id) {
                     log.warn("superblock copy={} has replica_id={} instead of {}", .{
                         a.header.copy,
-                        a.header.vsr_state.replica_id,
-                        b.header.vsr_state.replica_id,
+                        a.header.replica_id,
+                        b.header.replica_id,
                     });
                     continue;
                 }
@@ -178,11 +178,9 @@ pub fn QuorumsType(comptime options: Options) type {
                 if (a.header.sequence + 1 == b.header.sequence) {
                     assert(a.header.checksum != b.header.checksum);
                     assert(a.header.cluster == b.header.cluster);
-                    assert(a.header.vsr_state.replica_id == b.header.vsr_state.replica_id);
+                    assert(a.header.replica_id == b.header.replica_id);
 
-                    if (a.header.checksum != b.header.parent) {
-                        return error.ParentNotConnected;
-                    } else if (!a.header.vsr_state.monotonic(b.header.vsr_state)) {
+                    if (!a.header.vsr_state().monotonic(b.header.vsr_state())) {
                         return error.VSRStateNotMonotonic;
                     } else {
                         assert(b.header.valid_checksum());
@@ -212,21 +210,20 @@ pub fn QuorumsType(comptime options: Options) type {
 
             if (copy.copy == slot) {
                 log.debug(
-                    "copy: {}/{}: valid checksum={x:0>32} parent={x:0>32} sequence={}",
-                    .{ slot, options.superblock_copies, copy.checksum, copy.parent, copy.sequence },
+                    "copy: {}/{}: valid checksum={x:0>32} sequence={}",
+                    .{ slot, options.superblock_copies, copy.checksum, copy.sequence },
                 );
             } else {
                 // Either the entire copy was misdirected, or just the copy field is corrupted.
                 // We definitely still want to count the copy.
                 // We must just be careful to count it idempotently.
                 log.warn(
-                    "copy: {}/{}: unexpected copy={} checksum={x:0>32} parent={x:0>32} sequence={}",
+                    "copy: {}/{}: unexpected copy={} checksum={x:0>32} sequence={}",
                     .{
                         slot,
                         options.superblock_copies,
                         copy.copy,
                         copy.checksum,
-                        copy.parent,
                         copy.sequence,
                     },
                 );
