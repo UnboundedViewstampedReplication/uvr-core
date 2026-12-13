@@ -10,7 +10,7 @@
 //!   * sizes/shapes for the tiny UVR data file: no TB WAL ring buffers, no
 //!     512KiB LSM grid, no client-replies zone; VSRState slimmed to the
 //!     membership fields the reincarnation protocol needs.
-//!   * `uvr_incarnation` (u64) and `uvr_marker` (u8, the four-state
+//!   * `uvr_incarnation` (u128) and `uvr_marker` (u8, the four-state
 //!     reincarnation marker `stopping`/`stopped`/`restarting`/`joining` of
 //!     `docs/uvr-durability-model.md` §5.1) as declared fields; the marker
 //!     is masked out of the checksum like `copy` (torn marker writes must
@@ -61,8 +61,12 @@ const SuperBlockHeaderFixedPrefix = extern struct {
     parent: u128,
     parent_padding: u128 = 0,
     vsr_state: VSRState,
+    /// PATCH: the reincarnation identity, uuid-shaped (128 bits, never a
+    /// counter). The widened slot sits 16-byte aligned and its width comes
+    /// out of the reserved tail, not the record size.
+    uvr_incarnation: u128 = 0,
+    /// Reserved for future minor features (kept zero; see set_checksum).
     flags: u64 = 0,
-    uvr_incarnation: u64 = 0,
     uvr_marker: u8 = 0,
     uvr_marker_padding: [3]u8 = @splat(0),
     view_headers_count: u32,
@@ -156,13 +160,16 @@ pub const SuperBlockHeader = extern struct {
 
     vsr_state: VSRState,
 
+    /// PATCH: the reincarnation identity, uuid-shaped (128 bits, never a
+    /// counter). Bumped at a boot that reads no stopped quorum; among
+    /// copies with the same sequence, the highest identity wins on read.
+    /// The widened slot sits 16-byte aligned (immediately after
+    /// `vsr_state`) and its width comes out of the reserved tail, not the
+    /// record size.
+    uvr_incarnation: u128 = 0,
+
     /// Reserved for future minor features (kept zero; see set_checksum).
     flags: u64 = 0,
-
-    /// PATCH: the reincarnation identity. Bumped at a boot that reads no
-    /// stopped quorum; among copies with the same sequence, the highest
-    /// identity wins on read.
-    uvr_incarnation: u64 = 0,
 
     /// PATCH: the reincarnation marker (§5.1 of
     /// `docs/uvr-durability-model.md`; the Rust twin
@@ -189,6 +196,7 @@ pub const SuperBlockHeader = extern struct {
         assert(@divExact(@sizeOf(SuperBlockHeader), constants.sector_size) >= 2);
         assert(@offsetOf(SuperBlockHeader, "parent") % @sizeOf(u256) == 0);
         assert(@offsetOf(SuperBlockHeader, "vsr_state") % @sizeOf(u256) == 0);
+        assert(@offsetOf(SuperBlockHeader, "uvr_incarnation") % @sizeOf(u128) == 0);
         assert(@offsetOf(SuperBlockHeader, "view_headers_all") == constants.sector_size);
         assert(stdx.no_padding(SuperBlockHeader));
     }

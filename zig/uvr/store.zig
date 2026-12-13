@@ -111,8 +111,9 @@ pub const Marker = enum(u8) {
 /// One superblock copy's boot view: the identity the copy vouches for and
 /// its marker (the Rust twin's `CopyState`).
 pub const CopyState = struct {
-    /// The identity this copy vouches for.
-    identity: u64,
+    /// The identity this copy vouches for (uuid-shaped: 128 bits, never a
+    /// counter).
+    identity: u128,
     /// The copy's marker.
     marker: Marker,
 };
@@ -142,11 +143,11 @@ pub const RestartDecision = union(enum) {
     /// A stopped quorum: continue under the same identity — a member with
     /// complete state, no amnesia — and write `restarting` to all four
     /// copies (the boot of a controlled shutdown).
-    continued: u64,
+    continued: u128,
     /// No stopped quorum: the identity is dead. Bump it — exactly one past
     /// the quorum-resolved identity — and write `joining` to all four
     /// copies. The pair IS the commitment: the wire phase always follows.
-    bumped: struct { old: u64, new: u64 },
+    bumped: struct { old: u128, new: u128 },
 };
 
 /// Why a restart refused (§5.1; the Rust twin's `RestartRefusal`).
@@ -166,7 +167,7 @@ pub const Verdict = struct {
     class: RestartClass,
     /// The identity the winning cohort carries — the identity the boot
     /// continues (T2) or supersedes (T3).
-    identity: u64,
+    identity: u128,
 };
 
 /// What a restart decided and the 4x marker write the decision leaves on
@@ -198,7 +199,7 @@ pub fn classify(view: CohortView) ?Verdict {
     // Per identity: how many copies carry it, and how many of those hold
     // `stopped` (the state right of the stopping──drain──>stopped
     // transition).
-    var cohorts: [superblock_copies]struct { identity: u64, count: u8, stopped: u8 } = undefined;
+    var cohorts: [superblock_copies]struct { identity: u128, count: u8, stopped: u8 } = undefined;
     var cohort_count: usize = 0;
     for (view) |slot| {
         const copy = slot orelse continue;
@@ -239,7 +240,7 @@ pub fn classify(view: CohortView) ?Verdict {
 ///   member with complete state — and write `(identity, restarting)` 4x.
 /// * No stopped quorum → `.bumped`: the identity is dead; bump it —
 ///   exactly one past the quorum-resolved identity, checked: an identity
-///   one bump from `u64` exhaustion refuses rather than wraps — and write
+///   one bump from `u128` exhaustion refuses rather than wraps — and write
 ///   `(new, joining)` 4x. A node dying mid-join reads no stopped quorum
 ///   and reincarnates again — the table makes that fall out.
 pub fn restart(view: CohortView) RestartRefusal!Restart {
@@ -253,7 +254,7 @@ pub fn restart(view: CohortView) RestartRefusal!Restart {
             // The bump is the sole constructor of a higher identity, and
             // the identity it returns is strictly greater than the one it
             // supersedes — the superseded band never re-enters circulation.
-            const new = std.math.add(u64, verdict.identity, 1) catch return error.IdentityExhausted;
+            const new = std.math.add(u128, verdict.identity, 1) catch return error.IdentityExhausted;
             assert(new > verdict.identity);
             return .{
                 .decision = .{ .bumped = .{ .old = verdict.identity, .new = new } },
@@ -267,10 +268,10 @@ pub fn restart(view: CohortView) RestartRefusal!Restart {
 pub const Info = struct {
     /// The quorum-resolved identity: the one the boot continued (T2) or
     /// superseded (T3).
-    identity: u64,
+    identity: u128,
     /// The identity the node now runs under: `identity` (T2) or one past
     /// it (T3).
-    incarnation: u64,
+    incarnation: u128,
     /// The boot's marker write: `.restarting` (T2) or `.joining` (T3).
     marker: Marker,
     /// The replayed membership state.
@@ -319,7 +320,7 @@ pub const Store = struct {
     /// format wrote is already on disk through the sync path, so the empty
     /// WAL is vouchsafed and the first boot's 2-of-4 `stopped` read is the
     /// clean stop) — a zeroed WAL, and the empty checkpoint block.
-    pub fn format(self: *Store, cluster: u128, incarnation: u64) !void {
+    pub fn format(self: *Store, cluster: u128, incarnation: u128) !void {
         var header = SuperBlockHeader{
             .version = superblock_mod.superblock_format,
             .release_format = vsr.Release.minimum,
@@ -675,7 +676,7 @@ const test_file_name: [:0]const u8 = "uvr-store-test.bin";
 const test_cluster: u128 = 0xBEEF;
 
 /// A uniform copyset at one identity, `marks` in slot order.
-fn copiesOf(marks: [superblock_copies]Marker, identity: u64) CohortView {
+fn copiesOf(marks: [superblock_copies]Marker, identity: u128) CohortView {
     var view: CohortView = @splat(null);
     for (&view, marks) |*slot, mark| slot.* = .{ .identity = identity, .marker = mark };
     return view;
@@ -704,24 +705,24 @@ test "the closed 4-copy domain is exhaustive: 2-of-4 stopped is the clean stop, 
         for (marks) |mark| stopped_count += @intFromBool(mark == .stopped);
         const clean = stopped_count >= 2;
         const found = classify(stored) orelse return error.TestUnexpectedResult;
-        try testing.expectEqual(@as(u64, 7), found.identity);
+        try testing.expectEqual(@as(u128, 7), found.identity);
         try testing.expectEqual(clean, found.class == .stopped);
         const outcome = try restart(stored);
         switch (outcome.decision) {
             .continued => |identity| {
-                try testing.expectEqual(@as(u64, 7), identity);
+                try testing.expectEqual(@as(u128, 7), identity);
                 try testing.expect(clean);
                 for (outcome.written) |copy| {
-                    try testing.expectEqual(@as(u64, 7), copy.identity);
+                    try testing.expectEqual(@as(u128, 7), copy.identity);
                     try testing.expectEqual(Marker.restarting, copy.marker);
                 }
             },
             .bumped => |pair| {
                 try testing.expect(!clean);
-                try testing.expectEqual(@as(u64, 7), pair.old);
-                try testing.expectEqual(@as(u64, 8), pair.new);
+                try testing.expectEqual(@as(u128, 7), pair.old);
+                try testing.expectEqual(@as(u128, 8), pair.new);
                 for (outcome.written) |copy| {
-                    try testing.expectEqual(@as(u64, 8), copy.identity);
+                    try testing.expectEqual(@as(u128, 8), copy.identity);
                     try testing.expectEqual(Marker.joining, copy.marker);
                 }
             },
@@ -733,16 +734,16 @@ test "the closed 4-copy domain is exhaustive: 2-of-4 stopped is the clean stop, 
     // commitment never wedges.
     const mid_join = copiesOf(.{ .joining, .joining, .joining, .joining }, 7);
     const first = try restart(mid_join);
-    try testing.expectEqual(@as(u64, 7), first.decision.bumped.old);
-    try testing.expectEqual(@as(u64, 8), first.decision.bumped.new);
+    try testing.expectEqual(@as(u128, 7), first.decision.bumped.old);
+    try testing.expectEqual(@as(u128, 8), first.decision.bumped.new);
     const second = try restart(copiesOf(
         .{ .joining, .joining, .joining, .joining },
         first.decision.bumped.new,
     ));
-    try testing.expectEqual(@as(u64, 8), second.decision.bumped.old);
-    try testing.expectEqual(@as(u64, 9), second.decision.bumped.new);
+    try testing.expectEqual(@as(u128, 8), second.decision.bumped.old);
+    try testing.expectEqual(@as(u128, 9), second.decision.bumped.new);
     for (second.written) |copy| {
-        try testing.expectEqual(@as(u64, 9), copy.identity);
+        try testing.expectEqual(@as(u128, 9), copy.identity);
         try testing.expectEqual(Marker.joining, copy.marker);
     }
 }
@@ -756,18 +757,18 @@ test "the identity is resolved inside the working quorum: a lone higher copy can
     higher_cohort[1] = .{ .identity = 9, .marker = .joining };
     const found = classify(higher_cohort) orelse return error.TestUnexpectedResult;
     try testing.expectEqual(RestartClass.not_stopped, found.class);
-    try testing.expectEqual(@as(u64, 9), found.identity);
+    try testing.expectEqual(@as(u128, 9), found.identity);
     const outcome = try restart(higher_cohort);
-    try testing.expectEqual(@as(u64, 9), outcome.decision.bumped.old);
-    try testing.expectEqual(@as(u64, 10), outcome.decision.bumped.new);
+    try testing.expectEqual(@as(u128, 9), outcome.decision.bumped.old);
+    try testing.expectEqual(@as(u128, 10), outcome.decision.bumped.new);
 
     var lone_higher = copiesOf(.{ .joining, .joining, .joining, .joining }, 7);
     lone_higher[2] = .{ .identity = 12, .marker = .joining };
     const found_lone = classify(lone_higher) orelse return error.TestUnexpectedResult;
-    try testing.expectEqual(@as(u64, 7), found_lone.identity);
+    try testing.expectEqual(@as(u128, 7), found_lone.identity);
     const lone = try restart(lone_higher);
-    try testing.expectEqual(@as(u64, 7), lone.decision.bumped.old);
-    try testing.expectEqual(@as(u64, 8), lone.decision.bumped.new);
+    try testing.expectEqual(@as(u128, 7), lone.decision.bumped.old);
+    try testing.expectEqual(@as(u128, 8), lone.decision.bumped.new);
 
     // A marker byte that is not a written state votes in its identity
     // cohort but never as `stopped`: the rotted copy still carries its
@@ -777,11 +778,11 @@ test "the identity is resolved inside the working quorum: a lone higher copy can
     rotted[0] = .{ .identity = 9, .marker = @enumFromInt(77) };
     rotted[1] = .{ .identity = 9, .marker = .stopped };
     const found_rotted = classify(rotted) orelse return error.TestUnexpectedResult;
-    try testing.expectEqual(@as(u64, 9), found_rotted.identity);
+    try testing.expectEqual(@as(u128, 9), found_rotted.identity);
     try testing.expectEqual(RestartClass.not_stopped, found_rotted.class);
     const bumped = try restart(rotted);
-    try testing.expectEqual(@as(u64, 9), bumped.decision.bumped.old);
-    try testing.expectEqual(@as(u64, 10), bumped.decision.bumped.new);
+    try testing.expectEqual(@as(u128, 9), bumped.decision.bumped.old);
+    try testing.expectEqual(@as(u128, 10), bumped.decision.bumped.new);
 }
 
 test "no cohort reaching the open threshold is quorum lost" {
@@ -802,12 +803,12 @@ test "no cohort reaching the open threshold is quorum lost" {
 }
 
 test "the identity space is checked: exhaustion refuses rather than wraps" {
-    const stored = copiesOf(.{ .joining, .joining, .joining, .joining }, std.math.maxInt(u64));
+    const stored = copiesOf(.{ .joining, .joining, .joining, .joining }, std.math.maxInt(u128));
     try testing.expectError(error.IdentityExhausted, restart(stored));
     // A clean stop at the top of the space still continues — no bump.
-    const clean = copiesOf(.{ .stopped, .stopped, .restarting, .joining }, std.math.maxInt(u64));
+    const clean = copiesOf(.{ .stopped, .stopped, .restarting, .joining }, std.math.maxInt(u128));
     const outcome = try restart(clean);
-    try testing.expectEqual(std.math.maxInt(u64), outcome.decision.continued);
+    try testing.expectEqual(std.math.maxInt(u128), outcome.decision.continued);
 }
 
 test "continuation commitment: the identity only moves forward" {
@@ -853,7 +854,7 @@ const TestStore = struct {
     }
 };
 
-fn formattedStore(incarnation: u64) !TestStore {
+fn formattedStore(incarnation: u128) !TestStore {
     var tmp = testing.tmpDir(.{});
     errdefer tmp.cleanup();
     var buf: [std.fs.max_path_bytes]u8 = undefined;
@@ -877,14 +878,14 @@ test "the boot continues a stopped store under the same identity and writes rest
     defer ts.deinit();
 
     const info = try ts.store.open();
-    try testing.expectEqual(@as(u64, 1), info.identity);
-    try testing.expectEqual(@as(u64, 1), info.incarnation);
+    try testing.expectEqual(@as(u128, 1), info.identity);
+    try testing.expectEqual(@as(u128, 1), info.incarnation);
     try testing.expectEqual(Marker.restarting, info.marker);
     for (0..superblock_copies) |i| {
         const copy = try ts.store.read_copy(@intCast(i));
         try testing.expect(copy.valid_checksum());
         try testing.expectEqual(@intFromEnum(Marker.restarting), copy.uvr_marker);
-        try testing.expectEqual(@as(u64, 1), copy.uvr_incarnation);
+        try testing.expectEqual(@as(u128, 1), copy.uvr_incarnation);
     }
 
     // The stop path T1: `stopping` 4x, then — the drain is the host's —
@@ -908,8 +909,8 @@ test "the boot continues a stopped store under the same identity and writes rest
     // The controlled restart boots clean and continues the identity.
     ts.store = try ts.reopen();
     const again = try ts.store.open();
-    try testing.expectEqual(@as(u64, 1), again.identity);
-    try testing.expectEqual(@as(u64, 1), again.incarnation);
+    try testing.expectEqual(@as(u128, 1), again.identity);
+    try testing.expectEqual(@as(u128, 1), again.incarnation);
     try testing.expectEqual(Marker.restarting, again.marker);
 }
 
@@ -924,21 +925,21 @@ test "a crash while running bumps the identity and writes joining" {
     _ = try ts.store.open(); // the running state's boot write: restarting 4x
     ts.store = try ts.reopen(); // the crash: no stop, markers unchanged
     const first = try ts.store.open();
-    try testing.expectEqual(@as(u64, 1), first.identity);
-    try testing.expectEqual(@as(u64, 2), first.incarnation);
+    try testing.expectEqual(@as(u128, 1), first.identity);
+    try testing.expectEqual(@as(u128, 2), first.incarnation);
     try testing.expectEqual(Marker.joining, first.marker);
     for (0..superblock_copies) |i| {
         const copy = try ts.store.read_copy(@intCast(i));
         try testing.expectEqual(@intFromEnum(Marker.joining), copy.uvr_marker);
-        try testing.expectEqual(@as(u64, 2), copy.uvr_incarnation);
+        try testing.expectEqual(@as(u128, 2), copy.uvr_incarnation);
     }
 
     // Death mid-join: the joining copyset still proves no controlled
     // shutdown, so the node reincarnates again.
     ts.store = try ts.reopen();
     const second = try ts.store.open();
-    try testing.expectEqual(@as(u64, 2), second.identity);
-    try testing.expectEqual(@as(u64, 3), second.incarnation);
+    try testing.expectEqual(@as(u128, 2), second.identity);
+    try testing.expectEqual(@as(u128, 3), second.incarnation);
     try testing.expectEqual(Marker.joining, second.marker);
 
     // The reincarnated node stops cleanly and its next boot continues the
@@ -947,8 +948,8 @@ test "a crash while running bumps the identity and writes joining" {
     try ts.store.finish_stop();
     ts.store = try ts.reopen();
     const clean = try ts.store.open();
-    try testing.expectEqual(@as(u64, 3), clean.identity);
-    try testing.expectEqual(@as(u64, 3), clean.incarnation);
+    try testing.expectEqual(@as(u128, 3), clean.identity);
+    try testing.expectEqual(@as(u128, 3), clean.incarnation);
     try testing.expectEqual(Marker.restarting, clean.marker);
 }
 
@@ -971,8 +972,8 @@ test "a torn stop reads clean on the surviving quorum" {
 
     ts.store = try ts.reopen();
     const info = try ts.store.open();
-    try testing.expectEqual(@as(u64, 1), info.identity);
-    try testing.expectEqual(@as(u64, 1), info.incarnation);
+    try testing.expectEqual(@as(u128, 1), info.identity);
+    try testing.expectEqual(@as(u128, 1), info.incarnation);
     try testing.expectEqual(Marker.restarting, info.marker);
     // The boot's uniform 4x write repaired the torn pair.
     for (0..superblock_copies) |i| {
@@ -992,8 +993,8 @@ test "a stop that dies before the drain bumps" {
     ts.store = try ts.reopen(); // the crash: no drain, no `stopped` write
 
     const info = try ts.store.open();
-    try testing.expectEqual(@as(u64, 1), info.identity);
-    try testing.expectEqual(@as(u64, 2), info.incarnation);
+    try testing.expectEqual(@as(u128, 1), info.identity);
+    try testing.expectEqual(@as(u128, 2), info.incarnation);
     try testing.expectEqual(Marker.joining, info.marker);
 }
 
@@ -1033,7 +1034,7 @@ test "membership replays across the boot" {
 
     ts.store = try ts.reopen(); // the crash: the state survives, the identity does not
     const bumped = try ts.store.open();
-    try testing.expectEqual(@as(u64, 2), bumped.incarnation);
+    try testing.expectEqual(@as(u128, 2), bumped.incarnation);
     try testing.expectEqual(Marker.joining, bumped.marker);
     try testing.expectEqual(@as(u32, 2), bumped.member_count);
 }

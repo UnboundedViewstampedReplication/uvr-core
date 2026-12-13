@@ -32,18 +32,20 @@ pub export fn uvr_superblock_copies() callconv(.C) u32 {
 
 /// Format a fresh data file: the pristine drained copyset (marker
 /// `stopped`) at `incarnation`, which seeds the reincarnation identity.
-/// Returns 0 on success, -1 on error.
+/// The incarnation is uuid-shaped (128 bits) and crosses the C ABI as a
+/// lo/hi pair, exactly like the cluster. Returns 0 on success, -1 on error.
 pub export fn uvr_format(
     dir_path: [*:0]const u8,
     file_name: [*:0]const u8,
     cluster_lo: u64,
     cluster_hi: u64,
-    incarnation: u64,
+    incarnation_lo: u64,
+    incarnation_hi: u64,
 ) callconv(.C) i32 {
     close();
     store = Store.init(std.mem.span(dir_path), std.mem.span(file_name)) catch return -1;
     const s = &store.?;
-    s.format(u128From(cluster_lo, cluster_hi), incarnation) catch return -1;
+    s.format(u128From(cluster_lo, cluster_hi), u128From(incarnation_lo, incarnation_hi)) catch return -1;
     return 0;
 }
 
@@ -118,8 +120,18 @@ pub export fn uvr_sequence() callconv(.C) u64 {
     return (store orelse return 0).working.sequence;
 }
 
-pub export fn uvr_incarnation() callconv(.C) u64 {
-    return (store orelse return 0).working.uvr_incarnation;
+/// The working identity, uuid-shaped (128 bits): crosses the C ABI as a
+/// lo/hi out-pair, like `uvr_member`'s identity. Returns 0 on success,
+/// -1 when no store is open.
+pub export fn uvr_incarnation(
+    incarnation_lo: *u64,
+    incarnation_hi: *u64,
+) callconv(.C) i32 {
+    const s = &(store orelse return -1);
+    const value = s.working.uvr_incarnation;
+    incarnation_lo.* = @truncate(value);
+    incarnation_hi.* = @truncate(value >> 64);
+    return 0;
 }
 
 /// The working copyset's marker tag (§5.1): 0 `stopping`, 1 `stopped`,
