@@ -7,8 +7,8 @@ Drives the vendored TigerBeetle 0.17.9 IO + superblock stack (`zig/` — see
 The component demonstrated is **the lifecycle superblock**: the
 off-critical-path durable record of the node's lifecycle boundary — clean
 stop and boot — built on TigerBeetle's superblock discipline (four spaced,
-checksummed, hash-chained copies; 3-of-4 verified writes, 2-of-4 quorum
-reads, forced I/O; credit to TigerBeetle for the construction). Disk is
+checksummed copies, latest sequence wins; 3-of-4 verified writes, 2-of-4
+quorum reads, forced I/O; credit to TigerBeetle for the construction). Disk is
 untrustworthy, so the redundant tear-proof writes are paid exactly where the
 model needs them: at the lifecycle boundary, never on the request path.
 
@@ -18,12 +18,21 @@ Aligned with the crate's latest marker record shape:
 
 * **no format-version field** — the record carries none, and no read
   refuses on one (the version/`IncompatibleVersion` concept is gone);
-* the **host coordinates** — `cluster` u128 and `system` u16 — stamped into
-  every copy, checksummed, and checked on every read and write, so a
-  misdirected open refuses;
+* the **Host Coordinate Pair** — `cluster` u128 and `system` u128, both
+  seats at full identity width — stamped into every copy, checksummed, and
+  checked on every read and write, so a misdirected open refuses; the pair
+  IS the record's guard;
 * the opaque **128-bit identity** (the incarnation), stored verbatim at
-  full width — uuid-shaped, bumped only ever forward, never a counter,
-  never a version number.
+  full width — uuid-shaped, minted fresh as a random UUIDv7 on every dirty
+  boot (never a "+1" bump, never derived from the dead identity, never a
+  counter, never a version number);
+* the two-section record of exactly one 4 KiB sector — a fixed 256-byte
+  node section (the coordinate pair, the identity, the replica id, the
+  sequence/commit u64s, the u32s, one zero tail; no `parent` chain) and a
+  sorted `[240]u128` members table filling the remainder; the deleted
+  view-headers suffix moved OUT of the record — the host owns recovery via
+  the checkpoint WAL. The `HostCoordinates` and `Identity` extern structs
+  are the single ABI glue: full-width u128 seats, no lo/hi split.
 
 ## Paths demonstrated
 
@@ -39,7 +48,7 @@ flush; linux: `O_DIRECT`):
    drain (flush WALs and grids) sits strictly between; `uvr_finish_stop`
    writes `stopped` 4x. The marker order IS the drain's proof: a `stopped`
    copy vouches for the WAL under it. Each marker write is a new
-   parent-chained copyset.
+   copyset (sequence advanced; the record carries no parent chain).
 2. **T2 — the clean stop boots** (boot-gate chapter §2) — `uvr_open` reads
    the working quorum at the 2-of-4 open threshold; 2-of-4 `stopped`
    proves the controlled shutdown, so the node continues under the same
@@ -50,9 +59,9 @@ flush; linux: `O_DIRECT`):
    fresh and never recycled”; `docs/uvr-durability-model.md` §8.3 names
    the classic mechanism UVR removes) — a boot reading no stopped quorum
    (a crash that left the running state's `restarting` markers, or death
-   mid-join with `joining` markers) bumps the 128-bit identity and writes
-   `joining` 4x; the identity only moves forward, and no `started` state is
-   ever written.
+   mid-join with `joining` markers) MINTS a fresh random UUIDv7 identity
+   and writes `joining` 4x; the identity is never derived from the dead
+   one, and no `started` state is ever written.
 4. **Membership replay** — voting-weights ops (`add_one`, `remove_one`,
    `double`, `halve`) appended to the ops WAL (checksum hash-chain,
    direct-IO writes), checkpointed into one 4 KiB block before the WAL

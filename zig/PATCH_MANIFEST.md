@@ -42,55 +42,78 @@ byte-identical to upstream `src/*` except where listed below.
   replicas_max 6 + standbys_max 6), `verify = true` (TB config default),
   `membership_checkpoint_interval_default = 4`.
 
-### zig/vsr/superblock.zig (PATCHED)
-- The format-version purge, per the crate's latest marker record: TB's
-  `version: u16` and `release_format: Release` fields are DELETED from
-  `SuperBlockHeaderFixedPrefix` and `SuperBlockHeader`, together with the
-  patched `superblock_format` constant and the
-  `assert(version == superblock_format)` / `assert(release_format.value > 0)`
-  checks in `set_checksum` — the record carries no format version and no
-  read refuses on one. In their place sits the second host coordinate
-  `system: u16` (the deployment identifier pairing with `cluster`), plus an
-  explicit `coordinates_reserved: u32 = 0` alignment pad so `sequence`
-  keeps TB's byte offset 40 and every field after it keeps its offset;
-  `set_checksum` instead asserts `system != 0` and
-  `coordinates_reserved == 0`. The header keeps its total size
-  (2 sectors), so the copy layout and every comptime offset assert are
-  unchanged.
-- superblock_format: removed (was fixed at 2; TB derives its
-  SuperBlockVersion from `constants.config.process.release`; config module
-  not vendored).
-- `VSRState` slimmed: keeps `replica_id`, `members` (TB `vsr.Members` layout),
-  `commit_max`, `log_view`, `view`, `replica_count`; drops the 2048-byte
-  `CheckpointState` (manifest/FreeSet/client-sessions references) — size 240.
-  `monotonic()` patched to the same view/commit_max/log_view rules over the
-  slimmed struct.
-- New fields: `uvr_incarnation: u128` (reincarnation identity, uuid-shaped,
-  checksummed) and `uvr_marker: u8` (+ explicit `uvr_marker_padding [3]u8`) —
-  the four-state reincarnation marker `stopping`/`stopped`/`restarting`/
-  `joining` of `docs/uvr-durability-model.md` §5.1, as declared fields
-  (`flags` stays zero as TB asserts). The 128-bit slot sits 16-byte aligned
-  right after `vsr_state` (before `flags`); its width comes out of the
-  reserved tail, not the record size.
-- `calculate_checksum`: patched to mask `uvr_marker` before hashing, so all
-  copies of one sequence share one checksum (the marker is per-copy
-  durability state like `copy`; unmasked, the machine's legal torn marker
-  writes — one copyset holding two marker states — would read as a fork in
-  TB's quorum logic).
-- `set_checksum`: drops `assert(copy == 0)` (TB stamps `copy` at write time
-  in its async path; our sync store computes one checksum per copyset);
-  keeps every other assert verbatim (flags==0, version, reserved zeroed…).
-- `equal`: patched to also mask `uvr_marker` (same reason).
-- Layout: `reserved` size computed for our prefix (view_headers_all stays at
-  offset 4096 = sector_size; header = 8192 = 2 sectors); copy padding
-  removed (no view-change traffic); `data_file_size_min` = superblock zone +
-  membership WAL zone + one 4 KiB checkpoint block.
-- Removed: the async `SuperBlockType(Storage)` state machine, manifest /
-  client-sessions / FreeSet trailer references, grid references, TB WAL ring
-  buffer references — replaced by the synchronous driver (`uvr/store.zig`).
-- Kept verbatim: checksum scheme (AEGIS-128L via vendored `vsr/checksum.zig`),
-  `copy_offset = superblock_copy_size * copy_index`, the Quorums import, the
-  4/6/8 compile switch, the sequence-progression table.
+### zig/vsr/superblock.zig (PATCHED — current state)
+- THE TWO-SECTION RECORD of exactly one 4 KiB sector, ordered large->small
+  (natural alignment, zero padding fields):
+  - Section 1, the node's fixed 256-byte record: `checksum` u128,
+    `cluster` u128 + `system` u128 (the Host Coordinate Pair — `system`
+    widened u16 -> u128, its C ABI and Rust twin with it; zero is the
+    unassigned sentinel), `uvr_incarnation` u128 (UUIDv7-shaped identity),
+    `replica_id` u128, `sequence` u64, `commit_max` u64, then the u32s
+    `members_count`, `uvr_marker` (widened u8 -> u32), `view`, `log_view`,
+    `era`, `flags`, `copy` (widened u16 -> u32), and ONE zero tail
+    (`node_reserved_len` = 132) to the 256-byte boundary.
+  - Section 2, the members table: `[members_capacity]u128` (240 seats,
+    a comptime constant derived from the layout), sorted, zero-padded past
+    `members_count`, filling the remainder of the sector.
+  - ONE reserved tail to exactly 4096 (`reserved_len` = 0 — the landing
+    ends exactly on the boundary; the comptime block pins that).
+- DELETED: the `parent`/`parent_padding` hash chain (the TB lying-disk
+  chain — redundant under checksum=validity, sequence=latest-wins, the
+  coordinate guard, the identity cohort, and the marker machine), the
+  `checksum_padding`, `coordinates_reserved` and `uvr_marker_padding`
+  pads, and the whole view-headers suffix (`view_headers_all`,
+  `view_headers_count`, `view_headers_reserved`) — DISPOSITION: the host
+  owns view-change recovery via the checkpoint WAL (the membership
+  checkpoint + ops WAL zone of `vsr.Zone` is the recovery substrate); the
+  record carries no view-change traffic.
+- DELETED with the format-version purge: TB's `version: u16` /
+  `release_format: Release` and the `superblock_format` constant — the
+  record carries no format version and no read refuses on one; the header's
+  identity is the Host Coordinate Pair and the checksum.
+- DELETED: the embedded `VSRState` (its `monotonic` rule extracted to the
+  pure IO-free module `vsr/state.zig`; the quorum machinery reaches it
+  through the header's `vsr_state()` accessor; the members list moved to
+  section 2 as WAL state) and the async `SuperBlockType(Storage)` state
+  machine (replaced by the synchronous driver `uvr/store.zig`).
+- `calculate_checksum`: the lead checksum seat and the mid-record `copy`
+  seat are skipped where they sit; `uvr_marker` is excluded by masking (all
+  copies of one sequence share one checksum; the marker is per-copy
+  durability state, like `copy` — unmasked, the machine's legal torn
+  marker writes would read as a fork in TB's quorum logic).
+- `set_checksum`: drops `assert(copy == 0)` (our sync store computes one
+  checksum per copyset); asserts `system != 0`, `flags == 0`, the node
+  tail zeroed, and the members table zero-padded past `members_count`.
+- `equal`: byte-equality modulo the checksum-ignored `copy` and the
+  checksum-masked `uvr_marker`.
+- Layout invariants (comptime): size == sector_size == 4096, align == 16,
+  every field's byte offset pinned (cluster 16, system 32, incarnation 48,
+  replica_id 64, sequence 80, commit_max 88, members_count 96, marker 100,
+  view 104, log_view 108, era 112, flags 116, copy 120, tail 124, members
+  256), `members_capacity == 240`, `reserved_len == 0`, and
+  `stdx.no_padding` with zero padding fields.
+- Kept verbatim in form: the copy layout (`superblock_copy_size * copy_index`,
+  now one sector per copy), the Quorums import, the 4/6/8 compile switch,
+  the sequence-progression table, the AEGIS-128L checksum via vendored
+  `vsr/checksum.zig`.
+- `data_file_size_min` = superblock zone (4 × 4096) + membership WAL zone
+  (32 KiB) + one 4 KiB checkpoint block = 53248.
+
+### zig/vsr/superblock_quorums.zig (PATCHED — current state)
+- The parent-link chain is excised: the log lines naming `parent` and the
+  `ParentNotConnected` refusal are gone (the PATCHED record carries no
+  `parent` field) — checksum validity, the latest-sequence rule and the
+  monotonic VSR state (`vsr_state().monotonic`, via `vsr/state.zig`) are
+  the whole chain. Everything else is verbatim (thresholds, fork/skip
+  refusals, repair iterator).
+
+### zig/vsr/state.zig (NEW — ours)
+- The VSR state's monotonicity, its own pure IO-free module: the ordered
+  seats (`replica_id` u128, `commit_max` u64, `log_view`/`view` u32; 32
+  bytes, zero padding), the `monotonic` rule (identity invariant; view,
+  log view and commit frontier only move forward), and the `root`
+  constructor. Direct tests: the exhaustive old/new assignment corpus over
+  the closed {0,1,2}³ counter domain and the layout pins.
 
 ### zig/trace/event.zig (PATCHED)
 - `Operation`/`TreeEnum`/`GrooveEnum` comptime builders emptied (they enumerated
@@ -109,9 +132,11 @@ byte-identical to upstream `src/*` except where listed below.
 
 ## New files (ours)
 
-- `vsr.zig` — shim (checksum re-export, `Header`/`Header.Prepare` extern
-  layouts verbatim to TB's `message_header.zig` field order, `Release`,
-  `Members`, `root_members`, `member_index`, `Zone` for the three-zone file).
+- `vsr.zig` — shim (checksum re-export, `Command` for the trace counters,
+  `Members`/`root_members` for the record's `replica_id` seat, `Zone` for
+  the three-zone file). The message `Header`/`Header.Prepare`/`Release`
+  plumbing is DELETED with the view-headers suffix — the record carries no
+  view-change traffic.
 - `stdx.zig` — module shim to the vendored `stdx/` directory.
 - `uvr/membership.zig` — ops WAL (`add_one/remove_one/double/halve`, fixed
   4096-byte extern slots, magic 0x…01, checksum hash-chain via `parent`),
@@ -120,39 +145,56 @@ byte-identical to upstream `src/*` except where listed below.
   before WAL wrap or every N ops (N = host param), replay on open.
 - `uvr/store.zig` — sync driver and the marker transition machine (§5.1 of
   `docs/uvr-durability-model.md`; the twin of `src/replica/reincarnation.rs`):
-  `format`/`open` take the host coordinate pair (`cluster: u128`,
-  `system: u16`, the latest marker record's shape — no format-version
-  field): format stamps both into every copy; the boot checks them against
-  the working quorum and refuses with `error.HostMismatch` on a
-  misdirected read (the coordinate refusal that replaces the deleted
-  version refusal path), nothing rewritten. format (pristine `stopped`
-  copyset), open = the boot (TB's 2-of-4 open
-  quorum over the sequence hash-chain, higher-identity-wins inside the
-  working quorum, the 2-of-4 `stopped` verdict, and the T2/T3 decision's
-  uniform 4x write — `.restarting` under the continued identity, `.joining`
-  under a bumped one — which is also the repair, 4-of-4), `begin_stop` /
+  `format`/`open` take the Host Coordinate Pair (`cluster: u128`,
+  `system: u128` — full identity width on both seats, the record's guard —
+  no format-version field): format stamps both into every copy; the boot
+  checks them against the working quorum and refuses with
+  `error.HostMismatch` on a misdirected read (the coordinate refusal that
+  replaces the deleted version refusal path), nothing rewritten. format
+  (pristine `stopped` copyset), open = the boot (TB's 2-of-4 open quorum,
+  latest sequence wins — no parent chain to verify — higher-identity-wins
+  inside the working quorum, the 2-of-4 `stopped` verdict, and the
+  T2/T3 decision's uniform 4x write — `.restarting` under the continued
+  identity, `.joining` under a freshly MINTED one — which is also the
+  repair, 4-of-4). THE IDENTITY LAW: the crash path MINTS a fresh random
+  UUIDv7 (`mint()`: unix-ms + version/variant bits + random; never a "+1"
+  bump, never derived from the dead identity); the deleted bump's
+  `IdentityExhausted` refusal is gone with it (a mint cannot exhaust).
+  Every copyset write restamps the record's members table from the
+  replayed membership state (sorted, zero-padded). `begin_stop` /
   `finish_stop` (T1: `stopping` 4x, the host drain strictly between,
-  `stopped` 4x; each marker write a new parent-chained copyset, durable
+  `stopped` 4x; each marker write a new sequence-advanced copyset, durable
   through the IO layer's F_FULLFSYNC/O_DSYNC path), membership ops,
-  checkpoint, WAL replay. Tests in-module: the exhaustive 4⁴ marker-
-  assignment corpus over the pure machine (modelled on the Rust twin's
-  `tests/reincarnation.rs`) plus the T1/T2/T3 disk paths.
-- `uvr/capi.zig` — `pub export fn … callconv(.C)` surface;
-  `uvr_format`/`uvr_open` carry the coordinate pair (cluster lo/hi,
-  `system: u16`, nonzero — zero refuses).
+  checkpoint, WAL replay. Tests in-module: the exhaustive 4⁴
+  marker-assignment corpus over the pure machine (modelled on the Rust
+  twin's `tests/reincarnation.rs`) plus the T1/T2/T3 disk paths, the
+  members-capacity boundary, the alternating-bit pair and the
+  sign-extension pair (0x8000…00/…01) over the real IO layer.
+- `uvr/capi.zig` — `pub export fn … callconv(.C)` surface. THE BOUNDARY
+  GLUE: the extern-struct pointer types `HostCoordinates { cluster: u128,
+  system: u128 }` and `Identity { value: u128 }` replace the lo/hi
+  parameter noise — `uvr_format`/`uvr_open` take `*const HostCoordinates`
+  (`system` zero refuses), the incarnation and member identities cross
+  inside `Identity` (`*const` in, `*mut` out). No lo/hi pair and no u128
+  reassembly anywhere outside the two structs.
 - The demo constants in `examples/uvr-reincarnation/main.rs` and the
   module tests are obviously-demo magic hex values (cluster
-  `0xDEADBEEF_DEADBEEF_DEADBEEF_DEADBEEF`, system `0xBEEF`), never
-  version numbers; the 128-bit incarnation is asserted bit-exact across
-  the format → clean-stop boot → crash-boot round-trips.
+  `0xDEADBEEF_DEADBEEF_DEADBEEF_DEADBEEF`, system
+  `0x0DD1_C0DE_0DD1_C0DE_0DD1_C0DE_0DD1_C0DE` — both Host Coordinate Pair
+  seats at full 128-bit ABI width), never version numbers; the 128-bit
+  incarnation is asserted bit-exact across the format → clean-stop boot
+  round-trips, and the crash boots assert the mint (a fresh UUIDv7, never
+  the dead identity, never dead + 1).
 - `root.zig` — build root. `zig/README.md`.
 
 ## Data-file layout (tiny)
 
 | Zone | Offset | Size |
 |---|---|---|
-| superblock copy 0..3 | 0 | 4 × 8192 |
-| membership ops WAL (8 slots) | 32768 | 32768 |
-| checkpoint (one 4 KiB block) | 65536 | 4096 |
+| superblock copy 0..3 | 0 | 4 × 4096 |
+| membership ops WAL (8 slots) | 16384 | 32768 |
+| checkpoint (one 4 KiB block) | 49152 | 4096 |
 
-Total 69632 bytes (TB `data_file_size_min` shape, tiny zones).
+Total 53248 bytes (TB `data_file_size_min` shape, tiny zones). Each
+superblock copy is ONE sector: the 256-byte node section + the 240-seat
+members table, exactly 4096 bytes, no view-headers suffix.

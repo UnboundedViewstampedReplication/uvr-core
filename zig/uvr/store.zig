@@ -8,9 +8,9 @@
 //! TB's IO (open_data_file: O_DSYNC + F_NOCACHE + flock, F_FULLFSYNC flush on
 //! darwin; O_DIRECT on linux).
 //!
-//! Data-file layout (see vsr.Zone): four superblock copies (superblock zone),
-//! a 32 KiB membership ops WAL (8 sector-sized slots), one 4 KiB checkpoint
-//! block.
+//! Data-file layout (see vsr.Zone): four superblock copies (one 4 KiB
+//! two-section record each — see zig/vsr/superblock.zig), a 32 KiB
+//! membership ops WAL (8 sector-sized slots), one 4 KiB checkpoint block.
 //!
 //! THE MARKER TRANSITION MACHINE (§5.1 of `docs/uvr-durability-model.md`;
 //! the pure Rust twin `src/replica/reincarnation.rs`, whose `Marker`,
@@ -24,7 +24,7 @@
 //!                   (4x write)  flush     (4x write)              (4x write)
 //!                               WALs + grids
 //! Running ──crash──> (markers unchanged) ──boot, no 2-of-4 Stopped──> Joining
-//!                                                        (bump, 4x write)
+//!                                                        (MINT, 4x write)
 //! ```
 //!
 //! T1 — the stop command (`begin_stop`) writes `stopping` 4x; the drain —
@@ -37,11 +37,13 @@
 //! threshold (2-of-4) and its winning cohort's verdict: ≥2 `stopped` is
 //! the clean stop, so the node continues under the same identity and
 //! writes `restarting` 4x. T3 — anything else — a crash, a torn marker
-//! set, or death mid-join — means the identity is dead: the node bumps it
-//! and writes `joining` 4x. The word is reincarnation. Marker writes are
-//! startup/shutdown-only, durable-on-write through the IO layer's sync
-//! path, and are the only disk traffic outside the stop path; the boot's
-//! uniform 4x write is also the repair (every disagreeing copy rewritten).
+//! set, or death mid-join — means the identity is dead: the boot MINTS a
+//! fresh random UUIDv7 identity (`mint`, never derived from the dead one,
+//! never a "+1" bump) and writes `joining` 4x. The word is reincarnation.
+//! Marker writes are startup/shutdown-only, durable-on-write through the
+//! IO layer's sync path, and are the only disk traffic outside the stop
+//! path; the boot's uniform 4x write is also the repair (every
+//! disagreeing copy rewritten).
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -59,11 +61,38 @@ pub const SuperBlockHeader = superblock_mod.SuperBlockHeader;
 pub const superblock_copies = constants.superblock_copies;
 pub const copy_size = superblock_mod.superblock_copy_size;
 pub const data_file_size_min = superblock_mod.data_file_size_min;
+pub const members_capacity = superblock_mod.members_capacity;
 
 /// The open threshold: 2 of 4 (the vendored TB quorum table).
 pub const open_threshold: u8 = superblock_mod.Quorums.Threshold.open.count();
 
 const io_entries_max: u12 = 64;
+
+/// MINT a fresh random UUIDv7 identity — the identity law
+/// (`docs/uvr-io-obligations.md` §5): 128 bits the core carries, minted
+/// fresh on every dirty boot, never derived from a counter, never derived
+/// from the system identifier, never derived from the dead identity. A
+/// UUIDv7 carries the unix millisecond timestamp in its high 48 bits plus
+/// 74 random bits, with the version and variant bits pinned — so a mint is
+/// never zero and is fresh with overwhelming probability. This replaces
+/// the deleted "+1" bump outright: the bump was derivation (a crashed
+/// identity's successor was readable off the record), the mint is not.
+pub fn mint() u128 {
+    var bytes: [16]u8 = undefined;
+    std.crypto.random.bytes(&bytes);
+    const ms: u64 = @as(u64, @intCast(std.time.milliTimestamp())) & 0xFFFF_FFFF_FFFF;
+    // The UUIDv7 field layout over the big-endian 16-byte image:
+    //   unix_ts_ms (48) | ver (4) | rand_a (12) | var (2) | rand_b (62)
+    bytes[0] = @truncate(ms >> 40);
+    bytes[1] = @truncate(ms >> 32);
+    bytes[2] = @truncate(ms >> 24);
+    bytes[3] = @truncate(ms >> 16);
+    bytes[4] = @truncate(ms >> 8);
+    bytes[5] = @truncate(ms);
+    bytes[6] = (bytes[6] & 0x0F) | 0x70;
+    bytes[8] = (bytes[8] & 0x3F) | 0x80;
+    return std.mem.readInt(u128, &bytes, .big);
+}
 
 /// One superblock copy's marker (§5.1; the Rust twin's `Marker`): one state
 /// of the ordered marker transition system, as written by T1/T2/T3. Each
@@ -79,12 +108,12 @@ const io_entries_max: u12 = 64;
 /// elided.
 ///
 /// The unnamed values (`_`) are READ-PATH ONLY, never written: the marker
-/// byte sits under the checksum mask (a torn marker write must not fork the
-/// checksum), so a byte that is not one of the four written states — bit
+/// seat sits under the checksum mask (a torn marker write must not fork the
+/// checksum), so a value that is not one of the four written states — bit
 /// rot — still arrives with a valid checksum. Such a copy votes in its
 /// identity cohort (its `uvr_incarnation` is checksummed) but never as
 /// `stopped`: it can vouch for no transition.
-pub const Marker = enum(u8) {
+pub const Marker = enum(u32) {
     /// T1's first half: the stop command was received (`Running ──stop──>
     /// stopping`, 4x). The node has stopped sending; the drain — the host
     /// flushes WALs and grids — has not yet been proven, so this state
@@ -101,9 +130,9 @@ pub const Marker = enum(u8) {
     /// full protocol — suspecting a silent primary like any backup.
     restarting = 2,
     /// T3: the `crash ──boot, no 2-of-4 stopped──> joining` transition
-    /// completed (bump, 4x). The identity was reincarnated under a bumped
-    /// incarnation: NOT a member — it neither votes nor drives view
-    /// change — until the forced sequence seats it.
+    /// completed (fresh mint, 4x). The identity was reincarnated under a
+    /// freshly minted UUIDv7 incarnation: NOT a member — it neither votes
+    /// nor drives view change — until the forced sequence seats it.
     joining = 3,
     _,
 };
@@ -120,9 +149,7 @@ pub const CopyState = struct {
 
 /// The boot's cohort view of the four copies: `null` where the copy is not
 /// a member of the working copyset (a torn sector's checksum failed, or a
-/// stale sequence), so it cannot vote. The Rust twin's four copies are
-/// always whole — it has no sequence hash-chain; this store's view is the
-/// same rule over the working copyset the sequence chain selects.
+/// stale sequence), so it cannot vote.
 pub const CohortView = [superblock_copies]?CopyState;
 
 /// The quorum read's verdict (§5.1; the Rust twin's `RestartClass`): did the
@@ -138,28 +165,27 @@ pub const RestartClass = enum {
 };
 
 /// What a restart decided (§5.1's decision table; the Rust twin's
-/// `RestartDecision`).
+/// `RestartDecision`). The mint replaces the deleted bump: the fresh
+/// identity is a newly minted UUIDv7, never derived from the dead one.
 pub const RestartDecision = union(enum) {
     /// A stopped quorum: continue under the same identity — a member with
     /// complete state, no amnesia — and write `restarting` to all four
     /// copies (the boot of a controlled shutdown).
     continued: u128,
-    /// No stopped quorum: the identity is dead. Bump it — exactly one past
-    /// the quorum-resolved identity — and write `joining` to all four
-    /// copies. The pair IS the commitment: the wire phase always follows.
-    bumped: struct { old: u128, new: u128 },
+    /// No stopped quorum: the identity is dead. Mint a fresh UUIDv7 —
+    /// never the dead identity, never derived from it — and write
+    /// `joining` to all four copies. The pair IS the commitment: the wire
+    /// phase always follows.
+    minted: struct { old: u128, fresh: u128 },
 };
 
-/// Why a restart refused (§5.1; the Rust twin's `RestartRefusal`).
+/// Why a restart refused (§5.1; the Rust twin's `RestartRefusal`). The
+/// deleted `IdentityExhausted` is gone with the bump: a mint cannot
+/// exhaust the identity space.
 pub const RestartRefusal = error{
     /// No identity cohort reaches the open threshold — 2 of 4: the marker
     /// set is torn beyond the quorum read.
     QuorumLost,
-    /// The bump would wrap the identity space, so it refuses instead: a
-    /// wrapped identity would make a superseded one indistinguishable from
-    /// a current one. The identity that could not be bumped is the
-    /// quorum-resolved one the view carried.
-    IdentityExhausted,
 };
 
 /// The quorum read's answer: the verdict and the quorum-resolved identity.
@@ -175,7 +201,7 @@ pub const Verdict = struct {
 pub const Restart = struct {
     decision: RestartDecision,
     /// The uniform 4x write: `(identity, restarting)` for a stopped quorum,
-    /// `(new, joining)` for a bump. This IS the repair — every copy that
+    /// `(fresh, joining)` for a mint. This IS the repair — every copy that
     /// disagreed with the working quorum is rewritten from the decision,
     /// 4-of-4, satisfying the repair-to-≥3-of-4 behaviour.
     written: [superblock_copies]CopyState,
@@ -238,12 +264,13 @@ pub fn classify(view: CohortView) ?Verdict {
 ///
 /// * Stopped quorum → `.continued`: continue under the same identity — a
 ///   member with complete state — and write `(identity, restarting)` 4x.
-/// * No stopped quorum → `.bumped`: the identity is dead; bump it —
-///   exactly one past the quorum-resolved identity, checked: an identity
-///   one bump from `u128` exhaustion refuses rather than wraps — and write
-///   `(new, joining)` 4x. A node dying mid-join reads no stopped quorum
-///   and reincarnates again — the table makes that fall out.
-pub fn restart(view: CohortView) RestartRefusal!Restart {
+/// * No stopped quorum → `.minted`: the identity is dead; seat the freshly
+///   minted UUIDv7 `fresh` (the caller's `mint()` — the mint is never
+///   derived from the dead identity, and the identity law pins
+///   `fresh != old` here) and write `(fresh, joining)` 4x. A node dying
+///   mid-join reads no stopped quorum and reincarnates again — the table
+///   makes that fall out.
+pub fn restart(view: CohortView, fresh: u128) RestartRefusal!Restart {
     const verdict = classify(view) orelse return error.QuorumLost;
     switch (verdict.class) {
         .stopped => return .{
@@ -251,14 +278,11 @@ pub fn restart(view: CohortView) RestartRefusal!Restart {
             .written = @splat(.{ .identity = verdict.identity, .marker = .restarting }),
         },
         .not_stopped => {
-            // The bump is the sole constructor of a higher identity, and
-            // the identity it returns is strictly greater than the one it
-            // supersedes — the superseded band never re-enters circulation.
-            const new = std.math.add(u128, verdict.identity, 1) catch return error.IdentityExhausted;
-            assert(new > verdict.identity);
+            // The identity law: the mint is never the dead identity.
+            assert(fresh != verdict.identity);
             return .{
-                .decision = .{ .bumped = .{ .old = verdict.identity, .new = new } },
-                .written = @splat(.{ .identity = new, .marker = .joining }),
+                .decision = .{ .minted = .{ .old = verdict.identity, .fresh = fresh } },
+                .written = @splat(.{ .identity = fresh, .marker = .joining }),
             };
         },
     }
@@ -269,8 +293,8 @@ pub const Info = struct {
     /// The quorum-resolved identity: the one the boot continued (T2) or
     /// superseded (T3).
     identity: u128,
-    /// The identity the node now runs under: `identity` (T2) or one past
-    /// it (T3).
+    /// The identity the node now runs under: `identity` (T2) or the fresh
+    /// mint (T3).
     incarnation: u128,
     /// The boot's marker write: `.restarting` (T2) or `.joining` (T3).
     marker: Marker,
@@ -319,21 +343,20 @@ pub const Store = struct {
     /// header — the pristine DRAINED copyset, marker `stopped` (everything
     /// format wrote is already on disk through the sync path, so the empty
     /// WAL is vouchsafed and the first boot's 2-of-4 `stopped` read is the
-    /// clean stop) — a zeroed WAL, and the empty checkpoint block. The host
-    /// coordinates (`cluster: u128`, `system: u16`, the lifecycle marker
-    /// record's coordinate pair) are stamped into every copy; no format
-    /// version is written — the record carries none.
-    pub fn format(self: *Store, cluster: u128, system: u16, incarnation: u128) !void {
+    /// clean stop) — a zeroed WAL, and the empty checkpoint block. The
+    /// host coordinate pair (`cluster: u128`, `system: u128` — the record's
+    /// guard, both at full identity width) is stamped into every copy; no
+    /// format version is written — the record carries none.
+    pub fn format(self: *Store, cluster: u128, system: u128, incarnation: u128) !void {
         var header = SuperBlockHeader{
             .system = system,
             .sequence = 0,
             .cluster = cluster,
-            .parent = 0,
             .uvr_incarnation = incarnation,
             .uvr_marker = @intFromEnum(Marker.stopped),
-            .vsr_state = VSRStateForCluster(cluster),
-            .view_headers_all = @splat(std.mem.zeroes(vsr.Header.Prepare)),
+            .replica_id = vsr.root_members(cluster)[0],
         };
+        stamp_members(&header, &self.state);
         header.set_checksum();
 
         self.fd = try IO.open_data_file(
@@ -354,25 +377,24 @@ pub const Store = struct {
     }
 
     /// THE BOOT (§5.1's decision table): read all four copies, resolve the
-    /// working quorum at the open threshold (2-of-4, over the sequence
-    /// hash-chain — every identity bump is a new parent-chained sequence,
-    /// so the working copyset carries the higher-identity-wins
-    /// resolution), read the verdict off the winning cohort's markers
-    /// (2-of-4 `stopped` ⟺ the clean stop), then write the decision 4x:
-    /// `.restarting` under the same identity (T2) or `.joining` under a
-    /// bumped one (T3). The uniform 4x write is the repair — every copy
-    /// that disagreed with the working quorum is rewritten, 4-of-4,
-    /// satisfying the repair-to-≥3-of-4 behaviour. Finally replay
-    /// checkpoint + WAL suffix into the membership state: a `stopped`
-    /// marker vouches for the WAL under it (T1's drain proof), and a
-    /// bumped identity still replays its past-life state — the
-    /// announcement carries it.
+    /// working quorum at the open threshold (2-of-4, latest sequence wins —
+    /// the deleted parent chain's work is done by checksum validity, the
+    /// coordinate guard, the identity cohort, and the marker machine), read
+    /// the verdict off the winning cohort's markers (2-of-4 `stopped` ⟺ the
+    /// clean stop), then write the decision 4x: `.restarting` under the
+    /// same identity (T2) or `.joining` under a freshly minted UUIDv7 (T3).
+    /// The uniform 4x write is the repair — every copy that disagreed with
+    /// the working quorum is rewritten, 4-of-4, satisfying the
+    /// repair-to-≥3-of-4 behaviour. Finally replay checkpoint + WAL suffix
+    /// into the membership state: a `stopped` marker vouches for the WAL
+    /// under it (T1's drain proof), and a minted identity still replays its
+    /// past-life state — the announcement carries it.
     ///
-    /// The host coordinates are checked against the working quorum before
-    /// anything is decided — a misdirected read (wrong `cluster` or wrong
-    /// `system`) refuses with `error.HostMismatch` and nothing is
+    /// The host coordinate pair is checked against the working quorum
+    /// before anything is decided — a misdirected read (wrong `cluster` or
+    /// wrong `system`) refuses with `error.HostMismatch` and nothing is
     /// rewritten. No format version is consulted: the record carries none.
-    pub fn open(self: *Store, cluster: u128, system: u16) !Info {
+    pub fn open(self: *Store, cluster: u128, system: u128) !Info {
         // The store owns one data-file fd; opening replaces it.
         if (self.fd != IO.INVALID_FILE) {
             posix.close(self.fd);
@@ -397,10 +419,9 @@ pub const Store = struct {
         var quorums = superblock_mod.Quorums{};
         const working = try quorums.working(&copies, .open);
 
-        // The host coordinates: the lifecycle marker record's coordinate
-        // pair, checked before the boot decides anything. A misdirected
-        // read refuses; no format version is consulted (the record carries
-        // none).
+        // The host coordinate pair — the record's guard — checked before
+        // the boot decides anything. A misdirected read refuses; no format
+        // version is consulted (the record carries none).
         if (working.header.cluster != cluster or working.header.system != system) {
             return error.HostMismatch;
         }
@@ -413,41 +434,43 @@ pub const Store = struct {
             if (copy.valid_checksum() and copy.sequence == working.header.sequence) {
                 view[i] = .{
                     .identity = copy.uvr_incarnation,
-                    // The marker byte sits under the checksum mask, so a
-                    // byte that is not a written state still decodes; it
+                    // The marker seat sits under the checksum mask, so a
+                    // value that is not a written state still decodes; it
                     // votes in its cohort but never as `stopped`.
                     .marker = @enumFromInt(copy.uvr_marker),
                 };
             }
         }
 
-        const outcome = try restart(view);
+        const outcome = try restart(view, mint());
         const quorum_identity = switch (outcome.decision) {
             .continued => |identity| identity,
-            .bumped => |pair| pair.old,
+            .minted => |pair| pair.old,
         };
         const boot_marker: Marker = switch (outcome.decision) {
             .continued => .restarting,
-            .bumped => .joining,
+            .minted => .joining,
         };
 
-        // The boot write: a new copyset — sequence advanced, parent
-        // hash-chained — carrying the decision. Durable-on-write through
-        // the IO layer's sync path, and the only disk traffic the boot
-        // produces.
+        // Replay the membership state FIRST — the boot write's members
+        // table carries the node's current member list, so the table is
+        // stamped from the replayed state, not the pre-replay one.
+        try self.load_membership();
+
+        // The boot write: a new copyset — sequence advanced — carrying the
+        // decision. Durable-on-write through the IO layer's sync path, and
+        // the only disk traffic the boot produces.
         var header = working.header.*;
         header.sequence = working.header.sequence + 1;
-        header.parent = working.header.checksum;
         header.uvr_incarnation = switch (outcome.decision) {
             .continued => quorum_identity,
-            .bumped => |pair| pair.new,
+            .minted => |pair| pair.fresh,
         };
         header.uvr_marker = @intFromEnum(boot_marker);
+        stamp_members(&header, &self.state);
         header.set_checksum();
         try self.write_all_copies(&header);
         self.working = header;
-
-        try self.load_membership();
 
         return .{
             .identity = quorum_identity,
@@ -479,15 +502,15 @@ pub const Store = struct {
         try self.advance_marker(.stopped);
     }
 
-    /// One marker transition: a new copyset — sequence advanced, parent
-    /// hash-chained — carrying `marker` under the live identity, written
-    /// to all four copies through the IO layer's sync path
+    /// One marker transition: a new copyset — sequence advanced — carrying
+    /// `marker` under the live identity and the node's current member
+    /// list, written to all four copies through the IO layer's sync path
     /// (durable-on-write).
     fn advance_marker(self: *Store, marker: Marker) !void {
         var header = self.working;
         header.sequence = self.working.sequence + 1;
-        header.parent = self.working.checksum;
         header.uvr_marker = @intFromEnum(marker);
+        stamp_members(&header, &self.state);
         header.set_checksum();
         try self.write_all_copies(&header);
         self.working = header;
@@ -665,17 +688,19 @@ pub const Store = struct {
     }
 };
 
-/// The VSRState for our demo cluster (root members derived from the
-/// cluster id).
-fn VSRStateForCluster(cluster: u128) superblock_mod.VSRState {
-    const members = vsr.root_members(cluster);
-    return superblock_mod.VSRState.root(.{
-        .cluster = cluster,
-        .replica_id = members[0],
-        .members = members,
-        .replica_count = @min(4, constants.replicas_max),
-        .view = 0,
-    });
+/// Stamp the node's current member list into the record's members table
+/// (section 2): the identities, sorted, zero-padded past `members_count`.
+/// Membership is WAL state, so the table is restamped at every copyset
+/// write — a copyset's table may legitimately differ from its
+/// predecessor's, which is why the monotone seats of
+/// zig/vsr/state.zig do not include it.
+fn stamp_members(header: *SuperBlockHeader, state: *const membership.State) void {
+    header.members_count = state.count;
+    assert(state.count <= members_capacity);
+    var table: [members_capacity]u128 = @splat(0);
+    for (state.members[0..state.count], 0..) |member, i| table[i] = member.identity;
+    std.mem.sort(u128, table[0..state.count], {}, std.sort.asc(u128));
+    header.members = table;
 }
 
 // ---------------------------------------------------------------------------
@@ -688,10 +713,10 @@ fn VSRStateForCluster(cluster: u128) superblock_mod.VSRState {
 const testing = std.testing;
 
 const test_file_name: [:0]const u8 = "uvr-store-test.bin";
-/// Obviously-demo host coordinates (never version numbers): the record's
-/// coordinate pair as magic hex.
+/// Obviously-demo host coordinate pair (never version numbers): the
+/// record's guard, both seats at full u128 width.
 const test_cluster: u128 = 0xDEADBEEF_DEADBEEF_DEADBEEF_DEADBEEF;
-const test_system: u16 = 0xBEEF;
+const test_system: u128 = 0x0DD1_C0DE_0DD1_C0DE_0DD1_C0DE_0DD1_C0DE;
 
 /// A uniform copyset at one identity, `marks` in slot order.
 fn copiesOf(marks: [superblock_copies]Marker, identity: u128) CohortView {
@@ -703,14 +728,21 @@ fn copiesOf(marks: [superblock_copies]Marker, identity: u128) CohortView {
 /// The four written marker states, in tag order (the closed domain).
 const marker_states = [_]Marker{ .stopping, .stopped, .restarting, .joining };
 
-test "the closed 4-copy domain is exhaustive: 2-of-4 stopped is the clean stop, every other assignment bumps" {
+/// A UUIDv7 shape check over the big-endian 16-byte image: the version
+/// nibble (byte 6's high nibble) is 7 and the variant bits (byte 8's top
+/// two) are 0b10.
+fn is_uuidv7(identity: u128) bool {
+    return ((identity >> 76) & 0xF) == 0x7 and ((identity >> 62) & 0x3) == 0b10;
+}
+
+test "the closed 4-copy domain is exhaustive: 2-of-4 stopped is the clean stop, every other assignment mints" {
     // Every assignment of the four marker states to four copies — 4⁴ =
     // 256, all cheap, no IO. For each assignment: the verdict is `stopped`
     // ⟺ ≥2 copies hold `stopped`; the quorum-resolved identity is the
     // single written identity; a stopped quorum continues under it and
-    // writes `restarting` 4x; every non-clean assignment bumps — a crash,
+    // writes `restarting` 4x; every non-clean assignment mints — a crash,
     // a torn marker set, and death mid-join all reincarnate — and writes
-    // `joining` 4x.
+    // `joining` 4x under the FRESH identity, never the dead one.
     for (0..256) |bits| {
         const marks = [superblock_copies]Marker{
             marker_states[bits & 3],
@@ -725,7 +757,9 @@ test "the closed 4-copy domain is exhaustive: 2-of-4 stopped is the clean stop, 
         const found = classify(stored) orelse return error.TestUnexpectedResult;
         try testing.expectEqual(@as(u128, 7), found.identity);
         try testing.expectEqual(clean, found.class == .stopped);
-        const outcome = try restart(stored);
+        // A distinct fresh mint per assignment (the caller's mint()).
+        const fresh: u128 = 0x0123_4500_0000_0000_0000_0000_0000_0000 + @as(u128, @intCast(bits));
+        const outcome = try restart(stored, fresh);
         switch (outcome.decision) {
             .continued => |identity| {
                 try testing.expectEqual(@as(u128, 7), identity);
@@ -735,33 +769,34 @@ test "the closed 4-copy domain is exhaustive: 2-of-4 stopped is the clean stop, 
                     try testing.expectEqual(Marker.restarting, copy.marker);
                 }
             },
-            .bumped => |pair| {
+            .minted => |pair| {
                 try testing.expect(!clean);
                 try testing.expectEqual(@as(u128, 7), pair.old);
-                try testing.expectEqual(@as(u128, 8), pair.new);
+                try testing.expectEqual(fresh, pair.fresh);
                 for (outcome.written) |copy| {
-                    try testing.expectEqual(@as(u128, 8), copy.identity);
+                    try testing.expectEqual(fresh, copy.identity);
                     try testing.expectEqual(Marker.joining, copy.marker);
                 }
             },
         }
     }
 
-    // Death mid-join: all-`joining` reads no stopped quorum, bumps, writes
-    // `joining` again — and the rewritten set reincarnates AGAIN; the
-    // commitment never wedges.
+    // Death mid-join: all-`joining` reads no stopped quorum, mints, writes
+    // `joining` again — and the rewritten set reincarnates AGAIN under yet
+    // another fresh mint; the commitment never wedges and the dead
+    // identities never return.
     const mid_join = copiesOf(.{ .joining, .joining, .joining, .joining }, 7);
-    const first = try restart(mid_join);
-    try testing.expectEqual(@as(u128, 7), first.decision.bumped.old);
-    try testing.expectEqual(@as(u128, 8), first.decision.bumped.new);
-    const second = try restart(copiesOf(
-        .{ .joining, .joining, .joining, .joining },
-        first.decision.bumped.new,
-    ));
-    try testing.expectEqual(@as(u128, 8), second.decision.bumped.old);
-    try testing.expectEqual(@as(u128, 9), second.decision.bumped.new);
+    const first = try restart(mid_join, 0xAAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA_A001);
+    try testing.expectEqual(@as(u128, 7), first.decision.minted.old);
+    const fresh_one = first.decision.minted.fresh;
+    const second = try restart(
+        copiesOf(.{ .joining, .joining, .joining, .joining }, fresh_one),
+        0xAAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA_A002,
+    );
+    try testing.expectEqual(fresh_one, second.decision.minted.old);
+    try testing.expect(second.decision.minted.fresh != fresh_one);
     for (second.written) |copy| {
-        try testing.expectEqual(@as(u128, 9), copy.identity);
+        try testing.expectEqual(second.decision.minted.fresh, copy.identity);
         try testing.expectEqual(Marker.joining, copy.marker);
     }
 }
@@ -769,26 +804,32 @@ test "the closed 4-copy domain is exhaustive: 2-of-4 stopped is the clean stop, 
 test "the identity is resolved inside the working quorum: a lone higher copy cannot impose" {
     // The highest identity whose cohort reaches the open threshold wins;
     // a copy whose cohort falls short cannot impose it — never
-    // highest-observed-across-all.
+    // highest-observed-across-all. The mint seats what the caller passes.
     var higher_cohort = copiesOf(.{ .joining, .joining, .joining, .joining }, 7);
     higher_cohort[0] = .{ .identity = 9, .marker = .joining };
     higher_cohort[1] = .{ .identity = 9, .marker = .joining };
     const found = classify(higher_cohort) orelse return error.TestUnexpectedResult;
     try testing.expectEqual(RestartClass.not_stopped, found.class);
     try testing.expectEqual(@as(u128, 9), found.identity);
-    const outcome = try restart(higher_cohort);
-    try testing.expectEqual(@as(u128, 9), outcome.decision.bumped.old);
-    try testing.expectEqual(@as(u128, 10), outcome.decision.bumped.new);
+    const outcome = try restart(higher_cohort, 0x7000_0000_0000_0000_0000_0000_0000_0099);
+    try testing.expectEqual(@as(u128, 9), outcome.decision.minted.old);
+    try testing.expectEqual(
+        @as(u128, 0x7000_0000_0000_0000_0000_0000_0000_0099),
+        outcome.decision.minted.fresh,
+    );
 
     var lone_higher = copiesOf(.{ .joining, .joining, .joining, .joining }, 7);
     lone_higher[2] = .{ .identity = 12, .marker = .joining };
     const found_lone = classify(lone_higher) orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(u128, 7), found_lone.identity);
-    const lone = try restart(lone_higher);
-    try testing.expectEqual(@as(u128, 7), lone.decision.bumped.old);
-    try testing.expectEqual(@as(u128, 8), lone.decision.bumped.new);
+    const lone = try restart(lone_higher, 0x7000_0000_0000_0000_0000_0000_0000_0088);
+    try testing.expectEqual(@as(u128, 7), lone.decision.minted.old);
+    try testing.expectEqual(
+        @as(u128, 0x7000_0000_0000_0000_0000_0000_0000_0088),
+        lone.decision.minted.fresh,
+    );
 
-    // A marker byte that is not a written state votes in its identity
+    // A marker value that is not a written state votes in its identity
     // cohort but never as `stopped`: the rotted copy still carries its
     // checksummed identity, so the higher band cannot silently lose its
     // quorum and re-enter circulation.
@@ -798,9 +839,12 @@ test "the identity is resolved inside the working quorum: a lone higher copy can
     const found_rotted = classify(rotted) orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(u128, 9), found_rotted.identity);
     try testing.expectEqual(RestartClass.not_stopped, found_rotted.class);
-    const bumped = try restart(rotted);
-    try testing.expectEqual(@as(u128, 9), bumped.decision.bumped.old);
-    try testing.expectEqual(@as(u128, 10), bumped.decision.bumped.new);
+    const minted = try restart(rotted, 0x7000_0000_0000_0000_0000_0000_0000_0077);
+    try testing.expectEqual(@as(u128, 9), minted.decision.minted.old);
+    try testing.expectEqual(
+        @as(u128, 0x7000_0000_0000_0000_0000_0000_0000_0077),
+        minted.decision.minted.fresh,
+    );
 }
 
 test "no cohort reaching the open threshold is quorum lost" {
@@ -812,36 +856,55 @@ test "no cohort reaching the open threshold is quorum lost" {
         .{ .identity = 4, .marker = .stopped },
     };
     try testing.expect(classify(torn) == null);
-    try testing.expectError(error.QuorumLost, restart(torn));
+    try testing.expectError(error.QuorumLost, restart(torn, 0x7000_0000_0000_0000_0000_0000_0000_0001));
 
     // No copies at all: nothing reaches the threshold.
     const empty: CohortView = @splat(null);
     try testing.expect(classify(empty) == null);
-    try testing.expectError(error.QuorumLost, restart(empty));
+    try testing.expectError(error.QuorumLost, restart(empty, 0x7000_0000_0000_0000_0000_0000_0000_0002));
 }
 
-test "the identity space is checked: exhaustion refuses rather than wraps" {
-    const stored = copiesOf(.{ .joining, .joining, .joining, .joining }, std.math.maxInt(u128));
-    try testing.expectError(error.IdentityExhausted, restart(stored));
-    // A clean stop at the top of the space still continues — no bump.
-    const clean = copiesOf(.{ .stopped, .stopped, .restarting, .joining }, std.math.maxInt(u128));
-    const outcome = try restart(clean);
-    try testing.expectEqual(std.math.maxInt(u128), outcome.decision.continued);
+test "the mint is a fresh UUIDv7, never the dead identity" {
+    // The identity law: the mint is random UUIDv7 — version and variant
+    // bits pinned, never zero, never a "+1" of anything — so two mints
+    // differ and neither is derived from a counter or the system
+    // identifier. The deleted bump's exhaustion refusal is gone with it:
+    // a crash at the very top of the identity space still mints.
+    const one = mint();
+    const two = mint();
+    try testing.expect(is_uuidv7(one));
+    try testing.expect(is_uuidv7(two));
+    try testing.expect(one != two);
+    try testing.expect(one != 0);
+    try testing.expect(two != 0);
+
+    const dead: u128 = std.math.maxInt(u128);
+    const top = copiesOf(.{ .joining, .joining, .joining, .joining }, dead);
+    const outcome = try restart(top, one);
+    try testing.expectEqual(dead, outcome.decision.minted.old);
+    try testing.expectEqual(one, outcome.decision.minted.fresh);
+    // A clean stop at the top of the space still continues — no mint.
+    const clean = copiesOf(.{ .stopped, .stopped, .restarting, .joining }, dead);
+    const outcome_clean = try restart(clean, one);
+    try testing.expectEqual(dead, outcome_clean.decision.continued);
 }
 
 test "continuation commitment: the identity only moves forward" {
-    // No stopped quorum: bump; bump again — the identity never regresses.
+    // No stopped quorum: mint; mint again — the identity never regresses
+    // and the dead bands never return.
     const marks = [superblock_copies]Marker{ .restarting, .restarting, .restarting, .stopping };
-    const first = try restart(copiesOf(marks, 7));
-    const new = first.decision.bumped.new;
-    const second = try restart(copiesOf(marks, new));
-    try testing.expectEqual(new, second.decision.bumped.old);
-    try testing.expectEqual(new + 1, second.decision.bumped.new);
+    const fresh_one: u128 = 0x7000_0000_0000_0000_0000_0000_0000_1001;
+    const fresh_two: u128 = 0x7000_0000_0000_0000_0000_0000_0000_1002;
+    const first = try restart(copiesOf(marks, 7), fresh_one);
+    try testing.expectEqual(fresh_one, first.decision.minted.fresh);
+    const second = try restart(copiesOf(marks, fresh_one), fresh_two);
+    try testing.expectEqual(fresh_one, second.decision.minted.old);
+    try testing.expectEqual(fresh_two, second.decision.minted.fresh);
     // A clean stop then a restart continues the committed identity — never
     // a reversion to anything lower.
-    const stopped = copiesOf(.{ .stopped, .stopped, .stopped, .stopped }, new + 1);
-    const third = try restart(stopped);
-    try testing.expectEqual(new + 1, third.decision.continued);
+    const stopped = copiesOf(.{ .stopped, .stopped, .stopped, .stopped }, fresh_two);
+    const third = try restart(stopped, 0);
+    try testing.expectEqual(fresh_two, third.decision.continued);
     for (third.written) |copy| try testing.expectEqual(Marker.restarting, copy.marker);
 }
 
@@ -891,14 +954,14 @@ fn formattedStore(incarnation: u128) !TestStore {
 /// A store over a fresh testing directory at a chosen host coordinate pair
 /// (cluster, system) and incarnation — the alternating-bit pair and other
 /// coordinate-specific cases format at their own coordinates.
-fn formattedStoreAt(cluster: u128, incarnation: u128) !TestStore {
+fn formattedStoreAt(cluster: u128, system: u128, incarnation: u128) !TestStore {
     var tmp = testing.tmpDir(.{});
     errdefer tmp.cleanup();
     var buf: [std.fs.max_path_bytes]u8 = undefined;
     const dir_path = try tmp.dir.realpath(".", &buf);
     var store = try Store.init(dir_path, test_file_name);
     errdefer store.deinit();
-    try store.format(cluster, test_system, incarnation);
+    try store.format(cluster, system, incarnation);
     return .{
         .tmp = tmp,
         .dir_path_buf = buf,
@@ -926,7 +989,9 @@ test "the boot continues a stopped store under the same identity and writes rest
     }
 
     // The stop path T1: `stopping` 4x, then — the drain is the host's —
-    // `stopped` 4x, each a new parent-chained copyset.
+    // `stopped` 4x, each a new copyset (sequence advanced; the deleted
+    // parent chain's linkage work is done by the checksum and the
+    // sequence).
     try ts.store.begin_stop();
     const stopping = ts.store.working;
     try testing.expectEqual(@intFromEnum(Marker.stopping), stopping.uvr_marker);
@@ -937,7 +1002,6 @@ test "the boot continues a stopped store under the same identity and writes rest
     try ts.store.finish_stop();
     try testing.expectEqual(@intFromEnum(Marker.stopped), ts.store.working.uvr_marker);
     try testing.expect(ts.store.working.sequence == stopping.sequence + 1);
-    try testing.expect(ts.store.working.parent == stopping.checksum);
     for (0..superblock_copies) |i| {
         const copy = try ts.store.read_copy(@intCast(i));
         try testing.expectEqual(@intFromEnum(Marker.stopped), copy.uvr_marker);
@@ -951,11 +1015,11 @@ test "the boot continues a stopped store under the same identity and writes rest
     try testing.expectEqual(Marker.restarting, again.marker);
 }
 
-test "a crash while running bumps the identity and writes joining" {
+test "a crash while running mints a fresh identity and writes joining" {
     // T3 on disk: a node whose markers hold `restarting` (the running
     // state's boot write) proves no controlled shutdown, so the identity
-    // is dead — bump, `joining` 4x — and death mid-join reincarnates
-    // again, the identity only moving forward.
+    // is dead — MINT a fresh UUIDv7, `joining` 4x — and death mid-join
+    // reincarnates again, always under a fresh mint.
     var ts = try formattedStore(1);
     defer ts.deinit();
 
@@ -963,30 +1027,32 @@ test "a crash while running bumps the identity and writes joining" {
     ts.store = try ts.reopen(); // the crash: no stop, markers unchanged
     const first = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u128, 1), first.identity);
-    try testing.expectEqual(@as(u128, 2), first.incarnation);
+    try testing.expect(first.incarnation != 1);
+    try testing.expect(is_uuidv7(first.incarnation));
     try testing.expectEqual(Marker.joining, first.marker);
     for (0..superblock_copies) |i| {
         const copy = try ts.store.read_copy(@intCast(i));
         try testing.expectEqual(@intFromEnum(Marker.joining), copy.uvr_marker);
-        try testing.expectEqual(@as(u128, 2), copy.uvr_incarnation);
+        try testing.expectEqual(first.incarnation, copy.uvr_incarnation);
     }
 
     // Death mid-join: the joining copyset still proves no controlled
-    // shutdown, so the node reincarnates again.
+    // shutdown, so the node reincarnates again — another fresh mint.
     ts.store = try ts.reopen();
     const second = try ts.store.open(test_cluster, test_system);
-    try testing.expectEqual(@as(u128, 2), second.identity);
-    try testing.expectEqual(@as(u128, 3), second.incarnation);
+    try testing.expectEqual(first.incarnation, second.identity);
+    try testing.expect(second.incarnation != first.incarnation);
+    try testing.expect(is_uuidv7(second.incarnation));
     try testing.expectEqual(Marker.joining, second.marker);
 
     // The reincarnated node stops cleanly and its next boot continues the
-    // bumped identity.
+    // minted identity.
     try ts.store.begin_stop();
     try ts.store.finish_stop();
     ts.store = try ts.reopen();
     const clean = try ts.store.open(test_cluster, test_system);
-    try testing.expectEqual(@as(u128, 3), clean.identity);
-    try testing.expectEqual(@as(u128, 3), clean.incarnation);
+    try testing.expectEqual(second.incarnation, clean.identity);
+    try testing.expectEqual(second.incarnation, clean.incarnation);
     try testing.expectEqual(Marker.restarting, clean.marker);
 }
 
@@ -1002,7 +1068,6 @@ test "a torn stop reads clean on the surviving quorum" {
     // T1's second half lands on only two copies (the crash tore it):
     var torn = ts.store.working;
     torn.sequence = ts.store.working.sequence + 1;
-    torn.parent = ts.store.working.checksum;
     torn.uvr_marker = @intFromEnum(Marker.stopped);
     torn.set_checksum();
     try ts.store.write_copies(&torn, &[_]u8{ 0, 1 });
@@ -1019,9 +1084,9 @@ test "a torn stop reads clean on the surviving quorum" {
     }
 }
 
-test "a stop that dies before the drain bumps" {
+test "a stop that dies before the drain mints" {
     // The crash tore T1 after `begin_stop` and before the drain: the
-    // `stopping` copyset vouches for nothing, so the boot bumps.
+    // `stopping` copyset vouches for nothing, so the boot mints.
     var ts = try formattedStore(1);
     defer ts.deinit();
 
@@ -1031,7 +1096,8 @@ test "a stop that dies before the drain bumps" {
 
     const info = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u128, 1), info.identity);
-    try testing.expectEqual(@as(u128, 2), info.incarnation);
+    try testing.expect(info.incarnation != 1);
+    try testing.expect(is_uuidv7(info.incarnation));
     try testing.expectEqual(Marker.joining, info.marker);
 }
 
@@ -1052,7 +1118,7 @@ test "a marker set torn beyond the open threshold refuses with quorum lost" {
 
 test "membership replays across the boot" {
     // The WAL under a `stopped` marker is vouchsafed (T1's drain proof):
-    // the ops replay after the controlled restart, and after a bump the
+    // the ops replay after the controlled restart, and after a mint the
     // past-life state still replays — the announcement carries it.
     var ts = try formattedStore(1);
     defer ts.deinit();
@@ -1070,16 +1136,18 @@ test "membership replays across the boot" {
     try testing.expectEqual(@as(u32, 2), clean.member_count);
 
     ts.store = try ts.reopen(); // the crash: the state survives, the identity does not
-    const bumped = try ts.store.open(test_cluster, test_system);
-    try testing.expectEqual(@as(u128, 2), bumped.incarnation);
-    try testing.expectEqual(Marker.joining, bumped.marker);
-    try testing.expectEqual(@as(u32, 2), bumped.member_count);
+    const minted = try ts.store.open(test_cluster, test_system);
+    try testing.expect(minted.incarnation != 1);
+    try testing.expect(is_uuidv7(minted.incarnation));
+    try testing.expectEqual(Marker.joining, minted.marker);
+    try testing.expectEqual(@as(u32, 2), minted.member_count);
 }
 
-test "a misdirected open refuses on the host coordinates, not a version" {
+test "a misdirected open refuses on the host coordinate pair, not a version" {
     // The record carries no format version, so no read refuses on one; the
-    // boot's refusal coordinate is the host pair (cluster u128, system u16):
-    // a wrong cluster or a wrong system refuses with nothing rewritten.
+    // boot's refusal coordinate is the host coordinate pair (cluster u128,
+    // system u128): a wrong cluster or a wrong system refuses with nothing
+    // rewritten.
     var ts = try formattedStore(1);
     defer ts.deinit();
 
@@ -1100,8 +1168,8 @@ test "a misdirected open refuses on the host coordinates, not a version" {
 
 test "a full-width 128-bit identity survives the stop and the crash bit-exact" {
     // The identity is uuid-shaped and opaque: every one of the 128 bits
-    // crosses format -> clean-stop boot -> crash boot bit-exact, and the
-    // bump is the only constructor of the next value.
+    // crosses format -> clean-stop boot bit-exact, and the crash path
+    // MINTS a fresh identity — never a derivation of the dead one.
     const seed: u128 = 0xFEED_FACE_CAFE_BABE_DEAD_C0DE_BABE_0001;
     var ts = try formattedStore(seed);
     defer ts.deinit();
@@ -1115,12 +1183,13 @@ test "a full-width 128-bit identity survives the stop and the crash bit-exact" {
     }
 
     ts.store = try ts.reopen(); // the crash: no stop
-    const bumped = try ts.store.open(test_cluster, test_system);
-    try testing.expectEqual(seed, bumped.identity);
-    try testing.expectEqual(seed + 1, bumped.incarnation);
+    const minted = try ts.store.open(test_cluster, test_system);
+    try testing.expectEqual(seed, minted.identity);
+    try testing.expect(minted.incarnation != seed);
+    try testing.expect(is_uuidv7(minted.incarnation));
     for (0..superblock_copies) |i| {
         const copy = try ts.store.read_copy(@intCast(i));
-        try testing.expectEqual(seed + 1, copy.uvr_incarnation);
+        try testing.expectEqual(minted.incarnation, copy.uvr_incarnation);
     }
 }
 
@@ -1139,19 +1208,23 @@ fn expectSameMembers(want: *const membership.State, got: *const membership.State
     ));
 }
 
-test "the max-members boundary: the full-capacity record round-trips byte-exact" {
-    // The record's member cap is the capacity of the checkpoint block's
-    // entries array (`members_capacity` = replicas_max + standbys_max =
-    // 6 + 6 = 12); no capi or membership layer caps the count lower, so
-    // the boundary IS the capacity. The VSRState the copies carry is
-    // pinned at 240 bytes — the members list sits inside it and the
-    // boundary write must not move either edge. Fill the record to the
-    // cap, refuse the op past it, then read the FULL list back
-    // byte-exact after the clean stop and after the crash-reopen.
+test "the members-capacity boundary: the full record round-trips byte-exact" {
+    // The record's members table (section 2) carries `[members_capacity]u128`
+    // — the layout's own capacity, 240 seats, derived from the two-section
+    // record — and the live list the store can produce is capped by the
+    // membership WAL subsystem's checkpoint block (`members_capacity` of
+    // membership.zig = replicas_max + standbys_max = 12). The boundary write
+    // fills the live list to that cap, refuses the op past it, and the
+    // record's table carries every identity byte-exact, sorted, through the
+    // clean stop and the crash-reopen.
     comptime {
         assert(membership.members_capacity == constants.members_max);
         assert(constants.members_max == constants.replicas_max + constants.standbys_max);
-        assert(@sizeOf(superblock_mod.VSRState) == 240);
+        assert(@sizeOf(SuperBlockHeader) == 4096);
+        assert(superblock_mod.members_capacity == 240);
+        assert(superblock_mod.members_capacity >= membership.members_capacity);
+        assert(superblock_mod.node_reserved_len == 132);
+        assert(superblock_mod.reserved_len == 0);
     }
 
     var ts = try formattedStore(1);
@@ -1173,39 +1246,51 @@ test "the max-members boundary: the full-capacity record round-trips byte-exact"
     try expectSameMembers(&expected, &ts.store.state);
 
     // The boundary refuses the op past the cap: the 13th member cannot
-    // exist in the record.
+    // exist in the membership WAL subsystem's checkpoint.
     try testing.expectError(
         error.MembersFull,
         ts.store.op(.add_one, 0xEEEE_EEEE_EEEE_EEEE, 1, false),
     );
     try testing.expectEqual(@as(u32, cap), ts.store.state.count);
 
-    // The clean stop: the full list reads back byte-exact.
+    // The clean stop: the full list reads back byte-exact, and every copy
+    // carries it in the record's members table — sorted, counted,
+    // zero-padded past the count.
     try ts.store.begin_stop();
     try ts.store.finish_stop();
     ts.store = try ts.reopen();
     const clean = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u32, cap), clean.member_count);
     try expectSameMembers(&expected, &ts.store.state);
+    var want_table: [superblock_mod.members_capacity]u128 = @splat(0);
+    for (expected.members[0..expected.count], 0..) |m, i| want_table[i] = m.identity;
+    std.mem.sort(u128, want_table[0..expected.count], {}, std.sort.asc(u128));
+    for (0..superblock_copies) |i| {
+        const copy = try ts.store.read_copy(@intCast(i));
+        try testing.expect(copy.valid_checksum());
+        try testing.expectEqual(@as(u32, cap), copy.members_count);
+        try testing.expect(mem.eql(u128, &want_table, &copy.members));
+    }
 
-    // The crash-reopen: the identity bumps, the past-life list still
-    // replays byte-exact.
+    // The crash-reopen: the identity is minted fresh, the past-life list
+    // still replays byte-exact and still fills the record's table.
     ts.store = try ts.reopen(); // the crash: no stop
-    const bumped = try ts.store.open(test_cluster, test_system);
-    try testing.expectEqual(@as(u128, 2), bumped.incarnation);
-    try testing.expectEqual(Marker.joining, bumped.marker);
-    try testing.expectEqual(@as(u32, cap), bumped.member_count);
+    const minted = try ts.store.open(test_cluster, test_system);
+    try testing.expect(is_uuidv7(minted.incarnation));
+    try testing.expectEqual(Marker.joining, minted.marker);
+    try testing.expectEqual(@as(u32, cap), minted.member_count);
     try expectSameMembers(&expected, &ts.store.state);
 }
 
 test "the alternating-bit pair 0xAAAA.../0x5555... crosses the boot bit-exact" {
     // The complementary alternating-bit patterns: any truncation, byte
-    // swap, or sign-extension of the lo/hi pair flips one into the other,
+    // swap, or bit flip of a full-width field maps one toward the other,
     // so the pair crossing the record bit-exact is the flip detector on
-    // the C-ABI lo/hi split (and on every wider/narrower coercion in
-    // between). Each pattern takes both host-coordinate seats: cluster
-    // and incarnation, round-tripped through the clean stop and the
-    // crash bump.
+    // the record's u128 seats — the host coordinate pair and the
+    // identity. The crash path MINTS a fresh identity (never a bump), so
+    // the flip detector there is the mint's own UUIDv7 shape plus its
+    // inequality with the dead identity. Each pattern takes the cluster
+    // and identity seats in turn.
     const alt_a: u128 = 0xAAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA;
     const alt_5: u128 = 0x5555_5555_5555_5555_5555_5555_5555_5555;
     try testing.expectEqual(~@as(u128, 0), alt_a ^ alt_5);
@@ -1214,7 +1299,7 @@ test "the alternating-bit pair 0xAAAA.../0x5555... crosses the boot bit-exact" {
         .{ .cluster = alt_a, .incarnation = alt_5 },
         .{ .cluster = alt_5, .incarnation = alt_a },
     }) |case| {
-        var ts = try formattedStoreAt(case.cluster, case.incarnation);
+        var ts = try formattedStoreAt(case.cluster, test_system, case.incarnation);
         defer ts.deinit();
 
         // The pristine stopped copyset boots clean: both coordinates and
@@ -1227,6 +1312,7 @@ test "the alternating-bit pair 0xAAAA.../0x5555... crosses the boot bit-exact" {
             const copy = try ts.store.read_copy(@intCast(i));
             try testing.expect(copy.valid_checksum());
             try testing.expectEqual(case.cluster, copy.cluster);
+            try testing.expectEqual(test_system, copy.system);
             try testing.expectEqual(case.incarnation, copy.uvr_incarnation);
         }
 
@@ -1237,8 +1323,7 @@ test "the alternating-bit pair 0xAAAA.../0x5555... crosses the boot bit-exact" {
             ts.store.open(case.cluster ^ alt_a ^ alt_5, test_system),
         );
 
-        // The clean stop keeps the identity; the crash bumps it exactly
-        // one step — still at full width, still alternating.
+        // The clean stop keeps the identity; the crash mints a fresh one.
         try ts.store.begin_stop();
         try ts.store.finish_stop();
         ts.store = try ts.reopen();
@@ -1247,14 +1332,83 @@ test "the alternating-bit pair 0xAAAA.../0x5555... crosses the boot bit-exact" {
         try testing.expectEqual(Marker.restarting, again.marker);
 
         ts.store = try ts.reopen(); // the crash: no stop
-        const bumped = try ts.store.open(case.cluster, test_system);
-        try testing.expectEqual(case.incarnation, bumped.identity);
-        try testing.expectEqual(case.incarnation + 1, bumped.incarnation);
-        try testing.expectEqual(Marker.joining, bumped.marker);
+        const minted = try ts.store.open(case.cluster, test_system);
+        try testing.expectEqual(case.incarnation, minted.identity);
+        try testing.expect(minted.incarnation != case.incarnation);
+        try testing.expect(is_uuidv7(minted.incarnation));
+        try testing.expectEqual(Marker.joining, minted.marker);
         for (0..superblock_copies) |i| {
             const copy = try ts.store.read_copy(@intCast(i));
             try testing.expectEqual(case.cluster, copy.cluster);
-            try testing.expectEqual(case.incarnation + 1, copy.uvr_incarnation);
+            try testing.expectEqual(minted.incarnation, copy.uvr_incarnation);
         }
     }
+}
+
+test "the sign-extension pair 0x8000...00/0x8000...01 crosses the record bit-exact" {
+    // The high-bit pair: 0x80000000000000000000000000000000 and
+    // ...0001. Any sign-extending or truncating coercion of a u128 seat
+    // (a lo/hi split reassembled with an arithmetic shift, a narrowing
+    // cast, an i64 round trip) flips or clears the top bits of exactly
+    // these values, so the pair crossing format -> clean-stop boot ->
+    // crash boot bit-exact is the sign-extension detector on the record's
+    // u128 seats: the identity as the incarnation, both as member
+    // identities in the WAL and the record's members table, and the top
+    // bit as the cluster seat.
+    const high0: u128 = 0x8000_0000_0000_0000_0000_0000_0000_0000;
+    const high1: u128 = 0x8000_0000_0000_0000_0000_0000_0000_0001;
+    try testing.expect(high1 == high0 + 1);
+
+    var ts = try formattedStoreAt(high0, test_system, high1);
+    defer ts.deinit();
+
+    // The identity seat: the pristine stopped copyset boots clean with the
+    // high-bit identity bit-exact (an arithmetic-shift reassembly of a
+    // sign-extended split reads back as 0xFFFF... — a flip detected here).
+    const clean = try ts.store.open(high0, test_system);
+    try testing.expectEqual(high1, clean.identity);
+    try testing.expectEqual(high1, clean.incarnation);
+    try testing.expectEqual(Marker.restarting, clean.marker);
+    for (0..superblock_copies) |i| {
+        const copy = try ts.store.read_copy(@intCast(i));
+        try testing.expect(copy.valid_checksum());
+        try testing.expectEqual(high0, copy.cluster);
+        try testing.expectEqual(high1, copy.uvr_incarnation);
+    }
+
+    // The member seats: both identities join through the WAL and land in
+    // the record's members table byte-exact, sorted (high0 before high1).
+    try ts.store.op(.add_one, high0, 1, false);
+    try ts.store.op(.add_one, high1, 2, false);
+    try testing.expectEqual(@as(u32, 2), ts.store.state.count);
+    try ts.store.begin_stop();
+    try ts.store.finish_stop();
+    for (0..superblock_copies) |i| {
+        const copy = try ts.store.read_copy(@intCast(i));
+        try testing.expectEqual(@as(u32, 2), copy.members_count);
+        try testing.expectEqual(high0, copy.members[0]);
+        try testing.expectEqual(high1, copy.members[1]);
+    }
+
+    // The clean stop boots the high-bit identity and member list back
+    // byte-exact.
+    ts.store = try ts.reopen();
+    const stopped = try ts.store.open(high0, test_system);
+    try testing.expectEqual(high1, stopped.identity);
+    try testing.expectEqual(high1, stopped.incarnation);
+    try testing.expectEqual(Marker.restarting, stopped.marker);
+    try testing.expectEqual(@as(u32, 2), stopped.member_count);
+
+    // The crash-reopen: the mint replaces the dead identity (fresh
+    // UUIDv7, never derived — never high1 + 1), the high-bit member list
+    // still replays byte-exact.
+    ts.store = try ts.reopen(); // the crash: no stop
+    const minted = try ts.store.open(high0, test_system);
+    try testing.expectEqual(high1, minted.identity);
+    try testing.expect(minted.incarnation != high1);
+    try testing.expect(is_uuidv7(minted.incarnation));
+    try testing.expectEqual(Marker.joining, minted.marker);
+    try testing.expectEqual(@as(u32, 2), minted.member_count);
+    try testing.expectEqual(high0, ts.store.state.members[0].identity);
+    try testing.expectEqual(high1, ts.store.state.members[1].identity);
 }

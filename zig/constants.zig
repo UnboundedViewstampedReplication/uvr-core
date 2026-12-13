@@ -17,12 +17,10 @@ pub const block_size = 4096;
 /// TB: superblock_copies must be 4, 6, or 8 (superblock.zig compile switch).
 pub const superblock_copies = 4;
 
-/// PATCH: tiny view-header suffix (TB default is 7 via
-/// view_change_headers_suffix_max=5 + 2). We carry no view-change traffic.
-pub const view_headers_max = 2;
-
 /// PATCH: membership size cap for the tiny data file (TB: replicas_max=6 +
-/// standbys_max=6; same total, kept for parity with vsr.Members sizing).
+/// standbys_max=6; same total, kept for parity with the WAL subsystem's
+/// checkpoint capacity). The superblock record's own members table carries
+/// a larger layout capacity (see zig/vsr/superblock.zig).
 pub const replicas_max = 6;
 pub const standbys_max = 6;
 pub const members_max = replicas_max + standbys_max;

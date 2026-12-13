@@ -4,16 +4,36 @@
 //! membership WAL). `pub export` + `callconv(.C)`; the Rust demo binds these
 //! via `extern "C"` with C types on both sides. One store handle (single
 //! open data file; not thread-safe by design).
+//!
+//! THE BOUNDARY GLUE: the two extern-struct pointer types below are the
+//! single seam where the record's full-width u128 seats cross the ABI —
+//! `HostCoordinates` (the record's guard, the coordinate pair) and
+//! `Identity` (the opaque incarnation and member identities). There is no
+//! lo/hi parameter pair anywhere and no u128 reassembly outside this file:
+//! the record's seats are u128, the ABI carries the same sixteen bytes.
 
 const std = @import("std");
 const membership = @import("membership.zig");
 const store_mod = @import("store.zig");
 const constants = @import("../constants.zig");
-const superblock_mod = @import("../vsr/superblock.zig");
-const vsr = @import("../vsr.zig");
 
 const Store = store_mod.Store;
 const Op = membership.Op;
+
+/// The host coordinate pair — the record's guard — at full identity width:
+/// `cluster` names the cluster, `system` (u128, matching the record) names
+/// the deployment. Zero `system` is the unassigned sentinel and refuses.
+pub const HostCoordinates = extern struct {
+    cluster: u128,
+    system: u128,
+};
+
+/// An opaque 128-bit identity (the incarnation, a member identity): the
+/// record's seat is the u128 itself, and the ABI passes the same sixteen
+/// bytes.
+pub const Identity = extern struct {
+    value: u128,
+};
 
 /// The global handle: the demo drives one store at a time.
 var store: ?Store = null;
@@ -32,25 +52,21 @@ pub export fn uvr_superblock_copies() callconv(.C) u32 {
 
 /// Format a fresh data file: the pristine drained copyset (marker
 /// `stopped`) at `incarnation`, which seeds the reincarnation identity.
-/// The record carries no format version — the host coordinates are the
-/// coordinate pair `cluster` (u128, as a lo/hi pair) and `system` (u16,
-/// nonzero); both are stamped into every copy and checked on every open.
-/// The incarnation is uuid-shaped (128 bits) and crosses the C ABI as a
-/// lo/hi pair, exactly like the cluster. Returns 0 on success, -1 on error.
+/// The record carries no format version — the host coordinate pair is the
+/// record's guard, stamped into every copy and checked on every open. The
+/// incarnation is uuid-shaped (128 bits) and crosses the C ABI inside the
+/// `Identity` struct. Returns 0 on success, -1 on error.
 pub export fn uvr_format(
     dir_path: [*:0]const u8,
     file_name: [*:0]const u8,
-    cluster_lo: u64,
-    cluster_hi: u64,
-    system: u16,
-    incarnation_lo: u64,
-    incarnation_hi: u64,
+    coordinates: *const HostCoordinates,
+    incarnation: *const Identity,
 ) callconv(.C) i32 {
-    if (system == 0) return -1;
+    if (coordinates.system == 0) return -1;
     close();
     store = Store.init(std.mem.span(dir_path), std.mem.span(file_name)) catch return -1;
     const s = &store.?;
-    s.format(u128From(cluster_lo, cluster_hi), system, u128From(incarnation_lo, incarnation_hi)) catch return -1;
+    s.format(coordinates.cluster, coordinates.system, incarnation.value) catch return -1;
     return 0;
 }
 
@@ -58,23 +74,20 @@ pub export fn uvr_format(
 /// `docs/uvr-durability-model.md`). The working quorum at the open
 /// threshold (2-of-4) resolves the identity; 2-of-4 `stopped` is the
 /// clean stop and continues under the same identity, writing `restarting`
-/// 4x; anything else bumps the identity and writes `joining` 4x. The
-/// host coordinates (`cluster` u128 as a lo/hi pair, `system` u16
-/// nonzero) must match the stored record — a misdirected open refuses;
-/// no format version is consulted, the record carries none. Returns
-/// 0 on success, -1 on error.
+/// 4x; anything else MINTS a fresh random UUIDv7 identity and writes
+/// `joining` 4x. The host coordinate pair must match the stored record —
+/// a misdirected open refuses; no format version is consulted, the record
+/// carries none. Returns 0 on success, -1 on error.
 pub export fn uvr_open(
     dir_path: [*:0]const u8,
     file_name: [*:0]const u8,
-    cluster_lo: u64,
-    cluster_hi: u64,
-    system: u16,
+    coordinates: *const HostCoordinates,
 ) callconv(.C) i32 {
-    if (system == 0) return -1;
+    if (coordinates.system == 0) return -1;
     close();
     store = Store.init(std.mem.span(dir_path), std.mem.span(file_name)) catch return -1;
     const s = &store.?;
-    _ = s.open(u128From(cluster_lo, cluster_hi), system) catch return -1;
+    _ = s.open(coordinates.cluster, coordinates.system) catch return -1;
     return 0;
 }
 
@@ -96,11 +109,11 @@ pub export fn uvr_finish_stop() callconv(.C) i32 {
     return 0;
 }
 
-/// Membership ops (the voting-weights moves).
+/// Membership ops (the voting-weights moves). The member identity crosses
+/// the C ABI inside the `Identity` struct.
 pub export fn uvr_op(
     op: i32,
-    identity_lo: u64,
-    identity_hi: u64,
+    identity: *const Identity,
     weight: u16,
     learner: i32,
 ) callconv(.C) i32 {
@@ -112,7 +125,7 @@ pub export fn uvr_op(
         3 => .halve,
         else => return -1,
     };
-    s.op(wal_op, u128From(identity_lo, identity_hi), weight, learner != 0) catch return -1;
+    s.op(wal_op, identity.value, weight, learner != 0) catch return -1;
     return 0;
 }
 
@@ -128,17 +141,12 @@ pub export fn uvr_sequence() callconv(.C) u64 {
     return (store orelse return 0).working.sequence;
 }
 
-/// The working identity, uuid-shaped (128 bits): crosses the C ABI as a
-/// lo/hi out-pair, like `uvr_member`'s identity. Returns 0 on success,
-/// -1 when no store is open.
-pub export fn uvr_incarnation(
-    incarnation_lo: *u64,
-    incarnation_hi: *u64,
-) callconv(.C) i32 {
+/// The working identity, uuid-shaped (128 bits), crosses the C ABI inside
+/// the `Identity` out-struct. Returns 0 on success, -1 when no store is
+/// open.
+pub export fn uvr_incarnation(incarnation: *Identity) callconv(.C) i32 {
     const s = &(store orelse return -1);
-    const value = s.working.uvr_incarnation;
-    incarnation_lo.* = @truncate(value);
-    incarnation_hi.* = @truncate(value >> 64);
+    incarnation.value = s.working.uvr_incarnation;
     return 0;
 }
 
@@ -146,28 +154,25 @@ pub export fn uvr_incarnation(
 /// 2 `restarting`, 3 `joining`.
 pub export fn uvr_marker() callconv(.C) i32 {
     const s = &store.?;
-    return @as(i32, s.working.uvr_marker);
+    return @intCast(s.working.uvr_marker);
 }
 
 pub export fn uvr_member_count() callconv(.C) u32 {
     return (store orelse return 0).state.count;
 }
 
-/// Read member i: identity (lo/hi), weight, learner. Returns 0 on success.
+/// Read member i: identity (inside the `Identity` out-struct), weight,
+/// learner. Returns 0 on success.
 pub export fn uvr_member(
     index: u32,
-    identity_lo: *u64,
-    identity_hi: *u64,
+    identity: *Identity,
     weight: *u16,
     learner: *i32,
 ) callconv(.C) i32 {
     const s = &store.?;
     if (index >= s.state.count) return -1;
     const m = s.state.members[index];
-    const lo: u64 = @truncate(m.identity);
-    const hi: u64 = @truncate(m.identity >> 64);
-    identity_lo.* = lo;
-    identity_hi.* = hi;
+    identity.value = m.identity;
     weight.* = m.weight;
     learner.* = @intFromBool(m.learner);
     return 0;
@@ -182,8 +187,4 @@ fn close() void {
         s.deinit();
     }
     store = null;
-}
-
-inline fn u128From(lo: u64, hi: u64) u128 {
-    return (@as(u128, hi) << 64) | lo;
 }
