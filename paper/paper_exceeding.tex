@@ -38,10 +38,11 @@ virtual-stable-storage construction it is measured against. UVR makes a
 crash final for the protocol identity: the fence and the voter share a
 lifetime, so no quorum round is spent carrying a fence across a crash, and no
 disk flush sits on the replication path. Local durable writes survive only at
-lifecycle boundaries --- a clean stop, a boot --- where a
-TigerBeetle-derived superblock discipline of spaced direct copies and a
-four-state marker machine lets the boot decide clean from dirty with local
-sector reads alone. The design retires a cost the literature has moved
+lifecycle boundaries --- a clean stop, a boot --- where a superblock
+discipline of spaced direct copies, derived from TigerBeetle, carries this
+paper's four-state marker machine in the field its shared checksum masks
+out, letting the boot decide clean from dirty with local sector reads
+alone. The design retires a cost the literature has moved
 between disk and network since 1988 without removing it.
 \end{abstract}
 
@@ -219,6 +220,10 @@ A 128-bit checksum covers that block; the copy field and the lifecycle marker
 are masked out of it, so all four copies of one sequence share one checksum.
 A sequence number orders the blocks and a parent checksum hash-chains each
 block to its predecessor~\cite{tigerbeetle-superblock}.
+The borrowed discipline is the copies, the shared checksum and the
+hash-chained sequence; the lifecycle marker that occupies the masked-out
+field, its four states and the boot verdict read off it are this paper's,
+and the masking is what makes the torn-marker argument work.
 Reads resolve a working set of copies by flexible quorum: two of four to
 open, three of four to verify, with the sequence chain ordering candidates
 before markers are consulted~\cite{tigerbeetle-quorums}.
