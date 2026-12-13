@@ -50,11 +50,13 @@ byte-identical to upstream `src/*` except where listed below.
   `CheckpointState` (manifest/FreeSet/client-sessions references) — size 240.
   `monotonic()` patched to the same view/commit_max/log_view rules over the
   slimmed struct.
-- New fields: `uvr_incarnation: u64` (reincarnation identity, checksummed)
-  and `uvr_marker: u8` (+ explicit `uvr_marker_padding [3]u8`) — the
-  four-state reincarnation marker `stopping`/`stopped`/`restarting`/
+- New fields: `uvr_incarnation: u128` (reincarnation identity, uuid-shaped,
+  checksummed) and `uvr_marker: u8` (+ explicit `uvr_marker_padding [3]u8`) —
+  the four-state reincarnation marker `stopping`/`stopped`/`restarting`/
   `joining` of `docs/uvr-durability-model.md` §5.1, as declared fields
-  (`flags` stays zero as TB asserts).
+  (`flags` stays zero as TB asserts). The 128-bit slot sits 16-byte aligned
+  right after `vsr_state` (before `flags`); its width comes out of the
+  reserved tail, not the record size.
 - `calculate_checksum`: patched to mask `uvr_marker` before hashing, so all
   copies of one sequence share one checksum (the marker is per-copy
   durability state like `copy`; unmasked, the machine's legal torn marker

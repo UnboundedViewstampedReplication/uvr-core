@@ -42,7 +42,7 @@ operations run uninterrupted during cluster membership changes.
 Cluster reconfiguration uses an era-chained, non-stop, crash-consistent quorum protocol.
 This allows the cluster to run non-stop while replicas are upgraded or security patched.
 UVR retains Viewstamped Replication Revisited (VRR) for normal operation and leader
-failover. It replaces the Crash-Recovery (CR) with Crash-Stop-Reincarnation (CSR).
+failover. Applications may also use VRR’s client protocol for duplicate suppression and reply replay. It replaces the Crash-Recovery (CR) with Crash-Stop-Reincarnation (CSR).
 This removes the requirement to flush protocol state to stable storage from the critical path
 when replicas are deployed using zonal redundancy.
 
@@ -192,14 +192,13 @@ Transport authentication and integrity
 checks reject modified or corruption messages and messages from outside the cluster.
 The replicas within a cluster configuration are sequentially numbered.
 For example the replica with the smallest IP address is replica 0, the next is replica 1.
-If a client crashes and recovers it must start up with fresh unique identifier such as a Version 7 UUID. An identifier once assigned is never reused by another incarnation. Progress requires sufficiently long periods in which a quorum and
+If a client crashes and recovers it must start up with fresh unique identifier such as a Version 7 UUID. An identifier once assigned is never reused by another incarnation. The logical client of UVR is the module that submits operations to the leader. Progress requires sufficiently long periods in which a quorum and
 its would-be leader can exchange messages. Safety does not require those
 periods.
 
 \subsection{System Model}
 At any era a cluster has a finite configuration of logical identities and
-integer voting weights. Membership may change at an era boundary. A logical
-identity is distinct from the physical replica and host on which it happens to run.
+integer voting weights. Membership may change at an era boundary. A logical identity is distinct from the physical replica and host on which it happens to run. The application defines the operations submitted by its module and the meaning of a reply. The module may be embedded in a file system or database driver, or it may accept requests through a network service.
 
 An execution proceeds through discrete input of message, clean-stop, crash and restart steps. After a clean stop a replica may resume under the same UUID identifier. Otherwise the replica chooses a fresh UUID identifier. The identity remains crash-stopped. The fresh incarnation
 of a crashed replica only acquires voting authority with a reconfiguration that add the new UUID into the cluster membership.
@@ -822,11 +821,11 @@ Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} replace one voter am
 The mechanised result is per-slot agreement. Service-level linearisability
 combines that result with ordered execution, appropriate read semantics and a
 mapping between client operations and log entries. Lease guarantees use the
-additional expiry and clock conditions stated above.
+additional expiry and clock conditions stated above. In the original VR model, a module is a client when it calls another module \cite{vr}. Liskov and Cowling later presented VR independently of its database and file-system applications because those settings had made the replication protocol difficult to distinguish \cite{vrr}. Howard’s survey compares how clients submit candidate values across VRR, Raft and Paxos variants \cite{howard2019-distributed-consensus-revised}. In their comparison of Paxos, VR and Zab, van Renesse, Schiper and Schneider describe how services suppress duplicate requests and explicitly omit that machinery from their protocol specifications \cite{vanrenesse2015}. UVR leaves this choice to the application: a module may use VRR’s numbered requests and cached replies, or the application may define operations that can safely be repeated.
 
 \section{The Demonstration: lunet-locks}\label{sec:demo}
 The demonstration is \code{lunet-locks}, a runnable advisory-lock service
-using a fixed five-host topology with crash reincarnation. It orders lock requests with \code{uvr-core}, the
+using a fixed five-host topology with crash reincarnation. An application can embed the Rust adapter through its C ABI to replicate its own metadata. In the standalone locking service, the module acts as a gateway between the remote application’s locking protocol and UVR. Chubby uses a similar separation: its database submits operations to the Paxos log, while applications use Chubby’s own service protocol \cite{chandra2007}. It orders lock requests with \code{uvr-core}, the
 sans-I/O Viewstamped Replication Revisited core that accompanies this
 formalisation: one total function maps a tick, an input message, and a state
 to a new state and the messages to send, and the host owns time, transport,
@@ -958,11 +957,14 @@ reader to compare each stated invariant with executable behaviour.
 \begin{thebibliography}{10}
 \bibitem{vr} B. M. Oki and B. H. Liskov, ``Viewstamped replication: A new primary copy method to support highly-available distributed systems,'' in \emph{ACM PODC}, 1988, pp. 8--17.
 \bibitem{vrr} B. Liskov and J. Cowling, ``Viewstamped replication revisited,'' MIT CSAIL, Tech. Rep. MIT-CSAIL-TR-2012-021, 2012. [Online]. Available: \url{https://hdl.handle.net/1721.1/71763}
+\bibitem{vanrenesse2015} R. van Renesse, A. Schiper, and F. B. Schneider, ``Vive la Diff{\'e}rence: Paxos vs. Viewstamped Replication vs. Zab,'' 2015. [Online]. Available: \url{https://www.cs.cornell.edu/fbs/publications/vivaLaDifference.pdf}
 \bibitem{diskless} E. Michael, D. R. K. Ports, N. Kr. Sharma, and A. Szekeres, ``Recovering shared objects without stable storage,'' in \emph{Int. Symp. on Distributed Computing (DISC)}, 2017. [Online]. Available: \url{https://doi.org/10.4230/LIPIcs.DISC.2017.36}
 \bibitem{diskless-tr} E. Michael, D. R. K. Ports, N. Kr. Sharma, and A. Szekeres, ``Recovering shared objects without stable storage [extended version],'' University of Washington, Tech. Rep. UW-CSE-17-08-01, Aug. 2017. [Online]. Available: \url{https://syslab.cs.washington.edu/papers/recovering-tr17.pdf}
 \bibitem{par} R. Alagappan, A. Ganesan, E. Lee, A. Albarghouthi, V. Chidambaram, A. C. Arpaci-Dusseau, and R. H. Arpaci-Dusseau, ``Protocol-aware recovery for consensus-based storage,'' in \emph{USENIX FAST}, 2018. [Online]. Available: \url{https://www.usenix.org/system/files/conference/fast18/fast18-alagappan.pdf}
 \bibitem{pms} L. Lamport, ``Paxos made simple,'' \emph{ACM SIGACT News}, vol. 32, no. 4, pp. 51--58, 2001.
+\bibitem{howard2019-distributed-consensus-revised} H. Howard, ``Distributed Consensus Revised,'' PhD thesis, University of Cambridge, 2019.
 \bibitem{howard2020} H. Howard and R. Mortier, ``Paxos vs Raft: Have we reached consensus on distributed consensus?'' in \emph{Proc. 7th Workshop on Principles and Practice of Consistency for Distributed Data}, 2020, pp. 1--9, doi: \href{https://doi.org/10.1145/3380787.3393681}{10.1145/3380787.3393681}.
+\bibitem{chandra2007} T. D. Chandra, R. Griesemer, and J. Redstone, ``Paxos made live: An engineering perspective,'' in \emph{Proc. 28th ACM Symp. Principles of Distributed Computing (PODC)}, 2007, pp. 398--407.
 \bibitem{diskpaxos} E. Gafni and L. Lamport, ``Disk Paxos,'' \emph{Distributed Computing}, vol. 16, no. 1, pp. 1--20, 2003. [Online]. Available: \url{https://lamport.azurewebsites.net/pubs/disk-paxos-disc.pdf}
 \bibitem{allfs} T. S. Pillai, V. Chidambaram, R. Alagappan, A. C. Arpaci-Dusseau, and R. H. Arpaci-Dusseau, ``All file systems are not created equal: On the complexity of crafting crash consistent applications,'' in \emph{USENIX OSDI}, 2014. [Online]. Available: \url{https://www.usenix.org/system/files/conference/osdi14/osdi14-paper-pillai.pdf}
 \bibitem{optimistic-crash} V. Chidambaram, T. S. Pillai, A. C. Arpaci-Dusseau, and R. H. Arpaci-Dusseau, ``Optimistic crash consistency: Application-aware fully-extensible crash consistency,'' in \emph{ACM SOSP}, 2013, doi: \href{https://doi.org/10.1145/2517349.2522726}{10.1145/2517349.2522726}.

@@ -39,7 +39,8 @@ mod demo {
             file_name: *const c_char,
             cluster_lo: u64,
             cluster_hi: u64,
-            incarnation: u64,
+            incarnation_lo: u64,
+            incarnation_hi: u64,
         ) -> c_int;
         fn uvr_open(
             dir_path: *const c_char,
@@ -58,7 +59,7 @@ mod demo {
         ) -> c_int;
         fn uvr_checkpoint() -> c_int;
         fn uvr_sequence() -> u64;
-        fn uvr_incarnation() -> u64;
+        fn uvr_incarnation(incarnation_lo: *mut u64, incarnation_hi: *mut u64) -> c_int;
         fn uvr_marker() -> c_int;
         fn uvr_member_count() -> u32;
         fn uvr_member(
@@ -93,8 +94,16 @@ mod demo {
         unsafe { uvr_marker() }
     }
 
-    fn incarnation() -> u64 {
-        unsafe { uvr_incarnation() }
+    /// The incarnation is uuid-shaped (128 bits): it crosses the C ABI as
+    /// a lo/hi pair, exactly like the cluster.
+    fn incarnation() -> u128 {
+        let mut lo = 0u64;
+        let mut hi = 0u64;
+        check(
+            unsafe { uvr_incarnation(&mut lo, &mut hi) },
+            "incarnation read",
+        );
+        ((hi as u128) << 64) | lo as u128
     }
 
     pub fn run() {
@@ -115,7 +124,7 @@ mod demo {
             "== format: 4 superblock copies + ops WAL + one 4KiB checkpoint block (TB direct IO)"
         );
         check(
-            unsafe { uvr_format(dir_c.as_ptr(), file_c.as_ptr(), CLUSTER as u64, 0, 1) },
+            unsafe { uvr_format(dir_c.as_ptr(), file_c.as_ptr(), CLUSTER as u64, 0, 1, 0) },
             "format",
         );
         unsafe { uvr_close() };
