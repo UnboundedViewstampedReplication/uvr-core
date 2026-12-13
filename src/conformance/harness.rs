@@ -171,13 +171,13 @@ const TRACE_CAPACITY: usize = 512;
 // The boot gate's test store
 // ----------------------------------------------------------------------
 
-/// Blank marker content: the version stamp, identity 0, nothing vouched.
+/// Blank marker content: the format stamp, identity 0, nothing vouched.
 /// Identity 0 is never a live identity (a lawful pair is non-zero in both
 /// halves), so a blank copy cannot win a working cohort and can never read
-/// as [`crate::lifecycle::Marker::Stopped`]. The version stamp is the format contract: a marker file
-/// without it predates the durable identity pair and is refused as
-/// incompatible, never silently migrated.
-const GATE_BLANK: &str = "v1\n0\n-\n";
+/// as [`crate::lifecycle::Marker::Stopped`]. The format stamp is the file's
+/// contract: a marker file without it is not one this build wrote and is
+/// refused as unrecognised, never silently migrated.
+const GATE_BLANK: &str = "gate\n0\n-\n";
 
 /// One marker file's name, by copy index.
 fn gate_file(index: usize) -> String {
@@ -247,12 +247,12 @@ impl TmpGate {
         let text = fs::read_to_string(self.dir.join(gate_file(index)))?;
         let text = text.trim_end_matches('\n');
         let mut lines = text.split('\n');
-        // The format stamp rules: a file without `v1` predates the durable
-        // identity pair and is refused, never migrated in place.
-        if lines.next() != Some("v1") {
+        // The format stamp rules: a file without `gate` is not one this
+        // build wrote and is refused, never migrated in place.
+        if lines.next() != Some("gate") {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
-                "incompatible marker format: the file predates the durable identity pair",
+                "unrecognised marker format",
             ));
         }
         let identity_line = lines.next().unwrap_or("0");
@@ -308,7 +308,7 @@ impl LifecycleStore for TmpGate {
             let mut file = fs::File::create(&path)?;
             file.write_all(
                 format!(
-                    "v1\n{}\n{}\n",
+                    "gate\n{}\n{}\n",
                     copy.identity.0,
                     gate_marker_name(copy.marker)
                 )

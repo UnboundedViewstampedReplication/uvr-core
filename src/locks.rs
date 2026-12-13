@@ -531,7 +531,7 @@ pub trait StateStore: Send + Sync {
     /// Read the state back, or report that there is none to read.
     ///
     /// `Ok(None)` is every "there is nothing trustworthy here" answer:
-    /// no file, a version this build does not know, a length that does
+    /// no file, a format byte this build does not know, a length that does
     /// not match the bytes present, a failed checksum, or a payload that
     /// does not decode. Never an `Err` for a content problem: a fallback
     /// that blocks the boot is an outage, and this is a fallback. The

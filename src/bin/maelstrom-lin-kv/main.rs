@@ -290,7 +290,7 @@ impl Identity {
         const OFFSET: u128 = 0x6c62_272e_85bb_3af6_7f53_7c4e_19a2_8d31;
         const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_01b3;
         let mut hash = OFFSET;
-        for byte in b"uvr-maelstrom-genesis-v1\0".iter().chain(
+        for byte in b"uvr-maelstrom-genesis\0".iter().chain(
             roster
                 .iter()
                 .flat_map(|member| member.as_bytes())

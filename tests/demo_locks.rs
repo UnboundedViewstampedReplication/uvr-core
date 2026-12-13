@@ -752,7 +752,7 @@ fn the_state_store_round_trips_rotates_and_refuses() {
             *b.iter_mut().nth_back(4).unwrap() ^= 0xFF
         }),
         ("a rotted checksum byte", |b| *b.last_mut().unwrap() ^= 0xFF),
-        ("an unknown version", |b| b[0] = 99),
+        ("an unknown format byte", |b| b[0] = 99),
     ];
     for (reason, corrupt) in rot {
         let mut bytes = good.clone();

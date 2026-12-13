@@ -48,6 +48,6 @@ the same vendored code on linux.
 
 ## History
 
-The pre-replacement filesystem-based scaffolding version of this example
+The pre-replacement filesystem-based scaffolding of this example
 lives at tag `rust_disk`; it was replaced because filesystem I/O does not
 match the TigerBeetle storage model this example vendors.

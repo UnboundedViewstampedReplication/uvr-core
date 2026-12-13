@@ -43,10 +43,10 @@ pub enum Marker {
     /// so this state vouches for the WAL under it: there is no amnesiac risk
     /// under a [`Marker::Stopped`] marker (the boot-gate chapter §3).
     Stopped,
-    /// A legacy restart marker: a controlled shutdown under the saved
+    /// A restart marker: a controlled shutdown under the saved
     /// identity. A later life keeps that identity.
     Restarting,
-    /// A legacy joining marker: the saved identity is dead and its
+    /// A joining marker: the saved identity is dead and its
     /// replacement must be supplied by the host.
     Joining,
 }

@@ -43,7 +43,7 @@ byte-identical to upstream `src/*` except where listed below.
   `membership_checkpoint_interval_default = 4`.
 
 ### zig/vsr/superblock.zig (PATCHED)
-- SuperBlockVersion: fixed at 2 (TB derives it from
+- superblock_format: fixed at 2 (TB derives its SuperBlockVersion from
   `constants.config.process.release`; config module not vendored).
 - `VSRState` slimmed: keeps `replica_id`, `members` (TB `vsr.Members` layout),
   `commit_max`, `log_view`, `view`, `replica_count`; drops the 2048-byte

@@ -321,7 +321,7 @@ pub const Store = struct {
     /// clean stop) — a zeroed WAL, and the empty checkpoint block.
     pub fn format(self: *Store, cluster: u128, incarnation: u64) !void {
         var header = SuperBlockHeader{
-            .version = superblock_mod.SuperBlockVersion,
+            .version = superblock_mod.superblock_format,
             .release_format = vsr.Release.minimum,
             .sequence = 0,
             .cluster = cluster,
