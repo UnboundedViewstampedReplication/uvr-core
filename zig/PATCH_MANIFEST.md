@@ -86,6 +86,10 @@ byte-identical to upstream `src/*` except where listed below.
 - `set_checksum`: drops `assert(copy == 0)` (our sync store computes one
   checksum per copyset); asserts `system != 0`, `flags == 0`, the node
   tail zeroed, and the members table zero-padded past `members_count`.
+- `flags` doc comment: states the versionless law (always zero, no future
+  meaning; a decoder tolerating non-zero would spend reserved space a
+  later revision cannot use) — replacing TB's "reserved for future minor
+  features" prose.
 - `equal`: byte-equality modulo the checksum-ignored `copy` and the
   checksum-masked `uvr_marker`.
 - Layout invariants (comptime): size == sector_size == 4096, align == 16,

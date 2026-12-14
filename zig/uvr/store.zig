@@ -880,7 +880,7 @@ test "no cohort reaching the open threshold is quorum lost" {
 test "the mint is a fresh UUIDv7, never the dead identity" {
     // The identity law: the mint is random UUIDv7 — version and variant
     // bits pinned, never zero, never a "+1" of anything — so two mints
-    // differ and neither is derived from a counter or the system
+    // differ and neither is derived from a counter or the host
     // identifier. The deleted bump's exhaustion refusal is gone with it:
     // a crash at the very top of the identity space still mints.
     const one = mint();
