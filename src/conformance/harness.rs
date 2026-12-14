@@ -99,8 +99,8 @@ static GATE_ROOT_SEQ: AtomicU64 = AtomicU64::new(0);
 static MINT_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// A lawful random pair, minted from the clock, process id and sequence.
-/// The host identifier is non-zero and the identity is a host-assigned
-/// opaque value.
+/// The host identifier is non-zero and the identity is a freshly
+/// minted opaque value.
 #[must_use]
 pub fn mint_pair() -> (HostId, NodeId) {
     let nanos = std::time::SystemTime::now()

@@ -1,0 +1,1 @@
+The citable call-tree dump of this crate. Regenerate with `cargo-callgraph --json .tmp/callgraph.json --dot docs/callgraph/callgraph.dot` from the repo root; the JSON bulk stays regenerable in `.tmp/`.

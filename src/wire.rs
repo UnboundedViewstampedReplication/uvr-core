@@ -104,9 +104,6 @@ pub enum Malformed {
         /// Bytes left unread after a complete decode.
         unread: usize,
     },
-    /// A field required to be zero was not. Reserved space that a decoder tolerates is (W4)
-    /// reserved space a later revision cannot use.
-    ReservedFieldNonZero,
     /// A newtype's checked domain rejected the decoded value, a `bool` byte other than
     /// `0x00` or `0x01`, for instance. Accepting a non-canonical encoding gives one
     /// message two byte strings and forfeits any later argument that a message has a
@@ -203,11 +200,6 @@ impl<'a> PackWriter<'a> {
         self.put(&[value]);
     }
 
-    /// Writes a big-endian `u16`.
-    pub fn u16(&mut self, value: u16) {
-        self.put(&value.to_be_bytes());
-    }
-
     /// Writes a big-endian `u32`.
     pub fn u32(&mut self, value: u32) {
         self.put(&value.to_be_bytes());
@@ -229,11 +221,6 @@ impl<'a> PackWriter<'a> {
     /// `(pack, unpack)` is a bijection on one byte rather than a surjection onto it.
     pub fn bool(&mut self, value: bool) {
         self.u8(u8::from(value));
-    }
-
-    /// Writes 16 opaque bytes verbatim.
-    pub fn bytes16(&mut self, value: &[u8; 16]) {
-        self.put(value);
     }
 
     /// Writes a `u32` big-endian length prefix and then `value` verbatim.
@@ -409,15 +396,6 @@ impl<'a> UnpackCursor<'a> {
         self.take_array::<1>().map(u8::from_be_bytes)
     }
 
-    /// Reads a big-endian `u16`.
-    ///
-    /// # Errors
-    ///
-    /// [`UnpackError::Incomplete`] if fewer than 2 bytes remain.
-    pub fn u16(&mut self) -> Result<u16, UnpackError> {
-        self.take_array::<2>().map(u16::from_be_bytes)
-    }
-
     /// Reads a big-endian `u32`.
     ///
     /// # Errors
@@ -459,15 +437,6 @@ impl<'a> UnpackCursor<'a> {
         }
     }
 
-    /// Reads 16 opaque bytes.
-    ///
-    /// # Errors
-    ///
-    /// [`UnpackError::Incomplete`] if fewer than 16 bytes remain.
-    pub fn bytes16(&mut self) -> Result<[u8; 16], UnpackError> {
-        self.take_array::<16>()
-    }
-
     /// Reads a `u32`-prefixed opaque payload, borrowed from the input.
     ///
     /// Borrowed rather than copied, so a client payload crosses the codec without an
@@ -500,26 +469,6 @@ impl<'a> UnpackCursor<'a> {
         let len = usize::try_from(declared)
             .map_err(|_| UnpackError::Malformed(Malformed::LengthPrefixOverflow))?;
         self.take(len)
-    }
-
-    /// Reads a fixed-width field required to be zero.
-    ///
-    /// Provided so that reserved space stays reserved: a decoder that tolerates a
-    /// non-zero reserved field has already spent the space, because a later revision
-    /// cannot then distinguish an old sender's garbage from a new sender's meaning
-    /// (W4).
-    ///
-    /// # Errors
-    ///
-    /// [`UnpackError::Incomplete`] if fewer than `len` bytes remain;
-    /// [`Malformed::ReservedFieldNonZero`] if any byte is non-zero.
-    pub fn reserved(&mut self, len: usize) -> Result<(), UnpackError> {
-        let bytes = self.take(len)?;
-        if bytes.iter().all(|&byte| byte == 0) {
-            Ok(())
-        } else {
-            Err(UnpackError::Malformed(Malformed::ReservedFieldNonZero))
-        }
     }
 }
 
@@ -613,7 +562,6 @@ macro_rules! impl_scalar {
 }
 
 impl_scalar!(u8, 1, u8, u8);
-impl_scalar!(u16, 2, u16, u16);
 impl_scalar!(u32, 4, u32, u32);
 impl_scalar!(u64, 8, u64, u64);
 impl_scalar!(u128, 16, u128, u128);

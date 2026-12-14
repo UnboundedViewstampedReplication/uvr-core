@@ -271,7 +271,7 @@ mod jsonl {
     /// The member's core form.
     pub fn member_of(json: &JsonMember) -> Member {
         Member {
-            system: HostId::new(json.system).expect("a decoded system is non-zero"),
+            system: HostId::new(json.system).expect("a decoded host identifier is non-zero"),
             node: NodeId(json.id),
             weight: Weight(json.weight),
         }
@@ -378,7 +378,7 @@ mod jsonl {
             }
             "join" => match (node, json.system, json.position) {
                 (Some(node), Some(system), Some(position)) => Ok(SystemOperation::Join {
-                    system: HostId::new(system).ok_or("join system is zero")?,
+                    system: HostId::new(system).ok_or("join host identifier is zero")?,
                     node,
                     position,
                 }),

@@ -103,7 +103,8 @@ impl HostId {
 }
 
 impl NodeId {
-    /// The host-supplied identity. Every bit is opaque to the core.
+    /// The minted identity. Every bit is opaque to the core; the mint
+    /// itself happens outside the core, which never assigns one.
     pub const fn new(value: u128) -> NodeId {
         NodeId(value)
     }
@@ -441,7 +442,8 @@ pub fn next_view_selecting(current: View, index: u32, members: u32) -> Option<Vi
     // Distance from `floor` up to the next view congruent to `index` modulo `members`,
     // i.e. `(index - residue) mod members`, split into the two cases so the subtraction
     // never goes negative. Every intermediate stays inside `0..members`, so neither
-    // branch can overflow whatever `members` the host supplied, and the only
+    // branch can overflow whatever `members` the plan-authored configuration
+    // supplied, and the only
     // representability question left is the final addition.
     let residue = floor % members;
     let gap = if residue <= index {

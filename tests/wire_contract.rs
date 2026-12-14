@@ -186,7 +186,6 @@ proptest! {
     #[test]
     fn packed_len_is_exact(
         a in any::<u8>(),
-        b in any::<u16>(),
         c in any::<u32>(),
         d in any::<u64>(),
         e in any::<u128>(),
@@ -195,7 +194,6 @@ proptest! {
         payload in prop::collection::vec(any::<u8>(), 0..512),
     ) {
         prop_assert_eq!(encode(&a).len(), 1);
-        prop_assert_eq!(encode(&b).len(), 2);
         prop_assert_eq!(encode(&c).len(), 4);
         prop_assert_eq!(encode(&d).len(), 8);
         prop_assert_eq!(encode(&e).len(), 16);
@@ -231,7 +229,6 @@ proptest! {
     #[test]
     fn round_trip_primitives_and_ids(
         a in any::<u8>(),
-        b in any::<u16>(),
         c in any::<u32>(),
         d in any::<u64>(),
         e in any::<u128>(),
@@ -240,13 +237,12 @@ proptest! {
         header in any_header(),
     ) {
         round_trip(a);
-        round_trip(b);
         round_trip(c);
         round_trip(d);
         round_trip(e);
         round_trip(f);
 
-        round_trip(NodeId(c.into()));
+        round_trip(NodeId(e));
         round_trip(HostId::new(host).expect("a non-zero draw is lawful"));
         round_trip(Era(c));
         round_trip(View(c));
@@ -376,12 +372,10 @@ proptest! {
         // prefix read at an arbitrary offset is exercised too.
         let mut cursor = UnpackCursor::new(&bytes);
         let _ = cursor.u8();
-        let _ = cursor.u16();
         let _ = cursor.bool();
         let _ = cursor.opaque();
         let _ = cursor.u128();
         let _ = cursor.u64();
-        let _ = cursor.bytes16();
         let _ = cursor.u32();
         let _ = cursor.finish();
     }
@@ -1019,6 +1013,20 @@ fn host_id_golden_vector() {
         "HostId is 16 bytes, big-endian, in value order"
     );
     assert_eq!(golden_host_id().packed_len(), 16);
+}
+
+/// [`NodeId`] round-trips at full width in this suite. The 192 audit's last
+/// open wire gap: the identity seat drew only u32-derived values here, with
+/// the extremes forced in other files. The domain boundaries now travel
+/// through the same sixteen-byte codec the golden vectors pin byte-exactly,
+/// so a truncating or sign-extending codec fails on `u128::MAX` rather than
+/// passing on small draws.
+#[test]
+fn node_id_full_width_round_trips_domain_bounds() {
+    round_trip(NodeId(u128::MAX));
+    round_trip(NodeId(0));
+    round_trip(NodeId(1));
+    round_trip(NodeId(0x8000_0000_0000_0000_0000_0000_0000_0000));
 }
 
 /// The satanic set over the host-identity seat: every value class that caught
