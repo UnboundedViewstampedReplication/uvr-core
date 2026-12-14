@@ -1299,25 +1299,33 @@ test "the alternating-bit pair 0xAAAA.../0x5555... crosses the boot bit-exact" {
     // The complementary alternating-bit patterns: any truncation, byte
     // swap, or bit flip of a full-width field maps one toward the other,
     // so the pair crossing the record bit-exact is the flip detector on
-    // the record's u128 seats — the host coordinate pair and the
-    // identity. The crash path MINTS a fresh identity (never a bump), so
-    // the flip detector there is the mint's own UUIDv7 shape plus its
-    // inequality with the dead identity. Each pattern takes the cluster
-    // and identity seats in turn.
+    // the record's u128 seats — the host coordinate pair (cluster AND
+    // system) and the identity. The crash path MINTS a fresh identity
+    // (never a bump), so the flip detector there is the mint's own
+    // UUIDv7 shape plus its inequality with the dead identity. Each
+    // pattern takes the cluster, system, and identity seats in turn:
+    // the first pair of cases saturates cluster and identity (the
+    // system seat at its full-width constant), the second saturates the
+    // system seat — previously never forced, every test holding it at
+    // the one constant — so a narrowing of the system seat (a truncating
+    // stamp, a low-half guard) fails the boot or the read-back here, and
+    // the complement refusal fails on the confused pair.
     const alt_a: u128 = 0xAAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA;
     const alt_5: u128 = 0x5555_5555_5555_5555_5555_5555_5555_5555;
     try testing.expectEqual(~@as(u128, 0), alt_a ^ alt_5);
 
-    for ([_]struct { cluster: u128, incarnation: u128 }{
-        .{ .cluster = alt_a, .incarnation = alt_5 },
-        .{ .cluster = alt_5, .incarnation = alt_a },
+    for ([_]struct { cluster: u128, system: u128, incarnation: u128 }{
+        .{ .cluster = alt_a, .system = test_system, .incarnation = alt_5 },
+        .{ .cluster = alt_5, .system = test_system, .incarnation = alt_a },
+        .{ .cluster = alt_5, .system = alt_a, .incarnation = alt_5 },
+        .{ .cluster = alt_a, .system = alt_5, .incarnation = alt_a },
     }) |case| {
-        var ts = try formattedStoreAt(case.cluster, test_system, case.incarnation);
+        var ts = try formattedStoreAt(case.cluster, case.system, case.incarnation);
         defer ts.deinit();
 
         // The pristine stopped copyset boots clean: both coordinates and
         // the identity are read back at full width.
-        const clean = try ts.store.open(case.cluster, test_system);
+        const clean = try ts.store.open(case.cluster, case.system);
         try testing.expectEqual(case.incarnation, clean.identity);
         try testing.expectEqual(case.incarnation, clean.incarnation);
         try testing.expectEqual(Marker.restarting, clean.marker);
@@ -1325,27 +1333,32 @@ test "the alternating-bit pair 0xAAAA.../0x5555... crosses the boot bit-exact" {
             const copy = try ts.store.read_copy(@intCast(i));
             try testing.expect(copy.valid_checksum());
             try testing.expectEqual(case.cluster, copy.cluster);
-            try testing.expectEqual(test_system, copy.system);
+            try testing.expectEqual(case.system, copy.system);
             try testing.expectEqual(case.incarnation, copy.uvr_incarnation);
         }
 
         // A misdirected open on the complement refuses: the two patterns
-        // are never confused for one another.
+        // are never confused for one another, on either seat of the
+        // host coordinate pair.
         try testing.expectError(
             error.HostMismatch,
-            ts.store.open(case.cluster ^ alt_a ^ alt_5, test_system),
+            ts.store.open(case.cluster ^ alt_a ^ alt_5, case.system),
+        );
+        try testing.expectError(
+            error.HostMismatch,
+            ts.store.open(case.cluster, case.system ^ alt_a ^ alt_5),
         );
 
         // The clean stop keeps the identity; the crash mints a fresh one.
         try ts.store.begin_stop();
         try ts.store.finish_stop();
         ts.store = try ts.reopen();
-        const again = try ts.store.open(case.cluster, test_system);
+        const again = try ts.store.open(case.cluster, case.system);
         try testing.expectEqual(case.incarnation, again.incarnation);
         try testing.expectEqual(Marker.restarting, again.marker);
 
         ts.store = try ts.reopen(); // the crash: no stop
-        const minted = try ts.store.open(case.cluster, test_system);
+        const minted = try ts.store.open(case.cluster, case.system);
         try testing.expectEqual(case.incarnation, minted.identity);
         try testing.expect(minted.incarnation != case.incarnation);
         try testing.expect(is_uuidv7(minted.incarnation));
@@ -1353,6 +1366,7 @@ test "the alternating-bit pair 0xAAAA.../0x5555... crosses the boot bit-exact" {
         for (0..superblock_copies) |i| {
             const copy = try ts.store.read_copy(@intCast(i));
             try testing.expectEqual(case.cluster, copy.cluster);
+            try testing.expectEqual(case.system, copy.system);
             try testing.expectEqual(minted.incarnation, copy.uvr_incarnation);
         }
     }
@@ -1390,10 +1404,16 @@ test "the sign-extension pair 0x8000...00/0x8000...01 crosses the record bit-exa
     }
 
     // The member seats: both identities join through the WAL and land in
-    // the record's members table byte-exact, sorted (high0 before high1).
+    // the record's members table byte-exact, sorted (high0 before high1),
+    // at mixed weights.
     try ts.store.op(.add_one, high0, 1, false);
     try ts.store.op(.add_one, high1, 2, false);
     try testing.expectEqual(@as(u32, 2), ts.store.state.count);
+    // The byte-exact expectation for every read-back below: identity,
+    // weight, and learner per member, not count alone.
+    var expected: membership.State = .{};
+    _ = try expected.apply(.add_one, high0, 1, false);
+    _ = try expected.apply(.add_one, high1, 2, false);
     try ts.store.begin_stop();
     try ts.store.finish_stop();
     for (0..superblock_copies) |i| {
@@ -1414,7 +1434,9 @@ test "the sign-extension pair 0x8000...00/0x8000...01 crosses the record bit-exa
 
     // The crash-reopen: the mint replaces the dead identity (fresh
     // UUIDv7, never derived — never high1 + 1), the high-bit member list
-    // still replays byte-exact.
+    // still replays byte-exact — weight and learner per member, not
+    // merely count and identity. A replay that corrupts a member's
+    // weight or learner seat for a high-bit identity fails here.
     ts.store = try ts.reopen(); // the crash: no stop
     const minted = try ts.store.open(high0, test_system);
     try testing.expectEqual(high1, minted.identity);
@@ -1422,6 +1444,24 @@ test "the sign-extension pair 0x8000...00/0x8000...01 crosses the record bit-exa
     try testing.expect(is_uuidv7(minted.incarnation));
     try testing.expectEqual(Marker.joining, minted.marker);
     try testing.expectEqual(@as(u32, 2), minted.member_count);
+    try expectSameMembers(&expected, &ts.store.state);
     try testing.expectEqual(high0, ts.store.state.members[0].identity);
     try testing.expectEqual(high1, ts.store.state.members[1].identity);
+
+    // The crash-reopen copyset's own members table: the minting boot's
+    // restamp reaches the disk, read back byte-exact on every copy —
+    // sorted, counted, zero-padded past the count — not merely through
+    // the replayed in-memory state. A T3 boot that drops or truncates
+    // the table (the joining identity "is not a member yet") fails
+    // here: nothing before this reads the post-crash copyset's table
+    // bytes, and the replayed state alone would not notice.
+    var want_table: [superblock_mod.members_capacity]u128 = @splat(0);
+    for (expected.members[0..expected.count], 0..) |m, i| want_table[i] = m.identity;
+    std.mem.sort(u128, want_table[0..expected.count], {}, std.sort.asc(u128));
+    for (0..superblock_copies) |i| {
+        const copy = try ts.store.read_copy(@intCast(i));
+        try testing.expect(copy.valid_checksum());
+        try testing.expectEqual(@as(u32, 2), copy.members_count);
+        try testing.expect(mem.eql(u128, &want_table, &copy.members));
+    }
 }

@@ -299,3 +299,63 @@ test "the unbooted boundary refuses: no accessor reads the undefined working rec
     try testing.expectEqual(@as(u64, 0), uvr_sequence());
     try testing.expectEqual(@as(u32, 0), uvr_member_count());
 }
+
+test "the ABI seam round-trips the full-width seats bit-exact" {
+    // The boundary glue carries the record's u128 seats as the same
+    // sixteen bytes in both directions. A format at full-width host
+    // coordinates and incarnation reads back through `uvr_incarnation`
+    // bit-exact; a high-bit member identity (the sign-extension seam,
+    // where a narrowing cast or a wrongly recombined lo/hi pair flips
+    // exactly the top bits) joins and reads back through
+    // `uvr_op`/`uvr_member` bit-exact with its weight and learner seat;
+    // the complement of the system seat refuses — the alternating pair
+    // is never confused for itself across the seam. The values mirror
+    // the demonstrator's full-width constants, never small integers:
+    // a truncating seam maps one toward the other and fails here.
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const dir_path = try tmp.dir.realpath(".", &buf);
+    const dir_c = try std.fmt.allocPrintZ(testing.allocator, "{s}", .{dir_path});
+    defer testing.allocator.free(dir_c);
+    const file_c: [*:0]const u8 = "uvr-capi-fullwidth.bin";
+
+    const cluster: u128 = 0xAAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA;
+    const system: u128 = 0x5555_5555_5555_5555_5555_5555_5555_5555;
+    const incarnation: u128 = 0xFEED_FACE_CAFE_BABE_DEAD_C0DE_BABE_0001;
+    const coordinates = HostCoordinates{ .cluster = cluster, .system = system };
+
+    try testing.expectEqual(
+        @as(i32, 0),
+        uvr_format(dir_c, file_c, &coordinates, &Identity{ .value = incarnation }),
+    );
+
+    // The incarnation's sixteen bytes cross back out of the seam intact.
+    var out_incarnation = Identity{ .value = 0 };
+    try testing.expectEqual(@as(i32, 0), uvr_incarnation(&out_incarnation));
+    try testing.expectEqual(incarnation, out_incarnation.value);
+
+    // A high-bit member identity at a mixed weight, as a learner, joins
+    // and reads back through the seam bit-exact.
+    const member: u128 = 0x8000_0000_0000_0000_0000_0000_0000_0001;
+    try testing.expectEqual(@as(i32, 0), uvr_op(0, &Identity{ .value = member }, 0xBEEF, 1));
+    try testing.expectEqual(@as(u32, 1), uvr_member_count());
+    var out_identity = Identity{ .value = 0 };
+    var weight: u16 = 0;
+    var learner: i32 = 0;
+    try testing.expectEqual(@as(i32, 0), uvr_member(0, &out_identity, &weight, &learner));
+    try testing.expectEqual(member, out_identity.value);
+    try testing.expectEqual(@as(u16, 0xBEEF), weight);
+    try testing.expectEqual(@as(i32, 1), learner);
+
+    // The misdirected open on the system seat's complement refuses at
+    // the boundary: the failed boot leaves the handle unbooted, so the
+    // incarnation accessor refuses rather than answering from a record
+    // the boot never resolved.
+    try testing.expectEqual(
+        @as(i32, -1),
+        uvr_open(dir_c, file_c, &HostCoordinates{ .cluster = cluster, .system = ~system }),
+    );
+    try testing.expectEqual(@as(i32, -1), uvr_incarnation(&out_incarnation));
+    uvr_close();
+}
