@@ -1314,7 +1314,7 @@ fn g_mutation_negative_controls() {
     let encoded = encode(&message);
     assert_eq!(
         encoded.len(),
-        20 + 1 + 2 + 1 + 16 + 16 + 8 + 8,
+        20 + 1 + 16 + 1 + 16 + 16 + 8 + 8,
         "header + discriminant + system + optional old + two identities + two slots"
     );
 

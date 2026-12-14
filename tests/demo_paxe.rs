@@ -99,7 +99,7 @@ fn fresh_identity(old: NodeId) -> NodeId {
 
 fn member(id: u32) -> uvr::configuration::Member {
     uvr::configuration::Member {
-        system: HostId::new((id + 1) as u16).expect("test host ids are small and non-zero"),
+        system: HostId::new(u128::from(id) + 1).expect("test host ids are small and non-zero"),
         node: n(id),
         weight: uvr::configuration::Weight(1),
     }
@@ -596,7 +596,8 @@ impl Cluster {
             .expect("the incarnation mounts on its own socket"),
         ));
         let node = DemoNode::reincarnate(
-            HostId::new((index as u16) + 1).expect("non-zero"),
+            HostId::new(u128::try_from(index).expect("a roster index fits a host id") + 1)
+                .expect("non-zero"),
             old,
             new,
             disk,

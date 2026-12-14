@@ -78,7 +78,7 @@ const NO_VIEW_CHANGE: ViewChangeKnobs = ViewChangeKnobs {
 
 fn member(id: u128) -> Member {
     Member {
-        system: uvr::ids::HostId::new(u16::try_from(id + 1).expect("fits")).expect("non-zero"),
+        system: uvr::ids::HostId::new(id + 1).expect("non-zero"),
         node: NodeId(id),
         weight: uvr::configuration::Weight(1),
     }

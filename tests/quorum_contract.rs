@@ -56,7 +56,7 @@ fn members(order: &[NodeId]) -> Vec<Member> {
         .iter()
         .enumerate()
         .map(|(i, &node)| Member {
-            system: HostId::new(u16::try_from(i + 1).expect("fits")).expect("non-zero"),
+            system: HostId::new(u128::try_from(i).expect("fits") + 1).expect("non-zero"),
             node,
             weight: Weight(1),
         })
@@ -259,8 +259,7 @@ fn reachable() -> (Vec<Configuration>, Vec<(Configuration, Configuration)>) {
                 SystemOperation::Double,
                 SystemOperation::Halve,
                 SystemOperation::Join {
-                    system: HostId::new(u16::try_from(1001 + depth).expect("fits"))
-                        .expect("non-zero"),
+                    system: HostId::new(u128::from(1001 + depth)).expect("non-zero"),
                     node: fresh,
                     position: 0,
                 },

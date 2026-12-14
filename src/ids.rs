@@ -40,8 +40,8 @@
 //! because that is the genesis value" are indistinguishable after the fact. Where a base
 //! value is genuinely meaningful it is a named constant with documented meaning:
 //! [`Era::INITIAL`], [`View::INITIAL`], [`Slot::NONE`]. [`NodeId`] and [`Tick`] get none,
-//! because no node identifier is privileged (§8.7.1: `order` is host-assigned) and no
-//! tick is (S4: every tick comes from the host).
+//! because no node identifier is privileged (§8.7.1: the succession is plan-authored)
+//! and no tick is (S4: every tick comes from the host).
 //!
 //! # Why the serde derives are `cfg_attr` and not `derive`
 //!
@@ -53,13 +53,15 @@
 //! fixed-width encoding makes the §13.1 suffix budget an exact sum (W4).
 
 use core::mem::{align_of, size_of};
-use core::num::NonZeroU16;
+use core::num::NonZeroU128;
 
-/// A replica identity: an opaque 128-bit host-assigned value.
+/// A replica identity: an opaque 128-bit minted value (a Type 7 UUID — minted
+/// at the first boot of a fresh host, and afresh by the store on every crash).
 ///
 /// The core compares identities for equality and hashes them, but assigns no
-/// order or meaning to their bits. A replacement identity is supplied by the
-/// host; the core never derives one from a predecessor.
+/// order or meaning to their bits. The bits are minted, never assigned, so
+/// no convention or operation can pack an ordinal into them; a replacement
+/// identity is a fresh mint, and the core never derives one from a predecessor.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -71,30 +73,38 @@ const _: () = assert!(align_of::<NodeId>() == align_of::<u128>());
 /// The sysadmin-assigned host identifier: the durable name of a box.
 /// Zero is unrepresentable, so an uninitialised or corrupt marker cannot be
 /// read as a host identifier.
+///
+/// 128 bits, the width of the ratified type law: the same width as the
+/// [`NodeId`] identity it names, so the pair travels on the wire and on disk
+/// at one width, with no dual-width seam for a host to straddle. The bits
+/// are the operator's to choose freely (a datacentre and rack packing, for
+/// example); the core assigns them no order and no meaning beyond equality.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct HostId(NonZeroU16);
+pub struct HostId(NonZeroU128);
 
-const _: () = assert!(size_of::<HostId>() == size_of::<u16>());
+const _: () = assert!(size_of::<HostId>() == size_of::<u128>());
+const _: () = assert!(align_of::<HostId>() == align_of::<u128>());
 
 impl HostId {
     /// The lawful constructor: zero is refused, not defaulted.
-    pub const fn new(value: u16) -> Option<HostId> {
-        match NonZeroU16::new(value) {
+    pub const fn new(value: u128) -> Option<HostId> {
+        match NonZeroU128::new(value) {
             Some(v) => Some(HostId(v)),
             None => None,
         }
     }
 
     /// The number the sysadmin assigned.
-    pub const fn get(self) -> u16 {
+    pub const fn get(self) -> u128 {
         self.0.get()
     }
 }
 
 impl NodeId {
-    /// The host-supplied identity. Every bit is opaque to the core.
+    /// The minted identity. Every bit is opaque to the core; the mint
+    /// itself happens outside the core, which never assigns one.
     pub const fn new(value: u128) -> NodeId {
         NodeId(value)
     }
@@ -432,7 +442,8 @@ pub fn next_view_selecting(current: View, index: u32, members: u32) -> Option<Vi
     // Distance from `floor` up to the next view congruent to `index` modulo `members`,
     // i.e. `(index - residue) mod members`, split into the two cases so the subtraction
     // never goes negative. Every intermediate stays inside `0..members`, so neither
-    // branch can overflow whatever `members` the host supplied, and the only
+    // branch can overflow whatever `members` the plan-authored configuration
+    // supplied, and the only
     // representability question left is the final addition.
     let residue = floor % members;
     let gap = if residue <= index {

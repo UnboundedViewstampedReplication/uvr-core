@@ -57,7 +57,7 @@ pub const fn n(id: u32) -> NodeId {
 
 /// The durable host identifier of test node `id`.
 pub const fn system(id: u32) -> uvr::ids::HostId {
-    uvr::ids::HostId::new((id + 1) as u16).expect("test host ids are small and non-zero")
+    uvr::ids::HostId::new((id as u128) + 1).expect("test host ids are small and non-zero")
 }
 
 /// A test member at the given weight.

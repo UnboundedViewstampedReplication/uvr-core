@@ -12,6 +12,18 @@ quorum reads, forced I/O; credit to TigerBeetle for the construction). Disk is
 untrustworthy, so the redundant tear-proof writes are paid exactly where the
 model needs them: at the lifecycle boundary, never on the request path.
 
+**The cluster demonstrated is SIX NODES — 2 nodes × 3 datacentres**, the
+cost-effective width: each node its own data file and lifecycle, its identity
+a distinct full-width u128 drawn from the flip-detector pattern families
+(the alternating complement pair, the sign-extension pair, and two
+full-byte sweeps — every byte load-bearing, so a truncation, byte swap, or
+bit flip on any seat maps one node's identity toward another's and fails
+the bit-exact assertions), and every node carrying the same six-member
+cluster configuration — mixed voting weights, learners in the tail (the
+DC 2 pair) — through `format -> ops -> clean stop -> reopen -> torn stop
+-> mint-join -> death mid-join -> second mint -> clean stop continuing the
+minted identity`.
+
 ## The record
 
 Aligned with the crate's latest marker record shape:
@@ -58,10 +70,14 @@ flush; linux: `O_DIRECT`):
 3. **T3 — the reincarnation** (boot-gate chapter §5 “The identity law:
    fresh and never recycled”; `docs/uvr-durability-model.md` §8.3 names
    the classic mechanism UVR removes) — a boot reading no stopped quorum
-   (a crash that left the running state's `restarting` markers, or death
-   mid-join with `joining` markers) MINTS a fresh random UUIDv7 identity
-   and writes `joining` 4x; the identity is never derived from the dead
-   one, and no `started` state is ever written.
+   (a crash that left the running state's `restarting` markers, a **torn
+   stop** — the crash tore the `stopping` copyset to 2-of-4 before the
+   drain's proof, so no `stopped` quorum can exist — or death mid-join
+   with `joining` markers) MINTS a fresh random UUIDv7 identity and
+   writes `joining` 4x; the identity is never derived from the dead one
+   (never a "+1" bump), and no `started` state is ever written. The demo
+   tears the copyset by clobbering named copies with garbage bytes — an
+   invalid checksum, so the boot's quorum read counts the copy out.
 4. **Membership replay** — voting-weights ops (`add_one`, `remove_one`,
    `double`, `halve`) appended to the ops WAL (checksum hash-chain,
    direct-IO writes), checkpointed into one 4 KiB block before the WAL
@@ -81,7 +97,12 @@ tests (`cargo test --example uvr-reincarnation --features uvr`): start,
 clean stop, load, save, crash-reopen round-trips, with the identities
 asserted bit-exact at full 128-bit width, the marker transitions, the
 host-coordinate refusal, and the membership replay through checkpoint and
-WAL wrap.
+WAL wrap — plus **the six-node lifecycle**: every node's full-width
+identity, the six-member configuration (mixed weights, learners in the
+tail, all four voting-weights ops), the byte-exact replay after the clean
+stop, and the torn stop (the `stopping` copyset torn to 2-of-4) minting
+per node — every assertion bit-exact, every case one a mutation has
+failed.
 
 ## Build
 
@@ -91,10 +112,11 @@ WAL wrap.
 is unchanged (`cargo run --example uvr-reincarnation --features uvr`).
 
 The demo's constants are obviously-demo magic values (cluster
-`0xDEADBEEF_DEADBEEF_DEADBEEF_DEADBEEF`, system `0xBEEF`, the incarnation
-seed `0xFEED_FACE_CAFE_BABE_DEAD_C0DE_BABE_0001`) — a real deployment takes
-its coordinates and identity from its environment; here they only need to
-be unmistakably not version numbers.
+`0xDEADBEEF_DEADBEEF_DEADBEEF_DEADBEEF`, system
+`0x0DD1_C0DE_0DD1_C0DE_0DD1_C0DE_0DD1_C0DE`, and the six node identities
+of the flip-detector families) — a real deployment takes its coordinates
+and identities from its environment; here they only need to be
+unmistakably not version numbers.
 
 ## Darwin note (fact-checked)
 

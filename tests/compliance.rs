@@ -288,7 +288,7 @@ mod serde_gated {
             identity("00000000000000000000000000000004").expect("the corpus identity is lawful");
         vec![
             SystemOperation::Join {
-                system: HostId::new(u16::try_from(joined.0).expect("fits")).expect("non-zero"),
+                system: HostId::new(joined.0).expect("non-zero"),
                 node: joined,
                 position: 3,
             },
@@ -471,7 +471,7 @@ mod serde_gated {
         let learner =
             identity("00000000000000000000000000000004").expect("the corpus identity is lawful");
         let join = SystemOperation::Join {
-            system: HostId::new(u16::try_from(learner.0).expect("fits")).expect("non-zero"),
+            system: HostId::new(learner.0).expect("non-zero"),
             node: learner,
             position: 3,
         };

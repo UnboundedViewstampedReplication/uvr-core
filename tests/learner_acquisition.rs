@@ -184,8 +184,7 @@ fn admit_joiner(h: &mut Harness, joiner: NodeId, position: u32) -> Ballot {
     let outcome = h.reconfigure(
         proposer,
         SystemOperation::Join {
-            system: uvr::ids::HostId::new(u16::try_from(joiner.0 + 1).expect("fits"))
-                .expect("non-zero"),
+            system: uvr::ids::HostId::new(joiner.0 + 1).expect("non-zero"),
             node: joiner,
             position,
         },

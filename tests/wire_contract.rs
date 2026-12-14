@@ -36,8 +36,9 @@
 
 use proptest::prelude::*;
 use uvr::configuration::SystemOperation;
-use uvr::ids::{Ballot, Era, HostId, NodeId, OperationId, Slot, Tick, View};
-use uvr::message::{Body, Message};
+use uvr::ids::{Ballot, Era, HostId, NodeId, OperationId, Slot, View};
+use uvr::journal::{LogEntry, Payload};
+use uvr::message::{Body, EraProof, EvidenceKind, Message};
 use uvr::wire::{Header, Malformed, Pack, PackError, Tag, Unpack, UnpackCursor, UnpackError};
 
 /// Every [`uvr::wire::Tag`], in discriminant order. Used by the round-trip and exhaustiveness
@@ -185,7 +186,6 @@ proptest! {
     #[test]
     fn packed_len_is_exact(
         a in any::<u8>(),
-        b in any::<u16>(),
         c in any::<u32>(),
         d in any::<u64>(),
         e in any::<u128>(),
@@ -194,7 +194,6 @@ proptest! {
         payload in prop::collection::vec(any::<u8>(), 0..512),
     ) {
         prop_assert_eq!(encode(&a).len(), 1);
-        prop_assert_eq!(encode(&b).len(), 2);
         prop_assert_eq!(encode(&c).len(), 4);
         prop_assert_eq!(encode(&d).len(), 8);
         prop_assert_eq!(encode(&e).len(), 16);
@@ -230,25 +229,24 @@ proptest! {
     #[test]
     fn round_trip_primitives_and_ids(
         a in any::<u8>(),
-        b in any::<u16>(),
         c in any::<u32>(),
         d in any::<u64>(),
         e in any::<u128>(),
         f in any::<bool>(),
+        host in any::<u128>().prop_filter("non-zero", |v| *v != 0),
         header in any_header(),
     ) {
         round_trip(a);
-        round_trip(b);
         round_trip(c);
         round_trip(d);
         round_trip(e);
         round_trip(f);
 
-        round_trip(NodeId(c.into()));
+        round_trip(NodeId(e));
+        round_trip(HostId::new(host).expect("a non-zero draw is lawful"));
         round_trip(Era(c));
         round_trip(View(c));
         round_trip(Slot(d));
-        round_trip(Tick(d));
         round_trip(OperationId { msb: d, lsb: d });
         round_trip(Ballot { era: Era(c), view: View(c) });
         round_trip(header);
@@ -374,12 +372,10 @@ proptest! {
         // prefix read at an arbitrary offset is exercised too.
         let mut cursor = UnpackCursor::new(&bytes);
         let _ = cursor.u8();
-        let _ = cursor.u16();
         let _ = cursor.bool();
         let _ = cursor.opaque();
         let _ = cursor.u128();
         let _ = cursor.u64();
-        let _ = cursor.bytes16();
         let _ = cursor.u32();
         let _ = cursor.finish();
     }
@@ -928,7 +924,7 @@ fn fuse_unknown_op_discriminant_is_malformed() {
 fn fuse_full_cluster_shape_is_well_under_the_payload_budget() {
     let ops: Vec<SystemOperation> = (0..7)
         .map(|i| SystemOperation::Join {
-            system: HostId::new(u16::try_from(i + 1).expect("seven systems fit a u16"))
+            system: HostId::new(u128::try_from(i).expect("seven systems fit a host id") + 1)
                 .expect("non-zero"),
             node: NodeId(u128::try_from(i + 1).expect("seven members fit a u32")),
             position: u32::try_from(i).expect("seven positions fit a u32"),
@@ -953,6 +949,695 @@ fn fuse_full_cluster_shape_is_well_under_the_payload_budget() {
         "a full-cluster fuse of {} bytes must stay well under the \
          nominal 1300-byte payload",
         bytes.len()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 13. Host identity width, satanic set, and the body golden vectors
+// ---------------------------------------------------------------------------
+//
+// [`uvr::ids::HostId`] is 128 bits on the wire: sixteen big-endian bytes, the width
+// of the ratified type law and of the [`uvr::ids::NodeId`] identity beside it. The
+// byte-level claims below are golden vectors, not round trips, because a round
+// trip passes when the encoder and the decoder share a mistake; only a literal
+// catches an endianness, a width or a field-order change. Every vector uses
+// asymmetric, interlocking byte values (no `0x00`/`0xFF` runs, no repeated
+// words) so a transposed, truncated or sign-extended field cannot round-trip
+// green by accident.
+
+/// The shared golden header ballot and slot: asymmetric bytes, distinct in
+/// every field, so the header's own order stays pinned in every body vector.
+const GOLDEN_HEADER: (Ballot, Slot) = (
+    Ballot {
+        era: Era(0x0102_0304),
+        view: View(0x0506_0708),
+    },
+    Slot(0x090a_0b0c_0d0e_0f10),
+);
+
+/// A [`uvr::message::Message`] with the golden header and the given tag and body.
+fn golden_message(tag: Tag, body: Body) -> Message {
+    let (view, slot) = GOLDEN_HEADER;
+    Message {
+        header: Header { tag, view, slot },
+        body,
+    }
+}
+
+/// The 20 golden header bytes, as a literal, so each body vector below can
+/// state the whole datagram without a helper that would have to be trusted.
+const GOLDEN_HEADER_BYTES: [u8; 20] = [
+    0x00, 0x00, 0x00, 0x00, // tag, per vector
+    0x01, 0x02, 0x03, 0x04, // era
+    0x05, 0x06, 0x07, 0x08, // view
+    0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, // slot
+];
+
+/// A host identifier of sixteen asymmetric interlocking bytes.
+fn golden_host_id() -> HostId {
+    HostId::new(0x0102_0304_0506_0708_090a_0b0c_0d0e_0f10).expect("the golden value is non-zero")
+}
+
+/// The host identifier's wire shape is pinned: sixteen bytes, big-endian, the
+/// value's own bytes in order. A little-endian codec, a truncating codec or a
+/// padded codec fails here, not at some later peer.
+#[test]
+fn host_id_golden_vector() {
+    assert_eq!(HostId::WIRE_LEN, 16, "the type pins the wire width");
+    assert_eq!(
+        encode(&golden_host_id()),
+        vec![
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, //
+            0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+        ],
+        "HostId is 16 bytes, big-endian, in value order"
+    );
+    assert_eq!(golden_host_id().packed_len(), 16);
+}
+
+/// [`NodeId`] round-trips at full width in this suite. The 192 audit's last
+/// open wire gap: the identity seat drew only u32-derived values here, with
+/// the extremes forced in other files. The domain boundaries now travel
+/// through the same sixteen-byte codec the golden vectors pin byte-exactly,
+/// so a truncating or sign-extending codec fails on `u128::MAX` rather than
+/// passing on small draws.
+#[test]
+fn node_id_full_width_round_trips_domain_bounds() {
+    round_trip(NodeId(u128::MAX));
+    round_trip(NodeId(0));
+    round_trip(NodeId(1));
+    round_trip(NodeId(0x8000_0000_0000_0000_0000_0000_0000_0000));
+}
+
+/// The satanic set over the host-identity seat: every value class that caught
+/// a real bug in the width-upgrade trail (all-ones, DEADBEEF x4, the
+/// 0xAAAA/0x5555 pair, the sign-extension MSB pair, the domain boundaries).
+/// Byte-exact comparison against `to_be_bytes`, never value equality alone:
+/// value equality passes a codec that agrees with itself about a wrong
+/// endianness, and the whole point of the set is to catch the codec that
+/// disagrees with the specification.
+#[test]
+fn host_id_satanic_set_is_byte_exact() {
+    let satanic: [u128; 7] = [
+        u128::MAX,                                 // all ones
+        0xdead_beef_dead_beef_dead_beef_dead_beef, // DEADBEEF x4
+        0xaaaa_aaaa_aaaa_aaaa_aaaa_aaaa_aaaa_aaaa, // alternating seat word
+        0x5555_5555_5555_5555_5555_5555_5555_5555, // its complement
+        0x8000_0000_0000_0000_0000_0000_0000_0000, // MSB set, sign-extension probe
+        0x8000_0000_0000_0000_0000_0000_0000_0001, // the MSB pair's neighbour
+        1,                                         // domain min; u128::MAX above is the domain max
+    ];
+    for value in satanic {
+        let id = HostId::new(value).expect("every satanic value is non-zero");
+        let bytes = encode(&id);
+        assert_eq!(
+            bytes.len(),
+            HostId::WIRE_LEN,
+            "width is pinned, not derived"
+        );
+        assert_eq!(
+            bytes,
+            value.to_be_bytes().to_vec(),
+            "byte-exact, big-endian, for {value:#034x}"
+        );
+        assert_eq!(HostId::unpack_from(&bytes), Ok(id), "and it decodes back");
+    }
+}
+
+/// Zero is refused at the wire level, not only at the constructor: sixteen
+/// zero bytes are `OutOfDomain`, because `HostId` is non-zero by type and a
+/// decoder that accepted zero here would hand the core an uninitialised
+/// marker dressed as a host identifier.
+#[test]
+fn host_id_zero_is_out_of_domain() {
+    assert_eq!(
+        HostId::unpack_from(&[0u8; 16]),
+        Err(UnpackError::Malformed(Malformed::OutOfDomain)),
+        "zero names no host"
+    );
+    // Fifteen bytes is a short supply, not garbage: the reservation is the
+    // full sixteen.
+    assert_eq!(
+        HostId::unpack_from(&[0u8; 15]),
+        Err(UnpackError::Incomplete { needed: 16 }),
+        "a truncated identifier is Incomplete with the total requirement"
+    );
+}
+
+/// [`Body::Prepare`]: the entry, then the piggybacked frontier. The entry's own
+/// slot, era, payload discriminant, identity words, length prefix and bytes
+/// are each stated, so a field-order swap inside the entry cannot survive.
+#[test]
+fn prepare_golden_vector() {
+    let message = golden_message(
+        Tag::Prepare,
+        Body::Prepare {
+            entry: LogEntry {
+                slot: Slot(0x1112_1314_1516_1718),
+                era: Era(0x191a_1b1c),
+                payload: Payload::Operation {
+                    id: OperationId {
+                        msb: 0x2021_2223_2425_2627,
+                        lsb: 0x2829_2a2b_2c2d_2e2f,
+                    },
+                    payload: Box::new([0x30, 0x31, 0x32]),
+                },
+            },
+            committed: Slot(0x3334_3536_3738_393a),
+        },
+    );
+
+    let mut expected = GOLDEN_HEADER_BYTES.to_vec();
+    expected[0..4].copy_from_slice(&Tag::Prepare.as_u32().to_be_bytes());
+    expected.extend_from_slice(&[
+        // body discriminant: Prepare = 2
+        0x02, //
+        // entry slot
+        0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, //
+        // entry era
+        0x19, 0x1a, 0x1b, 0x1c, //
+        // payload discriminant: operation = 1
+        0x01, //
+        // operation identity, msb then lsb
+        0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, //
+        0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, //
+        // opaque length 3, then the bytes
+        0x00, 0x00, 0x00, 0x03, //
+        0x30, 0x31, 0x32, //
+        // piggybacked committed frontier
+        0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a,
+    ]);
+
+    let bytes = encode(&message);
+    assert_eq!(
+        message.packed_len(),
+        65,
+        "20 header + 1 + 35 entry + 8 frontier"
+    );
+    assert_eq!(bytes.len(), 65);
+    assert_eq!(bytes, expected, "byte-exact, field order pinned");
+    assert_eq!(Message::unpack_from(&bytes), Ok(message));
+}
+
+/// [`Body::DoViewChange`]: the retained [`Ballot`] is nested inside the body,
+/// and its bytes must be exactly the pair the header would carry (W1's one
+/// field order). The era proof carries a [`SystemOperation::Join`], so the
+/// host-identity seat inside a nested operation is byte-pinned at full width
+/// too.
+#[test]
+fn do_view_change_golden_vector() {
+    let message = golden_message(
+        Tag::DoViewChange,
+        Body::DoViewChange {
+            retained: Ballot {
+                era: Era(0x2122_2324),
+                view: View(0x2526_2728),
+            },
+            accepted: Slot(0x3132_3334_3536_3738),
+            committed: Slot(0x393a_3b3c_3d3e_3f40),
+            suffix: vec![LogEntry {
+                slot: Slot(0x4142_4344_4546_4748),
+                era: Era(0x494a_4b4c),
+                payload: Payload::Operation {
+                    id: OperationId {
+                        msb: 0x5051_5253_5455_5657,
+                        lsb: 0x5859_5a5b_5c5d_5e5f,
+                    },
+                    payload: Box::new([0x60, 0x61]),
+                },
+            }],
+            evidence: EvidenceKind::Ordinary,
+            era_proof: EraProof {
+                op: SystemOperation::Join {
+                    system: HostId::new(0xaaaa_aaaa_aaaa_aaaa_aaaa_aaaa_aaaa_aaaa)
+                        .expect("the satanic system is non-zero"),
+                    node: NodeId(0x5555_5555_5555_5555_5555_5555_5555_5555),
+                    position: 0x6263_6465,
+                },
+                committed_at: Slot(0x6667_6869_6a6b_6c6d),
+            },
+        },
+    );
+
+    let mut expected = GOLDEN_HEADER_BYTES.to_vec();
+    expected[0..4].copy_from_slice(&Tag::DoViewChange.as_u32().to_be_bytes());
+    expected.extend_from_slice(&[
+        // body discriminant: DoViewChange = 6
+        0x06, //
+        // retained ballot, era then view, the W1 order
+        0x21, 0x22, 0x23, 0x24, //
+        0x25, 0x26, 0x27, 0x28, //
+        // accepted, committed
+        0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, //
+        0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x40, //
+        // suffix: one entry
+        0x00, 0x00, 0x00, 0x01, //
+        0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, //
+        0x49, 0x4a, 0x4b, 0x4c, //
+        0x01, //
+        0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, //
+        0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, //
+        0x00, 0x00, 0x00, 0x02, //
+        0x60, 0x61, //
+        // evidence: Ordinary = 1
+        0x01, //
+        // era proof: Join = 7, then system (16B), node (16B), position
+        0x07, //
+        0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, //
+        0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, //
+        0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, //
+        0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, //
+        0x62, 0x63, 0x64, 0x65, //
+        // committed_at
+        0x66, 0x67, 0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d,
+    ]);
+
+    let bytes = encode(&message);
+    assert_eq!(
+        message.packed_len(),
+        130,
+        "20 header + 1 + 8 + 16 + 4 + 35 + 1 + 1 + 36"
+    );
+    assert_eq!(bytes.len(), 130);
+    assert_eq!(bytes, expected, "byte-exact, field order pinned");
+    assert_eq!(Message::unpack_from(&bytes), Ok(message));
+
+    // The nested Ballot is byte-identical to the pair a header would carry.
+    let nested = encode(&Ballot {
+        era: Era(0x2122_2324),
+        view: View(0x2526_2728),
+    });
+    assert_eq!(
+        &bytes[21..29],
+        &nested,
+        "the retained ballot is the W1 pair"
+    );
+}
+
+/// [`Body::StartView`]: the installed suffix, frontiers and era proof, one
+/// entry carrying a [`SystemOperation`] payload so both payload kinds have a
+/// byte-pinned home.
+#[test]
+fn start_view_golden_vector() {
+    let message = golden_message(
+        Tag::StartView,
+        Body::StartView {
+            suffix: vec![LogEntry {
+                slot: Slot(0x7172_7374_7576_7778),
+                era: Era(0x797a_7b7c),
+                payload: Payload::System(SystemOperation::Double),
+            }],
+            accepted: Slot(0x8182_8384_8586_8788),
+            committed: Slot(0x898a_8b8c_8d8e_8f90),
+            era_proof: EraProof {
+                op: SystemOperation::Void,
+                committed_at: Slot(0x9192_9394_9596_9798),
+            },
+        },
+    );
+
+    let mut expected = GOLDEN_HEADER_BYTES.to_vec();
+    expected[0..4].copy_from_slice(&Tag::StartView.as_u32().to_be_bytes());
+    expected.extend_from_slice(&[
+        // body discriminant: StartView = 7
+        0x07, //
+        // suffix: one system entry
+        0x00, 0x00, 0x00, 0x01, //
+        0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, //
+        0x79, 0x7a, 0x7b, 0x7c, //
+        0x02, // payload: system
+        0x05, // Double = 5
+        // accepted, committed
+        0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, //
+        0x89, 0x8a, 0x8b, 0x8c, 0x8d, 0x8e, 0x8f, 0x90, //
+        // era proof: Void = 1, committed_at
+        0x01, //
+        0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98,
+    ]);
+
+    let bytes = encode(&message);
+    assert_eq!(message.packed_len(), 64, "20 header + 1 + 4 + 14 + 16 + 9");
+    assert_eq!(bytes.len(), 64);
+    assert_eq!(bytes, expected, "byte-exact, field order pinned");
+    assert_eq!(Message::unpack_from(&bytes), Ok(message));
+}
+
+/// [`Body::NewState`]: the chunk's entries, the cursor, the frontier and the
+/// `more` byte, in that order, with the bool pinned canonical.
+#[test]
+fn new_state_golden_vector() {
+    let message = golden_message(
+        Tag::NewState,
+        Body::NewState {
+            entries: vec![LogEntry {
+                slot: Slot(0xa1a2_a3a4_a5a6_a7a8),
+                era: Era(0xa9aa_abac),
+                payload: Payload::Operation {
+                    id: OperationId {
+                        msb: 0xb0b1_b2b3_b4b5_b6b7,
+                        lsb: 0xb8b9_babb_bcbd_bebf,
+                    },
+                    payload: Box::new([0xc0, 0xc1, 0xc2, 0xc3]),
+                },
+            }],
+            through: Slot(0xd1d2_d3d4_d5d6_d7d8),
+            committed: Slot(0xd9da_dbdc_ddde_dfe0),
+            more: true,
+        },
+    );
+
+    let mut expected = GOLDEN_HEADER_BYTES.to_vec();
+    expected[0..4].copy_from_slice(&Tag::NewState.as_u32().to_be_bytes());
+    expected.extend_from_slice(&[
+        // body discriminant: NewState = 10
+        0x0a, //
+        // entries: one operation entry
+        0x00, 0x00, 0x00, 0x01, //
+        0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, //
+        0xa9, 0xaa, 0xab, 0xac, //
+        0x01, //
+        0xb0, 0xb1, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, //
+        0xb8, 0xb9, 0xba, 0xbb, 0xbc, 0xbd, 0xbe, 0xbf, //
+        0x00, 0x00, 0x00, 0x04, //
+        0xc0, 0xc1, 0xc2, 0xc3, //
+        // through, committed, more
+        0xd1, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, //
+        0xd9, 0xda, 0xdb, 0xdc, 0xdd, 0xde, 0xdf, 0xe0, //
+        0x01,
+    ]);
+
+    let bytes = encode(&message);
+    assert_eq!(
+        message.packed_len(),
+        79,
+        "20 header + 1 + 4 + 37 + 8 + 8 + 1"
+    );
+    assert_eq!(bytes.len(), 79);
+    assert_eq!(bytes, expected, "byte-exact, field order pinned");
+    assert_eq!(Message::unpack_from(&bytes), Ok(message));
+}
+
+/// [`Body::Reincarnation`]: the host identifier at full width, the optional
+/// past identity, the fresh identity and the two frontiers, in that order.
+#[test]
+fn reincarnation_golden_vector() {
+    let message = golden_message(
+        Tag::Reincarnation,
+        Body::Reincarnation {
+            system: golden_host_id(),
+            old: Some(NodeId(0x5555_5555_5555_5555_5555_5555_5555_5555)),
+            new: NodeId(0x1234_5678_9abc_def0_fedc_ba98_7654_3210),
+            committed: Slot(0xf1f2_f3f4_f5f6_f7f8),
+            prepared: Slot(0xf9fa_fbfc_fdfe_ff01),
+        },
+    );
+
+    let mut expected = GOLDEN_HEADER_BYTES.to_vec();
+    expected[0..4].copy_from_slice(&Tag::Reincarnation.as_u32().to_be_bytes());
+    expected.extend_from_slice(&[
+        // body discriminant: Reincarnation = 13
+        0x0d, //
+        // the host identifier, sixteen bytes big-endian
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, //
+        0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, //
+        // has-old = true, then the past identity
+        0x01, //
+        0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, //
+        0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, //
+        // the fresh identity
+        0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0, //
+        0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10, //
+        // past-life frontiers
+        0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, //
+        0xf9, 0xfa, 0xfb, 0xfc, 0xfd, 0xfe, 0xff, 0x01,
+    ]);
+
+    let bytes = encode(&message);
+    assert_eq!(
+        message.packed_len(),
+        86,
+        "20 header + 1 + 16 + 1 + 16 + 16 + 16"
+    );
+    assert_eq!(bytes.len(), 86);
+    assert_eq!(bytes, expected, "byte-exact, field order pinned");
+    assert_eq!(Message::unpack_from(&bytes), Ok(message));
+}
+
+/// The 0xAAAA/0x5555 pair in BOTH assignments: the host-identifier seat and
+/// the past-identity seat are adjacent sixteen-byte fields, and a decoder that
+/// transposes them still round-trips. Encoding each assignment and comparing
+/// bytes pins which seat is which; a swap cannot pass.
+#[test]
+fn reincarnation_identity_seats_hold_both_assignments() {
+    let aaa = HostId::new(0xaaaa_aaaa_aaaa_aaaa_aaaa_aaaa_aaaa_aaaa)
+        .expect("the satanic value is non-zero");
+    let five = NodeId(0x5555_5555_5555_5555_5555_5555_5555_5555);
+
+    let first = golden_message(
+        Tag::Reincarnation,
+        Body::Reincarnation {
+            system: aaa,
+            old: Some(five),
+            new: NodeId(1),
+            committed: Slot(1),
+            prepared: Slot(1),
+        },
+    );
+    let second = golden_message(
+        Tag::Reincarnation,
+        Body::Reincarnation {
+            system: HostId::new(0x5555_5555_5555_5555_5555_5555_5555_5555)
+                .expect("the complement is non-zero"),
+            old: Some(NodeId(0xaaaa_aaaa_aaaa_aaaa_aaaa_aaaa_aaaa_aaaa)),
+            new: NodeId(1),
+            committed: Slot(1),
+            prepared: Slot(1),
+        },
+    );
+
+    let first_bytes = encode(&first);
+    let second_bytes = encode(&second);
+
+    // The system seat sits at header (20) + discriminant (1).
+    assert_eq!(&first_bytes[21..37], &[0xaa; 16], "AAAA is the system seat");
+    assert_eq!(&first_bytes[38..54], &[0x55; 16], "5555 is the old seat");
+    assert_eq!(&second_bytes[21..37], &[0x55; 16], "and the swap lands too");
+    assert_eq!(&second_bytes[38..54], &[0xaa; 16]);
+
+    assert_eq!(Message::unpack_from(&first_bytes), Ok(first));
+    assert_eq!(Message::unpack_from(&second_bytes), Ok(second));
+}
+
+/// [`Body::GossipRequest`]: the two frontiers, prepared then committed, and
+/// nothing else.
+#[test]
+fn gossip_request_golden_vector() {
+    let message = golden_message(
+        Tag::GossipRequest,
+        Body::GossipRequest {
+            prepared: Slot(0x0e0f_1011_1213_1415),
+            committed: Slot(0x1617_1819_1a1b_1c1d),
+        },
+    );
+
+    let mut expected = GOLDEN_HEADER_BYTES.to_vec();
+    expected[0..4].copy_from_slice(&Tag::GossipRequest.as_u32().to_be_bytes());
+    expected.extend_from_slice(&[
+        // body discriminant: GossipRequest = 17
+        0x11, //
+        // prepared, then committed
+        0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, //
+        0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d,
+    ]);
+
+    let bytes = encode(&message);
+    assert_eq!(message.packed_len(), 37, "20 header + 1 + 8 + 8");
+    assert_eq!(bytes.len(), 37);
+    assert_eq!(bytes, expected, "byte-exact, field order pinned");
+    assert_eq!(Message::unpack_from(&bytes), Ok(message));
+}
+
+/// A zero host identifier inside a body is refused exactly as the bare value
+/// is: the seat is non-zero by type, and a body that smuggled zero past the
+/// codec would hand the core an uninitialised marker as a durable name.
+#[test]
+fn reincarnation_with_a_zero_host_id_is_refused() {
+    let message = golden_message(
+        Tag::Reincarnation,
+        Body::Reincarnation {
+            system: golden_host_id(),
+            old: None,
+            new: NodeId(1),
+            committed: Slot(1),
+            prepared: Slot(1),
+        },
+    );
+    let mut bytes = encode(&message);
+    // The system seat sits at header (20) + discriminant (1).
+    bytes[21..37].fill(0x00);
+
+    assert_eq!(
+        Message::unpack_from(&bytes),
+        Err(UnpackError::Malformed(Malformed::OutOfDomain)),
+        "a zeroed system seat must be refused, never defaulted"
+    );
+}
+
+/// Every proper prefix of every golden body is `Incomplete`: a fragment may
+/// still be arriving, so a short supply is unsatisfied, not garbage (W5's
+/// distinction, exercised on each new body shape).
+#[test]
+fn every_prefix_of_every_golden_body_is_incomplete() {
+    let goldens: Vec<Message> = vec![
+        golden_message(
+            Tag::Prepare,
+            Body::Prepare {
+                entry: LogEntry {
+                    slot: Slot(0x1112_1314_1516_1718),
+                    era: Era(0x191a_1b1c),
+                    payload: Payload::Operation {
+                        id: OperationId {
+                            msb: 0x2021_2223_2425_2627,
+                            lsb: 0x2829_2a2b_2c2d_2e2f,
+                        },
+                        payload: Box::new([0x30, 0x31, 0x32]),
+                    },
+                },
+                committed: Slot(0x3334_3536_3738_393a),
+            },
+        ),
+        golden_message(
+            Tag::DoViewChange,
+            Body::DoViewChange {
+                retained: Ballot {
+                    era: Era(0x2122_2324),
+                    view: View(0x2526_2728),
+                },
+                accepted: Slot(0x3132_3334_3536_3738),
+                committed: Slot(0x393a_3b3c_3d3e_3f40),
+                suffix: vec![LogEntry {
+                    slot: Slot(0x4142_4344_4546_4748),
+                    era: Era(0x494a_4b4c),
+                    payload: Payload::Operation {
+                        id: OperationId {
+                            msb: 0x5051_5253_5455_5657,
+                            lsb: 0x5859_5a5b_5c5d_5e5f,
+                        },
+                        payload: Box::new([0x60, 0x61]),
+                    },
+                }],
+                evidence: EvidenceKind::Ordinary,
+                era_proof: EraProof {
+                    op: SystemOperation::Join {
+                        system: HostId::new(0xaaaa_aaaa_aaaa_aaaa_aaaa_aaaa_aaaa_aaaa)
+                            .expect("the satanic system is non-zero"),
+                        node: NodeId(0x5555_5555_5555_5555_5555_5555_5555_5555),
+                        position: 0x6263_6465,
+                    },
+                    committed_at: Slot(0x6667_6869_6a6b_6c6d),
+                },
+            },
+        ),
+        golden_message(
+            Tag::StartView,
+            Body::StartView {
+                suffix: vec![LogEntry {
+                    slot: Slot(0x7172_7374_7576_7778),
+                    era: Era(0x797a_7b7c),
+                    payload: Payload::System(SystemOperation::Double),
+                }],
+                accepted: Slot(0x8182_8384_8586_8788),
+                committed: Slot(0x898a_8b8c_8d8e_8f90),
+                era_proof: EraProof {
+                    op: SystemOperation::Void,
+                    committed_at: Slot(0x9192_9394_9596_9798),
+                },
+            },
+        ),
+        golden_message(
+            Tag::NewState,
+            Body::NewState {
+                entries: vec![LogEntry {
+                    slot: Slot(0xa1a2_a3a4_a5a6_a7a8),
+                    era: Era(0xa9aa_abac),
+                    payload: Payload::Operation {
+                        id: OperationId {
+                            msb: 0xb0b1_b2b3_b4b5_b6b7,
+                            lsb: 0xb8b9_babb_bcbd_bebf,
+                        },
+                        payload: Box::new([0xc0, 0xc1, 0xc2, 0xc3]),
+                    },
+                }],
+                through: Slot(0xd1d2_d3d4_d5d6_d7d8),
+                committed: Slot(0xd9da_dbdc_ddde_dfe0),
+                more: true,
+            },
+        ),
+        golden_message(
+            Tag::Reincarnation,
+            Body::Reincarnation {
+                system: golden_host_id(),
+                old: Some(NodeId(0x5555_5555_5555_5555_5555_5555_5555_5555)),
+                new: NodeId(0x1234_5678_9abc_def0_fedc_ba98_7654_3210),
+                committed: Slot(0xf1f2_f3f4_f5f6_f7f8),
+                prepared: Slot(0xf9fa_fbfc_fdfe_ff01),
+            },
+        ),
+        golden_message(
+            Tag::GossipRequest,
+            Body::GossipRequest {
+                prepared: Slot(0x0e0f_1011_1213_1415),
+                committed: Slot(0x1617_1819_1a1b_1c1d),
+            },
+        ),
+    ];
+
+    for message in &goldens {
+        let bytes = encode(message);
+        for cut in 0..bytes.len() {
+            let prefix = &bytes[..cut];
+            match Message::unpack_from(prefix) {
+                Err(UnpackError::Incomplete { needed }) => {
+                    assert!(
+                        needed > prefix.len(),
+                        "{:?}: needed ({needed}) must exceed the prefix length ({cut})",
+                        message.header.tag
+                    );
+                    assert!(
+                        needed <= bytes.len(),
+                        "{:?}: needed ({needed}) must not exceed the encoded length",
+                        message.header.tag
+                    );
+                }
+                other => panic!(
+                    "{:?}: prefix of length {cut} must be Incomplete, got {other:?}",
+                    message.header.tag
+                ),
+            }
+        }
+    }
+}
+
+/// A golden body with trailing garbage is refused with the count: a decoder
+/// that ignored a suffix cannot detect a framing bug in the host's reassembly.
+#[test]
+fn golden_bodies_refuse_trailing_bytes() {
+    let message = golden_message(
+        Tag::GossipRequest,
+        Body::GossipRequest {
+            prepared: Slot(0x0e0f_1011_1213_1415),
+            committed: Slot(0x1617_1819_1a1b_1c1d),
+        },
+    );
+    let mut bytes = encode(&message);
+    bytes.push(0xa5);
+
+    assert_eq!(
+        Message::unpack_from(&bytes),
+        Err(UnpackError::Malformed(Malformed::TrailingBytes {
+            unread: 1
+        })),
+        "a message with a suffix is not a message"
     );
 }
 
@@ -1015,7 +1700,7 @@ fn serde_round_trip_ids() {
     assert_round_trip(Era(3));
     assert_round_trip(View(9));
     assert_round_trip(Slot(u64::MAX));
-    assert_round_trip(Tick(1_000_000));
+    assert_round_trip(uvr::ids::Tick(1_000_000));
     assert_round_trip(OperationId {
         msb: u64::MAX,
         lsb: u64::MAX,

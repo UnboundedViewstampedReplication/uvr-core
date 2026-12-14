@@ -48,7 +48,7 @@
 
 use core::mem::size_of;
 
-use crate::ids::{Ballot, Era, HostId, NodeId, OperationId, Slot, Tick, View};
+use crate::ids::{Ballot, Era, HostId, NodeId, OperationId, Slot, View};
 
 /// Byte width of the `u32` length prefix in front of an opaque payload.
 const LENGTH_PREFIX_LEN: usize = 4;
@@ -104,9 +104,6 @@ pub enum Malformed {
         /// Bytes left unread after a complete decode.
         unread: usize,
     },
-    /// A field required to be zero was not. Reserved space that a decoder tolerates is (W4)
-    /// reserved space a later revision cannot use.
-    ReservedFieldNonZero,
     /// A newtype's checked domain rejected the decoded value, a `bool` byte other than
     /// `0x00` or `0x01`, for instance. Accepting a non-canonical encoding gives one
     /// message two byte strings and forfeits any later argument that a message has a
@@ -203,11 +200,6 @@ impl<'a> PackWriter<'a> {
         self.put(&[value]);
     }
 
-    /// Writes a big-endian `u16`.
-    pub fn u16(&mut self, value: u16) {
-        self.put(&value.to_be_bytes());
-    }
-
     /// Writes a big-endian `u32`.
     pub fn u32(&mut self, value: u32) {
         self.put(&value.to_be_bytes());
@@ -229,11 +221,6 @@ impl<'a> PackWriter<'a> {
     /// `(pack, unpack)` is a bijection on one byte rather than a surjection onto it.
     pub fn bool(&mut self, value: bool) {
         self.u8(u8::from(value));
-    }
-
-    /// Writes 16 opaque bytes verbatim.
-    pub fn bytes16(&mut self, value: &[u8; 16]) {
-        self.put(value);
     }
 
     /// Writes a `u32` big-endian length prefix and then `value` verbatim.
@@ -409,15 +396,6 @@ impl<'a> UnpackCursor<'a> {
         self.take_array::<1>().map(u8::from_be_bytes)
     }
 
-    /// Reads a big-endian `u16`.
-    ///
-    /// # Errors
-    ///
-    /// [`UnpackError::Incomplete`] if fewer than 2 bytes remain.
-    pub fn u16(&mut self) -> Result<u16, UnpackError> {
-        self.take_array::<2>().map(u16::from_be_bytes)
-    }
-
     /// Reads a big-endian `u32`.
     ///
     /// # Errors
@@ -459,15 +437,6 @@ impl<'a> UnpackCursor<'a> {
         }
     }
 
-    /// Reads 16 opaque bytes.
-    ///
-    /// # Errors
-    ///
-    /// [`UnpackError::Incomplete`] if fewer than 16 bytes remain.
-    pub fn bytes16(&mut self) -> Result<[u8; 16], UnpackError> {
-        self.take_array::<16>()
-    }
-
     /// Reads a `u32`-prefixed opaque payload, borrowed from the input.
     ///
     /// Borrowed rather than copied, so a client payload crosses the codec without an
@@ -500,26 +469,6 @@ impl<'a> UnpackCursor<'a> {
         let len = usize::try_from(declared)
             .map_err(|_| UnpackError::Malformed(Malformed::LengthPrefixOverflow))?;
         self.take(len)
-    }
-
-    /// Reads a fixed-width field required to be zero.
-    ///
-    /// Provided so that reserved space stays reserved: a decoder that tolerates a
-    /// non-zero reserved field has already spent the space, because a later revision
-    /// cannot then distinguish an old sender's garbage from a new sender's meaning
-    /// (W4).
-    ///
-    /// # Errors
-    ///
-    /// [`UnpackError::Incomplete`] if fewer than `len` bytes remain;
-    /// [`Malformed::ReservedFieldNonZero`] if any byte is non-zero.
-    pub fn reserved(&mut self, len: usize) -> Result<(), UnpackError> {
-        let bytes = self.take(len)?;
-        if bytes.iter().all(|&byte| byte == 0) {
-            Ok(())
-        } else {
-            Err(UnpackError::Malformed(Malformed::ReservedFieldNonZero))
-        }
     }
 }
 
@@ -613,7 +562,6 @@ macro_rules! impl_scalar {
 }
 
 impl_scalar!(u8, 1, u8, u8);
-impl_scalar!(u16, 2, u16, u16);
 impl_scalar!(u32, 4, u32, u32);
 impl_scalar!(u64, 8, u64, u64);
 impl_scalar!(u128, 16, u128, u128);
@@ -642,26 +590,38 @@ macro_rules! impl_newtype {
 }
 
 impl_newtype!(NodeId, u128);
+
+// `HostId` is 128 bits on the wire, the width of the ratified type law and of
+// the `NodeId` identity beside it. `WIRE_LEN` is the width stated in the type
+// (the `Header::LEN` pattern): the const assert below makes a future width
+// change a build failure here rather than a silent format break discovered by
+// a peer, and `tests/wire_contract.rs` pins the byte-level golden vector.
+impl HostId {
+    /// The encoded width of a host identifier: sixteen bytes, big-endian.
+    pub const WIRE_LEN: usize = 16;
+}
+
+const _: () = assert!(HostId::WIRE_LEN == size_of::<u128>());
+
 impl Pack for HostId {
     fn packed_len(&self) -> usize {
-        2
+        HostId::WIRE_LEN
     }
 
     fn pack(&self, w: &mut PackWriter<'_>) {
-        w.u16(self.get());
+        w.u128(self.get());
     }
 }
 
 impl Unpack for HostId {
     fn unpack(c: &mut UnpackCursor<'_>) -> Result<Self, UnpackError> {
-        HostId::new(c.u16()?).ok_or(UnpackError::Malformed(Malformed::OutOfDomain))
+        HostId::new(c.u128()?).ok_or(UnpackError::Malformed(Malformed::OutOfDomain))
     }
 }
 
 impl_newtype!(Era, u32);
 impl_newtype!(View, u32);
 impl_newtype!(Slot, u64);
-impl_newtype!(Tick, u64);
 
 // `OperationId` (§11.1) is two `u64` words, most significant first, each big-endian,
 // W4, like every other integer on this wire. The byte order is a decision this module
@@ -716,9 +676,10 @@ impl Unpack for Ballot {
 /// The message-kind discriminant, first field of every [`Header`].
 ///
 /// `#[repr(u32)]` with an explicit discriminant on every variant, so reordering this
-/// source cannot renumber the wire. The numbering is a compatibility surface: a peer
-/// compiled from a different revision of this file must agree with it, and "whatever the
-/// compiler assigned" is not an agreement.
+/// source cannot renumber the wire. The numbering is written down, not assigned:
+/// every deployment of this crate is the same build (there is no compatibility
+/// law to satisfy — the format is the code), and "whatever the compiler
+/// assigned" is not a numbering anyone could cite.
 ///
 /// `0` is not a tag. It is reserved so that an all-zero buffer, a zeroed page, an
 /// unwritten scratch buffer, a datagram padded by a transport, decodes as
@@ -728,8 +689,9 @@ impl Unpack for Ballot {
 /// Discriminants `1`, `11` and `12` are retired: they belonged to the deleted
 /// classic recovery-exchange tags and the client-datagram tags,
 /// which left the wire when the client boundary became a host concern (§11.1, B2).
-/// They stay reserved, reassigning them would collide with any deployment still
-/// carrying the old numbering on a wire.
+/// They stay retired rather than reassigned: the table's history is
+/// cheap to keep legible, and a reader diffing numbering against an old
+/// trace sees the retirement where the tags were.
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -779,8 +741,8 @@ pub enum Tag {
     /// A history range in reply to [`Tag::GetState`]. Sizing is the host's (W5).
     NewState = 10,
     /// A reincarnation announcement (`docs/uvr-protocols.md`, the reincarnation chapter §4): the
-    /// bumped identity `(old, new)` pair, sent by the restarted node to the
-    /// leader, which drives the forced weight sequence in reply.
+    /// dead identity and its fresh mint — never a derivation — sent by the
+    /// restarted node to the leader, which drives the forced weight sequence in reply.
     ///
     /// Discriminant 13, not 11: discriminants 11 and 12 belonged to the
     /// deleted classic recovery-exchange tags (the amnesia protocol this
@@ -866,8 +828,7 @@ impl Tag {
     /// `None` for `0`, which is reserved, and for everything above the table. An unknown
     /// tag is refused rather than guessed at: a message whose meaning
     /// is unknown cannot be safely ignored by a replica that may be the only one holding
-    /// a committed operation (W4).
-    /// a committed operation, so the refusal has to be visible to the host that decides
+    /// a committed operation (W4), so the refusal has to be visible to the host that decides
     /// what to do about an unrecognised peer.
     #[must_use]
     pub fn from_u32(value: u32) -> Option<Tag> {

@@ -135,7 +135,7 @@ pub enum Body {
     },
     /// A reincarnation announcement (`docs/uvr-protocols.md`, the reincarnation chapter §4): the
     /// pair of identities the restarted node carries and the frontiers of
-    /// its past life. Sent by the bumped node to all nodes; only the leader
+    /// its past life. Sent by the restarted node to all nodes; only the leader
     /// responds. The past-life frontiers let the leader's immediate ack push
     /// exactly the range the node missed, so it synchronises to the frontier
     /// at once (§4, §7); the leader then memo-streams all phase-1 and

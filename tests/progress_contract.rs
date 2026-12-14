@@ -76,8 +76,7 @@ fn table_upto(era: u32) -> Arc<EraTable> {
         let learner = NodeId(u128::from(1000 + established));
         let op = if established % 2 == 1 {
             SystemOperation::Join {
-                system: uvr::ids::HostId::new(u16::try_from(1001 + established).expect("fits"))
-                    .expect("non-zero"),
+                system: uvr::ids::HostId::new(u128::from(1001 + established)).expect("non-zero"),
                 node: learner,
                 position: 0,
             }

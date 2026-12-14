@@ -11,13 +11,13 @@ use uvr::ids::{Era, NodeId, Slot, View};
 use uvr::solve::{self, Step};
 
 /// A lawful identity: host id in the high half, the first life.
-fn node(system: u16) -> NodeId {
-    NodeId(system as u128)
+fn node(system: u128) -> NodeId {
+    NodeId(system)
 }
 
 /// A configuration built through the public fold: init at weight 1, then the
 /// alphabet adjusts each member to its named weight.
-fn configuration(members: &[(u16, u32)]) -> Configuration {
+fn configuration(members: &[(u128, u32)]) -> Configuration {
     let order: Vec<Member> = members
         .iter()
         .map(|(system, weight)| Member {
@@ -174,7 +174,7 @@ fn the_exhaustive_grid_over_three_members_is_sound() {
 fn the_exhaustive_grid_over_five_members_is_sound() {
     let configurations: Vec<Configuration> = (0..32)
         .map(|bits| {
-            let members: Vec<(u16, u32)> = (1..=5)
+            let members: Vec<(u128, u32)> = (1..=5)
                 .map(|system| (system, 1 + ((bits >> (system - 1)) & 1)))
                 .collect();
             configuration(&members)

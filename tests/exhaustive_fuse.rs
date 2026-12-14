@@ -53,7 +53,7 @@ fn route(v: Rel, s: Rel, ops: Ops) -> Route {
 #[rustfmt::skip]
 fn run_case(v: Rel, s: Rel, ops: Ops) {
     let (system, _identity) = mint_pair();
-    let op = OperationId { msb: u64::from(system.get()), lsb: 1 };
+    let op = OperationId { msb: u64::try_from(system.get()).unwrap_or(1), lsb: 1 };
     assert!(op.msb != 0 && op.lsb != 0, "the mint never draws zero");
     let _ = op;
     let joined = mint_id();
