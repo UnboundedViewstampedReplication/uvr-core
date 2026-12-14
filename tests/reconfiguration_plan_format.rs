@@ -388,7 +388,7 @@ mod jsonl {
     #[test]
     fn the_codec_refuses_malformed_plans_by_name() {
         // A well-formed header under the current schema: an opaque identity
-        // and the system identifier it represents.
+        // and the host identifier it represents.
         let header = "{\"kind\":\"plan\",\
                       \"initial\":[{\"id\":1,\"system\":1,\"weight\":1}],\
                       \"target\":[{\"id\":1,\"system\":1,\"weight\":1}]}";

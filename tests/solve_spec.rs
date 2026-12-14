@@ -10,7 +10,7 @@ use uvr::configuration::{Configuration, INIT_SLOT, SystemOperation};
 use uvr::ids::{Era, NodeId, Slot, View};
 use uvr::solve::{self, Step};
 
-/// A lawful identity: system id in the high half, the first life.
+/// A lawful identity: host id in the high half, the first life.
 fn node(system: u16) -> NodeId {
     NodeId(system as u128)
 }
@@ -21,7 +21,7 @@ fn configuration(members: &[(u16, u32)]) -> Configuration {
     let order: Vec<Member> = members
         .iter()
         .map(|(system, weight)| Member {
-            system: uvr::ids::SystemId::new(*system).expect("non-zero"),
+            system: uvr::ids::HostId::new(*system).expect("non-zero"),
             node: node(*system),
             weight: uvr::configuration::Weight(*weight),
         })

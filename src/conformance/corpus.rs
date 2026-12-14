@@ -385,7 +385,7 @@ fn system_op_of(op: &SystemOp) -> Result<SystemOperation, String> {
         SystemOp::Join { node, position } => {
             let id = identity(node)?;
             let system =
-                crate::ids::SystemId::new(u16::try_from(id.0 & u128::from(u16::MAX)).unwrap_or(1))
+                crate::ids::HostId::new(u16::try_from(id.0 & u128::from(u16::MAX)).unwrap_or(1))
                     .expect("the fixture system is non-zero");
             SystemOperation::Join {
                 system,

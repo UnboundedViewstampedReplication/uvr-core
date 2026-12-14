@@ -27,7 +27,7 @@ use std::sync::Arc;
 use crate::configuration::{EraTable, Member};
 use crate::demo::relay::{Datagram, Ledger};
 use crate::effects::{Effect, Stability};
-use crate::ids::{Era, NodeId, Operation, OperationId, Slot, SystemId, Tick};
+use crate::ids::{Era, HostId, NodeId, Operation, OperationId, Slot, Tick};
 use crate::journal::{Journal, JournalView, RangeOutcome, SegmentedLog};
 use crate::lifecycle::Bumped;
 use crate::locks::CommitHook;
@@ -198,7 +198,7 @@ impl DemoNode {
     /// construction.
     pub fn first(
         own: NodeId,
-        system: SystemId,
+        system: HostId,
         genesis_order: Vec<Member>,
         seams: Seams,
         knobs: ViewChangeKnobs,
@@ -218,7 +218,7 @@ impl DemoNode {
 
     /// The reincarnation of a crashed life: the fence's verdict, the
     /// core's crashed-life constructor, and the announcement that names
-    /// the box's system identifier and its replacement identity.
+    /// the box's host identifier and its replacement identity.
     ///
     /// The fence is read first and trusted: only the clean word refuses
     /// here (a clean start is downstream's, it needs the industrial
@@ -227,7 +227,7 @@ impl DemoNode {
     /// by the host and carries no relation to the superseded one; the
     /// announcement is fed as the reborn node's first step, before the
     /// driver sees the node at all, so the leader resolves the old
-    /// identity from committed membership by the system identifier.
+    /// identity from committed membership by the host identifier.
     ///
     /// # Errors
     ///
@@ -239,7 +239,7 @@ impl DemoNode {
     /// construction, [`BootRefusal::Step`] when the announcement
     /// refused.
     pub fn reincarnate(
-        system: SystemId,
+        system: HostId,
         old: NodeId,
         new: NodeId,
         disk: DemoDisk,
@@ -433,7 +433,7 @@ impl DemoNode {
     /// # Errors
     ///
     /// [`DemoRefusal`] as the step refuses.
-    pub fn announce(&mut self, system: SystemId, old: Option<NodeId>) -> Result<u64, DemoRefusal> {
+    pub fn announce(&mut self, system: HostId, old: Option<NodeId>) -> Result<u64, DemoRefusal> {
         self.step(Input::Reincarnate { system, old })
     }
 

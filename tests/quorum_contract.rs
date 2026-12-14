@@ -30,8 +30,8 @@
 use std::collections::HashSet;
 
 use uvr::configuration::{Configuration, MAX_MEMBERS, Member, SystemOperation, Weight};
+use uvr::ids::HostId;
 use uvr::ids::NodeId;
-use uvr::ids::SystemId;
 use uvr::quorum::{
     QuorumError, QuorumStrategy, R2Direction, Role, WeightedMajority, validate_era,
     validate_transition,
@@ -56,7 +56,7 @@ fn members(order: &[NodeId]) -> Vec<Member> {
         .iter()
         .enumerate()
         .map(|(i, &node)| Member {
-            system: SystemId::new(u16::try_from(i + 1).expect("fits")).expect("non-zero"),
+            system: HostId::new(u16::try_from(i + 1).expect("fits")).expect("non-zero"),
             node,
             weight: Weight(1),
         })
@@ -259,7 +259,7 @@ fn reachable() -> (Vec<Configuration>, Vec<(Configuration, Configuration)>) {
                 SystemOperation::Double,
                 SystemOperation::Halve,
                 SystemOperation::Join {
-                    system: SystemId::new(u16::try_from(1001 + depth).expect("fits"))
+                    system: HostId::new(u16::try_from(1001 + depth).expect("fits"))
                         .expect("non-zero"),
                     node: fresh,
                     position: 0,
@@ -593,7 +593,7 @@ fn membership_cap_is_enforced_by_the_fold_and_the_gate_runs_at_the_cap() {
     assert_eq!(
         at_cap.apply(
             &SystemOperation::Join {
-                system: SystemId::new(1000).expect("non-zero"),
+                system: HostId::new(1000).expect("non-zero"),
                 node: NodeId(1000),
                 position: 0,
             },

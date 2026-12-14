@@ -31,10 +31,10 @@ fn join(node: NodeId, position: u32) -> SystemOperation {
     join_in(common::system(node.0 as u32), node, position)
 }
 
-/// A join carrying an explicit system identifier: a replacement enters the
+/// A join carrying an explicit host identifier: a replacement enters the
 /// evicted box's system, so its identifier is the old member's, not the
 /// fresh identity's own numbering.
-fn join_in(system: uvr::ids::SystemId, node: NodeId, position: u32) -> SystemOperation {
+fn join_in(system: uvr::ids::HostId, node: NodeId, position: u32) -> SystemOperation {
     SystemOperation::Join {
         system,
         node,

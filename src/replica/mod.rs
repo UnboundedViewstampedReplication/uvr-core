@@ -105,7 +105,7 @@ use crate::configuration::{
 use crate::effects::{
     Effect, JournalIntent, PersistenceIntent, ProgressIntent, Stability, StabilityResult,
 };
-use crate::ids::{Ballot, Era, Fault, NodeId, Operation, Slot, SystemId, Tick, View};
+use crate::ids::{Ballot, Era, Fault, HostId, NodeId, Operation, Slot, Tick, View};
 use crate::invariant::{InputKind, legal};
 use crate::journal::{Journal, JournalError, JournalView, LogEntry, Payload, SegmentedLog};
 use crate::lifecycle::{Bumped, Vouched};
@@ -229,8 +229,8 @@ pub enum Input {
     /// one message a non-member is entitled to send (§6). A node that is
     /// already a voting member announces nothing, a clean life continues.
     Reincarnate {
-        /// The durable system identifier the replacement identity belongs to.
-        system: SystemId,
+        /// The durable host identifier the replacement identity belongs to.
+        system: HostId,
         /// The identity the node operated under before the loss, or `None`
         /// when the dirty boot could not read it.
         old: Option<NodeId>,
@@ -1268,7 +1268,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// [`LifecycleRefusal::Progress`] on a construction that cannot complete.
     pub fn provision(
         own: NodeId,
-        system: SystemId,
+        system: HostId,
         genesis_order: Vec<Member>,
         strategy: Q,
         mut journal: J,

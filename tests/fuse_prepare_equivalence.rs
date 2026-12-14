@@ -59,7 +59,7 @@ fn schedule(size: u32) -> Vec<SystemOperation> {
     let learner = n(usize::try_from(size).expect("the size fits"));
     vec![
         SystemOperation::Join {
-            system: uvr::ids::SystemId::new(u16::try_from(learner.0 + 1).expect("fits"))
+            system: uvr::ids::HostId::new(u16::try_from(learner.0 + 1).expect("fits"))
                 .expect("non-zero"),
             node: learner,
             position: size,

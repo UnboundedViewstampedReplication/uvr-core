@@ -23,7 +23,7 @@
 //! [`crate::wire::Header`]: crate::wire::Header
 
 use crate::configuration::SystemOperation;
-use crate::ids::{Ballot, NodeId, Slot, SystemId};
+use crate::ids::{Ballot, HostId, NodeId, Slot};
 use crate::journal::LogEntry;
 use crate::wire::{Header, Malformed, Pack, PackWriter, Tag, Unpack, UnpackCursor, UnpackError};
 
@@ -142,9 +142,9 @@ pub enum Body {
     /// phase-2 messages to it for as long as it is outside the cluster
     /// (§7's standby streaming).
     Reincarnation {
-        /// The durable system identifier whose current committed identity the
+        /// The durable host identifier whose current committed identity the
         /// leader resolves when the announcement does not carry one.
-        system: SystemId,
+        system: HostId,
         /// The identity the node operated under before the volatile loss, or
         /// `None` when a dirty boot could not read it.
         old: Option<NodeId>,
@@ -582,7 +582,7 @@ impl Unpack for Body {
                 more: c.bool()?,
             },
             Tag::Reincarnation => {
-                let system = SystemId::unpack(c)?;
+                let system = HostId::unpack(c)?;
                 let old = if c.bool()? {
                     Some(NodeId::unpack(c)?)
                 } else {

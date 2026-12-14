@@ -36,7 +36,7 @@
 
 use proptest::prelude::*;
 use uvr::configuration::SystemOperation;
-use uvr::ids::{Ballot, Era, NodeId, OperationId, Slot, SystemId, Tick, View};
+use uvr::ids::{Ballot, Era, HostId, NodeId, OperationId, Slot, Tick, View};
 use uvr::message::{Body, Message};
 use uvr::wire::{Header, Malformed, Pack, PackError, Tag, Unpack, UnpackCursor, UnpackError};
 
@@ -712,7 +712,7 @@ fn fuse_header(first_slot: Slot) -> Header {
 fn representative_ops() -> Vec<SystemOperation> {
     vec![
         SystemOperation::Join {
-            system: uvr::ids::SystemId::new(6).expect("non-zero"),
+            system: uvr::ids::HostId::new(6).expect("non-zero"),
             node: NodeId(5),
             position: 2,
         },
@@ -928,7 +928,7 @@ fn fuse_unknown_op_discriminant_is_malformed() {
 fn fuse_full_cluster_shape_is_well_under_the_payload_budget() {
     let ops: Vec<SystemOperation> = (0..7)
         .map(|i| SystemOperation::Join {
-            system: SystemId::new(u16::try_from(i + 1).expect("seven systems fit a u16"))
+            system: HostId::new(u16::try_from(i + 1).expect("seven systems fit a u16"))
                 .expect("non-zero"),
             node: NodeId(u128::try_from(i + 1).expect("seven members fit a u32")),
             position: u32::try_from(i).expect("seven positions fit a u32"),

@@ -209,7 +209,7 @@ impl std::error::Error for PlanCodecError {}
 #[cfg(feature = "serde")]
 mod jsonl {
     use crate::configuration::{Member, SystemOperation, Weight};
-    use crate::ids::{NodeId, SystemId, View};
+    use crate::ids::{HostId, NodeId, View};
     use serde::{Deserialize, Serialize};
 
     /// One member as the schema names it: `{"id":N,"system":S,"weight":W}`.
@@ -217,7 +217,7 @@ mod jsonl {
     pub struct JsonMember {
         /// The member's opaque identity.
         pub id: u128,
-        /// The member's durable system identifier.
+        /// The member's durable host identifier.
         pub system: u16,
         /// The member's voting weight.
         pub weight: u32,
@@ -234,7 +234,7 @@ mod jsonl {
         /// The node the operation names, when it names one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub node: Option<u128>,
-        /// The durable system identifier, for `join` only.
+        /// The durable host identifier, for `join` only.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub system: Option<u16>,
         /// The succession position, for `join` only.
@@ -271,7 +271,7 @@ mod jsonl {
     /// The member's core form.
     pub fn member_of(json: &JsonMember) -> Member {
         Member {
-            system: SystemId::new(json.system).expect("a decoded system is non-zero"),
+            system: HostId::new(json.system).expect("a decoded system is non-zero"),
             node: NodeId(json.id),
             weight: Weight(json.weight),
         }
@@ -378,7 +378,7 @@ mod jsonl {
             }
             "join" => match (node, json.system, json.position) {
                 (Some(node), Some(system), Some(position)) => Ok(SystemOperation::Join {
-                    system: SystemId::new(system).ok_or("join system is zero")?,
+                    system: HostId::new(system).ok_or("join system is zero")?,
                     node,
                     position,
                 }),

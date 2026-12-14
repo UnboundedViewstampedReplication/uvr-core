@@ -145,7 +145,7 @@ fn replacement_keeps_the_leader_constant() {
     drive_steps(&mut h, &live, n(0), &steps, "replacement");
 
     let final_config = committed_config(&h, n(0));
-    // The replacement keeps the evicted member's system identifier: the box
+    // The replacement keeps the evicted member's host identifier: the box
     // is the same box, only its identity is fresh.
     let evicted_system = start
         .order()

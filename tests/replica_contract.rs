@@ -78,7 +78,7 @@ const NO_VIEW_CHANGE: ViewChangeKnobs = ViewChangeKnobs {
 
 fn member(id: u128) -> Member {
     Member {
-        system: uvr::ids::SystemId::new(u16::try_from(id + 1).expect("fits")).expect("non-zero"),
+        system: uvr::ids::HostId::new(u16::try_from(id + 1).expect("fits")).expect("non-zero"),
         node: NodeId(id),
         weight: uvr::configuration::Weight(1),
     }
@@ -122,7 +122,7 @@ fn genesis_journal() -> SegmentedLog {
 fn provision_volatile() -> TestReplica {
     Replica::provision(
         NodeId(0),
-        uvr::ids::SystemId::new(1).expect("non-zero"),
+        uvr::ids::HostId::new(1).expect("non-zero"),
         order3(),
         WeightedMajority,
         SegmentedLog::new(),
@@ -135,7 +135,7 @@ fn provision_volatile() -> TestReplica {
 fn provision_forced() -> TestReplica {
     Replica::provision(
         NodeId(0),
-        uvr::ids::SystemId::new(1).expect("non-zero"),
+        uvr::ids::HostId::new(1).expect("non-zero"),
         order3(),
         WeightedMajority,
         SegmentedLog::new(),
@@ -281,7 +281,7 @@ fn let_go_shared_slot_reports_the_unverifiable_slot_and_offer_base() {
     let (journal, control) = HoleyLog::controlled();
     let mut replica = Replica::provision(
         NodeId(0),
-        uvr::ids::SystemId::new(1).expect("non-zero"),
+        uvr::ids::HostId::new(1).expect("non-zero"),
         order3(),
         WeightedMajority,
         journal,
@@ -364,7 +364,7 @@ fn let_go_shared_slot_reports_the_unverifiable_slot_and_offer_base() {
 fn provision_refuses_a_non_member() {
     let result = Replica::provision(
         NodeId(9),
-        uvr::ids::SystemId::new(10).expect("non-zero"),
+        uvr::ids::HostId::new(10).expect("non-zero"),
         order3(),
         WeightedMajority,
         SegmentedLog::new(),
@@ -381,7 +381,7 @@ fn provision_refuses_a_non_member() {
 fn provision_surfaces_configuration_refusals() {
     let duplicate = Replica::provision(
         NodeId(0),
-        uvr::ids::SystemId::new(1).expect("non-zero"),
+        uvr::ids::HostId::new(1).expect("non-zero"),
         vec![member(0), member(1), member(1)],
         WeightedMajority,
         SegmentedLog::new(),
@@ -396,7 +396,7 @@ fn provision_surfaces_configuration_refusals() {
     let over_cap: Vec<Member> = (0..=16).map(member).collect();
     let too_many = Replica::provision(
         NodeId(0),
-        uvr::ids::SystemId::new(1).expect("non-zero"),
+        uvr::ids::HostId::new(1).expect("non-zero"),
         over_cap,
         WeightedMajority,
         SegmentedLog::new(),
@@ -415,7 +415,7 @@ fn provision_surfaces_configuration_refusals() {
 fn provision_runs_the_quorum_gate_on_genesis() {
     let result = Replica::provision(
         NodeId(0),
-        uvr::ids::SystemId::new(1).expect("non-zero"),
+        uvr::ids::HostId::new(1).expect("non-zero"),
         order3(),
         AnythingQuorums,
         SegmentedLog::new(),
@@ -435,7 +435,7 @@ fn provision_runs_the_quorum_gate_on_genesis() {
 fn provision_refuses_a_non_empty_journal() {
     let result = Replica::provision(
         NodeId(0),
-        uvr::ids::SystemId::new(1).expect("non-zero"),
+        uvr::ids::HostId::new(1).expect("non-zero"),
         order3(),
         WeightedMajority,
         genesis_journal(),

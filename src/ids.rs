@@ -68,21 +68,21 @@ pub struct NodeId(pub u128);
 const _: () = assert!(size_of::<NodeId>() == size_of::<u128>());
 const _: () = assert!(align_of::<NodeId>() == align_of::<u128>());
 
-/// The sysadmin-assigned system identifier: the durable name of a box.
+/// The sysadmin-assigned host identifier: the durable name of a box.
 /// Zero is unrepresentable, so an uninitialised or corrupt marker cannot be
-/// read as a system identifier.
+/// read as a host identifier.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct SystemId(NonZeroU16);
+pub struct HostId(NonZeroU16);
 
-const _: () = assert!(size_of::<SystemId>() == size_of::<u16>());
+const _: () = assert!(size_of::<HostId>() == size_of::<u16>());
 
-impl SystemId {
+impl HostId {
     /// The lawful constructor: zero is refused, not defaulted.
-    pub const fn new(value: u16) -> Option<SystemId> {
+    pub const fn new(value: u16) -> Option<HostId> {
         match NonZeroU16::new(value) {
-            Some(v) => Some(SystemId(v)),
+            Some(v) => Some(HostId(v)),
             None => None,
         }
     }

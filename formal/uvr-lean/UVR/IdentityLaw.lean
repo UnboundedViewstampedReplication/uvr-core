@@ -3,7 +3,7 @@ import UVR.Reincarnation
 /-! The identity law (`docs/uvr-io-obligations.md`, boot-gate chapter §5): an
 incarnation identity is unique and never recycled — the nonreuse obligation
 of Paxos Made Simple applied to node identity. An identity is an opaque
-128-bit random value. The system identifier is separate metadata, not a
+128-bit random value. The host identifier is separate metadata, not a
 component of identity, and identity has no counter, order or startup-write
 requirement. Persisting identity is an optional observability policy, not a
 crash-safety prerequisite.
@@ -21,13 +21,13 @@ weight 0 cannot be mistaken for a voter.
 namespace IdentityLaw
 
 /-- An opaque 128-bit identity. Its value is a pair of machine words; no
-field is a system identifier or counter, and the type defines no ordering. -/
+field is a host identifier or counter, and the type defines no ordering. -/
 structure Identity where
   high : UInt64
   low : UInt64
 
-/-- A separate stable system identifier, which is not part of identity. -/
-abbrev SystemId := Nat
+/-- A separate stable host identifier, which is not part of identity. -/
+abbrev HostId := Nat
 
 /-- One indexed origin and one indexed life to the identity that life
 announces. The indices are proof labels, not identity components. -/

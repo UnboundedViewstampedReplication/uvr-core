@@ -48,7 +48,7 @@
 
 use core::mem::size_of;
 
-use crate::ids::{Ballot, Era, NodeId, OperationId, Slot, SystemId, Tick, View};
+use crate::ids::{Ballot, Era, HostId, NodeId, OperationId, Slot, Tick, View};
 
 /// Byte width of the `u32` length prefix in front of an opaque payload.
 const LENGTH_PREFIX_LEN: usize = 4;
@@ -642,7 +642,7 @@ macro_rules! impl_newtype {
 }
 
 impl_newtype!(NodeId, u128);
-impl Pack for SystemId {
+impl Pack for HostId {
     fn packed_len(&self) -> usize {
         2
     }
@@ -652,9 +652,9 @@ impl Pack for SystemId {
     }
 }
 
-impl Unpack for SystemId {
+impl Unpack for HostId {
     fn unpack(c: &mut UnpackCursor<'_>) -> Result<Self, UnpackError> {
-        SystemId::new(c.u16()?).ok_or(UnpackError::Malformed(Malformed::OutOfDomain))
+        HostId::new(c.u16()?).ok_or(UnpackError::Malformed(Malformed::OutOfDomain))
     }
 }
 

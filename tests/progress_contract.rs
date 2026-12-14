@@ -57,7 +57,7 @@ fn table_upto(era: u32) -> Arc<EraTable> {
             .extend(
                 &SystemOperation::Init {
                     order: vec![uvr::configuration::Member {
-                        system: uvr::ids::SystemId::new(1).expect("non-zero"),
+                        system: uvr::ids::HostId::new(1).expect("non-zero"),
                         node,
                         weight: uvr::configuration::Weight(1),
                     }],
@@ -76,7 +76,7 @@ fn table_upto(era: u32) -> Arc<EraTable> {
         let learner = NodeId(u128::from(1000 + established));
         let op = if established % 2 == 1 {
             SystemOperation::Join {
-                system: uvr::ids::SystemId::new(u16::try_from(1001 + established).expect("fits"))
+                system: uvr::ids::HostId::new(u16::try_from(1001 + established).expect("fits"))
                     .expect("non-zero"),
                 node: learner,
                 position: 0,

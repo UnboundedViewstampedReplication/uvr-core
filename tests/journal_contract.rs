@@ -884,17 +884,17 @@ fn entry_cases() -> Vec<LogEntry> {
             payload: Payload::System(SystemOperation::Init {
                 order: vec![
                     uvr::configuration::Member {
-                        system: uvr::ids::SystemId::new(1).expect("non-zero"),
+                        system: uvr::ids::HostId::new(1).expect("non-zero"),
                         node: NodeId(1),
                         weight: uvr::configuration::Weight(1),
                     },
                     uvr::configuration::Member {
-                        system: uvr::ids::SystemId::new(2).expect("non-zero"),
+                        system: uvr::ids::HostId::new(2).expect("non-zero"),
                         node: NodeId(2),
                         weight: uvr::configuration::Weight(1),
                     },
                     uvr::configuration::Member {
-                        system: uvr::ids::SystemId::new(3).expect("non-zero"),
+                        system: uvr::ids::HostId::new(3).expect("non-zero"),
                         node: NodeId(3),
                         weight: uvr::configuration::Weight(1),
                     },
@@ -905,7 +905,7 @@ fn entry_cases() -> Vec<LogEntry> {
             slot: Slot(4),
             era: Era(2),
             payload: Payload::System(SystemOperation::Join {
-                system: uvr::ids::SystemId::new(10).expect("non-zero"),
+                system: uvr::ids::HostId::new(10).expect("non-zero"),
                 node: NodeId(9),
                 position: 3,
             }),

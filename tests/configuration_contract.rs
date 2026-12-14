@@ -52,7 +52,7 @@ use proptest::prelude::*;
 use uvr::configuration::{
     ConfigError, Configuration, EraTable, MAX_MEMBERS, MAX_WEIGHT, Member, SystemOperation, Weight,
 };
-use uvr::ids::{Era, NodeId, Slot, SystemId, View};
+use uvr::ids::{Era, HostId, NodeId, Slot, View};
 use uvr::wire::{Malformed, Pack, Unpack, UnpackError};
 
 // ---------------------------------------------------------------------------
@@ -66,7 +66,7 @@ const N3: NodeId = NodeId(13);
 
 fn member(node: NodeId) -> Member {
     Member {
-        system: SystemId::new(u16::try_from(node.0).expect("fixture node fits a system id"))
+        system: HostId::new(u16::try_from(node.0).expect("fixture node fits a host id"))
             .expect("fixture node is non-zero"),
         node,
         weight: Weight(1),
@@ -395,7 +395,7 @@ fn join_refuses_the_seventeenth_member() {
     assert_eq!(
         config.apply(
             &SystemOperation::Join {
-                system: SystemId::new(17).expect("non-zero"),
+                system: HostId::new(17).expect("non-zero"),
                 node: NodeId(17),
                 position: 16,
             },
