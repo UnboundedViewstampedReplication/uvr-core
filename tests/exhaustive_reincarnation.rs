@@ -77,7 +77,7 @@ fn run_case(role: Role, sender: Sender, pair: Pair, r: Rel) {
     let mut h = assembled();
     let receiver = match role { Role::Leader => n(1), Role::Backup => n(2) };
     // The announcement names the receiver's own member association: the
-    // system identifier the committed configuration carries and the
+    // host identifier the committed configuration carries and the
     // identity it currently holds. The leader validates both against that
     // committed membership, so a randomised pair would be refused for the
     // wrong reason and exercise nothing.

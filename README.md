@@ -23,18 +23,18 @@ callbacks. The host owns transport, timers, and durability.
 ```rust
 use uvr::configuration::{Member, Weight};
 use uvr::effects::Stability;
-use uvr::ids::{NodeId, Operation, OperationId, SystemId, Tick};
+use uvr::ids::{NodeId, Operation, OperationId, HostId, Tick};
 use uvr::journal::{Journal, SegmentedLog};
 use uvr::quorum::WeightedMajority;
 use uvr::replica::{Input, Replica, TimedInput, ViewChangeKnobs};
 
 let mut replica = Replica::provision(
     NodeId(1),
-    SystemId::new(1).expect("a non-zero system identifier"),
+    HostId::new(1).expect("a non-zero host identifier"),
     vec![
-        Member { system: SystemId::new(1).expect("non-zero"), node: NodeId(1), weight: Weight(1) },
-        Member { system: SystemId::new(2).expect("non-zero"), node: NodeId(2), weight: Weight(1) },
-        Member { system: SystemId::new(3).expect("non-zero"), node: NodeId(3), weight: Weight(1) },
+        Member { system: HostId::new(1).expect("non-zero"), node: NodeId(1), weight: Weight(1) },
+        Member { system: HostId::new(2).expect("non-zero"), node: NodeId(2), weight: Weight(1) },
+        Member { system: HostId::new(3).expect("non-zero"), node: NodeId(3), weight: Weight(1) },
     ],
     WeightedMajority,
     SegmentedLog::new(),

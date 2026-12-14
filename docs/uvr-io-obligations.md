@@ -28,19 +28,19 @@ Three separate names, and no two of them are interchangeable:
   created and on every boot, and a boot whose cluster number does not match
   the record refuses before it touches the wire. This is the first boot
   guard: durable state carried into the wrong environment cannot speak.
-- The **system identifier** names the box. It is a fixed, human-assigned
+- The **host identifier** names the box. It is a fixed, human-assigned
   descriptor of the machine, it is checked against the record on every boot,
-  and a boot whose system identifier does not match refuses. This is the
+  and a boot whose host identifier does not match refuses. This is the
   second boot guard: a record copied from another machine cannot be resumed
   as this machine's own.
 - The **identity** is 128 bits the core carries, minted fresh on
   every dirty boot, never derived from a counter, never derived from the
-  system identifier. The core does not mint it and treats it as opaque:
+  host identifier. The core does not mint it and treats it as opaque:
   equality is the only relation the protocol asks of it. A replica is named
   on the wire by this value and by nothing else. Hosts mint identities as
   uuids (§5).
 
-The cluster number and the system identifier — together the Host
+The cluster number and the host identifier — together the Host
 Coordinate Pair, the record's guard — are the host's configuration and
 survive a crash because an operator wrote them down. The identity is protocol
 state, and it is minted by the boot that cannot resume one.
@@ -76,7 +76,7 @@ reconfiguration path of `docs/uvr-protocols.md` (the reincarnation chapter).
 ### 2. The durable record, written in two rounds
 
 The only durable protocol state is the record of the last clean stop: the
-cluster number, the system identifier, the identity that stopped, and the era
+cluster number, the host identifier, the identity that stopped, and the era
 and view it had reached. No other path writes it.
 
 | state | written | vouches for |
@@ -117,10 +117,10 @@ rewrote it would pay for a guarantee it already holds.
 **Dirty start, no round.** The read shows no `FLUSHED` quorum: the previous
 process never reached its drain point and the identity in the record, if any,
 is crashed. The boot mints a fresh uuid, never derived from a counter
-and never derived from the system identifier, and announces it (§5).
+and never derived from the host identifier, and announces it (§5).
 It writes nothing. Two dirty boots of one box
 therefore mint two unrelated identities, and the announcement carries the
-system identifier so that the leader can resolve which committed identity
+host identifier so that the leader can resolve which committed identity
 on that box is being replaced (`docs/uvr-protocols.md`, the reincarnation
 chapter §4).
 
@@ -159,8 +159,8 @@ The only prohibition is reuse, and the prohibition is what rules the
 construction: two boxes must not be able to mint the same name, and one
 box must not be able to mint the same name twice. An identity derived from
 anything the machine already knows, a counter carried forward or the
-system identifier itself, gives up that property even with a time prefix. The
-system identifier is therefore separate metadata, not a component of
+host identifier itself, gives up that property even with a time prefix. The
+host identifier is therefore separate metadata, not a component of
 identity. It names the box, it is what committed membership remembers about
 that box between lives, and it is how a leader resolves which identity a
 reincarnation is replacing.

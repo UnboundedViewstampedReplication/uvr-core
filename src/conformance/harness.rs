@@ -74,7 +74,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::configuration::{EraTable, INIT_SLOT, Member, SystemOperation, VOID_SLOT, Weight};
 use crate::effects::{Effect, PlanVerdict, Stability, StabilityResult};
-use crate::ids::{Ballot, Era, Fault, NodeId, Operation, OperationId, Slot, SystemId, Tick, View};
+use crate::ids::{Ballot, Era, Fault, HostId, NodeId, Operation, OperationId, Slot, Tick, View};
 use crate::journal::{Journal, JournalView, LogEntry, Payload, RangeOutcome, SegmentedLog};
 use crate::lifecycle::{
     BootError, BootOutcome, CopyState, LifecycleStore, Marker, Session, SuperblockCopies, boot,
@@ -99,10 +99,10 @@ static GATE_ROOT_SEQ: AtomicU64 = AtomicU64::new(0);
 static MINT_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// A lawful random pair, minted from the clock, process id and sequence.
-/// The system identifier is non-zero and the identity is a host-assigned
+/// The host identifier is non-zero and the identity is a host-assigned
 /// opaque value.
 #[must_use]
-pub fn mint_pair() -> (SystemId, NodeId) {
+pub fn mint_pair() -> (HostId, NodeId) {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -117,7 +117,7 @@ pub fn mint_pair() -> (SystemId, NodeId) {
         state ^= state << 17;
         state
     };
-    let system = SystemId::new(u16::try_from((draw() % (u16::MAX as u128 - 1)) + 1).unwrap_or(1))
+    let system = HostId::new(u16::try_from((draw() % (u16::MAX as u128 - 1)) + 1).unwrap_or(1))
         .expect("the draw is non-zero");
     let hi = draw();
     let lo = draw();
@@ -132,7 +132,7 @@ pub fn mint_id() -> NodeId {
 }
 
 /// The deterministic identity of the harness's `i`-th provisioned node
-/// (zero-indexed): the one-indexed system id with the first crash
+/// (zero-indexed): the one-indexed host id with the first crash
 /// counter. Every harness the scripts build mints its roster from this
 /// convention, so a script names a provisioned node by its index.
 #[must_use]
@@ -140,11 +140,11 @@ pub fn provisioned_id(i: usize) -> NodeId {
     NodeId(u128::try_from(i + 1).expect("cluster size fits the identity space"))
 }
 
-/// The system identifier of the harness's `i`-th provisioned node.
+/// The host identifier of the harness's `i`-th provisioned node.
 #[must_use]
-pub fn provisioned_system(i: usize) -> SystemId {
-    SystemId::new(u16::try_from(i + 1).expect("cluster size fits the system-id space"))
-        .expect("a one-indexed system id is non-zero")
+pub fn provisioned_system(i: usize) -> HostId {
+    HostId::new(u16::try_from(i + 1).expect("cluster size fits the host-id space"))
+        .expect("a one-indexed host id is non-zero")
 }
 
 /// A member of a configuration the scripts build: the provisioned
@@ -690,7 +690,7 @@ pub struct Harness {
     genesis_order: Vec<Member>,
     /// The durable system associated with every identity the harness has
     /// named, in first-seen order.
-    known_systems: Vec<(NodeId, SystemId)>,
+    known_systems: Vec<(NodeId, HostId)>,
     /// The identity-to-slot mapping: every identity the script ever names
     /// (genesis members, reincarnated lives, fresh joiners) occupies one
     /// slot, keyed on the packed identity itself rather than on arithmetic
@@ -839,7 +839,7 @@ impl Harness {
     ) -> Harness {
         let genesis_order: Vec<Member> = (0..n).map(|i| provisioned_member(i, 1)).collect();
         let genesis_ids: Vec<NodeId> = genesis_order.iter().map(|member| member.node).collect();
-        let known_systems: Vec<(NodeId, SystemId)> = genesis_order
+        let known_systems: Vec<(NodeId, HostId)> = genesis_order
             .iter()
             .map(|member| (member.node, member.system))
             .collect();
@@ -1905,14 +1905,14 @@ impl Harness {
     }
 
     /// Associates a host-named identity with its system.
-    pub fn associate_system(&mut self, id: NodeId, system: SystemId) {
+    pub fn associate_system(&mut self, id: NodeId, system: HostId) {
         if self.system_of(id).is_none() {
             self.known_systems.push((id, system));
         }
     }
 
     /// The durable system associated with `id`, when the harness knows it.
-    pub fn system_of(&self, id: NodeId) -> Option<SystemId> {
+    pub fn system_of(&self, id: NodeId) -> Option<HostId> {
         self.known_systems
             .iter()
             .find_map(|(candidate, system)| (*candidate == id).then_some(*system))
@@ -1964,7 +1964,7 @@ impl Harness {
     pub fn reincarnate_with_system(
         &mut self,
         id: NodeId,
-        system: SystemId,
+        system: HostId,
         old: Option<NodeId>,
     ) -> StepOutcome {
         if self.system_of(id).is_none() {

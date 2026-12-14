@@ -48,7 +48,7 @@ one of them.
 Boot-up fence matters are emissions ordering, and the ordering the corpus
 pins is the other way round: a dirty boot commits nothing, so its first
 emission on the wire is the announcement, minted in the process and
-carried with the system identifier. The corpus's host interface carries
+carried with the host identifier. The corpus's host interface carries
 that structurally: the
 `restart` of a crashed classification mints the identity, and the
 `announce` that emits on the wire exists only after it. A crash
@@ -179,7 +179,7 @@ obligations:
   next boot MUST read no stopped quorum, mint a fresh 128-bit identity,
   write nothing, and reopen fenced under it. Two crashes MUST mint two
   different identities, and nothing MUST be derived from a counter or
-  from the system identifier.
+  from the host identifier.
 - **Gossip and witnesses.** Every node that hears a join gossip MUST
   add the sender to its gossip-witness list, and the list MUST never
   name a voter; the leader MUST stream to the witness; a committed join
@@ -251,7 +251,7 @@ The families are seeded per Lean rung, and each case names its theorem:
 | `reconfiguration` | `Eras.lean` | The establishing commit and the weight-0 join. |
 | `reincarnation-safety` | `ReincarnationGeneral.lean` | The forced sequence of a reincarnated life. |
 | `fuse` | `Fuse.lean` | The fused batch's atomic accept and refusal. |
-| `identity` | `IdentityLaw.lean` | Nonreuse over opaque 128-bit random identities, with the system identifier separate. |
+| `identity` | `IdentityLaw.lean` | Nonreuse over opaque 128-bit random identities, with the host identifier separate. |
 | `witness` | `Witness.lean` | The gossip-witness list and the leader's stream. |
 | `boot-gate` | the phase machine of `ReincarnationGeneral.lean` and `IdentityLaw.lean` | The marker schedules and the fence posts. |
 

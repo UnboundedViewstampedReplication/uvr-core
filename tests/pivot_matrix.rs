@@ -43,7 +43,7 @@ fn config_with_weights(order: &[NodeId], weights: &[(NodeId, u32)]) -> Configura
                 order: order
                     .iter()
                     .map(|&node| uvr::configuration::Member {
-                        system: uvr::ids::SystemId::new(u16::try_from(node.0 + 1).expect("fits"))
+                        system: uvr::ids::HostId::new(u16::try_from(node.0 + 1).expect("fits"))
                             .expect("non-zero"),
                         node,
                         weight: uvr::configuration::Weight(1),
@@ -336,8 +336,7 @@ fn valid_pivot_does_not_bypass_transition_gate() {
     // validate_transition must refuse.
     let order: Vec<uvr::configuration::Member> = (0..6)
         .map(|id| uvr::configuration::Member {
-            system: uvr::ids::SystemId::new(u16::try_from(id + 1).expect("fits"))
-                .expect("non-zero"),
+            system: uvr::ids::HostId::new(u16::try_from(id + 1).expect("fits")).expect("non-zero"),
             node: n(id),
             weight: uvr::configuration::Weight(1),
         })
@@ -512,7 +511,7 @@ fn five_node_weighted_replacement_checks_safety_and_live_pivots_at_every_boundar
     let initial = config_with_weights(&[n(0), n(1), n(2), n(3), old], &[]);
     let steps = uvr::replica::forced_steps(
         &initial,
-        uvr::ids::SystemId::new(u16::try_from(old.0 + 1).expect("fits")).expect("non-zero"),
+        uvr::ids::HostId::new(u16::try_from(old.0 + 1).expect("fits")).expect("non-zero"),
         old,
         new,
     );

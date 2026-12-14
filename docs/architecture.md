@@ -170,7 +170,7 @@ crash-stop-self-evict sequence.
 
 ### Reincarnation: the leader's obligations on hearing the announcement
 
-A reincarnated node announces its system identifier, the old identity where it
+A reincarnated node announces its host identifier, the old identity where it
 knows it, and the fresh identity, to **all** nodes; **only the leader
 responds**, and it does so immediately, before it starts the cluster's forced
 reconfiguration, because the announcement is safe to answer at once: the
@@ -704,7 +704,7 @@ boot draws fresh bits and writes nothing, so there is no bump site and no
 ordering to assert. The law is stated at `docs/uvr-io-obligations.md`, the
 boot-gate chapter §5, and mechanised as `IdentityLaw.random_draw_unique`
 (`formal/uvr-lean/`) over the explicit premise that distinct draws differ. The
-system identifier is separate metadata and no longer participates.
+host identifier is separate metadata and no longer participates.
 
 **Consequence.** A future change that derived an identity from a counter or
 from the box name would have to delete the law rather than trip an `assert!`;

@@ -269,7 +269,7 @@ Cluster state is **folded history, never ambient mutation**:
 
 There is no amnesia recovery protocol. A node that loses volatile state is a
 **different node**: it mints a fresh uuid, re-announces it with its
-system identifier, and the
+host identifier, and the
 leader drives the reincarnation sequence of §6 above. Same-identity recovery after
 volatile-state loss is unrepresentable; classic VRR-2012 diskless quorum recovery
 is literature about a design this protocol does not implement.
@@ -312,7 +312,7 @@ the class by construction rather than repairing it.
 
 Durable state is **four TigerBeetle-style superblocks**. Node restart reads all
 four. What they hold is the record of the last clean stop: the cluster number,
-the system identifier, the identity that stopped, and the era and view it had
+the host identifier, the identity that stopped, and the era and view it had
 reached. Nothing else is durable, and no boot path writes anything.
 
 **Marker semantics**:
@@ -325,7 +325,7 @@ reached. Nothing else is durable, and no boot path writes anything.
 
 **Two boot guards, both compulsory.** The cluster number selects the
 environment: it is presented to the marker store when the store is created and
-on every boot, and a mismatch refuses the boot. The system identifier names
+on every boot, and a mismatch refuses the boot. The host identifier names
 the box: it is checked against the record on every boot, and a mismatch
 refuses the boot. A process that passes both guards has proved which
 environment and which machine it is. What it has not proved is which life it
@@ -349,7 +349,7 @@ phase (§4). The identity law of `docs/uvr-io-obligations.md`, the boot-gate
 chapter §5, requires nonreuse and nothing else: not a counter, not a durable
 write before the announcement, and not a derivation from the system
 identifier. The boot writes nothing, so two dirty boots of one box mint two unrelated
-identities, and the announcement carries the system identifier so that the
+identities, and the announcement carries the host identifier so that the
 leader can resolve which committed identity that box is replacing (§6). The
 demonstration's whole lifecycle is the boot gate's two written states plus
 the wire phase:
@@ -360,7 +360,7 @@ the wire phase:
 | `stopping` | halt begun, the record's write in flight |
 | `reincarnating` | wire phase: old identity pending eviction, new identity a weight-0 standby |
 
-The system identifier is separate metadata, not a component of identity. It
+The host identifier is separate metadata, not a component of identity. It
 names the box, committed membership retains it between lives, and it is never
 mixed into the 128 bits.
 
@@ -384,11 +384,11 @@ per operation as a flush.
 
 ### 4. Wire message
 
-A new **reincarnation** message carries the system identifier, the old
+A new **reincarnation** message carries the host identifier, the old
 identity where the announcer knows it, the new identity, and the frontiers the
 announcer holds. A dirty boot cannot know the old identity, so the leader
 resolves it from committed membership: membership retains the association from
-system identifier to current identity, which is precisely the fact that
+host identifier to current identity, which is precisely the fact that
 survives a crash. The message is sent to **all** nodes. **Only the leader
 responds**, and it
 responds immediately, before it starts the cluster's forced reconfiguration (§5)

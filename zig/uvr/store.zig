@@ -71,7 +71,7 @@ const io_entries_max: u12 = 64;
 /// MINT a fresh random UUIDv7 identity — the identity law
 /// (`docs/uvr-io-obligations.md` §5): 128 bits the core carries, minted
 /// fresh on every dirty boot, never derived from a counter, never derived
-/// from the system identifier, never derived from the dead identity. A
+/// from the host identifier, never derived from the dead identity. A
 /// UUIDv7 carries the unix millisecond timestamp in its high 48 bits plus
 /// 74 random bits, with the version and variant bits pinned — so a mint is
 /// never zero and is fresh with overwhelming probability. This replaces

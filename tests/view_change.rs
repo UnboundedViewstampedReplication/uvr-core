@@ -428,7 +428,7 @@ fn the_fence_is_real() {
 fn bounded_suffix_rules_section_13_1() {
     let payload = b"pp";
     // The budget admits exactly one operation entry. The genesis `Init`
-    // entry is larger (it frames every member's system identifier, opaque
+    // entry is larger (it frames every member's host identifier, opaque
     // identity and weight), so a lagging backup that has only the genesis
     // accepted may offer nothing at all: §13.1 permits a short, even empty,
     // suffix, and the receiver's install stage names the resulting gap.

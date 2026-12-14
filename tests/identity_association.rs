@@ -1,10 +1,10 @@
 use uvr::configuration::{Configuration, INIT_SLOT, Member, SystemOperation, VOID_SLOT, Weight};
-use uvr::ids::{NodeId, SystemId};
+use uvr::ids::{HostId, NodeId};
 use uvr::message::{Body, Message};
 use uvr::wire::{Header, Pack, Tag, Unpack};
 
-fn system(value: u16) -> SystemId {
-    SystemId::new(value).expect("a non-zero system identifier is lawful")
+fn system(value: u16) -> HostId {
+    HostId::new(value).expect("a non-zero host identifier is lawful")
 }
 
 fn identity(value: u128) -> NodeId {

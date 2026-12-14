@@ -16,7 +16,7 @@ use uvr::demo::{
     ClientId, DemoNode, FileBootFence, FileStateStore, NoOpHook, Request, Response, Seams, Service,
     Transport,
 };
-use uvr::ids::{Era, NodeId, Operation, OperationId, Slot, SystemId};
+use uvr::ids::{Era, HostId, NodeId, Operation, OperationId, Slot};
 use uvr::message::Message;
 use uvr::progress::Status;
 use uvr::replica::ViewChangeKnobs;
@@ -30,7 +30,7 @@ fn n(id: u32) -> NodeId {
 
 fn member(id: u32) -> uvr::configuration::Member {
     uvr::configuration::Member {
-        system: SystemId::new((id + 1) as u16).expect("test system ids are small and non-zero"),
+        system: HostId::new((id + 1) as u16).expect("test host ids are small and non-zero"),
         node: n(id),
         weight: uvr::configuration::Weight(1),
     }

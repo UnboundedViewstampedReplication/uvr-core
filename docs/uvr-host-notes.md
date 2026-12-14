@@ -14,16 +14,16 @@ and the identity law (the boot-gate chapter §5). This document holds the
 practices a deployment
 has found useful and nothing more.
 
-## The system-identifier practice
+## The host-identifier practice
 
-- The system identifier is sysadmin-assigned. It is recorded in the boot
+- The host identifier is sysadmin-assigned. It is recorded in the boot
   marker before first boot, and where the deployment keeps a WAL or
   superblock header, the same identifier may be recorded there for the same
   reason: every durable artifact names the system it belongs to.
 - A separate genesis command is the only writer of that field. It runs
   once, under the operator's hand, and the running process never mints a
-  system identifier of its own.
-- The process command line takes its system identifier and aborts on a
+  host identifier of its own.
+- The process command line takes its host identifier and aborts on a
   boot-fence mismatch. The identifier never begins at zero: a zero read is
   an uninitialised field or a corrupt marker, never a name.
 - The cluster number travels the same way and with the same force: it is
@@ -36,7 +36,7 @@ has found useful and nothing more.
 
 Cluster nodes may be halted, their files moved between machines, and the
 system booted elsewhere. Opening the durable artifacts against the
-command-line cluster number and system identifier is what prevents a node
+command-line cluster number and host identifier is what prevents a node
 from accidentally mixing state between machines or environments: a file
 that names another system or another cluster is refused at open, before any
 protocol state is read.
@@ -182,7 +182,7 @@ answer is proposed.
   binaries' genesis flag or its own writer. This is a recommendation, not
   an obligation: a host that bootstraps its markers another way is the
   host's business, provided what it writes satisfies the boot gate.
-- The system identifier a genesis write records never begins at zero, for the
+- The host identifier a genesis write records never begins at zero, for the
   reason the identity law states: a zero read is an uninitialised field or
   a corrupt record, never a name. Identity needs no such rule: it is uuid
   bits with no reserved value, and what rules it is that a boot which

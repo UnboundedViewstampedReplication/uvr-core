@@ -24,7 +24,7 @@ use uvr::demo::{
     FileBootFence, FileStateStore, Lease, NoOpHook, Response, Seams, Service, StateLoad,
     StateSnapshot, StateStore, Transport,
 };
-use uvr::ids::{Era, NodeId, Operation, OperationId, Slot, SystemId};
+use uvr::ids::{Era, HostId, NodeId, Operation, OperationId, Slot};
 use uvr::message::Message;
 use uvr::progress::Status;
 use uvr::replica::ViewChangeKnobs;
@@ -55,7 +55,7 @@ fn fresh_identity(old: NodeId) -> NodeId {
 
 fn member(id: u32) -> uvr::configuration::Member {
     uvr::configuration::Member {
-        system: SystemId::new((id + 1) as u16).expect("test system ids are small and non-zero"),
+        system: HostId::new((id + 1) as u16).expect("test host ids are small and non-zero"),
         node: n(id),
         weight: uvr::configuration::Weight(1),
     }
@@ -353,7 +353,7 @@ impl Cluster {
         let new = fresh_identity(old);
         let bus = self.bus.clone();
         let node = DemoNode::reincarnate(
-            SystemId::new((index as u16) + 1).expect("non-zero"),
+            HostId::new((index as u16) + 1).expect("non-zero"),
             old,
             new,
             disk,
@@ -581,7 +581,7 @@ fn the_graceful_stop_flushes_state_and_lands_the_clean_word() {
     // The clean word is the stop's alone: a boot that reads it refuses.
     let bus = cluster.bus.clone();
     let boot = DemoNode::reincarnate(
-        SystemId::new(3).expect("non-zero"),
+        HostId::new(3).expect("non-zero"),
         n(2),
         NodeId(fresh_identity(n(2)).0),
         cluster.node(n(2)).record_disk(),
@@ -855,7 +855,7 @@ fn a_crash_at_a_named_commit_reincarnates_and_the_locks_survive() {
     cluster.drive_view_change();
     let pair = cluster
         .node_mut(bumped)
-        .announce(SystemId::new(3).expect("non-zero"), Some(n(2)));
+        .announce(HostId::new(3).expect("non-zero"), Some(n(2)));
     assert!(pair.is_ok(), "the pair announces: {pair:?}");
     cluster.quiesce();
     let promoted = vec![(n(0), 1), (n(1), 1), (bumped, 1)];

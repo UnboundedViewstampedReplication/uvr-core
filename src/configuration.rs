@@ -63,7 +63,7 @@
 
 use std::sync::Arc;
 
-use crate::ids::{Era, NodeId, Slot, SystemId, View};
+use crate::ids::{Era, HostId, NodeId, Slot, View};
 use crate::wire::{Malformed, Pack, PackWriter, Unpack, UnpackCursor, UnpackError};
 
 /// The log slot [`SystemOperation::Void`] occupies: 1, the first position of a legitimate history
@@ -132,13 +132,13 @@ pub struct Weight(pub u32);
 /// identity, and what it votes with.
 ///
 /// `Copy` because it is three words and is passed by value everywhere. The
-/// identity is opaque to the core beyond equality; the system identifier is
+/// identity is opaque to the core beyond equality; the host identifier is
 /// the durable name under which a replacement identity is associated.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Member {
-    /// The member's durable system identifier.
-    pub system: SystemId,
+    /// The member's durable host identifier.
+    pub system: HostId,
     /// The member's current opaque identity.
     pub node: NodeId,
     /// The member's voting weight; `0` is a learner (§8.4).
@@ -263,7 +263,7 @@ impl Configuration {
     /// admitted. Weight and succession position order the rows; the
     /// identities themselves are only ever compared for equality.
     #[must_use]
-    pub fn identity_for_system(&self, system: SystemId) -> Option<NodeId> {
+    pub fn identity_for_system(&self, system: HostId) -> Option<NodeId> {
         self.order
             .iter()
             .filter(|member| member.system == system)
@@ -278,7 +278,7 @@ impl Configuration {
     /// the announcement's claim, checked against replicated membership rather
     /// than trusted.
     #[must_use]
-    pub fn holds_association(&self, system: SystemId, identity: NodeId) -> bool {
+    pub fn holds_association(&self, system: HostId, identity: NodeId) -> bool {
         self.order
             .iter()
             .any(|member| member.system == system && member.node == identity)
@@ -614,7 +614,7 @@ impl Configuration {
             } => {
                 // R11: the join inserts a learner (R2), there is no operation
                 // that joins at any other weight.
-                // Identities are unique; a system identifier is not. A
+                // Identities are unique; a host identifier is not. A
                 // reincarnation's crossing era holds the evicted identity and
                 // its replacement as two weight-0 rows of one system.
                 if self.order.iter().any(|member| member.node == *node) {
@@ -1014,7 +1014,7 @@ pub enum SystemOperation {
     Init {
         /// The primary-succession sequence; the core stores it verbatim and sorts
         /// nothing (see [`Configuration::order`]). Each member carries its durable
-        /// system identifier and current opaque identity.
+        /// host identifier and current opaque identity.
         order: Vec<Member>,
     },
     /// Raises one member's weight by 1; legal only while the member stays inside the
@@ -1032,8 +1032,8 @@ pub enum SystemOperation {
     /// Inserts a new member at weight 0, a learner (§8.4; rules §2, R2), so the
     /// join changes no quorum family.
     Join {
-        /// The durable system identifier to associate with the joining identity.
-        system: SystemId,
+        /// The durable host identifier to associate with the joining identity.
+        system: HostId,
         /// The opaque identity to insert; must not already be a member.
         node: NodeId,
         /// The succession position to insert at; must satisfy `position <= len()`.
@@ -1176,7 +1176,7 @@ impl Unpack for SystemOperation {
             5 => Ok(SystemOperation::Double),
             6 => Ok(SystemOperation::Halve),
             7 => {
-                let system = SystemId::unpack(c)?;
+                let system = HostId::unpack(c)?;
                 let node = NodeId::unpack(c)?;
                 let position = c.u32()?;
                 Ok(SystemOperation::Join {
@@ -1208,7 +1208,7 @@ impl Unpack for SystemOperation {
     }
 }
 
-/// Fixed size of one encoded member: system identifier, opaque identity and weight.
+/// Fixed size of one encoded member: host identifier, opaque identity and weight.
 const fn member_packed_len() -> usize {
     2 + 16 + 4
 }
@@ -1228,7 +1228,7 @@ impl Pack for Member {
 impl Unpack for Member {
     fn unpack(c: &mut UnpackCursor<'_>) -> Result<Self, UnpackError> {
         Ok(Member {
-            system: SystemId::unpack(c)?,
+            system: HostId::unpack(c)?,
             node: NodeId::unpack(c)?,
             weight: Weight(c.u32()?),
         })

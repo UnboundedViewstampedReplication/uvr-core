@@ -8,7 +8,7 @@
 //!
 //! File format, one record per line:
 //!   era `u32` view `u32`      the deployment's running era and view
-//!   node `u128` `u16` `u32`    identity, system identifier and weight
+//!   node `u128` `u16` `u32`    identity, host identifier and weight
 //!
 //! The solver is the library's own: this binary is the administrator's
 //! offline handle on exactly the code the cluster runs.
@@ -44,7 +44,7 @@ fn parse(path: &str) -> Result<(Configuration, Era, View), String> {
                         .map_err(|_| format!("line {}: bad weight", n + 1))?,
                 ));
                 systems.push(
-                    uvr::ids::SystemId::new(
+                    uvr::ids::HostId::new(
                         system
                             .parse()
                             .map_err(|_| format!("line {}: bad system", n + 1))?,

@@ -104,7 +104,7 @@
 //! # Identity mapping (host-side, transparent to Maelstrom)
 //!
 //! The core's [`uvr::ids::NodeId`] is 128 opaque host-assigned bits. The
-//! roster position names the system identifier and the Maelstrom node
+//! roster position names the host identifier and the Maelstrom node
 //! string stays fixed across reincarnations. The host maps between them
 //! ([`Identity`]): it records each process's current identity and the
 //! system each observed identity belongs to. A `Reincarnation(old, new)`
@@ -165,7 +165,7 @@ use serde_json::Value;
 use uvr::configuration::Member;
 use uvr::configuration::{SystemOperation, VOID_SLOT};
 use uvr::effects::{Effect, Stability};
-use uvr::ids::SystemId;
+use uvr::ids::HostId;
 use uvr::ids::{Era, NodeId, Operation, OperationId, Slot, Tick};
 use uvr::journal::{Journal, LogEntry, Payload, SegmentedLog};
 use uvr::lifecycle::{
@@ -259,27 +259,27 @@ fn main() {
 }
 
 /// The host-side identity map: a core identity is 128 opaque bits. The
-/// roster position names the system identifier and the Maelstrom node
+/// roster position names the host identifier and the Maelstrom node
 /// string stays fixed across reincarnations. The host records which
 /// identity currently belongs to each string.
 #[derive(Default)]
 struct Identity {
     /// The sorted genesis roster, fixed by `node_ids` (§8.7.2's genesis
-    /// order); each system identifier names a position in it.
+    /// order); each host identifier names a position in it.
     roster: Vec<String>,
     /// The current identity attributed to each Maelstrom node string.
     current: HashMap<String, NodeId>,
     /// The system each Maelstrom node string names.
-    systems: HashMap<String, SystemId>,
+    systems: HashMap<String, HostId>,
     /// Every identity observed for a system, including evicted lives.
-    known: HashMap<NodeId, SystemId>,
+    known: HashMap<NodeId, HostId>,
 }
 
 impl Identity {
-    /// The system identifier of the node at roster position `index`.
-    fn system(index: usize) -> SystemId {
-        SystemId::new(u16::try_from(index + 1).expect("a roster position names a system"))
-            .expect("a system identifier is non-zero")
+    /// The host identifier of the node at roster position `index`.
+    fn system(index: usize) -> HostId {
+        HostId::new(u16::try_from(index + 1).expect("a roster position names a system"))
+            .expect("a host identifier is non-zero")
     }
 
     /// The deterministic genesis identity shared by every process in a
@@ -313,7 +313,7 @@ impl Identity {
 
     /// Validates a persisted identity against the system association the
     /// committed membership carries.
-    fn of(&self, id: NodeId, system: SystemId) -> Option<NodeId> {
+    fn of(&self, id: NodeId, system: HostId) -> Option<NodeId> {
         (id.is_lawful() && self.system_of(id) == Some(system)).then_some(id)
     }
 
@@ -349,7 +349,7 @@ impl Identity {
     }
 
     /// The durable system associated with an identity.
-    fn system_of(&self, id: NodeId) -> Option<SystemId> {
+    fn system_of(&self, id: NodeId) -> Option<HostId> {
         self.known.get(&id).copied().or_else(|| {
             self.current.iter().find_map(|(name, current)| {
                 (*current == id)
@@ -381,7 +381,7 @@ impl Identity {
     /// the announcement's `old` does not resolve to the sender's own
     /// transport id, the host does not move another node's traffic on
     /// the announcer's word.
-    fn remap(&mut self, src: &str, system: SystemId, new: NodeId) -> bool {
+    fn remap(&mut self, src: &str, system: HostId, new: NodeId) -> bool {
         let index = self.roster.iter().position(|member| member == src);
         if index.is_none_or(|index| Self::system(index) != system) {
             return false;
@@ -458,7 +458,7 @@ struct NodeRunner {
     /// The old identity of a dirty restart whose bump is announced (§4)
     /// and re-announced on every tick (§8) until the identity is a voting
     /// member again. `None` on a fresh provision or a clean reopen.
-    announce: Option<(SystemId, Option<NodeId>)>,
+    announce: Option<(HostId, Option<NodeId>)>,
 }
 
 impl NodeRunner {
@@ -1792,7 +1792,7 @@ impl NodeRunner {
 }
 
 /// A fresh opaque identity minted by the host for a first or dirty boot.
-/// No relationship to a system identifier or an earlier identity is used.
+/// No relationship to a host identifier or an earlier identity is used.
 fn fresh_identity() -> NodeId {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

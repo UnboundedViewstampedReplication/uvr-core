@@ -38,7 +38,7 @@
 
 use crate::configuration::SystemOperation;
 use crate::effects::Effect;
-use crate::ids::{Ballot, NodeId, Slot, SystemId};
+use crate::ids::{Ballot, HostId, NodeId, Slot};
 use crate::journal::{JournalView, LogEntry, Payload};
 use crate::message::{Body, Message};
 use crate::observe::Diagnostic;
@@ -60,7 +60,7 @@ use super::{
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::replica) struct ForcedSequence {
     /// The durable system whose replacement is being seated.
-    pub system: SystemId,
+    pub system: HostId,
     /// The identity being evicted.
     pub old: NodeId,
     /// The identity joining at weight 0.
@@ -489,7 +489,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     pub(in crate::replica) fn plan_reincarnate(
         &self,
         journal: &J::View,
-        system: SystemId,
+        system: HostId,
         old: Option<NodeId>,
         kind: InputKind,
     ) -> Result<PlannedTransition, PlanRefusal> {
@@ -604,7 +604,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
 #[must_use]
 pub fn forced_steps(
     config: &crate::configuration::Configuration,
-    system: SystemId,
+    system: HostId,
     old: NodeId,
     new: NodeId,
 ) -> Vec<SystemOperation> {
@@ -720,7 +720,7 @@ pub fn forced_steps(
 /// preserves quorum families; it does not establish a live pivot after a crash.
 fn five_node_weighted_steps(
     config: &crate::configuration::Configuration,
-    system: SystemId,
+    system: HostId,
     old: NodeId,
     new: NodeId,
 ) -> Option<Vec<SystemOperation>> {
