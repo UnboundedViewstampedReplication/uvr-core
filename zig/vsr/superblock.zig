@@ -150,7 +150,10 @@ pub const SuperBlockHeader = extern struct {
     /// The configuration era the record's view belongs to.
     era: u32 = 0,
 
-    /// Reserved for future minor features (kept zero; see set_checksum).
+    /// Always zero: the record is versionless, so this seat buys no
+    /// future meaning — `set_checksum` asserts it zero on every write, and
+    /// a decoder tolerating a non-zero value would spend reserved space a
+    /// later revision cannot use.
     flags: u32 = 0,
 
     /// Excluded from the checksum, like the marker: the copy's own seat
