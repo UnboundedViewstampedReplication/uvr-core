@@ -117,8 +117,7 @@ pub fn mint_pair() -> (HostId, NodeId) {
         state ^= state << 17;
         state
     };
-    let system = HostId::new(u16::try_from((draw() % (u16::MAX as u128 - 1)) + 1).unwrap_or(1))
-        .expect("the draw is non-zero");
+    let system = HostId::new(draw() | 1).expect("the draw is non-zero");
     let hi = draw();
     let lo = draw();
     let identity = (hi << 64) | lo;
@@ -143,7 +142,7 @@ pub fn provisioned_id(i: usize) -> NodeId {
 /// The host identifier of the harness's `i`-th provisioned node.
 #[must_use]
 pub fn provisioned_system(i: usize) -> HostId {
-    HostId::new(u16::try_from(i + 1).expect("cluster size fits the host-id space"))
+    HostId::new(u128::try_from(i + 1).expect("cluster size fits the host-id space"))
         .expect("a one-indexed host id is non-zero")
 }
 

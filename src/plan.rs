@@ -218,7 +218,7 @@ mod jsonl {
         /// The member's opaque identity.
         pub id: u128,
         /// The member's durable host identifier.
-        pub system: u16,
+        pub system: u128,
         /// The member's voting weight.
         pub weight: u32,
     }
@@ -236,7 +236,7 @@ mod jsonl {
         pub node: Option<u128>,
         /// The durable host identifier, for `join` only.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub system: Option<u16>,
+        pub system: Option<u128>,
         /// The succession position, for `join` only.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub position: Option<u32>,

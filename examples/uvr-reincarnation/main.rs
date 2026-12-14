@@ -41,6 +41,13 @@
 //! (`HostCoordinates`, `Identity`) — the ABI carries the same sixteen bytes
 //! the record seats, with no lo/hi split anywhere.
 //!
+//! The cluster demonstrated is SIX NODES — 2 nodes × 3 datacentres, the
+//! cost-effective width: each node its own data file and lifecycle, its
+//! identity a distinct full-width u128 from the flip-detector pattern
+//! families, and every node carrying the same six-member cluster
+//! configuration (mixed voting weights, learners in the tail) through
+//! format -> ops -> clean stop -> reopen -> torn stop -> mint-join.
+//!
 //! Dependency-free: std only. Run through `build.sh`, which compiles the
 //! vendored Zig tree with TB's pinned Zig 0.14.1 and links it.
 
@@ -92,6 +99,8 @@ mod demo {
             weight: *mut u16,
             learner: *mut c_int,
         ) -> c_int;
+        fn uvr_copy_size() -> u64;
+        fn uvr_superblock_copies() -> u32;
         fn uvr_close();
     }
 
@@ -113,12 +122,11 @@ mod demo {
 
     /// Obviously-demo magic values — never version numbers. The host
     /// coordinate pair is (cluster u128, system u128), both seats at FULL
-    /// 128-bit ABI width; the incarnation is the opaque 128-bit identity,
-    /// uuid-shaped, minted fresh on every dirty boot (never a bump, never
-    /// derived).
+    /// 128-bit ABI width; each node's incarnation is its full-width
+    /// identity from `NODE_IDENTITIES` below — uuid-shaped for the mints,
+    /// never a bump, never derived.
     const CLUSTER: u128 = 0xDEADBEEF_DEADBEEF_DEADBEEF_DEADBEEF;
     const SYSTEM: u128 = 0x0DD1_C0DE_0DD1_C0DE_0DD1_C0DE_0DD1_C0DE;
-    const INCARNATION: u128 = 0xFEED_FACE_CAFE_BABE_DEAD_C0DE_BABE_0001;
 
     fn coordinates() -> HostCoordinates {
         HostCoordinates {
@@ -129,6 +137,111 @@ mod demo {
 
     fn identity(value: u128) -> Identity {
         Identity { value }
+    }
+
+    /// SIX NODES — 2 nodes × 3 datacentres, the cluster's cost-effective
+    /// width. Each node's identity is a distinct full-width u128 drawn
+    /// from the flip-detector pattern families — the alternating
+    /// complement pair (DC 0), the sign-extension pair (DC 1), and two
+    /// full-byte sweeps (DC 2) — so every byte of every node identity is
+    /// load-bearing: a truncation, byte swap, or bit flip on any seat
+    /// maps one node's identity toward another's and fails the bit-exact
+    /// assertions. Six small integers could not tell.
+    const NODE_IDENTITIES: [[u128; 2]; 3] = [
+        [
+            0xAAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA,
+            0x5555_5555_5555_5555_5555_5555_5555_5555,
+        ],
+        [
+            0x8000_0000_0000_0000_0000_0000_0000_0000,
+            0x8000_0000_0000_0000_0000_0000_0000_0001,
+        ],
+        [
+            0x0123_4567_89ab_cdef_fedc_ba98_7654_3210,
+            0xfedc_ba98_7654_3210_0123_4567_89ab_cdef,
+        ],
+    ];
+
+    /// The six-member configuration's mixed voting weights, and the
+    /// learners in the tail (the DC 2 pair).
+    const NODE_WEIGHTS: [[u16; 2]; 3] = [[3, 1], [2, 5], [4, 1]];
+    const NODE_LEARNERS: [[bool; 2]; 3] = [[false, false], [false, false], [true, true]];
+
+    /// The six-member cluster configuration every node seeds into its own
+    /// membership WAL: one entry per node — full-width identity, mixed
+    /// weight, learners in the tail — in DC-major, node-minor order.
+    fn cluster_configuration() -> Vec<(u128, u16, bool)> {
+        let mut want = Vec::new();
+        for (dc, identities) in NODE_IDENTITIES.iter().enumerate() {
+            for (node, &identity) in identities.iter().enumerate() {
+                want.push((identity, NODE_WEIGHTS[dc][node], NODE_LEARNERS[dc][node]));
+            }
+        }
+        want
+    }
+
+    /// Seed the cluster configuration into the OPEN node's membership WAL,
+    /// then the voting-weights moves on the six-member list (double DC 0's
+    /// primary, halve DC 1's standby, and the tail learner's leave/re-join
+    /// — remove_one then add_one, order-stable because the tail is the
+    /// list's last seat). Returns the expected post-ops member list — the
+    /// byte-exact expectation for every read-back below. (Index 0 is DC 0
+    /// node 0 and index 3 is DC 1 node 1, the configuration's DC-major
+    /// order.)
+    fn seed_cluster() -> Vec<(u128, u16, bool)> {
+        for &(identity, weight, learner) in &cluster_configuration() {
+            member_add(identity, weight, learner);
+        }
+        member_double(NODE_IDENTITIES[0][0]); // weight 3 -> 6
+        member_halve(NODE_IDENTITIES[1][1]); // weight 5 -> 2 (integer halve)
+        let tail = NODE_IDENTITIES[2][1];
+        member_remove(tail);
+        member_add(tail, NODE_WEIGHTS[2][1], NODE_LEARNERS[2][1]);
+        let mut want = cluster_configuration();
+        want[0].1 *= 2;
+        want[3].1 = 2;
+        want
+    }
+
+    /// Read the whole member list back through the C ABI: identity,
+    /// weight, and learner per member.
+    fn members() -> Vec<(u128, u16, bool)> {
+        let count = unsafe { uvr_member_count() };
+        let mut out = Vec::new();
+        for i in 0..count {
+            let mut identity = Identity { value: 0 };
+            let mut weight = 0u16;
+            let mut learner: c_int = 0;
+            check(
+                unsafe { uvr_member(i, &mut identity, &mut weight, &mut learner) },
+                "member read",
+            );
+            out.push((identity.value, weight, learner != 0));
+        }
+        out
+    }
+
+    /// The crash tore the write mid-copyset: clobber the named superblock
+    /// copies with garbage bytes — an invalid checksum, so the boot's
+    /// quorum read counts the copy out (the torn-write case the 2-of-4
+    /// open threshold exists for).
+    fn tear_copies(dir: &std::path::Path, file_name: &str, copies: &[u64]) {
+        use std::os::unix::fs::FileExt;
+        let copy_size = unsafe { uvr_copy_size() };
+        assert_eq!(
+            unsafe { uvr_superblock_copies() },
+            4,
+            "the demo's quorum arithmetic is 2-of-4 open, 3-of-4 verify"
+        );
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(dir.join(file_name))
+            .expect("open the data file for the tear");
+        for &copy in copies {
+            let garbage = vec![0xA5u8; copy_size as usize];
+            file.write_at(&garbage, copy_size * copy)
+                .expect("tear the copy");
+        }
     }
 
     /// A UUIDv7 shape check over the big-endian 16-byte image: the version
@@ -154,11 +267,11 @@ mod demo {
     pub fn run() {
         let dir = std::env::temp_dir().join("uvr-reincarnation-demo");
         std::fs::create_dir_all(&dir).expect("create demo dir");
-        let path_buf = dir.join("uvr-data.bin");
-        std::fs::remove_file(&path_buf).ok();
         let dir_c = CString::new(dir.to_str().expect("utf8 dir")).expect("nul-free");
-        let file_c = CString::new("uvr-data.bin").expect("nul-free");
-        let open = |dir_c: &CString, file_c: &CString| {
+        let node_file = |dc: usize, node: usize| {
+            CString::new(format!("node-{dc}{node}.bin")).expect("nul-free")
+        };
+        let open = |file_c: &CString| {
             check(
                 unsafe { uvr_open(dir_c.as_ptr(), file_c.as_ptr(), &coordinates()) },
                 "open",
@@ -171,192 +284,168 @@ mod demo {
         println!(
             "   cluster {CLUSTER:#x} system {SYSTEM:#x}: the record's host coordinate pair (no format-version field)"
         );
-        check(
-            unsafe {
-                uvr_format(
-                    dir_c.as_ptr(),
-                    file_c.as_ptr(),
-                    &coordinates(),
-                    &identity(INCARNATION),
-                )
-            },
-            "format",
+        println!(
+            "== SIX NODES: 2 nodes x 3 datacentres, each its own data file and a distinct full-width identity"
         );
+        for (dc, identities) in NODE_IDENTITIES.iter().enumerate() {
+            for (node, &node_identity) in identities.iter().enumerate() {
+                let file_c = node_file(dc, node);
+                std::fs::remove_file(dir.join(format!("node-{dc}{node}.bin"))).ok();
+                check(
+                    unsafe {
+                        uvr_format(
+                            dir_c.as_ptr(),
+                            file_c.as_ptr(),
+                            &coordinates(),
+                            &identity(node_identity),
+                        )
+                    },
+                    "format",
+                );
+                unsafe { uvr_close() };
+                println!("   node dc{dc}.{node}: identity {node_identity:#x}");
+            }
+        }
+
+        println!(
+            "== per node: T2 boot, the six-member configuration, T1 stop, T2 replay (byte-exact)"
+        );
+        let mut want: Vec<(u128, u16, bool)> = Vec::new();
+        for (dc, identities) in NODE_IDENTITIES.iter().enumerate() {
+            for (node, &node_identity) in identities.iter().enumerate() {
+                let file_c = node_file(dc, node);
+                open(&file_c);
+                assert_eq!(incarnation(), node_identity, "T2 continues the identity");
+                assert_eq!(marker(), MARKER_RESTARTING, "the boot writes restarting 4x");
+                let node_want = seed_cluster();
+                if want.is_empty() {
+                    want = node_want; // the configuration is identical on all six
+                }
+                assert_eq!(
+                    unsafe { uvr_member_count() },
+                    6,
+                    "the six-member configuration"
+                );
+                check(unsafe { uvr_checkpoint() }, "checkpoint");
+                // T1: each marker write is a new copyset (sequence
+                // advanced; the stopping/stopped states are pinned in
+                // turn — the drain sits strictly between them).
+                let seq_before = unsafe { uvr_sequence() };
+                check(unsafe { uvr_begin_stop() }, "begin_stop");
+                assert_eq!(marker(), MARKER_STOPPING, "the stop command is written 4x");
+                assert_eq!(
+                    unsafe { uvr_sequence() },
+                    seq_before + 1,
+                    "each marker write is a new copyset (sequence advanced)"
+                );
+                // The drain: flush the WALs and the grids. This demo's
+                // writes are durable-on-write through TB's direct-IO
+                // layer, so nothing is left to flush — the marker order
+                // still IS the proof discipline.
+                check(unsafe { uvr_finish_stop() }, "finish_stop");
+                assert_eq!(marker(), MARKER_STOPPED, "the drain's proof is written 4x");
+                assert_eq!(unsafe { uvr_sequence() }, seq_before + 2);
+                unsafe { uvr_close() };
+                open(&file_c);
+                assert_eq!(
+                    incarnation(),
+                    node_identity,
+                    "the clean stop continues the identity"
+                );
+                assert_eq!(members(), want, "the configuration replays byte-exact");
+                unsafe { uvr_close() };
+                println!(
+                    "   node dc{dc}.{node}: stopped clean, replayed byte-exact, identity {node_identity:#x} continues"
+                );
+            }
+        }
+        println!("   the six-member configuration (identity, weight, learner):");
+        open(&node_file(0, 0));
+        print_members();
         unsafe { uvr_close() };
 
         println!(
-            "== T2 boot: the pristine stopped copyset reads clean at 2-of-4 => continue identity {INCARNATION:#x}"
+            "== the torn stop on node dc0.0: begin_stop, then the crash tears the stopping copyset to 2-of-4"
         );
-        open(&dir_c, &file_c);
-        assert_eq!(
-            incarnation(),
-            INCARNATION,
-            "the clean stop continues the identity"
-        );
-        assert_eq!(marker(), MARKER_RESTARTING, "the boot writes restarting 4x");
-        println!("   continuation commitment: identity {INCARNATION:#x} continues unchanged");
-
-        println!("== membership: add_one/remove_one/double/halve through the ops WAL");
-        member_add(1, 1);
-        member_add(2, 1);
-        member_add(3, 2);
-        assert_eq!(unsafe { uvr_member_count() }, 3, "three members");
-        member_double(1);
-        member_halve(3);
-        member_remove(2);
-        assert_eq!(unsafe { uvr_member_count() }, 2, "two members left");
-        member_add(4, 1); // learner
-        member_add(5, 4);
-        member_add(6, 2);
-        println!("   members now: {}", unsafe { uvr_member_count() });
-        check(unsafe { uvr_checkpoint() }, "checkpoint");
-
-        println!(
-            "== T1 stop: begin_stop writes stopping 4x; the drain; finish_stop writes stopped 4x"
-        );
-        let seq_before = unsafe { uvr_sequence() };
+        let file_c = node_file(0, 0);
+        open(&file_c);
         check(unsafe { uvr_begin_stop() }, "begin_stop");
-        assert_eq!(marker(), MARKER_STOPPING, "the stop command is written 4x");
-        assert_eq!(
-            unsafe { uvr_sequence() },
-            seq_before + 1,
-            "each marker write is a new copyset (sequence advanced)"
-        );
-        // The drain: flush the WALs and the grids. This demo's writes are
-        // durable-on-write through TB's direct-IO layer, so nothing is left to
-        // flush — the marker order still IS the proof discipline.
-        check(unsafe { uvr_finish_stop() }, "finish_stop");
-        assert_eq!(marker(), MARKER_STOPPED, "the drain's proof is written 4x");
-        assert_eq!(unsafe { uvr_sequence() }, seq_before + 2);
         unsafe { uvr_close() };
+        tear_copies(&dir, "node-00.bin", &[2, 3]);
 
-        println!(
-            "== T2 boot again: the stopped copyset is the clean stop => identity {INCARNATION:#x} continues"
-        );
-        open(&dir_c, &file_c);
-        assert_eq!(incarnation(), INCARNATION);
-        assert_eq!(marker(), MARKER_RESTARTING);
-        assert_eq!(unsafe { uvr_member_count() }, 5, "membership replayed");
-        drop_members();
-        unsafe { uvr_close() };
-        // The crash while running: the node's markers hold `restarting` from
-        // the boot above and it died without stopping. The next open IS the
-        // boot that reads them.
-
-        println!("== T3 boot: the crash left the restarting markers => the identity is dead, MINT");
-        open(&dir_c, &file_c);
+        println!("== T3 boot: no stopped quorum under the torn stop => the identity is dead, MINT");
+        open(&file_c);
         let minted_one = incarnation();
-        assert_ne!(minted_one, INCARNATION, "the crash mints a fresh identity");
+        let dead = NODE_IDENTITIES[0][0];
+        assert_ne!(minted_one, dead, "the torn stop mints a fresh identity");
         assert!(is_uuidv7(minted_one), "the mint is UUIDv7-shaped");
         assert_eq!(marker(), MARKER_JOINING, "the mint writes joining 4x");
+        assert_eq!(members(), want, "the past-life configuration replays");
         println!(
-            "   REINCARNATION: identity {INCARNATION:#x} -> {minted_one:#x} (a fresh mint, never a bump; not a member until the forced sequence seats it)"
+            "   REINCARNATION: identity {dead:#x} -> {minted_one:#x} (a fresh mint, never a bump; not a member until the forced sequence seats it)"
         );
         unsafe { uvr_close() };
 
-        println!("== T3 boot again: death mid-join (joining markers) reincarnates again");
-        open(&dir_c, &file_c);
+        println!(
+            "== death mid-join (joining markers) => a second fresh mint, then the clean stop continues it"
+        );
+        open(&file_c);
         let minted_two = incarnation();
         assert_ne!(minted_two, minted_one, "each boot mints fresh again");
         assert!(is_uuidv7(minted_two), "the mint is UUIDv7-shaped");
-        assert_eq!(marker(), MARKER_JOINING);
-
-        println!(
-            "== the reincarnated node stops cleanly: T1 then T2 continues the minted identity"
-        );
+        assert_eq!(members(), want, "membership intact");
         check(unsafe { uvr_begin_stop() }, "begin_stop");
         check(unsafe { uvr_finish_stop() }, "finish_stop");
         unsafe { uvr_close() };
-        open(&dir_c, &file_c);
+        open(&file_c);
         assert_eq!(incarnation(), minted_two, "the minted identity continues");
         assert_eq!(marker(), MARKER_RESTARTING);
-        assert_eq!(unsafe { uvr_member_count() }, 5, "membership intact");
-        drop_members();
+        assert_eq!(members(), want, "membership intact");
         unsafe { uvr_close() };
 
         println!(
-            "DEMO OK: T1 proved the drain (stopped 4x), T2 continued identities {INCARNATION:#x} and {minted_two:#x}, T3 minted {INCARNATION:#x} -> {minted_one:#x} -> {minted_two:#x}; membership replayed through the WAL"
+            "DEMO OK: six nodes (2 nodes x 3 DCs) at full-width identities; T1 proved the drain on all six (stopped 4x), T2 continued every identity; the torn stop and the crash minted {dead:#x} -> {minted_one:#x} -> {minted_two:#x}; the six-member configuration replayed byte-exact through every boundary"
         );
     }
 
-    fn member_add(identity: u64, weight: u16) {
+    fn member_add(identity: u128, weight: u16, learner: bool) {
         check(
             unsafe {
                 uvr_op(
                     OP_ADD_ONE,
-                    &Identity {
-                        value: identity as u128,
-                    },
+                    &Identity { value: identity },
                     weight,
-                    0,
+                    learner as c_int,
                 )
             },
             "op add_one",
         );
     }
 
-    fn member_remove(identity: u64) {
+    fn member_remove(identity: u128) {
         check(
-            unsafe {
-                uvr_op(
-                    OP_REMOVE_ONE,
-                    &Identity {
-                        value: identity as u128,
-                    },
-                    0,
-                    0,
-                )
-            },
+            unsafe { uvr_op(OP_REMOVE_ONE, &Identity { value: identity }, 0, 0) },
             "op remove_one",
         );
     }
 
-    fn member_double(identity: u64) {
+    fn member_double(identity: u128) {
         check(
-            unsafe {
-                uvr_op(
-                    OP_DOUBLE,
-                    &Identity {
-                        value: identity as u128,
-                    },
-                    0,
-                    0,
-                )
-            },
+            unsafe { uvr_op(OP_DOUBLE, &Identity { value: identity }, 0, 0) },
             "op double",
         );
     }
 
-    fn member_halve(identity: u64) {
+    fn member_halve(identity: u128) {
         check(
-            unsafe {
-                uvr_op(
-                    OP_HALVE,
-                    &Identity {
-                        value: identity as u128,
-                    },
-                    0,
-                    0,
-                )
-            },
+            unsafe { uvr_op(OP_HALVE, &Identity { value: identity }, 0, 0) },
             "op halve",
         );
     }
 
-    fn drop_members() {
-        let count = unsafe { uvr_member_count() };
-        for i in 0..count {
-            let mut out = Identity { value: 0 };
-            let mut weight = 0u16;
-            let mut learner: c_int = 0;
-            check(
-                unsafe { uvr_member(i, &mut out, &mut weight, &mut learner) },
-                "member read",
-            );
-            println!(
-                "   member[{i}]: identity {:#x} weight {weight} learner {learner}",
-                out.value
-            );
+    fn print_members() {
+        for (i, (identity, weight, learner)) in members().iter().enumerate() {
+            println!("   member[{i}]: identity {identity:#x} weight {weight} learner {learner}");
         }
     }
 
@@ -381,19 +470,31 @@ mod demo {
         }
 
         struct File {
+            dir: std::path::PathBuf,
+            file_name: String,
             dir_c: CString,
             file_c: CString,
         }
 
         impl File {
-            fn fresh(tag: &str) -> Self {
+            fn fresh(tag: &str, file_name: &str) -> Self {
                 let dir = std::env::temp_dir().join(format!("uvr-reincarnation-test-{tag}"));
                 std::fs::create_dir_all(&dir).expect("create test dir");
-                let _ = std::fs::remove_file(dir.join("uvr-data.bin"));
+                let _ = std::fs::remove_file(dir.join(file_name));
+                let dir_c = CString::new(dir.to_str().expect("utf8 dir")).expect("nul-free");
                 Self {
-                    dir_c: CString::new(dir.to_str().expect("utf8 dir")).expect("nul-free"),
-                    file_c: CString::new("uvr-data.bin").expect("nul-free"),
+                    dir,
+                    file_name: file_name.to_string(),
+                    dir_c,
+                    file_c: CString::new(file_name).expect("nul-free"),
                 }
+            }
+
+            /// The crash tore the write mid-copyset: clobber the named
+            /// superblock copies with garbage (an invalid checksum, so the
+            /// boot's quorum read counts the copy out).
+            fn tear(&self, copies: &[u64]) {
+                tear_copies(&self.dir, &self.file_name, copies);
             }
 
             fn format(&self, cluster: u128, system: u128, incarnation: u128) {
@@ -445,7 +546,7 @@ mod demo {
             // Start (format) -> T2 boot -> clean stop (T1) -> load (T2
             // boot): the identity survives the round-trip at full 128-bit
             // width and the marker transitions hold at every boundary.
-            let f = File::fresh("clean");
+            let f = File::fresh("clean", "uvr-data.bin");
             f.format(TEST_CLUSTER, TEST_SYSTEM, TEST_INCARNATION);
 
             let (identity, marker) = f
@@ -455,9 +556,9 @@ mod demo {
             assert_eq!(marker, MARKER_RESTARTING);
 
             // Save: membership ops land in the WAL, then a checkpoint.
-            member_add(0xC0FFEE, 1);
-            member_add(0xDEAD, 2);
-            member_add(0xBEEF, 1);
+            member_add(0xC0FFEE, 1, false);
+            member_add(0xDEAD, 2, false);
+            member_add(0xBEEF, 1, false);
             assert_eq!(unsafe { uvr_member_count() }, 3);
             check(unsafe { uvr_checkpoint() }, "checkpoint");
 
@@ -475,11 +576,11 @@ mod demo {
             // Crash-reopen round-trip: a boot that reads no stopped quorum
             // MINTS a fresh UUIDv7 identity — never a "+1" bump, never
             // derived from the dead one, never reset.
-            let f = File::fresh("crash");
+            let f = File::fresh("crash", "uvr-data.bin");
             f.format(TEST_CLUSTER, TEST_SYSTEM, TEST_INCARNATION);
 
             let _ = f.open(TEST_CLUSTER, TEST_SYSTEM).expect("first boot");
-            member_add(0xFEED, 3);
+            member_add(0xFEED, 3, false);
             f.crash();
 
             let (identity, marker) = f
@@ -516,7 +617,7 @@ mod demo {
             // the boot's refusal coordinate is the host coordinate pair. A
             // wrong cluster or a wrong system refuses and the file is
             // untouched.
-            let f = File::fresh("misdirected");
+            let f = File::fresh("misdirected", "uvr-data.bin");
             f.format(TEST_CLUSTER, TEST_SYSTEM, TEST_INCARNATION);
 
             assert!(
@@ -539,13 +640,13 @@ mod demo {
             // Save/load through the WAL wrap: more ops than the WAL holds
             // slots forces a checkpoint, and the reopen replays checkpoint
             // + WAL suffix into the identical membership.
-            let f = File::fresh("walwrap");
+            let f = File::fresh("walwrap", "uvr-data.bin");
             f.format(TEST_CLUSTER, TEST_SYSTEM, TEST_INCARNATION);
             let _ = f.open(TEST_CLUSTER, TEST_SYSTEM).expect("boot");
 
             // Eight slots: the ninth op forces the wrap checkpoint.
-            for i in 0..9u64 {
-                member_add(0xDADA_0000 + i, (i % 4 + 1) as u16);
+            for i in 0..9u128 {
+                member_add(0xDADA_0000 + i, (i % 4 + 1) as u16, false);
             }
             assert_eq!(unsafe { uvr_member_count() }, 9);
             f.stop();
@@ -573,29 +674,13 @@ mod demo {
         /// two-section record's section 2).
         const MEMBERS_CAPACITY: u32 = 12;
 
-        /// add_one at full 128-bit identity with a learner flag: the
-        /// identity crosses the C ABI inside the `Identity` struct.
-        fn member_add_wide(identity: u128, weight: u16, learner: bool) {
-            check(
-                unsafe {
-                    uvr_op(
-                        OP_ADD_ONE,
-                        &Identity { value: identity },
-                        weight,
-                        learner as c_int,
-                    )
-                },
-                "op add_one",
-            );
-        }
-
         fn the_members_capacity_boundary_round_trips_byte_exact() {
             // Fill the membership WAL subsystem to its member capacity —
             // no capi layer caps the count lower — refuse the op past the
             // cap, then read the full list back byte-exact after the clean
             // stop and after the crash-reopen (identity mints, past-life
             // membership replays).
-            let f = File::fresh("maxmembers");
+            let f = File::fresh("maxmembers", "uvr-data.bin");
             f.format(TEST_CLUSTER, TEST_SYSTEM, TEST_INCARNATION);
             let _ = f.open(TEST_CLUSTER, TEST_SYSTEM).expect("boot");
 
@@ -604,7 +689,7 @@ mod demo {
                 let identity = 0xDADA_0000_0000_0000u128 + i as u128;
                 let weight = (i % 5 + 1) as u16;
                 let learner = i >= MEMBERS_CAPACITY - 3;
-                member_add_wide(identity, weight, learner);
+                member_add(identity, weight, learner);
                 want.push((identity, weight, learner));
             }
             assert_eq!(unsafe { uvr_member_count() }, MEMBERS_CAPACITY);
@@ -672,7 +757,7 @@ mod demo {
             assert_eq!(ALT_A ^ ALT_5, !0u128);
 
             for (cluster, incarnation) in [(ALT_A, ALT_5), (ALT_5, ALT_A)] {
-                let f = File::fresh("altbits");
+                let f = File::fresh("altbits", "uvr-data.bin");
                 f.format(cluster, TEST_SYSTEM, incarnation);
 
                 let (identity, marker) = f.open(cluster, TEST_SYSTEM).expect("clean boot");
@@ -705,7 +790,7 @@ mod demo {
             const HIGH1: u128 = 0x8000_0000_0000_0000_0000_0000_0000_0001;
             assert_eq!(HIGH1, HIGH0 + 1);
 
-            let f = File::fresh("signext");
+            let f = File::fresh("signext", "uvr-data.bin");
             f.format(HIGH0, TEST_SYSTEM, HIGH1);
 
             // The identity seat: bit-exact at full width (an
@@ -717,8 +802,8 @@ mod demo {
 
             // The member seats: both identities join through the WAL at
             // full width.
-            member_add_wide(HIGH0, 1, false);
-            member_add_wide(HIGH1, 2, false);
+            member_add(HIGH0, 1, false);
+            member_add(HIGH1, 2, false);
             assert_eq!(unsafe { uvr_member_count() }, 2);
             assert_members(&[(HIGH0, 1, false), (HIGH1, 2, false)]);
 
@@ -737,11 +822,101 @@ mod demo {
             unsafe { uvr_close() };
         }
 
+        /// THE CLUSTER'S WIDTH: six nodes — 2 nodes × 3 datacentres — each
+        /// with its own data file and a distinct full-width identity, all
+        /// six running the same lifecycle: format -> configuration ops ->
+        /// clean stop -> byte-exact reopen -> TORN stop (the stopping
+        /// copyset torn to 2-of-4, the drain never proven) -> mint-join ->
+        /// death mid-join -> second mint -> clean stop continuing the
+        /// minted identity. Every assertion is bit-exact at full width: a
+        /// truncation, swap, or flip on any seat of any node's identity,
+        /// weight, or learner flag fails here — and a boot that treats a
+        /// torn stop as a clean one (a `stopping` marker counted as
+        /// `stopped`) fails the mint assertions.
+        fn six_nodes_two_per_dc_round_trip_the_full_lifecycle() {
+            for (dc, identities) in NODE_IDENTITIES.iter().enumerate() {
+                for (node, &node_identity) in identities.iter().enumerate() {
+                    let file_name = format!("node-{dc}{node}.bin");
+                    let f = File::fresh(&format!("six-{dc}{node}"), &file_name);
+                    f.format(TEST_CLUSTER, TEST_SYSTEM, node_identity);
+
+                    // T2: the pristine stopped copyset boots clean, the
+                    // node's identity continues bit-exact.
+                    let (booted, marker) = f
+                        .open(TEST_CLUSTER, TEST_SYSTEM)
+                        .expect("the pristine copyset boots");
+                    assert_eq!(
+                        booted, node_identity,
+                        "node dc{dc}.{node}: the identity is bit-exact"
+                    );
+                    assert_eq!(marker, MARKER_RESTARTING);
+
+                    // The six-member configuration — every node's
+                    // full-width identity, mixed weights, learners in the
+                    // tail, plus the voting-weights moves.
+                    let want = seed_cluster();
+                    assert_members(&want);
+
+                    // T1 + T2: the clean stop and the byte-exact replay.
+                    f.stop();
+                    let (booted, marker) = f
+                        .open(TEST_CLUSTER, TEST_SYSTEM)
+                        .expect("the clean stop boots");
+                    assert_eq!(
+                        booted, node_identity,
+                        "T2 continues node dc{dc}.{node}'s identity"
+                    );
+                    assert_eq!(marker, MARKER_RESTARTING);
+                    assert_members(&want);
+
+                    // The torn stop: with the node RUNNING (the boot
+                    // above), the stop command lands (stopping 4x), then
+                    // the crash tears the stopping copyset to 2-of-4
+                    // before the drain's proof — no stopped quorum can
+                    // exist.
+                    check(unsafe { uvr_begin_stop() }, "begin_stop");
+                    unsafe { uvr_close() }; // the crash, mid-drain
+                    f.tear(&[2, 3]);
+                    let (minted_one, marker) = f
+                        .open(TEST_CLUSTER, TEST_SYSTEM)
+                        .expect("the torn stop still boots at 2-of-4");
+                    assert_ne!(
+                        minted_one, node_identity,
+                        "the torn stop mints: the drain was never proven"
+                    );
+                    assert!(is_uuidv7(minted_one), "the mint is UUIDv7-shaped");
+                    assert_eq!(marker, MARKER_JOINING);
+                    assert_members(&want); // the past-life configuration replays
+                    unsafe { uvr_close() };
+
+                    // Death mid-join: the second fresh mint, then the
+                    // clean stop continues it — the commitment never
+                    // wedges and the dead identities never return.
+                    let (minted_two, marker) = f
+                        .open(TEST_CLUSTER, TEST_SYSTEM)
+                        .expect("death mid-join boots");
+                    assert_ne!(minted_two, minted_one, "each boot mints fresh again");
+                    assert!(is_uuidv7(minted_two), "the mint is UUIDv7-shaped");
+                    assert_eq!(marker, MARKER_JOINING);
+                    assert_members(&want);
+                    f.stop();
+                    let (continued, marker) = f
+                        .open(TEST_CLUSTER, TEST_SYSTEM)
+                        .expect("the clean stop under the minted identity");
+                    assert_eq!(continued, minted_two, "the minted identity continues");
+                    assert_eq!(marker, MARKER_RESTARTING);
+                    assert_members(&want);
+                    unsafe { uvr_close() };
+                }
+            }
+        }
+
         #[test]
         fn lifecycle_round_trips() {
             // The C-ABI store handle is one global (not thread-safe by
             // design), so the exercising tests run in one harness entry,
-            // in order: start, clean stop, load, save, crash-reopen.
+            // in order: start, clean stop, load, save, crash-reopen —
+            // then the full six-node lifecycle.
             start_clean_stop_load_round_trip_is_bit_exact();
             crash_reopen_mints_a_fresh_identity();
             a_misdirected_open_refuses_on_the_host_coordinate_pair();
@@ -749,6 +924,7 @@ mod demo {
             the_members_capacity_boundary_round_trips_byte_exact();
             the_alternating_bit_pair_round_trips_bit_exact();
             the_sign_extension_pair_round_trips_bit_exact();
+            six_nodes_two_per_dc_round_trip_the_full_lifecycle();
         }
     }
 }

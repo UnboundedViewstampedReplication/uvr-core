@@ -3,7 +3,7 @@ use uvr::ids::{HostId, NodeId};
 use uvr::message::{Body, Message};
 use uvr::wire::{Header, Pack, Tag, Unpack};
 
-fn system(value: u16) -> HostId {
+fn system(value: u128) -> HostId {
     HostId::new(value).expect("a non-zero host identifier is lawful")
 }
 
@@ -28,7 +28,7 @@ fn genesis(order: Vec<NodeId>) -> Configuration {
                     .iter()
                     .enumerate()
                     .map(|(i, &node)| Member {
-                        system: system(u16::try_from(i + 21).expect("fits")),
+                        system: system(u128::try_from(i).expect("fits") + 21),
                         node,
                         weight: Weight(1),
                     })

@@ -278,7 +278,7 @@ struct Identity {
 impl Identity {
     /// The host identifier of the node at roster position `index`.
     fn system(index: usize) -> HostId {
-        HostId::new(u16::try_from(index + 1).expect("a roster position names a system"))
+        HostId::new(u128::try_from(index).expect("a roster position names a system") + 1)
             .expect("a host identifier is non-zero")
     }
 

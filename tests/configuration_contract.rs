@@ -66,8 +66,7 @@ const N3: NodeId = NodeId(13);
 
 fn member(node: NodeId) -> Member {
     Member {
-        system: HostId::new(u16::try_from(node.0).expect("fixture node fits a host id"))
-            .expect("fixture node is non-zero"),
+        system: HostId::new(node.0).expect("fixture node is non-zero"),
         node,
         weight: Weight(1),
     }

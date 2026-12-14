@@ -98,7 +98,7 @@ fn genesis(h: &Harness, receiver: NodeId) -> Vec<LogEntry> {
 #[rustfmt::skip]
 fn run_case(v: Rel, offer: Offer) {
     let (system, identity) = mint_pair();
-    let op = OperationId { msb: u64::from(system.get()), lsb: u64::try_from(identity.0 & u64::MAX as u128).unwrap_or(1) | 1 };
+    let op = OperationId { msb: u64::try_from(system.get()).unwrap_or(1), lsb: u64::try_from(identity.0 & u64::MAX as u128).unwrap_or(1) | 1 };
     assert!(op.msb != 0 && op.lsb != 0, "the mint never draws a zero half");
     let mut h = assembled(offer);
     let receiver = n(2);

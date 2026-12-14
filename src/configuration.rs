@@ -195,16 +195,22 @@ impl Configuration {
         self.era
     }
 
-    /// The primary-succession sequence, exactly as the host supplied it.
+    /// The primary-succession sequence, exactly as the plan supplied it.
     ///
-    /// `order` is host convention, not core policy. The core sorts nothing and resolves
-    /// nothing: it stores the sequence the host supplied in [`SystemOperation::Init`] and inserts at the
-    /// position the host named in [`SystemOperation::Join`]. A host that wants deterministic
-    /// cross-datacentre failover, for example by naming nodes so that a left-padded
-    /// ordinal, a datacentre code and a left-padded node id sort into the succession it
-    /// wants, is free to do that, and the core neither implements nor precludes it.
-    /// Assigning node ids is the administrator's job; mapping a node id to an address
-    /// is the host's job; security is the host's job.
+    /// `order` is plan-authored, not core policy. The core sorts nothing and resolves
+    /// nothing: it stores the sequence the plan supplied in [`SystemOperation::Init`] and splices at
+    /// the exact index each [`SystemOperation::Join`] names. Positions are semantic, never
+    /// incidental — the crossing era parks an evicted identity beside its replacement
+    /// as two weight-0 rows of one system, an arrangement only a named position can
+    /// express, so no reordering between operations is legal and none exists.
+    ///
+    /// The member identity ([`NodeId`]) is minted, not assigned — no operation or
+    /// convention can pack an ordinal into it. Ordering intent therefore lives in two
+    /// places and only these: the positions the plan authors, and the [`HostId`]
+    /// coordinate, whose bits the operator chooses freely (a datacentre and rack
+    /// packing, for example) should the host wish to derive its plan positions from a
+    /// sortable coordinate. Mapping a host identifier to an address is the host's
+    /// job; security is the host's job.
     #[must_use]
     pub fn order(&self) -> &[Member] {
         &self.order
@@ -307,7 +313,7 @@ impl Configuration {
     /// `None` on the void configuration.
     ///
     /// The index is over the positive-weight members' sequence, in the order
-    /// the host supplied, unsorted and unmodified. View 0 selects the first
+    /// the plan supplied, unsorted and unmodified. View 0 selects the first
     /// voter; a learner (weight 0, §8.4) keeps its succession position for
     /// [`SystemOperation::Join`]'s insertion arithmetic and is skipped by the primary selection
     /// alone. A learner is never the primary: its vote counts against no
@@ -1106,7 +1112,7 @@ impl Pack for SystemOperation {
             SystemOperation::Void | SystemOperation::Double | SystemOperation::Halve => 1,
             SystemOperation::Init { order } => 1 + 4 + member_packed_len() * order.len(),
             SystemOperation::Increment(_) | SystemOperation::Decrement(_) => 1 + 16,
-            SystemOperation::Join { .. } => 1 + 2 + 16 + 4,
+            SystemOperation::Join { .. } => 1 + HostId::WIRE_LEN + 16 + 4,
             SystemOperation::Leave(_) => 1 + 16,
             SystemOperation::Nominate { .. } => 1 + 4 + 4,
             SystemOperation::Batch(ops) => 1 + 4 + ops.iter().map(Pack::packed_len).sum::<usize>(),
@@ -1210,7 +1216,7 @@ impl Unpack for SystemOperation {
 
 /// Fixed size of one encoded member: host identifier, opaque identity and weight.
 const fn member_packed_len() -> usize {
-    2 + 16 + 4
+    HostId::WIRE_LEN + 16 + 4
 }
 
 impl Pack for Member {

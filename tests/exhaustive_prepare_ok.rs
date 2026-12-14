@@ -74,7 +74,7 @@ fn assembled(op: OperationId) -> Harness {
 #[rustfmt::skip]
 fn run_case(sender: Sender, v: Rel, s: Rel) {
     let (system, identity) = mint_pair();
-    let op = OperationId { msb: u64::from(system.get()), lsb: u64::try_from(identity.0 & u64::MAX as u128).unwrap_or(1) | 1 };
+    let op = OperationId { msb: u64::try_from(system.get()).unwrap_or(1), lsb: u64::try_from(identity.0 & u64::MAX as u128).unwrap_or(1) | 1 };
     assert!(op.msb != 0 && op.lsb != 0, "the mint never draws zero");
     let mut h = assembled(op);
     let receiver = n(1);
