@@ -39,53 +39,97 @@
 \begin{abstract}
 Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where normal client
 operations run uninterrupted during cluster membership changes.
-It allows all hosts in a cluster to be security patched while the the normal workload runs non-stop.
+It allows all hosts in a cluster to be security patched while the normal workload runs non-stop.
 UVR replaces Crash-Recovery (CR) with Crash-Stop-Reincarnation (CSR) in all crash scenarios.
 UVR rotates the leadership in a predictable ordering when a leader crashes. It also allows the
-operation to promote any replica to become the leader.
-This characteristics make it simpler to operate in production than Raft or \mbox{(multi-)Paxos}.
-Alternative Crash-Recovery algorithms rely up writes to stable storage on the critical path that hardware failures destroy; UVR only requires a boot fence write to stable storage when a crashed replica resumes.
+operator to promote any replica to be the leader.
+These characteristics make it simpler to operate in production than Raft or \mbox{(multi-)Paxos}.
+Alternative Crash-Recovery algorithms rely upon writes to stable storage on the critical path.
+UVR only requires a boot fence write to stable storage when a crashed replica resumes.
 
 The contribution of Unbounded Viewstamped Replication (UVR) is the combination of existing
-Unbounded Paxos (UPaxos) reconfiguration techniques that maintain crash-consistent quorums with advancing of
-the VR view to retain a stable leadership.
-An accompanying UVR runtime solver written in Rust generates reconfiguration solution that maintains crash-consistent quorums
-while maintaining a stable leader.
-The accompanying artefacts includes a
-UVR Rust implementation, its embeddable reconfiguration solver, exhaustive transition and property tests,
-Lean formal specification, TLA+ models and Maelstrom fault-injection harness. An accompanying demonstration
-application written in Rust implements a minimal advisory locking service is provided as a worked example.
+Unbounded Paxos (UPaxos) reconfiguration techniques to solve for crash-consistent quorums, while
+advancing the VR view, to maintain a stable leadership.
+An accompanying runtime solver written in Rust generates reconfiguration solutions to
+step through chains of crash-consistent quorums under a stable VR leader.
+The accompanying artefacts include a UVR implementation written in Rust, with an embeddable
+reconfiguration solver, exhaustive property test, Lean formal specification, TLA+ models
+and Maelstrom fault-injection harness. An accompanying demonstration application written in Rust
+implements a minimal advisory locking service to provide a complete example.
 \end{abstract}
 
 \begin{IEEEkeywords}
 consensus, strong consistency, crash-stop reincarnation, diskless recovery,
 reconfiguration, state machine replication, leader overlap, fault tolerance,
-Viewstamped Replication.
+Viewstamped Replication, Paxos
 \end{IEEEkeywords}
 
 \section{Introduction}
-Viewstamped Replication (VSR), introduced by Oki and Liskov, organised
-primary-copy replication around a primary and a view~\cite{vr}. Liskov and Cowling's
-Viewstamped Replication Revisited (VRR) retained that organisation while
-removing the stable-storage write from leader failover~\cite{vrr}. Normal
-replication and quorum reads can consequently proceed without synchronous
-local disk writes. VRR's reconfiguration protocol, however, suspends client
-processing while the new configuration receives a complete state transfer.
+Viewstamped Replication (VR), introduced by Oki and Liskov, organised
+primary-copy replication around a primary and a view~\cite{vr}.
+Liskov and Cowling's Viewstamped Replication Revisited (VRR) recast Viewstamped Replication
+as an application-independent replicated state machine with a simpler primary and view-change protocol,
+diskless normal processing, state transfer, batching and other affordances~\cite{vrr}.
+Steady state VRR replication proceed without synchronous local disk writes. The reconfiguration
+protocol suspends client processing until the new configuration complete state transfer.
+The VRR view-change protocol run when a leader crashes was intended to remove the original VR
+stable-storage write. Michael \emph{et al.}\ later showed that ordinary quorums do not
+preserve phase-one promises across diskless crashes and recoveries~\cite{diskless,diskless-tr}.
+Restoring the synchronous flush of the view-change state in fixes this problem with VRR.
 
-Michael \emph{et al.} showed that removing stable storage from crash recovery
-introduces a distinct safety problem~\cite{diskless,diskless-tr}. A process
-that has forgotten its promises can answer messages from an earlier life,
-making a quorum unstable even though every individual response appears valid.
-Their Diskless Crash-Recovery (DCR) construction detects this condition with
-crash vectors. Each process obtains a fresh incarnation identifier at startup,
+In the same paper Michael \emph{et al.}\ present Diskless Crash-Recovery (DCR).
+This detects the problem using crash vectors.
+Each process obtains a fresh incarnation identifier at startup,
 tracks the latest identifiers of its peers, and attaches that vector to
 protocol messages. The leader can then reject responses from superseded
-incarnations.
+incarnations to discard diskless voters that may have crashed and forgotten
+their promises. Section three ~\cite[Dynamic Systems]{diskless}
+discusses a Crash-Stop-Reincarnation (CSR) as an alternative approach; simple admit
+a crashed replica as a new member and then evict its previous incarnation.
+Yet reconfiguration of VR was consider both a "blunt instrument" and costly.
 
-UVR takes a different approach. A crashed identity is never recovered as a
-voter. Its replacement starts with a fresh, never-reused identity and no
-voting weight. It receives replicated state as a standby, while the leader
-uses committed reconfiguration to reduce the old identity's weight and admit
+Unbounded Viewstamped Replication (UVR) optimises Crash-Stop-Reincarnation (CSR)
+using Turner's non-stop cluster reconfiguration with leader overlap voting~\cite{turner}.
+A crashed host resumes with a fresh identity that is not a member of the
+cluster. It immediately receives replicated state from the VR leader as a standby.
+The leader computers a crash-consistent reconfiguration solution that maintains
+stable leadership. The reconfiguration plan is a sequence of phase-two operations
+that maintain
+
+A fused batch of phase-two operation containing the reincarnation reconfiguration plan is run through
+the normal VRR phase-two algorithm.
+
+in
+a single replicate round-trip. The fused reconfiguration message runs fully
+concurrent with normal client operations and is chosen in a message
+round-trip.
+
+Turner's Unbounded Paxos (UPaxos) solves for non-stop cluster reconfiguration using crash-consistent quorums and a leader casting vote.
+Lamport~\cite{pms} describes the core of Paxos as a two-phase process consisting of a phase-one \textsc{Prepare} message and a phase-two \textsc{Accept} message.
+Turner associates phase-one quorums with a ballot era $e(b)$ and phase-two quorums with an instance era $e(i)$.
+During reconfiguration the algorithm moves through a sequence of chained reconfiguration eras.
+These chained eras realise the crash-consistent quorums described in~\cite{diskless}
+In the context of Viewstamped Replication, the phase-one message is \textsc{StartViewChange} and the phase-two message is\textsc{Prepare}.
+Note the nomenclature is superficially confusing as the term \textsc{Prepare} is used in both protocol,
+but it refers to the first phase in Paxos and the second phase in VR.
+
+values under its existing
+phase-one ballot. It can
+using the new era's phase-two quorums, because the old era's phase-one
+quorums intersect them. It concurrently obtains promises for a new ballot in
+era $e+1$. A leader with a casting vote is the sole common member of an old
+phase-two quorum and a new phase-one quorum: it solicits promises from the
+other members of the latter while withholding its own promise, allowing an
+old-era quorum to continue accepting client operations. Once those promises
+arrive, it adds its own and resumes normal operation under the new ballot.
+No pipeline bound or prediction of phase-one latency is required. Turner
+also shows how integer-weighted majorities and successive intersecting
+configurations support safe membership changes. UVR's contribution is to
+construct and validate schedules of these transitions for fresh-identity
+crash replacement, including when a leader fails during the schedule.
+
+xxx,
+reconfiguration to reduce the old identity's weight and admit
 the new one. Once the replacement has voting authority, the old identity is
 excluded. The operation is therefore the same as adding any other new member,
 followed by removing an old one. The crash changes which identity may vote;
