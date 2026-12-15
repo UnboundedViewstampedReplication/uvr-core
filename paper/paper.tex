@@ -39,69 +39,22 @@
 \begin{abstract}
 Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where normal client
 operations run uninterrupted during cluster membership changes.
-Cluster reconfiguration uses an era-chained crash-consistent quorum protocol.
-This allows the cluster to run non-stop while all hosts are upgraded or security patched.
-UVR replaces the Crash-Recovery (CR) with Crash-Stop-Reincarnation (CSR).
-It retains Viewstamped Replication Revisited (VRR) for normal operation and leader crash
-re-election. UVR retains compatibility with the VRR client protocol yet does not require it.
+It allows all hosts in a cluster to be security patched while the the normal workload runs non-stop.
+UVR replaces Crash-Recovery (CR) with Crash-Stop-Reincarnation (CSR) in all crash scenarios.
+UVR rotates the leadership in a predictable ordering when a leader crashes. It also allows the
+operation to promote any replica to become the leader.
+This characteristics make it simpler to operate in production than Raft or \mbox{(multi-)Paxos}.
+Alternative Crash-Recovery algorithms rely up writes to stable storage on the critical path that hardware failures destroy; UVR only requires a boot fence write to stable storage when a crashed replica resumes.
 
-When a UVR replica process start without evidence of a clean shutdown it generates a
-fresh identity. It then writes a boot fence marker into stable storage that is
-only unset during a clean-stop shutdown. The replica host then broadcasting the fresh identity along with it's host identifier. The leader responds by reconfiguring the cluster to admit the fresh identity.
-Each replica uses the normal VRR phase-two protocol to apply the reconfiguration to its local copy of the cluster
-membership.
-
-Only after the cluster reconfiguration has been applied does a fresh replica identity obtain voting rights at the log prefix where the new era reconfiguration operation as chosen. The VRR data synchronisation protocol is used to bring the admitted replica up to date. Preemptive data synchronisation may begin before the cluster reconfiguration completes.
-
-
-
-
-
-When any replica crashes and then resumes the boot fence marker is used to detect a dirty-stop.
-The old identity remains permanently crash-stopped. The replica host is reincarnated under a
-fresh unique identity to become a new identity that is not yet a member of the cluster. The leader simply joins the new identity into the cluster. It then immediately evicts the old replica that was previously mapped to the host identifier. The operations are performed using a sequence of changed eras that retain crash consistent quorums.
-
-As the cluster expands the VR view is advanced at the era boundary so that it wraps around to nominate the current leader.
-A leader crash uses the VRR phase-one protocl os run as a vote of no confidence to remove the leader.
-Again the VR view is advanced to retain the stable leader across the
-second era boundary as the cluster contracts.
-
-An accompanying UVR runtime solver written in Rust generates reconfiguration solution that maintains crash-consistent quorums. Normal client operations run fully concurrent with cluster reconfigurations solutions as a stable leader withholds a casting vote between overlapping eras. The solver bumps the view between chained eras so the same replica is instantly re-elected for consecutive terms.
-Only if the leader crashes is the standard VR view change protocol run to use Phase 1 used to increment the view to
-elect a new VR leader. As view may be advanced instantaneously in an orderly reconfiguration
-all replicas in a clluster can be security patched and rebooted in rotation without taking the cluster offline.
-
-The leader uses the solver to generate a reconfiguration solution that first joined the fresh reincarnated replica identity into the cluster. The view is advanced to rotate leadership to nominate the same leader. The
-solution ensures that a crash-consistent quorum is used for the rerelection of a same leader.
-The solution then evicts the old identity of the crash-stoped replica. Again, the view is advanced to rotate
-back to the stable leader.
-Only after the replica host has rejoined the cluster until a fresh reincarnated identity using the normal
-VR protocol does a crash-stopped reincarnated host obtain VR voting rights.
-
-Crash-safety is maintained throughout a solution by maintaining overlapping quorums between adjacent eras.
-Solutions may increment the view of an era to maintain a stable leader as the cluster expands or contracts.
-Incrementing the view through cluster reconfiguration allows the leadership to change without running the VRR
-view change protocol. This allows an entire cluster to be security patched without interrupting
-normal client processing during business hours.
-
-A fused envelope carries the era-chained reconfiguration solution in a single datagram of batched operations.
-The fused batch is applied instantaneously at every replica using the standard VR consensus protocol.
-Batched reconfiguration solutions allow reincarnated processes to gain voting rights in a single replication
-round-trip.
-
-In order to take the entire cluster offline and bring it back under the same identities, the identity,
-era and view of each replica must be flushed to stable storage during a clean shutdown, and that record
-is the one durable write the protocol requires.
-
-Raft and \mbox{(multi-)Paxos} depend on stable storage that hardware failures destroy; UVR is diskless outside of
-scheduled server maintenance. As UVR is diskless on the critical path it enables certain workloads to run entirely in-memory for latency sensitive applications. Raft and \mbox{(multi-)Paxos} randomise cluster leadership; UVR rotates it in a fixed order. This makes UVR simpler to support in production while making it more resilient to hardware failures than alternatives that use a traditional crash-recovery with stable storage model.
-
-The contribution of Unbounded Viewstamped Replication (UVR) is the recomposition of existing
-techniques with the addition of identity fencing, era-chained reconfiguration, and fused execution
-of solutions that increment the VR view to retain a stable leadership. The accompanying artefacts includes a
-Rust implementation, its embeddable reconfiguration solver, exhaustive transition and property tests,
+The contribution of Unbounded Viewstamped Replication (UVR) is the combination of existing
+Unbounded Paxos (UPaxos) reconfiguration techniques that maintain crash-consistent quorums with advancing of
+the VR view to retain a stable leadership.
+An accompanying UVR runtime solver written in Rust generates reconfiguration solution that maintains crash-consistent quorums
+while maintaining a stable leader.
+The accompanying artefacts includes a
+UVR Rust implementation, its embeddable reconfiguration solver, exhaustive transition and property tests,
 Lean formal specification, TLA+ models and Maelstrom fault-injection harness. An accompanying demonstration
-application written in Rust implements a minimal advisory locking service as a complete example.
+application written in Rust implements a minimal advisory locking service is provided as a worked example.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -239,6 +192,65 @@ execution of a reconfiguration schedule. Presenting those differences against
 the complete system model, rather than as isolated optimisations, makes the
 host's obligations explicit~\cite{howard2020}.
 
+It retains the standard Viewstamped Replication Revisited (VRR) phase-two protocol for both normal client operations and cluster reconfiguration operations.
+It uses the VRR phase-one protocol for leader rotation when a leader crashes.
+Cluster reconfigurations may also advance the VR view to move the leadership to specific replica.
+It also retains compatibility with the VRR client protocol without requiring it.
+UVR uses leader casting-votes to move through chained configuration eras of crash-consistent quorums.
+it does this while retaining a stable leader by advancing the view at the era boundary.
+
+As the boot fence writes are off the normal critical path they may use redundant writes and quorum reads to defend against disk corruption.
+The accompanying Rust demonstration is an embeddable strong consistency meta-data store that demonstrates
+the utility of embedding strongly consistent meta-data which is more cost effective and less operational overhead that deploying an external strong consistency service.
+
+When a UVR replica start without evidence of a clean shutdown it generates a fresh identity.
+It then writes a boot fence marker into stable storage that is only unset during a clean-stop shutdown.
+The replica host then broadcasts the fresh identity along with its host identifier.
+The leader responds by reconfiguring the cluster to admit the fresh identity.
+The normal VRR phase-two protocol is used to apply the reconfiguration to its local copy of the cluster
+membership at each replica.
+The leader-push data synchronisation protocol is used to bring a fresh identity up to date in response to it's
+broadcast.
+Only after the cluster reconfiguration has been applied does a fresh identity obtain voting rights at the log prefix where the reconfiguration operation into the new era is fixed.
+
+When any replica host crashes the boot fence marker is used to detect the dirty-stop when the host resumes.
+The old identity remains permanently crash-stopped. The replica host reincarnates by generating a
+fresh unique identity; new identities are not members of the cluster and have no voting weight.
+The reincarnated node rejoins and synchronisation as though it were an entirely new replica host.
+The leader evicts any prior replica identity that was mapped to the host identifier by chaining the
+eviction reconfiguration after the admission.
+As the cluster expands the VR view is advanced at the era boundary so that it wraps around to nominate the current leader.
+As the cluster contracts the VR view is again advanced to wrap around to retain a stable leader.
+Crash-consistent quorums are retained throughout.
+
+The solver bumps the view between chained eras so the same replica is instantly re-elected for consecutive terms.
+Only if the leader crashes is the standard VR view change protocol runs: Phase 1 is used to increment the view to
+elect a new VR leader. As the view may be advanced instantaneously in an orderly reconfiguration
+all replicas in a cluster can be security patched and rebooted in rotation without taking the cluster offline.
+
+The leader uses the solver to generate a reconfiguration solution that first joins the fresh reincarnated replica identity into the cluster. The view is advanced to rotate leadership to nominate the same leader. The
+solution ensures that a crash-consistent quorum is used for the re-election of the same leader.
+The solution then evicts the old identity of the crash-stopped replica. Again, the view is advanced to rotate
+back to the stable leader.
+Only after the replica host has rejoined the cluster with a fresh reincarnated identity using the normal
+VR protocol does a crash-stopped reincarnated host obtain VR voting rights.
+
+Crash-safety is maintained throughout a solution by maintaining overlapping quorums between adjacent eras.
+Solutions may increment the view of an era to maintain a stable leader as the cluster expands or contracts.
+Incrementing the view through cluster reconfiguration allows the leadership to change without running the VRR
+view change protocol. This allows an entire cluster to be security patched without interrupting
+normal client processing during business hours.
+
+A fused envelope carries the era-chained reconfiguration solution in a single datagram of batched operations.
+The fused batch is applied instantaneously at every replica using the standard VR consensus protocol.
+Batched reconfiguration solutions allow reincarnated processes to gain voting rights in a single replication
+round-trip.
+
+In order to take the entire cluster offline and bring it back under the same identities, the identity,
+era and view of each replica must be flushed to stable storage during a clean shutdown, and that record
+is the one durable write the protocol requires.
+
+
 \subsection{Dynamic Membership}
 A configuration history is
 \begin{equation*}
@@ -258,10 +270,30 @@ Administrative reconfiguration plans have a dedicated ingress so they need not
 wait behind ordinary client traffic.
 
 The command alphabet adds or removes members and changes integer voting
-weights. Joining always occurs at weight zero and leaving requires weight zero.
-Unit increments and decrements change one unit of voting mass; exact doubling
-and halving preserve the strict-majority family. Section~\ref{sec:solver}
-defines how these operations compose into a certified schedule.
+weights; Table~\ref{tab:commands} states each command's effect and law.
+Section~\ref{sec:solver} defines how these operations compose into a
+certified schedule.
+
+\begin{table}[t]
+\centering
+\caption{The reconfiguration command alphabet. Every command is replicated
+and committed; the fold applies it at an era boundary, and the quorum gate
+checks the resulting era against the current one.}
+\label{tab:commands}
+\small
+\begin{tabular}{@{}l l p{0.5\columnwidth}@{}}
+\toprule
+Command & Argument & Effect and law \\
+\midrule
+\code{JOIN} & a fresh identity & inserts the identity at weight zero: it observes the log but holds no voting mass until a committed \code{INCREMENT} grants it \\
+\code{LEAVE} & a member & removes the identity; requires weight zero \\
+\code{INCREMENT} & a member & grants one unit of voting mass \\
+\code{DECREMENT} & a member & withdraws one unit of voting mass; the \code{LEAVE} follows at weight zero \\
+\code{DOUBLE} & the configuration & doubles every weight: exact scaling preserves the strict-majority family \\
+\code{HALVE} & the configuration & halves every weight: exact scaling preserves the strict-majority family \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Processes, State and Identity}\label{sec:lifecycle}
 A delayed message retains the identity under which it was sent. The lifecycle
@@ -399,7 +431,7 @@ Decision quorums follow the era of the \emph{slot}, not simply the era associate
 \label{fig:overlap}
 \end{figure}
 
-Table~\ref{tab:reincarnationweights} is the three-node schedule: $n_0$ fails and is replaced by its fresh identity $n_3$, while $n_1,n_2$ survive. A join inserts a zero-weight identity; an increment grants its voting weight. A leave removes the old identity after its weight reaches zero.
+Table~\ref{tab:reincarnationweights} is the three-node schedule: $n_0$ fails and is replaced by its fresh identity $n_3$, while $n_1,n_2$ survive.
 
 Each boundary preserves cross-era majority intersection by a unit change or exact scaling. At promotion, the active decision quorum $\{n_1,n_2\}$ remains a majority in both eras, while $\{n_1,n_3\}$ first becomes a phase-one quorum in the new era. Their sole common member is the leader $n_1$, as in Figure~\ref{fig:overlap}.
 
