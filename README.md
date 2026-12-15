@@ -112,7 +112,7 @@ I probably will publish a stable release simply at some point to show that the s
 
 ## Attribution
 
-The authors of this project would like to thank  [TigerBeetle](https://github.com/tigerbeetle/tigerbeetle) for their open-source contributions, excellent documentation, and code. You guys rock!
+The authors of this project would like to thank  [TigerBeetle](https://github.com/tigerbeetle/tigerbeetle) for their open-source contributions, excellent documentation, and code. You folks rock!
 
 This project also uses the following open-source tools for testing and validation:
 
