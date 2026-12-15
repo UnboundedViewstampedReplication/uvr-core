@@ -8,28 +8,26 @@
 //!     hash-chained `parent` across sequence numbers is DELETED — see the
 //!     record shape below).
 //!
-//! THE RECORD SHAPE (the tbio-core marker record's shape, `zig/src/marker.zig`
-//! at tbio-core b0f779a): a two-section record of exactly one sector, ordered
+//! THE RECORD SHAPE: a two-section record of exactly one sector, ordered
 //! large->small so natural alignment yields zero internal padding, with every
 //! alignment pad a declared, checksummed-or-zeroed field.
 //!   * Section 1, the node's own fixed 256-byte record: the u128 seats
-//!     (checksum, the host coordinate pair `cluster` + `system` — `system`
-//!     widened u16 -> u128, its C ABI and Rust twin with it — the
+//!     (checksum, the host coordinate pair `cluster` + `system`, the
 //!     reincarnation identity `uvr_incarnation`, and `replica_id`), the u64
 //!     seats (`sequence`, `commit_max`), then the u32s (`members_count`,
-//!     `uvr_marker` widened u8 -> u32, `view`, `log_view`, `era`, `flags`,
-//!     `copy` widened u16 -> u32), and ONE zero tail to the 256 boundary.
-//!     NO `parent`: the TB lying-disk hash chain is deleted — redundant
-//!     under checksum=validity, sequence=latest-wins, the host coordinate
-//!     guard, the identity cohort, and the marker machine. All the
-//!     scattered padding seats (`checksum_padding`, `parent_padding`,
-//!     `coordinates_reserved`, `uvr_marker_padding`) are deleted with it;
-//!     the comptime block pins zero padding fields.
+//!     `uvr_marker`, `view`, `log_view`, `era`, `flags`, `copy`), and ONE
+//!     zero tail to the 256 boundary.
+//!     NO `parent` field — no lying-disk hash chain: checksum validity,
+//!     latest-wins sequence, the host coordinate guard, the identity
+//!     cohort, and the marker machine carry the record. No scattered
+//!     padding seats (`checksum_padding`, `parent_padding`,
+//!     `coordinates_reserved`, `uvr_marker_padding`); the comptime block
+//!     pins zero padding fields.
 //!   * Section 2, the members table: `[members_capacity]u128`, sorted,
 //!     zero-padded past `members_count`, filling the remainder of the
 //!     sector. `members_capacity` is a comptime constant derived from the
 //!     layout.
-//!   * One reserved tail to exactly 4096; this landing ends exactly on the
+//!   * One reserved tail to exactly 4096; the layout lands exactly on the
 //!     boundary, so the tail is zero bytes — the comptime block pins that.
 //!
 //! DISPOSITION of the view-headers suffix: TB's `view_headers_all` /
@@ -106,8 +104,8 @@ pub const SuperBlockHeader = extern struct {
     checksum: u128 = undefined,
 
     /// The host coordinate pair, the record's guard against misdirected
-    /// reads at startup: `cluster` names the cluster, `system` (widened
-    /// u16 -> u128, matching the tbio-core record) names the deployment.
+    /// reads at startup: `cluster` names the cluster, `system` names the
+    /// deployment.
     /// Both are checksummed on every copy and checked on every read and
     /// write; zero is the unassigned sentinel for `system` and is never
     /// legal in a stored header.
