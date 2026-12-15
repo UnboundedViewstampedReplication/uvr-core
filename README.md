@@ -4,38 +4,39 @@
 
 Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where normal client
 operations run uninterrupted during cluster membership changes.
-It allows all hosts in a cluster to be security patched while the the normal workload runs non-stop.
+It allows all hosts in a cluster to be security patched while the normal workload runs non-stop.
 UVR replaces Crash-Recovery (CR) with Crash-Stop-Reincarnation (CSR) in all crash scenarios.
 UVR rotates the leadership in a predictable ordering when a leader crashes. It also allows the
 operator to promote any replica to be the leader.
 These characteristics make it simpler to operate in production than Raft or \mbox{(multi-)Paxos}.
-Alternative Crash-Recovery algorithms rely up writes to stable storage on the critical path.
+Alternative Crash-Recovery algorithms rely upon writes to stable storage on the critical path.
 UVR only requires a boot fence write to stable storage when a crashed replica resumes.
 
 The contribution of Unbounded Viewstamped Replication (UVR) is the combination of existing
-Unbounded Paxos (UPaxos) reconfiguration techniques that maintain crash-consistent quorums while
-advancing of the VR view to retain a stable leadership.
+Unbounded Paxos (UPaxos) reconfiguration techniques to solve for crash-consistent quorums, while
+advancing the VR view, to maintain a stable leadership.
 An accompanying runtime solver written in Rust generates reconfiguration solutions to
 step through chains of crash-consistent quorums under a stable VR leader.
-The accompanying artefacts includes a UVR implementation written in Rust, with an embeddable
+The accompanying artefacts include a UVR implementation written in Rust, with an embeddable
 reconfiguration solver, exhaustive property test, Lean formal specification, TLA+ models
-and Maelstrom fault-injection harness . An accompanying demonstration application written in Rust
-implements a minimal advisory locking service to provided a complete example.
+and Maelstrom fault-injection harness. An accompanying demonstration application written in Rust
+implements a minimal advisory locking service to provide a complete example.
 
 ## This Repo
 
-`uvr-core` is a **sans-io** core library derivation of [Viewstamped Replication Revisited](https://dspace.mit.edu/server/api/core/bitstreams/9f8c52b3-ea46-4fde-9dc9-354ed6d9c7d9/content) and [Unbounded pipelining in dynamically reconfigurable Paxos clusters](http://tessanddave.com/paxos-reconf-latest.pdf) written in Rust.
-It replaces Crash-Recover behaviour with a low-latency Crash-Stop-Reincarnation. It has a C ABI
+`uvr-core` is a **sans-io** core library  written in Rust that implements parts of [Viewstamped Replication Revisited (VRR)](https://dspace.mit.edu/server/api/core/bitstreams/9f8c52b3-ea46-4fde-9dc9-354ed6d9c7d9/content), 
+while adding in the techniques of [Unbounded pipelining in dynamically reconfigurable Paxos clusters (UPaxos)](http://tessanddave.com/paxos-reconf-latest.pdf).
+UVR replaces VRR's Crash-Recover with Crash-Stop-Reincarnation. It has a C ABI
 for LuaJIT FFI (or Java, or Python, pick your poison) and a demo Maelstrom toy node to kick the tyres.
 
-Sans-io means the whole protocol is a state machine: you hand a replica an input
-and drain the outputs it produced. No sockets, no threads, no async runtime, no
-callbacks. The host owns transport, timers, and durability.
+Sans-io means the whole protocol is a state machine: you hand a replica an input and drain the outputs it produced. 
+No sockets, no threads, no async runtime, no callbacks. 
+The host owns transport, timers, and durability.
 
-It also supplies an example of using the sibling `tbio-core` for redundant superblock writes to 
+This library also supplies an example of using the sibling `tbio-core` library for redundant superblock writes to 
 safely persist the read back the boot fence marker. The `tbio-core` library is a derivation of 
-TigerbeetleDB's IO subsystem, written in Zig, with a UVR customised Zig wrapper to expose the "did we crash?" 
-redundant writes logic. 
+Tigerbeetle's IO subsystem, which is written in Zig, with a UVR customised wrapper to expose the "did we do a clean shutdown?" 
+redundant writes with quorum reads logic. 
 
 ```rust
 use uvr::configuration::{Member, Weight};
@@ -88,20 +89,21 @@ To build and test without running the crash testing and network partitioning sim
 cargo test
 ```
 
-The demo binary in this repo implements a trivial key-value store protocol so that the Maelstrom test harness may simulate network partitions and crashes. The Makefile runs the harness as a git submodule locally or in Docker.
+The Maelstrom demo binary in this repo implements a trivial key-value store protocol. 
+This allows the Maelstrom test harness to simulate network partitions and crashes. 
 
 ## Why this exists
 
-Why not? Do we not need a reason to strive for excellence? 
+Why not? Do we need a reason to strive for excellence? 
 
-The concept of an external strong-consistency service (Zookeeper and others) has very sharp edges. It splits responsibility for quality, legitimacy, and performance across two product teams. 
+The concept of an external strong-consistency service (Zookeeper and others) has very sharp edges. 
+It splits responsibility for quality, legitimacy, and performance across teams. 
 Every client connected to the consistency core is part of the full distributed system and must experience consistency. 
 Where silos of responsibility sit across the critical path, outages must surely follow. 
 A hyperscale system can afford to run five dedicated servers for strong consistency to service dozens of servers running the main workloads. 
 Yet three is a magic number: three cloud resilience zones and so three servers. 
-This `uvr-core` library is designed so you can embed it in your main applications using only three servers. 
-It lets you embed a strongly consistent metadata store, such as advisory locks (see the lunet-locks demonstration), into your application. 
-If you want to see whether embedding strong consistency directly into your application reduces complexity, costs, and latency, try this crate.
+This `uvr-core` library is designed so you can embed a strongly consistent metadata core into your main application servers. 
+See the lunet-locks demo of the embeddable advisory locks service.
 
 ## Status
 
@@ -110,7 +112,7 @@ I probably will publish a stable release simply at some point to show that the s
 
 ## Attribution
 
-The authors of this project would like to thank  [TigerBeetle](https://github.com/tigerbeetle/tigerbeetle) for their open source contributions, excellent documentation and code. You guys rock!
+The authors of this project would like to thank  [TigerBeetle](https://github.com/tigerbeetle/tigerbeetle) for their open-source contributions, excellent documentation, and code. You guys rock!
 
 This project also uses the following open-source tools for testing and validation:
 
