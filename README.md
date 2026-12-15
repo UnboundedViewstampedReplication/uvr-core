@@ -8,7 +8,7 @@ It allows all hosts in a cluster to be security patched while the normal workloa
 UVR replaces Crash-Recovery (CR) with Crash-Stop-Reincarnation (CSR) in all crash scenarios.
 UVR rotates the leadership in a predictable ordering when a leader crashes. It also allows the
 operator to promote any replica to be the leader.
-These characteristics make it simpler to operate in production than Raft or \mbox{(multi-)Paxos}.
+These characteristics make it simpler to operate in production than Raft or (multi-)Paxos.
 Alternative Crash-Recovery algorithms rely upon writes to stable storage on the critical path.
 UVR only requires a boot fence write to stable storage when a crashed replica resumes.
 
