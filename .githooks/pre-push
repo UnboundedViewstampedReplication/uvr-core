@@ -75,12 +75,14 @@ if git ls-files | rg -v '^maelstrom|^study/|^formal/|\.github/' | xargs rg -n 'i
 fi < /dev/null
 
 if [ "$lane" = "fast" ]; then
-	# The fast lane: the deterministic checks. The default-feature run
-	# never boots the maelstrom harness, because the library, not the
-	# harness, is the deliverable; the feature-gated targets still
-	# compile, so a gated module that rots fails here too.
+	# The fast lane: the deterministic checks. The serde-feature test run
+	# carries the compliance corpus sync gate, so a branch push proves the
+	# committed corpus is current; the default-feature run never boots the
+	# maelstrom harness, because the library, not the harness, is the
+	# deliverable; the feature-gated targets still compile, so a gated
+	# module that rots fails here too.
 	cargo clippy --all-targets -- -D warnings
-	cargo test --lib --bins --tests
+	cargo test --lib --bins --tests --features serde
 	cargo check --all-targets --features demo
 	echo "pre-push: the gate is green, the push proceeds"
 	exit 0
