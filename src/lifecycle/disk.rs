@@ -1,9 +1,9 @@
-//! The disk seam: every byte the demo reads or writes, named as one
+//! The disk seam: every byte the example reads or writes, named as one
 //! contract.
 //!
-//! Nothing in the demo names `std::fs` directly. Every store, every fence,
+//! Nothing in the example names `std::fs` directly. Every store, every fence,
 //! every durable write names the operation it wants and hands it a
-//! [`Disk`]. The demo's own implementation is [`StdDisk`], a one-to-one
+//! [`Disk`]. The example's own implementation is [`StdDisk`], a one-to-one
 //! delegation to the local filesystem; an industrial host mounts its
 //! storage engine behind the same trait and changes nothing above it. The
 //! crate compiles identically against either, and nothing above the seam
@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 /// One open file, as the seam hands it back.
 ///
-/// The demo's open pattern is one shape: create new, write the whole
+/// The example's open pattern is one shape: create new, write the whole
 /// buffer, fsync, rename. The handle carries exactly the operations that
 /// pattern names, so an embedder's engine can answer them the same way it
 /// answers [`Disk::create_new_write`].
@@ -42,9 +42,9 @@ impl DiskFile {
     }
 }
 
-/// Every byte of disk access the demo performs.
+/// Every byte of disk access the example performs.
 ///
-/// The contract is the demo's own usage and nothing wider: each method is
+/// The contract is the example's own usage and nothing wider: each method is
 /// one operation a live call site actually performs. An implementation is
 /// free to serve any of them from an engine rather than a filesystem, and
 /// must report failure the way the underlying operation does.
@@ -73,12 +73,12 @@ pub trait Disk: Send + Sync {
     fn sync_path(&self, path: &Path) -> io::Result<()>;
 
     /// Create a new file for writing and fail if it already exists. Every
-    /// atomic durable write in the demo stages through this shape: temp
+    /// atomic durable write in the example stages through this shape: temp
     /// file, fsync, rename.
     fn create_new_write(&self, path: &Path) -> io::Result<DiskFile>;
 }
 
-/// The demo's own implementation: the local filesystem, one method per
+/// The example's own implementation: the local filesystem, one method per
 /// operation, no policy and no caching.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StdDisk;
@@ -121,7 +121,7 @@ impl Disk for StdDisk {
     }
 }
 
-/// The default disk: the demo's own, behind the seam's own indirection.
+/// The default disk: the example's own, behind the seam's own indirection.
 ///
 /// Every constructor that does not take a disk of its own builds one of
 /// these, so the default path is the same dynamic dispatch as a mounted

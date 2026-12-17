@@ -33,8 +33,7 @@ Sans-io means the whole protocol is a state machine: you hand a replica an input
 No sockets, no threads, no async runtime, no callbacks. 
 The host owns transport, timers, and durability.
 
-This library also supplies an example of using the sibling `tbio-core` library for redundant superblock writes to 
-safely persist the read back the boot fence marker. The `tbio-core` library is a derivation of 
+This library also supplies the boot-fence example behind the `tbio-lifecycle` feature (`src/lifecycle/`): the `BootFence` contract with its `FenceWord`, and the least implementation of both — one plain file over a `Disk` seam — for the redundant superblock writes that safely persist and read back the boot fence marker. An industrial host mounts the sibling `tbio-core` library behind the same trait; `tbio-core` is a derivation of 
 Tigerbeetle's IO subsystem, which is written in Zig, with a UVR customised wrapper to expose the "did we do a clean shutdown?" 
 redundant writes with quorum reads logic. 
 
