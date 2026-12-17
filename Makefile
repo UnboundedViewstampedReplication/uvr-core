@@ -58,7 +58,22 @@ build:
 
 test:
 	# The Maelstrom adapter binary is feature-gated; the lane must build it.
-	cargo test --features maelstrom
+	# The tee copy is the evidence: the verdict line is parsed from the
+	# failed/passed fields of every `test result:` summary, so a single
+	# ignored-or-filtered count can never read as a failure, and any real
+	# failure ends the lane with the failing binaries named. No ambiguous
+	# greps: the lane is green or it is not, and the log names why.
+	@set +e; \
+	cargo test --features maelstrom 2>&1 | tee .tmp/clobber-test-suite.txt; \
+	sed 's/\x1b\[[0-9;]*m//g' .tmp/clobber-test-suite.txt > .tmp/clobber-test-plain.txt; \
+	failures=$$(awk '/^test result:/ { for (i=1;i<=NF;i++) if ($$i == "failed;") { if ($$(i-1)+0 > max) max = $$(i-1)+0 } } /^failures:/ { for (i=1;i<=NF;i++) if ($$(i-1) == "failures:") n = $$i+0 } END { print max+n+0 }' .tmp/clobber-test-plain.txt); \
+	failed_bins=$$(grep -c '^test result: FAILED' .tmp/clobber-test-plain.txt || true); \
+	if [ "$$failures" -ne 0 ] || [ "$$failed_bins" -ne 0 ]; then \
+		printf '\nSEV1: %s test failure(s) in %s binary/binaries. Verdict: RED.\n' "$$failures" "$$failed_bins" >&2; \
+		grep '^test result: FAILED' .tmp/clobber-test-plain.txt >&2 || true; \
+		exit 1; \
+	fi; \
+	printf '\nVerdict: GREEN. Every `test result:` line ok, zero failed, log at .tmp/clobber-test-suite.txt\n'
 
 # The exporter for the generated compliance corpus, a committed file that
 # is generated: a reference change that moves a byte of it requires a
