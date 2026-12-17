@@ -54,6 +54,10 @@ No instruction conflicts with Andon; if one appears to, Andon wins.
 
 ## Test and proofs discipline
 
+For the testing regime — the three styles, the role matrix and the licence
+chain from the exhaustive guard-proofs to the pruned property generators —
+see [docs/testing.md](docs/testing.md). The discipline in brief:
+
 - Test whole subsystems as black boxes through their public interface.
 - Prefer exhaustive or property-based coverage where the domain is small and closed, over a list of hand-picked examples that happens to pass.
 - A test that cannot fail for a stated reason is not a test.

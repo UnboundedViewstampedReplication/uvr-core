@@ -88,6 +88,10 @@ To build and test without running the crash testing and network partitioning sim
 cargo test
 ```
 
+The testing regime — the three test styles, the role matrix, and how the
+exhaustive guard-proofs license the property generators' prunes — is stated
+in [docs/testing.md](docs/testing.md).
+
 The Maelstrom demo binary in this repo implements a trivial key-value store protocol. 
 This allows the Maelstrom test harness to simulate network partitions and crashes. 
 
