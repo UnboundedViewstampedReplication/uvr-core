@@ -32,6 +32,15 @@ __pycache__/
 
 # Generated documentation site: docs/docs builds docs/src from the repo
 # files and zensical renders it into docs/site. The words live in the
-# repo files; neither directory is committed.
+# repo files; neither directory is committed, except the paper artefacts
+# (PDFs and reading copies) which are tracked.
 docs/src/
-docs/site/
+docs/site/*
+!docs/site/paper.pdf
+!docs/site/paper.html
+!docs/site/uvr-extended.pdf
+!docs/site/uvr-extended.html
+!docs/site/exceeding.pdf
+!docs/site/exceeding.html
+!docs/site/upaxos-quorum-overlaps.pdf
+!docs/site/upaxos-quorum-overlaps.html
