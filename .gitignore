@@ -28,6 +28,7 @@ study/agent366-papers-offline/
 __pycache__/
 .idea/
 .kg/
+*.proptest-regressions
 
 # Generated documentation site: docs/docs builds docs/src from the repo
 # files and zensical renders it into docs/site. The words live in the
