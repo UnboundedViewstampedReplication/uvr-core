@@ -11,6 +11,8 @@
 #   paper.html          the short edition's reading copy
 #   uvr-extended.html   the extended edition's reading copy
 #   exceeding.html      the exceeding paper's reading copy
+#   upaxos-quorum-overlaps.pdf    the UPaxos quorum-overlaps article
+#   upaxos-quorum-overlaps.html   its reading copy
 #
 # The sources are the record: git holds their history, so nothing here stamps
 # an id, refuses to overwrite a file that already exists, or prunes an older
@@ -69,7 +71,13 @@ tectonic --keep-logs ${TECTONIC_ARGS:-} paper_extended.tex
 cp paper_extended.pdf "$OUTDIR/uvr-extended.pdf"
 python3 flow_html.py paper_extended.tex "$OUTDIR/uvr-extended.html"
 
-for name in paper.pdf uvr-extended.pdf exceeding.pdf paper.html uvr-extended.html exceeding.html; do
+# The UPaxos quorum-overlaps article.
+# shellcheck disable=SC2086
+tectonic --keep-logs ${TECTONIC_ARGS:-} upaxos_quorum_overlaps.tex
+cp upaxos_quorum_overlaps.pdf "$OUTDIR/upaxos-quorum-overlaps.pdf"
+python3 flow_html.py upaxos_quorum_overlaps.tex "$OUTDIR/upaxos-quorum-overlaps.html"
+
+for name in paper.pdf uvr-extended.pdf exceeding.pdf upaxos-quorum-overlaps.pdf paper.html uvr-extended.html exceeding.html upaxos-quorum-overlaps.html; do
     ABS="$OUTDIR/$name"
     case "$ABS" in
         "$INVOCATION_DIR"/*) DISPLAY="${ABS#"$INVOCATION_DIR"/}" ;;
