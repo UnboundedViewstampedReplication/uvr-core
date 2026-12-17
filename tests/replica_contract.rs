@@ -17,10 +17,10 @@
 //! to assume:
 //!
 //! 1.  provision constructs exactly the genesis state (era 1, view 0, slots 1–2
-//!     committed, fenced [`uvr::progress::Status::Restarting`]) and refuses a non-member, a duplicate or
+//!     committed, fenced [`uvr::progress::Status::Rejoining`]) and refuses a non-member, a duplicate or
 //!     over-cap order, and a genesis configuration the quorum gate rejects;
 //! 2.  resume validates the persisted progress against the journal, forces the
-//!     fenced [`uvr::progress::Status::Restarting`] boot rule, and preserves a persisted fault across
+//!     fenced [`uvr::progress::Status::Rejoining`] boot rule, and preserves a persisted fault across
 //!     restart;
 //! 3.  volatile publication releases effects at `publish`, exactly once, and the
 //!     observation changes on publish only;
@@ -234,7 +234,7 @@ fn clean_vouched() -> Vouched {
 /// committed == Slot(2)`, `applied == Slot(2)` (the §11 system-slot ruling:
 /// both genesis slots are core-internal and walk `applied` by themselves)
 /// and `checkpoint == Slot(0)`, fenced in
-/// [`uvr::progress::Status::Restarting`] (the genesis ruling: a fresh node and a reopened node are
+/// [`uvr::progress::Status::Rejoining`] (the genesis ruling: a fresh node and a reopened node are
 /// uniform, fenced until they prove their state current). Nothing about a
 /// fresh cluster is special-cased into [`uvr::progress::Status::Normal`].
 #[test]
@@ -449,7 +449,7 @@ fn provision_refuses_a_non_empty_journal() {
 // 2. Resume (the vouched later life)
 // ---------------------------------------------------------------------------
 
-/// A consistent persisted progress and journal reopens, fenced [`uvr::progress::Status::Restarting`]
+/// A consistent persisted progress and journal reopens, fenced [`uvr::progress::Status::Rejoining`]
 /// whatever status was persisted, per §5's boot rule: the pre-failure status
 /// is evidence about the past, not authority over the present.
 #[test]
@@ -473,7 +473,7 @@ fn resume_restores_evidence_and_fences_regardless_of_persisted_status() {
         .expect("a consistent reopen succeeds");
         assert_eq!(
             reopened.progress().status(),
-            Status::Restarting,
+            Status::Rejoining,
             "persisted {status:?} reopens fenced"
         );
         assert_eq!(reopened.progress().accepted(), Slot(2));
@@ -1013,7 +1013,7 @@ fn an_illegal_candidate_is_discarded_and_faults_the_node() {
     let regressed = Progress::reconstitute(
         genesis_view(),
         genesis_view(),
-        Status::Restarting,
+        Status::Rejoining,
         Slot(2),
         Slot(1), // committed behind the published Slot(2): rule 1
         Slot(0),

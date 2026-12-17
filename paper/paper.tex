@@ -257,7 +257,7 @@ Only after the cluster reconfiguration has been applied does a fresh identity ob
 When any replica host crashes the boot fence marker is used to detect the dirty-stop when the host resumes.
 The old identity remains permanently crash-stopped. The replica host reincarnates by generating a
 fresh unique identity; new identities are not members of the cluster and have no voting weight.
-The reincarnated node rejoins and synchronisation as though it were an entirely new replica host.
+The reincarnated node joins and synchronises as though it were an entirely new replica host.
 The leader evicts any prior replica identity that was mapped to the host identifier by chaining the
 eviction reconfiguration after the admission.
 As the cluster expands the VR view is advanced at the era boundary so that it wraps around to nominate the current leader.
@@ -273,7 +273,7 @@ The leader uses the solver to generate a reconfiguration solution that first joi
 solution ensures that a crash-consistent quorum is used for the re-election of the same leader.
 The solution then evicts the old identity of the crash-stopped replica. Again, the view is advanced to rotate
 back to the stable leader.
-Only after the replica host has rejoined the cluster with a fresh reincarnated identity using the normal
+Only after the replica host has joined the cluster with a fresh reincarnated identity using the normal
 VR protocol does a crash-stopped reincarnated host obtain VR voting rights.
 
 Crash-safety is maintained throughout a solution by maintaining overlapping quorums between adjacent eras.
@@ -721,7 +721,7 @@ No forced flush occurs on either path. The boot may persist identity and
 state for the operational reasons of Section~\ref{sec:lifecycle}, but no such
 write is a synchronous agreement, announcement or reconfiguration barrier.
 
-\section{Rejoin Announcements and Witnesses}\label{sec:rejoin-gossip}
+\section{Join Announcements and Witnesses}\label{sec:rejoin-gossip}
 The replacement schedules of Sections~\ref{sec:csr}
 and~\ref{sec:five-node-reincarnation} return a failed member to voting
 weight through committed batches. They presume the replacement can reach a
@@ -729,7 +729,7 @@ fence: it must know an era the cluster has committed before its engine sees
 a message. A node whose durable state is lost returns blank; a node that
 reincarnates under a fresh identity holds no roster entry at all. Neither
 can guess an era, and the one-era window drops what it cannot
-span. The rejoin path closes this with startup announcements outside the
+span. The join path closes this with startup announcements outside the
 voting protocol; the extended version~\cite{artifact} gives its full construction, its
 worked scenarios and the kernel-checked safety conditions. Three properties
 carry the design, none of which touches a quorum rule.
@@ -750,7 +750,7 @@ the announcement's retransmission loop supplies reliability rather than a
 separate discovery protocol. The joiner never assumes it has heard the latest era, so it
 always sends to all nodes it knows.
 
-\paragraph{The Rejoin-Witness List}
+\paragraph{The Join-Witness List}
 Every node that hears a join request records the sender on an operator-visible witness list; the leader alone acts on the list. It replays the
 contiguous suffix of its journal from the advertised frontier, in order,
 each entry through the ordinary accept path (there is no
@@ -779,7 +779,7 @@ transfer; and the telescoped promise is itself an equivalence over the
 witness's accept history: promised at the induced floor, the witness
 forbids every later acceptance below it, carries the promise state of a
 member that processed the phase-1 at that view, and promotes with its
-floor equal to the leader's view. A node that rejoins through this path arrives at its first fence
+floor equal to the leader's view. A node that joins through this path arrives at its first fence
 at the cluster's current era, having seen a commit, which makes the
 one-era window gate unreachable by construction rather than widened.
 
@@ -989,7 +989,7 @@ tests pin the exchange.
 
 The demonstrated scenario contains five physical hosts, but their logical
 identities are not fixed for the process lifetime. A crashed host restarts
-immediately, obtains a fresh identity and rejoins while its old identity is
+immediately, obtains a fresh identity and joins the cluster while its old identity is
 retired. This is the five-host CSR scenario: an administrator sees the same
 machine return after a power cycle, while the protocol sees a new member
 replace an old one. Fixed host count must therefore not be read as fixed

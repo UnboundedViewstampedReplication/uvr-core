@@ -424,7 +424,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// the selected history.
     ///
     /// The adoption rule: any node the change passed by, [`crate::progress::Status::Normal`] or
-    /// [`crate::progress::Status::Restarting`] in an earlier view, or fencing into this very view,
+    /// [`crate::progress::Status::Rejoining`] in an earlier view, or fencing into this very view,
     /// installs the offered history, provided it can VERIFY it: the suffix
     /// must reach back to a slot the node can check (its frontier, or a
     /// shared slot whose entry agrees). A suffix that starts past the
@@ -463,7 +463,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             //
             // An offer MORE than one era past is the §10 learner
             // acquisition's catch-up route when, and only when, the
-            // recipient is still at its boot fence (`Restarting` at
+            // recipient is still at its boot fence (`Rejoining` at
             // `current == retained`, the reopen state: it has adopted
             // nothing) and the offer NAMES it: the offered era's
             // establishing operation admits the node (a `Join`, the
@@ -499,7 +499,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 true
             } else {
                 next.is_some_and(|successor| header.view.era > successor)
-                    && matches!(self.progress.status(), Status::Restarting | Status::Joining)
+                    && matches!(self.progress.status(), Status::Rejoining | Status::Joining)
                     && current == self.progress.retained()
                     && establishing_op_names(&era_proof.op, self.own)
             };

@@ -107,10 +107,10 @@ fn a_restarted_node_adopts_completions_while_the_cluster_churns() {
     let cluster_committed = snap(&h, n(1)).committed;
     assert_eq!(cluster_view.view, View(2), "the cluster is two views on");
 
-    // The restart: the boot rule fences the node `Restarting` at its
+    // The restart: the boot rule fences the node `Rejoining` at its
     // stale persisted view.
     h.restart_with(n(0)).expect("the disk reopens");
-    assert_eq!(status_of(&h, n(0)), Status::Restarting);
+    assert_eq!(status_of(&h, n(0)), Status::Rejoining);
 
     // The rejoin drive: the cluster keeps serving and rotating; the
     // restarted node must adopt the completions and converge.

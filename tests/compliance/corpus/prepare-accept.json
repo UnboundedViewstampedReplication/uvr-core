@@ -3856,7 +3856,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-less-slot-less-piggyback-less",
+    "id": "prepare-accept-boot-rejoining-view-less-slot-less-piggyback-less",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is below its own, whose offered slot is below the successor of its accepted frontier, and whose piggybacked commit frontier is below its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -3965,7 +3965,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -3992,7 +3992,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-less-slot-less-piggyback-equal",
+    "id": "prepare-accept-boot-rejoining-view-less-slot-less-piggyback-equal",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is below its own, whose offered slot is below the successor of its accepted frontier, and whose piggybacked commit frontier is equal to its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -4101,7 +4101,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -4128,7 +4128,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-less-slot-less-piggyback-greater",
+    "id": "prepare-accept-boot-rejoining-view-less-slot-less-piggyback-greater",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is below its own, whose offered slot is below the successor of its accepted frontier, and whose piggybacked commit frontier is above its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -4237,7 +4237,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -4264,7 +4264,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-less-slot-equal-piggyback-less",
+    "id": "prepare-accept-boot-rejoining-view-less-slot-equal-piggyback-less",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is below its own, whose offered slot is equal to the successor of its accepted frontier, and whose piggybacked commit frontier is below its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -4373,7 +4373,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -4400,7 +4400,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-less-slot-equal-piggyback-equal",
+    "id": "prepare-accept-boot-rejoining-view-less-slot-equal-piggyback-equal",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is below its own, whose offered slot is equal to the successor of its accepted frontier, and whose piggybacked commit frontier is equal to its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -4509,7 +4509,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -4536,7 +4536,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-less-slot-equal-piggyback-greater",
+    "id": "prepare-accept-boot-rejoining-view-less-slot-equal-piggyback-greater",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is below its own, whose offered slot is equal to the successor of its accepted frontier, and whose piggybacked commit frontier is above its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -4645,7 +4645,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -4672,7 +4672,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-less-slot-greater-piggyback-less",
+    "id": "prepare-accept-boot-rejoining-view-less-slot-greater-piggyback-less",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is below its own, whose offered slot is above the successor of its accepted frontier, and whose piggybacked commit frontier is below its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -4781,7 +4781,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -4808,7 +4808,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-less-slot-greater-piggyback-equal",
+    "id": "prepare-accept-boot-rejoining-view-less-slot-greater-piggyback-equal",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is below its own, whose offered slot is above the successor of its accepted frontier, and whose piggybacked commit frontier is equal to its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -4917,7 +4917,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -4944,7 +4944,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-less-slot-greater-piggyback-greater",
+    "id": "prepare-accept-boot-rejoining-view-less-slot-greater-piggyback-greater",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is below its own, whose offered slot is above the successor of its accepted frontier, and whose piggybacked commit frontier is above its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -5053,7 +5053,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -5080,7 +5080,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-equal-slot-less-piggyback-less",
+    "id": "prepare-accept-boot-rejoining-view-equal-slot-less-piggyback-less",
     "family": "prepare-accept",
     "theorem": "Acceptor.report_last",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is equal to its own, whose offered slot is below the successor of its accepted frontier, and whose piggybacked commit frontier is below its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -5222,7 +5222,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-equal-slot-less-piggyback-equal",
+    "id": "prepare-accept-boot-rejoining-view-equal-slot-less-piggyback-equal",
     "family": "prepare-accept",
     "theorem": "Acceptor.report_last",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is equal to its own, whose offered slot is below the successor of its accepted frontier, and whose piggybacked commit frontier is equal to its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -5364,7 +5364,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-equal-slot-less-piggyback-greater",
+    "id": "prepare-accept-boot-rejoining-view-equal-slot-less-piggyback-greater",
     "family": "prepare-accept",
     "theorem": "Acceptor.report_last",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is equal to its own, whose offered slot is below the successor of its accepted frontier, and whose piggybacked commit frontier is above its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -5506,7 +5506,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-equal-slot-equal-piggyback-less",
+    "id": "prepare-accept-boot-rejoining-view-equal-slot-equal-piggyback-less",
     "family": "prepare-accept",
     "theorem": "Acceptor.accept_preserves",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is equal to its own, whose offered slot is equal to the successor of its accepted frontier, and whose piggybacked commit frontier is below its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -5649,7 +5649,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-equal-slot-equal-piggyback-equal",
+    "id": "prepare-accept-boot-rejoining-view-equal-slot-equal-piggyback-equal",
     "family": "prepare-accept",
     "theorem": "Acceptor.accept_preserves",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is equal to its own, whose offered slot is equal to the successor of its accepted frontier, and whose piggybacked commit frontier is equal to its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -5792,7 +5792,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-equal-slot-greater-piggyback-less",
+    "id": "prepare-accept-boot-rejoining-view-equal-slot-greater-piggyback-less",
     "family": "prepare-accept",
     "theorem": "Acceptor.reachable_inv",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is equal to its own, whose offered slot is above the successor of its accepted frontier, and whose piggybacked commit frontier is below its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -5907,7 +5907,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -5934,7 +5934,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-equal-slot-greater-piggyback-equal",
+    "id": "prepare-accept-boot-rejoining-view-equal-slot-greater-piggyback-equal",
     "family": "prepare-accept",
     "theorem": "Acceptor.reachable_inv",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is equal to its own, whose offered slot is above the successor of its accepted frontier, and whose piggybacked commit frontier is equal to its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -6049,7 +6049,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -6076,7 +6076,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-equal-slot-greater-piggyback-greater",
+    "id": "prepare-accept-boot-rejoining-view-equal-slot-greater-piggyback-greater",
     "family": "prepare-accept",
     "theorem": "Acceptor.reachable_inv",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is equal to its own, whose offered slot is above the successor of its accepted frontier, and whose piggybacked commit frontier is above its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -6191,7 +6191,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -6218,7 +6218,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-greater-slot-less-piggyback-less",
+    "id": "prepare-accept-boot-rejoining-view-greater-slot-less-piggyback-less",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is above its own, whose offered slot is below the successor of its accepted frontier, and whose piggybacked commit frontier is below its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -6327,7 +6327,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -6354,7 +6354,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-greater-slot-less-piggyback-equal",
+    "id": "prepare-accept-boot-rejoining-view-greater-slot-less-piggyback-equal",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is above its own, whose offered slot is below the successor of its accepted frontier, and whose piggybacked commit frontier is equal to its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -6463,7 +6463,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -6490,7 +6490,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-greater-slot-less-piggyback-greater",
+    "id": "prepare-accept-boot-rejoining-view-greater-slot-less-piggyback-greater",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is above its own, whose offered slot is below the successor of its accepted frontier, and whose piggybacked commit frontier is above its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -6599,7 +6599,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -6626,7 +6626,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-greater-slot-equal-piggyback-less",
+    "id": "prepare-accept-boot-rejoining-view-greater-slot-equal-piggyback-less",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is above its own, whose offered slot is equal to the successor of its accepted frontier, and whose piggybacked commit frontier is below its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -6735,7 +6735,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -6762,7 +6762,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-greater-slot-equal-piggyback-equal",
+    "id": "prepare-accept-boot-rejoining-view-greater-slot-equal-piggyback-equal",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is above its own, whose offered slot is equal to the successor of its accepted frontier, and whose piggybacked commit frontier is equal to its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -6871,7 +6871,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -6898,7 +6898,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-greater-slot-equal-piggyback-greater",
+    "id": "prepare-accept-boot-rejoining-view-greater-slot-equal-piggyback-greater",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is above its own, whose offered slot is equal to the successor of its accepted frontier, and whose piggybacked commit frontier is above its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -7007,7 +7007,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -7034,7 +7034,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-greater-slot-greater-piggyback-less",
+    "id": "prepare-accept-boot-rejoining-view-greater-slot-greater-piggyback-less",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is above its own, whose offered slot is above the successor of its accepted frontier, and whose piggybacked commit frontier is below its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -7143,7 +7143,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -7170,7 +7170,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-greater-slot-greater-piggyback-equal",
+    "id": "prepare-accept-boot-rejoining-view-greater-slot-greater-piggyback-equal",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is above its own, whose offered slot is above the successor of its accepted frontier, and whose piggybacked commit frontier is equal to its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -7279,7 +7279,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,
@@ -7306,7 +7306,7 @@
     }
   },
   {
-    "id": "prepare-accept-boot-restarting-view-greater-slot-greater-piggyback-greater",
+    "id": "prepare-accept-boot-rejoining-view-greater-slot-greater-piggyback-greater",
     "family": "prepare-accept",
     "theorem": "Acceptor.free_forbids",
     "clause": "A backup MUST take exactly one route on a Prepare whose view is above its own, whose offered slot is above the successor of its accepted frontier, and whose piggybacked commit frontier is above its committed frontier: a mismatch drops, a retransmit re-answers without moving a frontier, an accept journals and answers, a gap holds the frontier and fetches, and a higher view fences the node",
@@ -7415,7 +7415,7 @@
         },
         {
           "node": "00000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 1,
           "accepted": 2,

@@ -96,7 +96,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// learner acquisition rule (`docs/uvr-protocols.md`, the reincarnation chapter §10), of
     /// the responder's current committed configuration, a weight-0
     /// learner included) plus the statuses whose journal is not servable:
-    /// [`crate::progress::Status::Restarting`] or [`crate::progress::Status::Joining`] (the node's history is not yet proved
+    /// [`crate::progress::Status::Rejoining`] or [`crate::progress::Status::Joining`] (the node's history is not yet proved
     /// current) and [`crate::progress::Status::Replaying`] (the journal is
     /// mid-install, structurally inconsistent). A fenced [`crate::progress::Status::ViewChange`]
     /// node serves exactly like a [`crate::progress::Status::Normal`] one, and the request's view is
@@ -154,7 +154,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         let frontier = self.progress.accepted();
         if matches!(
             self.progress.status(),
-            Status::Restarting | Status::Joining | Status::Replaying
+            Status::Rejoining | Status::Joining | Status::Replaying
         ) {
             return self.drop_plan(
                 Diagnostic::TransferNotServed {
@@ -239,7 +239,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// for its own path's qualified evidence (the [`crate::wire::Tag::StartView`]), with
     /// the §10 learner acquisition exception: the boot-fenced node's own
     /// open fetch is its qualified evidence, so a fenced entry node
-    /// ([`crate::progress::Status::Restarting`] or [`crate::progress::Status::Joining`]) at its boot fence takes the chunk's committed frontier and folds
+    /// ([`crate::progress::Status::Rejoining`] or [`crate::progress::Status::Joining`]) at its boot fence takes the chunk's committed frontier and folds
     /// what it covers (the ruling below).
     #[allow(clippy::too_many_arguments)]
     pub(in crate::replica) fn plan_new_state(
@@ -315,7 +315,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // open fetch keeps the fetch route alone: a push whose sender is
         // not the fetch's responder is not qualified evidence for it.
         let current = self.progress.current();
-        let boot_fence = matches!(self.progress.status(), Status::Restarting | Status::Joining)
+        let boot_fence = matches!(self.progress.status(), Status::Rejoining | Status::Joining)
             && current == self.progress.retained();
         let qualified = match self.transfer {
             Some(fetch) => fetch.view == header.view && fetch.to == from,
@@ -393,7 +393,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // frontier moves on the current view's own transfer, while the
         // node is fenced, the completing ruling owns it. The one §10
         // exception is the boot-fenced node's OWN acquisition: a node
-        // still at its boot fence (`Restarting` or `Joining` with
+        // still at its boot fence (`Rejoining` or `Joining` with
         // `current == retained`, it has adopted nothing) that opened this
         // fetch itself may take the chunk's committed frontier and fold
         // the system operations it covers. That is the speculative
@@ -404,14 +404,14 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // fold input is the same verified history every other fold path
         // reads. The node stays fenced: it adopts no view, its votes are
         // not counted (the membership check at the counting site), and it
-        // serves nothing (`Restarting` or `Joining`). A `ViewChange`-fenced
+        // serves nothing (`Rejoining` or `Joining`). A `ViewChange`-fenced
         // node is NOT covered: its attempt's completing ruling owns the commit
         // frontier, unchanged.
         let new_accepted = accepted.max(through);
         let current_view_transfer =
             header.view == current && self.progress.status() == Status::Normal;
         let boot_acquisition = header.view == current
-            && matches!(self.progress.status(), Status::Restarting | Status::Joining)
+            && matches!(self.progress.status(), Status::Rejoining | Status::Joining)
             && current == self.progress.retained();
         trace!(
             "NEW_STATE current_view_transfer={} boot_acquisition={} (header==current: {}, status: {:?})",

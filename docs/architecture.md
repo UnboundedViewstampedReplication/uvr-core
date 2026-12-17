@@ -154,9 +154,9 @@ The core performs no clock reads and opens no sockets; a host carries the
 obligations below. Each is stated as the end state, a host that meets them runs
 the protocol correctly.
 
-### Vocabulary: restarting is not crash recovery
+### Vocabulary: rejoining is not crash recovery
 
-The `Restarting` status is our own language for the start a boot gate classifies as
+The `Rejoining` status is our own language for the start a boot gate classifies as
 clean, the classic VRR-2012 notion of recovery, but only over a clean shutdown and a
 full reload of all durable state. A start that cannot prove those is not a recovery
 at all: there is no crash-recovery protocol, because there is no crash to recover

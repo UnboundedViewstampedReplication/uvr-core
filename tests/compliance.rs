@@ -341,10 +341,10 @@ mod serde_gated {
     #[derive(Clone, Copy)]
     enum Boot {
         Normal,
-        Restarting,
+        Rejoining,
     }
 
-    const BOOT_ALL: [Boot; 2] = [Boot::Normal, Boot::Restarting];
+    const BOOT_ALL: [Boot; 2] = [Boot::Normal, Boot::Rejoining];
 
     fn rel_word(r: Rel) -> &'static str {
         match r {
@@ -367,7 +367,7 @@ mod serde_gated {
     fn boot_word(b: Boot) -> &'static str {
         match b {
             Boot::Normal => "normal",
-            Boot::Restarting => "restarting",
+            Boot::Rejoining => "rejoining",
         }
     }
 
@@ -409,7 +409,7 @@ mod serde_gated {
             (Rel::Less, _) => "Acceptor.free_forbids",
             (Rel::Greater, _) => match boot {
                 Boot::Normal => "Acceptor.promise_preserves",
-                Boot::Restarting => "Acceptor.free_forbids",
+                Boot::Rejoining => "Acceptor.free_forbids",
             },
             (Rel::Equal, Rel::Less) => "Acceptor.report_last",
             (Rel::Equal, Rel::Equal) => "Acceptor.accept_preserves",
@@ -545,7 +545,7 @@ mod serde_gated {
         // Build the receiver's state, reading its frontiers as the message's
         // dimensions anchor against them.
         let mut setup = view_one_setup();
-        if let Boot::Restarting = boot {
+        if let Boot::Rejoining = boot {
             setup.push(Op::Halt {
                 node: "00000000000000000000000000000003".into(),
             });
@@ -1286,7 +1286,7 @@ mod serde_gated {
                 "boot-gate",
                 "ReincarnationGeneral.forced_run_committed",
                 "The next boot over a stopped quorum MUST continue the same \
-                 identity and reopen Restarting, one marker round at the \
+                 identity and reopen Rejoining, one marker round at the \
                  continuing pair"
                     .into(),
                 halted,

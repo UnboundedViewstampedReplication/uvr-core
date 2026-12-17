@@ -129,7 +129,7 @@ chapter §4).
 The genesis era is 1. Era 0 is not a protocol state, and there is no
 in-cluster state synchronisation to a node at era 0: a node that cannot name
 era 1 or later has nothing the cluster can synchronise against, and its only
-route in is the rejoin gossip. A clean start reads its era from the vouched
+route in is the reincarnation gossip. A clean start reads its era from the vouched
 durable state and re-synchronises in-cluster from that era; a blank or dirty
 start adopts the cluster's era through the gossip before its engine sees
 traffic.
@@ -175,7 +175,7 @@ service comes back holding its leases, and the protocol neither demands that
 flush nor forbids it.
 
 A pure witness is a passive data sink outside the roster
-(`docs/uvr-protocols.md`, the rejoin chapter §3): it owes no identity,
+(`docs/uvr-protocols.md`, the reincarnation-gossip chapter §3): it owes no identity,
 marker or announcement. A weight-0 member is a learner, not an acceptor, and
 follows the same nonreuse law. The seated observation may be `Normal` at
 weight 0 because a weight-0 member is invisible to every majority, discharged
@@ -223,8 +223,8 @@ cannot answer the quorum read refuses the boot, and no refusal yields a
 resume.
 
 The classification's verdict is carried in **proof tokens** that no host can
-construct: a clean record mints `Vouched`, a boot that read no clean record
-mints the reincarnation token, and the seated observation mints `Rejoined`.
+construct: a clean record mints `Vouched`, and a boot that read no clean
+record mints the reincarnation token.
 The replica constructors take the tokens: the same-identity resume requires
 `Vouched` and is the only same-identity path; the reincarnation constructor
 requires the reincarnation token together with the identity the boot minted.
@@ -350,8 +350,8 @@ mistaken for a clean stop, so only a completed record answers yes.
 
 The classification applies to every start, the reincarnated one included. A
 dirty boot writes nothing, so it claims no checkpoint: the identity it mints
-has no state beneath it to vouch for, and a crash before the rejoin reads no
-clean record and mints again. The lifecycle makes same-identity re-entry
+has no state beneath it to vouch for, and a crash before the reincarnation
+completes reads no clean record and mints again. The lifecycle makes same-identity re-entry
 after volatile-state loss unrepresentable **by construction**, not by
 argument.
 

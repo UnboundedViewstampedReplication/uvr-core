@@ -8,7 +8,7 @@
 //! by construction under the host obligations: the identity law (universally
 //! unique and never recycled, so a minted foreign sender is outside the
 //! configuration for the life of the test), the boot-gate marker states (a
-//! halt classifies `Clean` and reopens fenced [`uvr::progress::Status::Restarting`] at its retained
+//! halt classifies `Clean` and reopens fenced [`uvr::progress::Status::Rejoining`] at its retained
 //! view), and the quorum gate fixed at construction (Q1). The solicitation
 //! is not a fence: a [`uvr::progress::Status::Normal`] recipient retains its view, stays [`uvr::progress::Status::Normal`],
 //! and answers from its own bounded suffix with planned evidence, which
@@ -47,9 +47,9 @@ const SENDER_ALL: [Sender; 2] = [Sender::Primary, Sender::Foreign];
 /// The receiver's assembled boot status.
 #[rustfmt::skip]
 #[derive(Clone, Copy)]
-enum Boot { Normal, Restarting }
+enum Boot { Normal, Rejoining }
 
-const BOOT_ALL: [Boot; 2] = [Boot::Normal, Boot::Restarting];
+const BOOT_ALL: [Boot; 2] = [Boot::Normal, Boot::Rejoining];
 
 /// What the handler does with the case, named by an exhaustive match.
 #[rustfmt::skip]
@@ -64,7 +64,7 @@ fn route(sender: Sender, era: EraRel, boot: Boot) -> Route {
             EraRel::Greater => Route::Unevaluable,
             EraRel::Equal => match boot {
                 Boot::Normal => Route::Answer,
-                Boot::Restarting => Route::Fenced,
+                Boot::Rejoining => Route::Fenced,
             },
         },
     }
@@ -80,7 +80,7 @@ fn assembled(boot: Boot) -> Harness {
     h.deliver_all();
     for _ in 0..=TIMEOUT { h.tick(n(1)); }
     h.deliver_all();
-    if let Boot::Restarting = boot {
+    if let Boot::Rejoining = boot {
         h.halt(n(2)); h.restart_with(n(2)).expect("the halt classifies clean");
     }
     h

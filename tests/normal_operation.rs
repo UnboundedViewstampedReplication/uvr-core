@@ -1,9 +1,9 @@
 //! Normal operation: VRR-2012 §4 (Prepare/PrepareOk/Commit), the
 //! Propose/Apply/Applied application boundary (§11.1), commit-frontier
-//! piggybacking (§13.3), and the bootstrap from the fenced [`uvr::progress::Status::Restarting`]
+//! piggybacking (§13.3), and the bootstrap from the fenced [`uvr::progress::Status::Rejoining`]
 //! genesis state.
 //!
-//! The bootstrap (the genesis ruling, §1.3): a [`uvr::progress::Status::Restarting`] node whose journal holds
+//! The bootstrap (the genesis ruling, §1.3): a [`uvr::progress::Status::Rejoining`] node whose journal holds
 //! the complete committed genesis (slots 1–2, nothing missing) and which IS
 //! `config.primary(View(0))` enters [`uvr::progress::Status::Normal`] on a tick, at initial
 //! provisioning there is no prior state to be amnesiac about, so the §14.2

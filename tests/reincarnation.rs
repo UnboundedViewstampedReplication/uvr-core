@@ -9,7 +9,7 @@
 //!   live replica path.
 //! * **B**, a backup crashed dirty: restart-as-new-identity, the
 //!   `Reincarnation` announcement, the leader's forced sequence, every
-//!   intermediate era quorum-safe, final membership correct (rejoin).
+//!   intermediate era quorum-safe, final membership correct (reincarnation).
 //! * **D**, the marker transition machine (`docs/uvr-io-obligations.md`, the boot-gate chapter §2): the EXHAUSTIVE closed
 //!   4-copy domain (4⁴ = 256 assignments), 2-of-4 [`uvr::lifecycle::Marker::Stopped`] ⟺ the clean
 //!   stop, every other assignment requires a fresh host identity, the
@@ -91,7 +91,7 @@ enum Stop {
     /// batch, `[Decrement(old), Join(new)]`, committed: the old identity
     /// sits at weight 0 and the new identity is a weight-0 learner.
     AfterFirstEra,
-    /// Run the whole sequence: the new identity rejoins at weight 1, the
+    /// Run the whole sequence: the new identity joins at weight 1, the
     /// old identity is evicted.
     Complete,
 }
@@ -217,7 +217,7 @@ fn assert_era_safe(steps: &[Configuration]) {
 /// identity driven to 0 by the subtract-one rule, departed, the new
 /// identity joined at 0 in the old succession position, then promoted,
 /// each step a distinct configuration, every intermediate quorum-safe, the
-/// final membership the rejoin. Under the era rule (rules §4, R14) the
+/// final membership the reincarnation. Under the era rule (rules §4, R14) the
 /// middle two steps share one era; this corpus pins the per-step rules
 /// that make each era safe.
 #[test]
@@ -399,16 +399,16 @@ fn a_skipped_unit_is_refused_by_the_gate() {
 /// A backup crashed while running: dirty restart under a new identity, the
 /// announcement, the forced sequence, every intermediate era quorum-safe
 /// (each proposal passed the closed gate; the safety checker held
-/// throughout), and the final membership is the rejoin: the old identity
+/// throughout), and the final membership is the reincarnation: the old identity
 /// gone, the new identity at weight 1 in the old succession position.
 #[test]
-fn b_backup_crashed_reincarnates_and_rejoins() {
+fn b_backup_crashed_reincarnates_and_joins() {
     let mut h = three_node_cluster(TIMEOUT);
     let bumped = reincarnate_backup(&mut h, Stop::Complete);
     assert_eq!(current_order(&h, n(0)), vec![n(0), n(1), bumped]);
     assert_eq!(current_weights(&h, n(0)), vec![1, 1, 1]);
     // The superseded identity is gone from every configuration the
-    // voting members folded (the rejoined node acquires the streamed
+    // voting members folded (the reincarnated node acquires the streamed
     // history through the memo stream's ack, which lands the missed
     // range and the establishing prepare before the promotion era
     // commits, voting authority is a matter for the committed
@@ -981,7 +981,7 @@ fn f_standby_streams_current_without_fetch_and_cannot_influence() {
     assert_eq!(current_era(&h, bumped), Era(2), "the admitting era folded");
     assert_eq!(
         status_of(&h, bumped),
-        Status::Restarting,
+        Status::Rejoining,
         "the standby stays fenced; the memo'd stream adopts no view"
     );
     let fetch = format!("net send n{}", bumped.0);
@@ -1091,7 +1091,7 @@ fn f_boot_fetch_route_acquires_the_admitting_era() {
     );
     assert_eq!(
         status_of(&h, bumped),
-        Status::Restarting,
+        Status::Rejoining,
         "the acquisition runs at the boot fence, never voting"
     );
 
@@ -1104,7 +1104,7 @@ fn f_boot_fetch_route_acquires_the_admitting_era() {
     h.deliver_all();
     assert_eq!(
         status_of(&h, bumped),
-        Status::Restarting,
+        Status::Rejoining,
         "the standby stays fenced through the stream"
     );
 
@@ -1558,7 +1558,7 @@ fn forced_steps_recompute_exactly_the_remaining_suffix() {
             3
         ))])]
     );
-    // The rejoin: nothing remains.
+    // The reincarnation: nothing remains.
     let d4 = d3
         .apply(
             &SystemOperation::Batch(vec![SystemOperation::Increment(n(3))]),

@@ -468,7 +468,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // order), an unrepresentable `v'` refusing the proposal outright
         // rather than wrapping the view space.
         let mut recipients: Vec<NodeId> = self.backups();
-        // The stream targets (`docs/uvr-protocols.md`, the rejoin chapter
+        // The stream targets (`docs/uvr-protocols.md`, the reincarnation-gossip chapter
         // §3): the establishing operation is exactly what the announced
         // standby and every gossip-witness must hold, so the copies ride
         // the forced step's proposal as well.
@@ -661,7 +661,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             body: Body::Fuse { ops: ops.to_vec() },
         };
         let mut recipients = self.backups();
-        // The stream targets (`docs/uvr-protocols.md`, the rejoin chapter
+        // The stream targets (`docs/uvr-protocols.md`, the reincarnation-gossip chapter
         // §3): the establishing batch is exactly what the announced
         // standby and every gossip-witness must hold, so the envelope
         // reaches them too.
@@ -769,19 +769,19 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // is `plan_prepare`'s, unchanged.
         let current = self.progress.current();
         if header.view > current {
-            let boot_fence = matches!(self.progress.status(), Status::Restarting | Status::Joining)
+            let boot_fence = matches!(self.progress.status(), Status::Rejoining | Status::Joining)
                 && current == self.progress.retained();
             if !boot_fence {
                 return self.plan_higher_view_signal(journal, from, header.view, at, kind);
             }
         }
         // The message's view must be the node's current view; a fenced
-        // entry state (`Restarting` or `Joining`) adopts it, exactly as a
+        // entry state (`Rejoining` or `Joining`) adopts it, exactly as a
         // `Prepare`'s bootstrap rule does.
         let eligible = header.view == current
             && match self.progress.status() {
                 Status::Normal => true,
-                Status::Restarting | Status::Joining => current == self.progress.retained(),
+                Status::Rejoining | Status::Joining => current == self.progress.retained(),
                 Status::ViewChange | Status::Replaying => false,
             };
         if !eligible {
@@ -795,7 +795,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .config()
             .record(header.view.era)
             .is_some_and(|record| record.config.weight_of(self.own).is_some());
-        let status = if matches!(self.progress.status(), Status::Restarting | Status::Joining)
+        let status = if matches!(self.progress.status(), Status::Rejoining | Status::Joining)
             && member_of_view
         {
             Status::Normal

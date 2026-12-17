@@ -131,7 +131,7 @@ impl HeaderSlotRole {
 /// | [`crate::wire::Tag::Fuse`] | `Operation` | `first_slot`, the slot of the first packed op, carrying that slot's ballot; each subsequent op occupies `first_slot + i` at its own ballot (`docs/uvr-fuse.md` §1) |
 /// | [`crate::wire::Tag::FuseOk`] | `Operation` | the last accepted slot of the batch (`docs/uvr-fuse.md` §3) |
 /// | [`crate::wire::Tag::CommitBatch`] | `Frontier` | the last committed frontier of the batch, mirroring [`crate::wire::Tag::Commit`] (`docs/uvr-fuse.md` §4) |
-/// | [`crate::wire::Tag::GossipRequest`] | `Absent` | the frontiers ride the body (`docs/uvr-protocols.md`, the rejoin chapter §2–§3) |
+/// | [`crate::wire::Tag::GossipRequest`] | `Absent` | the frontiers ride the body (`docs/uvr-protocols.md`, the reincarnation-gossip chapter §2–§3) |
 ///
 /// A `match` rather than a lookup table, on the codebase's standing reasoning: the
 /// compiler checks that every tag has a rule, and a tag added to `wire` without a
@@ -345,8 +345,8 @@ fn rule3_retained_violated(old: &Progress, new: &Progress, input: &InputKind) ->
             | Tag::PlannedViewChange
             | Tag::GetState
             | Tag::Reincarnation
-            // The rejoin gossip's request carries frontiers only, it makes
-            // no history claim (`docs/uvr-protocols.md`, the rejoin chapter
+            // The reincarnation gossip's request carries frontiers only, it makes
+            // no history claim (`docs/uvr-protocols.md`, the reincarnation-gossip chapter
             // §2–§3), so it can never reselect a retained history.
             | Tag::GossipRequest => false,
             // The fuse envelopes are ordinary accept-path packing

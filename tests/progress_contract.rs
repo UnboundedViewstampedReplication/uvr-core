@@ -21,7 +21,7 @@
 //!    the `+1` boundary (overlap mode) passes, `+2` is refused at construction;
 //! 7. the seqlock never returns a torn read, under a writer/reader race;
 //! 8. [`uvr::ids::Ballot::INITIAL`] is the genesis view: [`uvr::progress::Progress::genesis`] advertises it,
-//!    fenced and restarting, per §5.
+//!    fenced and joining, per §5.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -184,10 +184,10 @@ fn frontier_chain_is_exhaustively_enforced() {
 /// retained`. `Normal` sits at equality after an install and after a
 /// nomination's commit-time bump alike, which publishes the bumped view as
 /// current and retained on the same transition; serving past the retained
-/// view under [`uvr::progress::Status::Normal`] is unrepresentable. [`uvr::progress::Status::Restarting`] and [`uvr::progress::Status::Replaying`] carry
+/// view under [`uvr::progress::Status::Normal`] is unrepresentable. [`uvr::progress::Status::Rejoining`] and [`uvr::progress::Status::Replaying`] carry
 /// no relation, §1.3 states that in those statuses `current` is not an
 /// authority to participate, so constraining it would forbid states a
-/// restarting node legitimately holds.
+/// fenced entry node legitimately holds.
 #[test]
 fn status_view_relation_is_enforced() {
     let table = genesis_table();
@@ -223,7 +223,7 @@ fn status_view_relation_is_enforced() {
     assert!(build(view(0, 1), view(0, 0), Status::ViewChange).is_ok());
     assert!(build(view(0, 1), view(0, 1), Status::ViewChange).is_ok());
 
-    assert!(build(view(0, 0), view(0, 1), Status::Restarting).is_ok());
+    assert!(build(view(0, 0), view(0, 1), Status::Rejoining).is_ok());
     assert!(build(view(0, 0), view(0, 1), Status::Replaying).is_ok());
 }
 
@@ -264,7 +264,7 @@ fn fault_is_sticky_across_every_transition() {
         expected
     );
     assert_eq!(
-        faulted.with_status(Status::Restarting).unwrap_err(),
+        faulted.with_status(Status::Rejoining).unwrap_err(),
         expected
     );
     assert_eq!(faulted.with_config(table_upto(1)).unwrap_err(), expected);
@@ -773,7 +773,7 @@ fn observation_never_returns_a_torn_read() {
 /// (see [`uvr::configuration::Configuration::void`]), and view 0 is the first primary term once [`uvr::configuration::SystemOperation::Init`]
 /// commits. It is not "no view": a freshly provisioned node has a real genesis
 /// view, so no `Option<Ballot>` appears anywhere. Per §5 the genesis node is
-/// fenced and restarting until it proves its state current.
+/// fenced and joining until it proves its state current.
 #[test]
 fn genesis_advertises_ballot_initial_fenced() {
     let table = genesis_table();
@@ -805,7 +805,7 @@ fn snapshot_is_flat_and_decodes() {
     for (status, word) in [
         (Status::Normal, 0),
         (Status::ViewChange, 1),
-        (Status::Restarting, 2),
+        (Status::Rejoining, 2),
         (Status::Replaying, 3),
         (Status::Joining, 4),
     ] {

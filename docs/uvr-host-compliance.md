@@ -125,7 +125,7 @@ A case is one JSON object:
 | field | meaning |
 |---|---|
 | `node` | The node's identity, as its 128 bits in lowercase hex. A provisioned cluster's roster members are the low-count constants from 1 to `nodes`; a reincarnated life is any other value; the gossip sender sits one above the roster's last constant. |
-| `status` | One of `Normal`, `ViewChange`, `Restarting`, `Replaying`, `Joining`; `null` when the node is down. |
+| `status` | One of `Normal`, `ViewChange`, `Rejoining`, `Replaying`, `Joining`; `null` when the node is down. |
 | `era`, `view` | The node's current era and view. |
 | `accepted`, `committed`, `applied` | The frontiers, as slot numbers. |
 | `journal` | The journal's entries in slot order, each rendered by the grammar below. |

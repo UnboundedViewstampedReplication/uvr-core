@@ -325,7 +325,7 @@ pub enum PlanRefusal {
     /// candidates.
     Progress(ProgressError),
     /// A proposal reached a node that is not the [`crate::progress::Status::Normal`] primary of
-    /// its current view (§4): a backup, a fenced entry node ([`crate::progress::Status::Restarting`] or
+    /// its current view (§4): a backup, a fenced entry node ([`crate::progress::Status::Rejoining`] or
     /// [`crate::progress::Status::Joining`]), or the primary of some other view. Carries the node's current view and the
     /// primary of that view (when the configuration can name one) so the
     /// host can redirect the proposer (§13.4's convergence hint applied to
@@ -582,7 +582,7 @@ pub struct PersistedProgress {
     /// The view at which the current logical history was selected (§1.3).
     pub retained: Ballot,
     /// The last observed status. Evidence only: every constructor fences to
-    /// [`crate::progress::Status::Restarting`] regardless (§5's boot rule).
+    /// [`crate::progress::Status::Rejoining`] regardless (§5's boot rule).
     pub status: Status,
     /// The accepted frontier; must agree with the journal's at construction.
     pub accepted: Slot,
@@ -746,7 +746,7 @@ struct Evidence {
 /// Volatile by design: the fence is VRR-2012's volatile [`crate::wire::Tag::StartViewChange`]
 /// exchange (§9.3, the core never substitutes a persisted view record for
 /// it), so a crash discards the attempt and the node reopens fenced
-/// [`crate::progress::Status::Restarting`] (§5's boot rule). The durable half is `Progress.current`,
+/// [`crate::progress::Status::Rejoining`] (§5's boot rule). The durable half is `Progress.current`,
 /// which already advanced past every earlier view at entry.
 #[derive(Clone, PartialEq, Eq, Debug)]
 struct ViewChangeVolatile {
@@ -908,7 +908,7 @@ enum ReincarnationUpdate {
 }
 
 /// The gossip half of [`Bookkeeping`]: what a transition does to the
-/// node's gossip-witness list (`docs/uvr-protocols.md`, the rejoin chapter
+/// node's gossip-witness list (`docs/uvr-protocols.md`, the reincarnation-gossip chapter
 /// §3). Every node that hears a join gossip, the announcement or the
 /// gossip request, records the sender, leader or not.
 #[derive(Clone, Debug, Default)]
@@ -1001,7 +1001,7 @@ struct Bookkeeping {
     reincarnation: ReincarnationUpdate,
     /// The plan-execution-machine update (the solver doc).
     plan_execution: PlanExecutionUpdate,
-    /// The gossip-witness-list update (the rejoin gossip doc).
+    /// The gossip-witness-list update (the reincarnation gossip doc).
     witnesses: WitnessesUpdate,
     /// Refresh of the primary-activity baseline (S4): the tick of a
     /// same-view [`crate::wire::Tag::Prepare`]/[`crate::wire::Tag::Commit`] from the legitimate primary, or of a
@@ -1177,7 +1177,7 @@ pub struct Replica<J: Journal, Q: QuorumStrategy> {
     /// (B1; the §4 handlers' total-drop contract made observable).
     diagnostics: Arc<Observation<Diagnostic>>,
     /// The primary's outstanding and unapplied proposals, keyed by slot.
-    /// Volatile: a node that loses it reopens fenced [`crate::progress::Status::Restarting`] (§5's
+    /// Volatile: a node that loses it reopens fenced [`crate::progress::Status::Rejoining`] (§5's
     /// boot rule), so the loss can never masquerade as authority.
     proposals: BTreeMap<Slot, Proposal>,
     /// The one outstanding parked transition, if any (§12).
@@ -1215,7 +1215,7 @@ pub struct Replica<J: Journal, Q: QuorumStrategy> {
     /// operator, the plan is re-solicited against the configuration that
     /// committed.
     plan_execution: Option<plan_execution::PlannedSequence>,
-    /// The gossip-witness list (`docs/uvr-protocols.md`, the rejoin chapter
+    /// The gossip-witness list (`docs/uvr-protocols.md`, the reincarnation-gossip chapter
     /// §3–§4): every node the join gossip has named, plus the startup
     /// configuration's statically registered witnesses. Every node keeps
     /// the list; only the leader acts on it. A statically registered
@@ -1384,7 +1384,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// not refused. The persisted progress is evidence about the past,
     /// not authority over the present: whatever status was last observed
     /// before failure, the node reopens in
-    /// [`crate::progress::Status::Restarting`] (§5's boot rule) and becomes normal only
+    /// [`crate::progress::Status::Rejoining`] (§5's boot rule) and becomes normal only
     /// after local restoration establishes adequate state. The persisted
     /// fault, if any, is preserved, faults survive restart because they
     /// are part of progress (§5 invariant 5).
@@ -1415,7 +1415,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// a fresh replacement. The boot writes nothing.
     ///
     /// The [`Bumped`] pair is minted only by the crashed classification.
-    /// The node reopens fenced in [`crate::progress::Status::Restarting`],
+    /// The node reopens fenced in [`crate::progress::Status::Rejoining`],
     /// a weight-0 non-member until the forced sequence seats it; the
     /// cached journal and progress remain evidence, never authority. The
     /// engine does not interpret the durable identity, the pair is the
@@ -1461,7 +1461,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         let progress = Progress::reconstitute(
             persisted.current,
             persisted.retained,
-            Status::Restarting,
+            Status::Rejoining,
             persisted.accepted,
             persisted.committed,
             persisted.applied,
@@ -1517,7 +1517,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         self.own
     }
 
-    /// Seeds the gossip-witness list at startup (`docs/uvr-protocols.md`, the rejoin chapter
+    /// Seeds the gossip-witness list at startup (`docs/uvr-protocols.md`, the reincarnation-gossip chapter
     /// §4): the statically registered witnesses the deployment configuration
     /// names, out-of-region sinks that follow the stream forever. Duplicates
     /// and this node's own identity are dropped; a witness that is also a
@@ -1533,7 +1533,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         self
     }
 
-    /// The node's gossip-witness list (`docs/uvr-protocols.md`, the rejoin
+    /// The node's gossip-witness list (`docs/uvr-protocols.md`, the reincarnation-gossip
     /// chapter §3): operator-visible, like the era
     /// table. Every node keeps the list; only the leader acts on it.
     #[must_use]
@@ -1682,7 +1682,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// The tick (S4): today it drives exactly one protocol decision, the
     /// bootstrap self-promotion of the genesis primary.
     ///
-    /// A fenced entry node ([`crate::progress::Status::Restarting`] or [`crate::progress::Status::Joining`]) enters [`crate::progress::Status::Normal`] on a
+    /// A fenced entry node ([`crate::progress::Status::Rejoining`] or [`crate::progress::Status::Joining`]) enters [`crate::progress::Status::Normal`] on a
     /// tick when ALL of: its journal holds the complete committed genesis (slots 1–2, both
     /// physically present, nothing beyond), `current == retained` at the
     /// genesis view, and it IS `config.primary(View(0))` under its
@@ -1694,7 +1694,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// 2`), and both exclude it here; its path is state transfer (VRR-2012's §10
     /// recovery).
     /// The promotion happens on a tick, not in [`Replica::provision`], so construction
-    /// starts fenced, provision in [`crate::progress::Status::Joining`], reopen in [`crate::progress::Status::Restarting`], and the
+    /// starts fenced, provision in [`crate::progress::Status::Joining`], reopen in [`crate::progress::Status::Rejoining`], and the
     /// promotion is an explicit protocol step the trace shows.
     ///
     /// On promotion the new primary announces its committed frontier to
@@ -1706,7 +1706,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// below.
     ///
     /// The tick's second decision (S4): a [`crate::progress::Status::Normal`] backup or a
-    /// [`crate::progress::Status::Restarting`] node whose primary has been silent for more than
+    /// [`crate::progress::Status::Rejoining`] node whose primary has been silent for more than
     /// [`ViewChangeKnobs::primary_timeout`] ticks enters the next view
     /// change. Silence is measured from the last same-view [`crate::wire::Tag::Prepare`] or
     /// [`crate::wire::Tag::Commit`] from the legitimate primary (or the last view adoption);
@@ -1715,7 +1715,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// a stalled attempt is state transfer's repair (§10), not a fresh timeout.
     fn plan_tick(&self, journal: &J::View, at: Tick) -> Result<PlannedTransition, PlanRefusal> {
         let current = self.progress.current();
-        let promotable = matches!(self.progress.status(), Status::Restarting | Status::Joining)
+        let promotable = matches!(self.progress.status(), Status::Rejoining | Status::Joining)
             && current == self.progress.retained()
             && current.view == View::INITIAL
             && self.progress.accepted() == INIT_SLOT
@@ -1742,7 +1742,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 .with_activity(at));
         }
         // The marker machine's ruling (§5.1 of `docs/uvr-durability-model.md`):
-        // a `Restarting` node completed a controlled shutdown, its flush
+        // a `Rejoining` node completed a controlled shutdown, its flush
         // happened in the drain between `Stopping` and `Stopped`, not on the
         // hot path, so it is a member with complete state and no amnesia: it
         // ticks the full protocol and suspects a silent primary exactly like
@@ -1771,7 +1771,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .is_some_and(|weight| weight.0 >= 1);
         let suspects = self.knobs.primary_timeout != 0
             && voting_member
-            && matches!(self.progress.status(), Status::Normal | Status::Restarting)
+            && matches!(self.progress.status(), Status::Normal | Status::Rejoining)
             && self
                 .primary_activity
                 .0
@@ -1798,9 +1798,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             // first adoption of the selection, and the revival is the
             // route the acquisition's cap points at, the cap keeps the
             // node's durable frontier installable for exactly this offer.
-            let boot_fenced =
-                matches!(self.progress.status(), Status::Restarting | Status::Joining)
-                    && current == self.progress.retained();
+            let boot_fenced = matches!(self.progress.status(), Status::Rejoining | Status::Joining)
+                && current == self.progress.retained();
             let adoptable = offer.message.header.view > current
                 || (offer.message.header.view == current
                     && (self.progress.status() == Status::ViewChange || boot_fenced));
@@ -2583,7 +2582,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 }
             }
         }
-        // The list never names a voter (`docs/uvr-protocols.md`, the rejoin chapter
+        // The list never names a voter (`docs/uvr-protocols.md`, the reincarnation-gossip chapter
         // §3): whenever an install changes what anyone is, the promotion
         // commit above, or any other reconfiguration, the scan drops every
         // node the committed configuration now counts at weight one or more.
@@ -2920,7 +2919,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     }
 
     /// The gossip-witness half of a join gossip
-    /// (`docs/uvr-protocols.md`, the rejoin chapter §3): every node that
+    /// (`docs/uvr-protocols.md`, the reincarnation-gossip chapter §3): every node that
     /// hears the announcement or the request, leader or not, whatever the
     /// transition's own outcome, records the sender, unless the committed
     /// configuration already counts it a voter. The list never names a
@@ -2965,8 +2964,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // non-member, is discarded. Three exceptions, each the message
         // that makes or keeps a membership: the `Reincarnation`
         // announcement is the bumped node's entry ticket, the
-        // `GossipRequest` is the rejoin gossip's entry ticket (the join
-        // half and the gap half of `docs/uvr-protocols.md`, the rejoin chapter
+        // `GossipRequest` is the reincarnation gossip's entry ticket (the join
+        // half and the gap half of `docs/uvr-protocols.md`, the reincarnation-gossip chapter
         // §2–§3, every node that hears either records the sender as a
         // gossip-witness), and the reconfiguration's own solicited
         // planned evidence is the vote the construction
@@ -3073,7 +3072,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             Body::Reincarnation { .. } => self
                 .plan_reincarnation(journal, from, message, kind)
                 .map(|plan| self.with_join_gossip_witness(plan, from)),
-            // The rejoin gossip's request (`docs/uvr-protocols.md`, the rejoin chapter
+            // The reincarnation gossip's request (`docs/uvr-protocols.md`, the reincarnation-gossip chapter
             // §2–§3): every node that hears it records the sender; the
             // leader, only the node that believes itself leader, answers
             // with the push above the sender's frontier and a fresh commit.

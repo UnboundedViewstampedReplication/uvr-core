@@ -43,9 +43,9 @@ fn prepare(view: Ballot, slot: Slot, entry: LogEntry, piggy: Slot) -> Message {
 /// The receiver's assembled boot status.
 #[rustfmt::skip]
 #[derive(Clone, Copy)]
-enum Boot { Normal, Restarting }
+enum Boot { Normal, Rejoining }
 
-const BOOT_ALL: [Boot; 2] = [Boot::Normal, Boot::Restarting];
+const BOOT_ALL: [Boot; 2] = [Boot::Normal, Boot::Rejoining];
 
 /// What the handler does with the case, named by an exhaustive match.
 #[rustfmt::skip]
@@ -57,7 +57,7 @@ fn route(boot: Boot, v: Rel, s: Rel, p: Rel) -> Route {
         (Rel::Less, _, _) => Route::Mismatch,
         (Rel::Greater, _, _) => match boot {
             Boot::Normal => Route::Fence,
-            Boot::Restarting => Route::Mismatch,
+            Boot::Rejoining => Route::Mismatch,
         },
         (Rel::Equal, Rel::Less, _) => Route::Retransmit,
         (Rel::Equal, Rel::Equal, Rel::Greater) => Route::PiggyRefused,
@@ -85,7 +85,7 @@ fn run_case(seq: u64, boot: Boot, v: Rel, s: Rel, p: Rel) {
     assert!(op.msb != 0 && op.lsb != 0, "the mint never draws zero");
     let mut h = cluster_at_view_one();
     let receiver = n(2);
-    if let Boot::Restarting = boot {
+    if let Boot::Rejoining = boot {
         h.halt(receiver); h.restart_with(receiver).expect("the halt classifies clean");
     }
     let before = h.snapshot(receiver).expect("the receiver is live");

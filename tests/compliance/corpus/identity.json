@@ -103,7 +103,7 @@
         },
         {
           "node": "80000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 0,
           "accepted": 2,
@@ -234,7 +234,7 @@
         },
         {
           "node": "80000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 0,
           "accepted": 2,
@@ -259,7 +259,7 @@
         },
         {
           "node": "80000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 0,
           "accepted": 2,

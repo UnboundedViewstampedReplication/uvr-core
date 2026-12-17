@@ -36,7 +36,7 @@
 //!    `begin_stop`, the drain, `finish_stop`, and the boot's quorum read
 //!    ([`uvr::lifecycle::SuperblockCopies::classify`]) answers the one question it asks: the
 //!    2-of-4 [`uvr::lifecycle::Marker::Stopped`] verdict is the clean stop. Boot writes nothing,
-//!    the identity continues, and the node boots as [`uvr::progress::Status::Restarting`], a member with complete state
+//!    the identity continues, and the node boots as [`uvr::progress::Status::Rejoining`], a member with complete state
 //!    and no amnesia. Staggered: n(0) restarts and ticks ALONE through
 //!    several timeout windows, it ticks the FULL protocol, so it now
 //!    suspects the silent primary and issues [`uvr::wire::Tag::StartViewChange`]; no quorum
@@ -269,7 +269,7 @@ fn staggered_genesis_start_completes() {
     // serving round, not about the view number settling.
     h.restart_with(n(1))
         .expect("n(1) reopens over the genesis disk");
-    assert_eq!(status_of(&h, n(1)), Status::Restarting, "fenced at birth");
+    assert_eq!(status_of(&h, n(1)), Status::Rejoining, "fenced at birth");
     let mut elected = None;
     for _ in 0..8 {
         h.tick_all();
@@ -316,14 +316,14 @@ fn staggered_genesis_start_completes() {
 }
 
 /// The post-genesis cold restart through the marker machine, the pin the
-/// old corpus got wrong: there is no wedge, because a [`uvr::progress::Status::Restarting`] node
+/// old corpus got wrong: there is no wedge, because a [`uvr::progress::Status::Rejoining`] node
 /// ticks the full protocol.
 ///
 /// The boot-gate chapter §3: the HOST performs the stop, `begin_stop`, the drain,
 /// `finish_stop`, and the boot's quorum read ([`uvr::lifecycle::SuperblockCopies::classify`])
 /// proves the clean stop: 2-of-4 [`uvr::lifecycle::Marker::Stopped`] means the transition completed,
 /// the drain completed, there is no amnesiac risk, and the identity
-/// continues as [`uvr::progress::Status::Restarting`], a member with complete state ticking the
+/// continues as [`uvr::progress::Status::Rejoining`], a member with complete state ticking the
 /// full protocol. Staggered: n(0) restarts first and ticks ALONE through
 /// several timeout windows; its first timeout fires the fence into the
 /// succession view, the folded era's order names n(0) that view's
@@ -350,7 +350,7 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
     );
 
     // n(0) stops and boots through the machine: the host stop, then the
-    // quorum read continuing the identity as `Restarting`.
+    // quorum read continuing the identity as `Rejoining`.
     let (_, minted) = harness::mint_pair();
     let (class, stopped) = host_stop(minted.0);
     assert_eq!(
@@ -370,8 +370,8 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
         .expect("n(0) boots over its recorded disk");
     assert_eq!(
         status_of(&h, n(0)),
-        Status::Restarting,
-        "a controlled shutdown restarts as Restarting"
+        Status::Rejoining,
+        "a controlled shutdown restarts as Rejoining"
     );
     assert_eq!(current_era(&h, n(0)), Era(2), "the folded era persisted");
 
@@ -408,7 +408,7 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
     h.halt(n(1));
     h.restart_with(n(1))
         .expect("n(1) boots over its recorded disk");
-    assert_eq!(status_of(&h, n(1)), Status::Restarting, "fenced at boot");
+    assert_eq!(status_of(&h, n(1)), Status::Rejoining, "fenced at boot");
     assert_eq!(
         current_view(&h, n(1)),
         folded,
@@ -516,7 +516,7 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
 /// The crash-shape Joining pin (the boot-gate chapter §2's anything-else
 /// classification).
 ///
-/// A running node's markers hold the [`uvr::progress::Status::Restarting`] 4x
+/// A running node's markers hold the [`uvr::lifecycle::Marker::Restarting`] 4x
 /// left by its controlled stop, so a later crash leaves no 2-of-4
 /// [`uvr::lifecycle::Marker::Stopped`]. The boot's quorum read classifies the
 /// identity as dead and the host supplies a fresh identity without a
@@ -602,6 +602,6 @@ fn crash_shape_bumps_and_joins_without_membership() {
     }
     assert_eq!(h.queued_len(), 0, "the dead identity emitted nothing more");
     assert_eq!(status_of(&h, n(0)), Status::Normal, "n(0) still serves");
-    assert_eq!(status_of(&h, bumped), Status::Restarting, "still fenced");
+    assert_eq!(status_of(&h, bumped), Status::Rejoining, "still fenced");
     h.assert_safety();
 }
