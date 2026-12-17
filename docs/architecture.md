@@ -566,7 +566,7 @@ The rule is stated over per-node mass moved, not over the net total change: the
 zero-net, mass-2 identity swap is refused, and a leader crash cannot compress it.
 The leader evaluates any batch as a what-if on an immutable clone before proposing it,
 and the reducer partitions an operation stream into maximal legal era batches
-(`src/reconfiguration.rs`). The itemized rules are
+(`src/reconfiguration-fold.rs`). The itemized rules are
 `docs/uvr-protocols.md` (the reconfiguration-rules chapter).
 
 **Rationale.**

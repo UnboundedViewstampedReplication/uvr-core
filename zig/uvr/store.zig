@@ -13,7 +13,7 @@
 //! membership ops WAL (8 sector-sized slots), one 4 KiB checkpoint block.
 //!
 //! THE MARKER TRANSITION MACHINE (§5.1 of `docs/uvr-durability-model.md`;
-//! the pure Rust twin `src/lifecycle.rs`, whose `Marker`,
+//! the pure Rust twin `src/lifecycle-seam.rs`, whose `Marker`,
 //! `classify` and `restart` this store mirrors over real IO). UVR performs
 //! no disk flushes on the normal path: the superblock markers are an ordered
 //! transition system, each state naming the transition that must have

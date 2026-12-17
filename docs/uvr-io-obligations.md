@@ -299,7 +299,7 @@ makes it clean is that the wire is closed before the state is declared final.
 
 The lifecycle below is stated in marker-agnostic terms; the deployed marker
 transition machine (the boot-gate chapter §2; the code twins:
-`src/lifecycle.rs`, `zig/vsr/superblock.zig`) implements it with
+`src/lifecycle-seam.rs`, `zig/vsr/superblock.zig`) implements it with
 the ordered states `Stopping → Stopped → Flushed`. Both are written by the
 stop and by nothing else: a boot reads the record, so `stopped` and `flushed`
 name the two rounds of the one durable write the protocol requires, and
