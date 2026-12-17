@@ -300,7 +300,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         if voting { None } else { Some(machine.new) }
     }
 
-    /// The stream targets (`docs/uvr-protocols.md`, the rejoin chapter §3):
+    /// The stream targets (`docs/uvr-protocols.md`, the reincarnation-gossip chapter §3):
     /// the memo target (§7) plus the gossip-witness list, the leader
     /// pushes all phase-2s and commits to every node the join gossip has
     /// named, as if those nodes were part of the cluster. A witness the
@@ -330,7 +330,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         targets
     }
 
-    /// The rejoin gossip's request (`docs/uvr-protocols.md`, the rejoin chapter
+    /// The reincarnation gossip's request (`docs/uvr-protocols.md`, the reincarnation-gossip chapter
     /// §2–§3): the sender's frontiers, fired at every node. Every node that
     /// hears it records the sender, that half rides the dispatch's
     /// [`crate::Self::with_join_gossip_witness`] wrap, whatever this planner
@@ -707,7 +707,7 @@ pub fn forced_steps(
                     new,
                 )]));
             }
-            // The rejoin is complete: the old identity is gone, the new identity
+            // The reincarnation is complete: the old identity is gone, the new identity
             // votes.
             Some(_) => {}
         }

@@ -313,7 +313,7 @@ type PeerSender = (String, Sender<String>);
 
 /// The scripted transport for a small cluster: relays each node's emitted
 /// lines to the addressee, collecting client replies for assertion. A node
-/// the nemesis killed rejoins the transport through [`uvr::RelayedCluster::relay`]
+/// the nemesis killed re-attaches to the transport through [`uvr::RelayedCluster::relay`]
 /// under the same label, exactly as Maelstrom re-attaches a restarted node.
 struct RelayedCluster {
     collected: Receiver<Value>,

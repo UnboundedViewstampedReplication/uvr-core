@@ -1,6 +1,6 @@
-//! Rejoin gossip: the anti-wedge design as explicit message-level tests.
+//! Reincarnation gossip: the anti-wedge design as explicit message-level tests.
 //!
-//! The brief this corpus pins (`docs/uvr-protocols.md`, the rejoin chapter):
+//! The brief this corpus pins (`docs/uvr-protocols.md`, the reincarnation-gossip chapter):
 //! a node outside the cluster gossips to find it, the join gossip carries
 //! its frontiers, every node that hears it lists the sender as a
 //! gossip-witness, and the leader, only the leader, streams all phase-2s
@@ -296,7 +296,7 @@ fn a_gossip_request_pushes_the_missing_range_and_lists_no_member() {
     h.assert_safety();
 }
 
-/// The safety half, pinned (the rejoin chapter §3): a stream message from an older
+/// The safety half, pinned (the reincarnation-gossip chapter §3): a stream message from an older
 /// view than the sink holds never moves the sink backwards, the witness
 /// applies commits in order or refuses them, never rewinds.
 #[test]

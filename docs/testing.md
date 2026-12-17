@@ -44,7 +44,7 @@ of the implementation. The likely role transitions the shield guards:
   committed `Increment` admits it, then it stops tracking the join and emits
   as a regular node (the promise ratchet applies while it still may not
   vote);
-- Restarting → Normal: resumption under the same identity with its state
+- Rejoining → Normal: resumption under the same identity with its state
   currency proven;
 - Replaying → Normal: the transferred suffix is re-applied and the node
   catches up;
@@ -104,8 +104,8 @@ test in `tests/`.
 | Primary (Normal, leading) | `normal_operation.rs`, `nominate_leader_assignment.rs` | tag matrices + `replica_contract.rs`; **backing-down proof: gap, ticket #205** | **pivot-latch property: gap** (generator: sender ∈ {A,B,C(,D)}, ballot = current or higher, slot = current or gapped; the latch fires exactly when the quorum completes) |
 | Backup (Normal, following) | `normal_operation.rs` | tag matrices (`exhaustive_prepare.rs`, `exhaustive_commit.rs`, …) | covered by the model-layer properties transitively |
 | View-change participant | `view_change.rs`, `admin_forced_view.rs` | `exhaustive_start_view_change.rs`, `exhaustive_do_view_change.rs`, `exhaustive_start_view.rs` | gap (low priority: not novel, the exhaustive matrices carry it) |
-| Joining standby (weight 0) | `learner_acquisition.rs`, `gossip_rejoin.rs` | `exhaustive_gossip_request.rs`, `exhaustive_reincarnation.rs`; **ingress-guard ratchet: gap, ticket #206** | gap (the promise ratchet of a non-voter is named in #206) |
-| Restarting / Replaying | `cold_start.rs`, `higher_view_transfer.rs` | `exhaustive_new_state.rs`, `exhaustive_get_state.rs` | gap (transfer is exercised by the compliance corpus) |
+| Joining standby (weight 0) | `learner_acquisition.rs`, `gossip_reincarnation.rs` | `exhaustive_gossip_request.rs`, `exhaustive_reincarnation.rs`; **ingress-guard ratchet: gap, ticket #206** | gap (the promise ratchet of a non-voter is named in #206) |
+| Rejoining / Replaying | `cold_start.rs`, `higher_view_transfer.rs` | `exhaustive_new_state.rs`, `exhaustive_get_state.rs` | gap (transfer is exercised by the compliance corpus) |
 | Leader mid non-stop overlap (the pivot) | `nonstop_overlap_protocol.rs`, `pivot_matrix.rs`, `leave_pivot_qi.rs` | none beyond the general matrices — **the recognised gap** | the pivot-latch property above, licensed by #205 + #206 |
 
 The solver and the pivot are the novel contributions; their cells are where

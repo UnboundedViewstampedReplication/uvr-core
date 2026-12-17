@@ -55,8 +55,8 @@ const EXPECTED_CHAPTERS: [(&str, &str, &str); 7] = [
     ),
     (
         "docs/uvr-protocols.md",
-        "rejoin",
-        "## UVR rejoin gossip and witnesses",
+        "reincarnation-gossip",
+        "## UVR reincarnation gossip and witnesses",
     ),
     (
         "docs/uvr-protocols.md",
@@ -631,7 +631,7 @@ fn the_registry_covers_the_expected_anchors() {
         ("termination", 4),
         ("reconfiguration-rules", 11),
         ("reincarnation", 10),
-        ("rejoin", 6),
+        ("reincarnation-gossip", 6),
     ] {
         let chapter = &registry.chapters[slug];
         assert_eq!(

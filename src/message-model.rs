@@ -182,7 +182,7 @@ pub enum Body {
         /// The committed frontiers, in batch order.
         committed: Vec<Slot>,
     },
-    /// The rejoin gossip's request (`docs/uvr-protocols.md`, the rejoin chapter
+    /// The reincarnation gossip's request (`docs/uvr-protocols.md`, the reincarnation-gossip chapter
     /// §2–§3): the sender's frontiers, fired at every node. A node that
     /// cannot commit in order asks for the missing range; a node outside the
     /// cluster uses it as its join. Only the node that believes itself

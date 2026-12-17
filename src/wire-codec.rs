@@ -763,7 +763,7 @@ pub enum Tag {
     /// (`docs/uvr-fuse.md` §4): `count`, then `count × Slot`. No range
     /// encodings.
     CommitBatch = 16,
-    /// The rejoin gossip's request (`docs/uvr-protocols.md`, the rejoin chapter
+    /// The reincarnation gossip's request (`docs/uvr-protocols.md`, the reincarnation-gossip chapter
     /// §2–§3): the sender's frontiers, fired at every node it knows. A node
     /// that cannot commit in order uses it to ask for the missing range; a
     /// node outside the cluster uses it as its join. Only the node that

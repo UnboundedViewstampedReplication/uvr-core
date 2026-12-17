@@ -152,7 +152,7 @@ fn joined_and_caught_up(h: &mut Harness) -> Ballot {
     );
     assert_eq!(
         status_of(h, n(3)),
-        Status::Restarting,
+        Status::Rejoining,
         "the acquisition runs at the boot fence, never voting"
     );
     h.tick(n(3));
@@ -690,7 +690,7 @@ fn a_far_future_offer_that_names_nobody_is_dropped_at_the_boot_fence() {
     );
     assert_eq!(
         status_of(&h, n(3)),
-        Status::Restarting,
+        Status::Rejoining,
         "the boot fence stands"
     );
     assert_eq!(current_view(&h, n(3)), boot_view, "nothing was adopted");
@@ -703,7 +703,7 @@ fn a_far_future_offer_that_names_nobody_is_dropped_at_the_boot_fence() {
         h.tick(n(3));
         h.deliver_all();
     }
-    assert_eq!(status_of(&h, n(3)), Status::Restarting, "still fenced");
+    assert_eq!(status_of(&h, n(3)), Status::Rejoining, "still fenced");
     assert_eq!(
         current_era(&h, n(3)),
         Era(1),

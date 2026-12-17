@@ -161,7 +161,7 @@ pub fn rel(r: Rel, base: u64) -> u64 {
 /// after more than three ticks of silence (S4).
 pub const TIMEOUT: u64 = 3;
 
-/// The three members of the cluster the rejoin scripts rehearse.
+/// The three members of the cluster the join scripts rehearse.
 pub const ALL: [NodeId; 3] = [n(0), n(1), n(2)];
 
 /// The era the node's committed history has established.
@@ -286,7 +286,7 @@ pub fn assembled() -> Harness {
     h
 }
 
-/// The timeout knobs the rejoin scripts share, at [`TIMEOUT`].
+/// The timeout knobs the join scripts share, at [`TIMEOUT`].
 pub fn knobs() -> uvr::replica::ViewChangeKnobs {
     uvr::replica::ViewChangeKnobs {
         primary_timeout: TIMEOUT,

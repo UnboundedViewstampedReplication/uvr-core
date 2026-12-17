@@ -99,7 +99,7 @@
     "id": "boot-gate-the-clean-restart-continues-the-same-identity",
     "family": "boot-gate",
     "theorem": "ReincarnationGeneral.forced_run_committed",
-    "clause": "The next boot over a stopped quorum MUST continue the same identity and reopen Restarting, one marker round at the continuing pair",
+    "clause": "The next boot over a stopped quorum MUST continue the same identity and reopen Rejoining, one marker round at the continuing pair",
     "keywords": [
       "MUST"
     ],
@@ -127,7 +127,7 @@
       "post": [
         {
           "node": "00000000000000000000000000000001",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 0,
           "accepted": 2,
@@ -299,7 +299,7 @@
         },
         {
           "node": "80000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 0,
           "accepted": 2,
@@ -425,7 +425,7 @@
         },
         {
           "node": "80000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 0,
           "accepted": 2,
@@ -772,7 +772,7 @@
         },
         {
           "node": "80000000000000000000000000000003",
-          "status": "Restarting",
+          "status": "Rejoining",
           "era": 1,
           "view": 0,
           "accepted": 2,

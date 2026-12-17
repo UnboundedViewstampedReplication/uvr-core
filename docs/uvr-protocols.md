@@ -1,9 +1,9 @@
-# UVR protocols: reconfiguration, reincarnation, rejoin, and the leader's instruments
+# UVR protocols: reconfiguration, reincarnation, reincarnation gossip, and the leader's instruments
 
 The protocol documents in one place. The reconfiguration-rules chapter
 states the command alphabet, its boundaries, and the era planner; the
 reincarnation chapter states the Crash-Stop-Self-Evict protocol that uses
-them; the rejoin chapter states the gossip and witness layer outside the
+them; the reincarnation-gossip chapter states the gossip and witness layer outside the
 main protocol; the solver chapter states the operator's weighted
 reconfiguration plans; the NOMINATE chapter states the leader-assignment
 letter that rides them. Each chapter keeps its own section numbering: a
@@ -533,7 +533,7 @@ acquisition rule:
   and the era that admitted it is by definition not one of them. Serving is
   read-only retransmission; a node outside the current configuration (a
   foreign identity, a superseded old identity) is refused as before.
-- **Acquisition:** a node still at its boot fence (`Restarting` or
+- **Acquisition:** a node still at its boot fence (`Rejoining` or
   `Joining` at `current == retained`, the fenced entry state) that opened the fetch itself
   takes the answering chunk's committed frontier and folds the system
   operations it covers, the fold input is the chunk the suffix ruling
@@ -551,7 +551,7 @@ acquisition rule:
   the next round's fetch, and the offer installs, the ordinary install,
   once its era is evaluable. The member never votes in an era it has not
   folded, and the walked view never adopts: the node stays at its boot fence
-  (`Restarting`) until the retained offer installs.
+  (`Rejoining`) until the retained offer installs.
 - **Authority:** unchanged, a learner votes only after a committed
   `INCREMENT` grants it weight; while its weight is 0 its messages are
   discarded by the standard membership checks (§6).
@@ -573,11 +573,11 @@ owns the commit frontier.
 - <https://simbo1905.wordpress.com/2024/04/12/the-network-is-faster-than-the-disk/>
  , the deferred-flush economic rationale (§3).
 
-## UVR rejoin gossip and witnesses
+## UVR reincarnation gossip and witnesses
 
 ### 1. Model statement
 
-Rejoining is a **gossip protocol outside the main UVR protocol**. A node that
+Joining is a **gossip protocol outside the main UVR protocol**. A node that
 is not part of the cluster never assumes the cluster will come to it: it
 gossips to find the cluster, and the cluster streams it until it is promoted.
 The gossip layer exists so that the reincarnated node arrives at its first
@@ -597,11 +597,11 @@ the superblock lifecycle.
   authentication.
 - Any node that hears a join gossip responds with what it knows: the current
   era and the cluster configuration.
-- The rejoining node adopts the max era it hears, takes the configuration
+- The joining node adopts the max era it hears, takes the configuration
   from a responder, and **flushes the configuration to disk as JSON whenever
   it increments the era**. After a crash it comes back blank at era 0 and
   re-adopts from the responses, it never comes back at a remembered era.
-- The rejoining node **never assumes it has heard the latest era**. It may
+- The joining node **never assumes it has heard the latest era**. It may
   straddle a partial network partition and hear an isolated node's newer
   configuration alongside a stale era. It therefore keeps its own resend
   timer and always sends all gossip messages to all nodes it has learned are
@@ -1057,6 +1057,6 @@ established era (`EraTransitionOutstanding`, the face the
 crash-reincarnation scenario reaches first, at its second step). The
 fold's riders and the commit-time bump make the same ladder green, the
 constant leader at every committed slot of all three scenarios. The
-bumped life's own seating is the §10 acquisition, the rejoin path's
+bumped life's own seating is the §10 acquisition, the reincarnation path's
 business, and is not the ladder's assertion: the scenario asserts the
 plan's commits and the leader's constancy at the serving voters.

@@ -6,7 +6,7 @@
 //! Exhaustive by construction under the host obligations: the identity law
 //! (never recycled, so the receiver's durable frontiers are exactly what the
 //! assembled state publishes), the boot-gate marker states (a halt
-//! classifies `Clean` and reopens fenced [`uvr::progress::Status::Restarting`], where the boot fence
+//! classifies `Clean` and reopens fenced [`uvr::progress::Status::Rejoining`], where the boot fence
 //! holds the §10 carve-out), and the quorum gate fixed at construction (Q1).
 //! The frontier never claims what the journal does not record (§5 invariant
 //! 2), which the assembled accepted frontier makes exact here.
@@ -32,9 +32,9 @@ const PAYLOAD: &[u8] = b"carried";
 /// The receiver's assembled boot status.
 #[rustfmt::skip]
 #[derive(Clone, Copy)]
-enum Boot { Normal, Restarting }
+enum Boot { Normal, Rejoining }
 
-const BOOT_ALL: [Boot; 2] = [Boot::Normal, Boot::Restarting];
+const BOOT_ALL: [Boot; 2] = [Boot::Normal, Boot::Rejoining];
 
 /// What the handler does with the case, named by an exhaustive match.
 #[rustfmt::skip]
@@ -46,13 +46,13 @@ fn route(boot: Boot, v: Rel, f: Rel) -> Route {
         Rel::Less => Route::Mismatch,
         Rel::Greater => match boot {
             Boot::Normal => Route::Fence,
-            Boot::Restarting => Route::Mismatch,
+            Boot::Rejoining => Route::Mismatch,
         },
         Rel::Equal => match f {
             Rel::Greater => Route::Commit,
             _ => match boot {
                 Boot::Normal => Route::Idle,
-                Boot::Restarting => Route::AdoptIdle,
+                Boot::Rejoining => Route::AdoptIdle,
             },
         },
     }
@@ -70,7 +70,7 @@ fn assembled(boot: Boot, op: OperationId) -> Harness {
     h.deliver_all();
     h.propose(n(1), op, PAYLOAD);
     h.deliver_to_matching(n(2), Tag::Prepare, Slot(3));
-    if let Boot::Restarting = boot {
+    if let Boot::Rejoining = boot {
         h.halt(n(2)); h.restart_with(n(2)).expect("the halt classifies clean");
     }
     h

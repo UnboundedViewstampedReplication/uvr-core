@@ -8,7 +8,7 @@
 //! responder's accept frontier. Exhaustive by construction under the host
 //! obligations: the identity law (never recycled, so a minted foreign
 //! requester is foreign for the life of the test), the boot-gate marker
-//! states (a halt classifies `Clean` and reopens fenced [`uvr::progress::Status::Restarting`]), and
+//! states (a halt classifies `Clean` and reopens fenced [`uvr::progress::Status::Rejoining`]), and
 //! the quorum gate fixed at construction (Q1). Serving is read-only
 //! retransmission of durable journal content: the request's view is a
 //! correlation token, echoed, never a serving condition, and the responder
@@ -32,9 +32,9 @@ use uvr::wire::{Header, Tag};
 /// The responder's assembled boot status.
 #[rustfmt::skip]
 #[derive(Clone, Copy)]
-enum Boot { Normal, Restarting }
+enum Boot { Normal, Rejoining }
 
-const BOOT_ALL: [Boot; 2] = [Boot::Normal, Boot::Restarting];
+const BOOT_ALL: [Boot; 2] = [Boot::Normal, Boot::Rejoining];
 
 /// Who the request claims to come from.
 #[rustfmt::skip]
@@ -52,7 +52,7 @@ fn route(sender: Sender, boot: Boot, r: Rel) -> Route {
     match sender {
         Sender::Foreign => Route::UnknownSender,
         Sender::Member => match boot {
-            Boot::Restarting => Route::NotServed,
+            Boot::Rejoining => Route::NotServed,
             Boot::Normal => match r {
                 Rel::Greater => Route::NotServed,
                 Rel::Less => Route::Served { base: 1 },
@@ -69,7 +69,7 @@ fn assembled(boot: Boot) -> Harness {
     let knobs = ViewChangeKnobs { primary_timeout: TIMEOUT, view_change_budget: usize::MAX };
     let mut h = Harness::with_knobs(3, knobs);
     if let Boot::Normal = boot { h.tick(n(0)); }
-    if let Boot::Restarting = boot {
+    if let Boot::Rejoining = boot {
         h.halt(n(0)); h.restart_with(n(0)).expect("the halt classifies clean");
     }
     h

@@ -807,7 +807,7 @@ impl Harness {
     }
 
     /// [`crate::conformance::harness::Harness::with_knobs`] with a statically registered gossip-witness
-    /// list (`docs/uvr-protocols.md`, the rejoin chapter §4): every
+    /// list (`docs/uvr-protocols.md`, the reincarnation-gossip chapter §4): every
     /// provisioned node loads `witnesses` at startup. The witnesses
     /// themselves are outside the roster, they are not provisioned here;
     /// a script that wants one to process the stream boots it itself.
@@ -1786,7 +1786,7 @@ impl Harness {
     /// (slots 1–2, byte-for-byte what [`crate::replica::Replica::provision`] installs)
     /// journaled, the same genesis fold as the era table, and no progress
     /// beyond it. The node is transport-addressable and fenced
-    /// ([`crate::progress::Status::Restarting`]) until the primary's stream proves currency;
+    /// ([`crate::progress::Status::Rejoining`]) until the primary's stream proves currency;
     /// it is not a member of any configuration it can name, so a fresh
     /// join converges only through the reincarnation chapter §10 learner acquisition. The
     /// identity must not be a genesis member: a genesis member
@@ -1839,7 +1839,7 @@ impl Harness {
         let entry = Progress::reconstitute(
             view,
             view,
-            Status::Restarting,
+            Status::Rejoining,
             INIT_SLOT,
             INIT_SLOT,
             INIT_SLOT,

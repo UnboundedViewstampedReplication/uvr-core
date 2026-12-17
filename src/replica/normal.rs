@@ -79,7 +79,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             },
         };
         let mut recipients = self.backups();
-        // The stream targets (`docs/uvr-protocols.md`, the rejoin chapter
+        // The stream targets (`docs/uvr-protocols.md`, the reincarnation-gossip chapter
         // §3): the leader's own proposals stream to the announced standby
         // and to every gossip-witness too, unless ordinary addressing
         // already covers them.
@@ -115,7 +115,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// outcome; then the slot relation decides: accept, idempotent
     /// re-acknowledgement, or gap.
     ///
-    /// The bootstrap rule: a fenced entry ([`crate::progress::Status::Restarting`] or [`crate::progress::Status::Joining`]) backup
+    /// The bootstrap rule: a fenced entry ([`crate::progress::Status::Rejoining`] or [`crate::progress::Status::Joining`]) backup
     /// receiving a legitimate
     /// [`crate::wire::Tag::Prepare`] for its current view, with `current == retained`, so
     /// entering [`crate::progress::Status::Normal`] re-selects nothing and rule 3 of the legality gate
@@ -180,14 +180,14 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // the node stays fenced: no view adopted, no vote ever counted.
         let current = self.progress.current();
         if header.view > current {
-            let boot_fence = matches!(self.progress.status(), Status::Restarting | Status::Joining)
+            let boot_fence = matches!(self.progress.status(), Status::Rejoining | Status::Joining)
                 && current == self.progress.retained();
             if !boot_fence {
                 return self.plan_higher_view_signal(journal, from, header.view, at, kind);
             }
         }
         // The message's view must be the node's current view; a fenced
-        // entry state (`Restarting` or `Joining`) adopts it (the bootstrap
+        // entry state (`Rejoining` or `Joining`) adopts it (the bootstrap
         // rule above). Anything else is a view change or a state transfer, and
         // the message drops. A differing view is a view mismatch; a
         // matching view refused by the status is the status gate, named
@@ -203,7 +203,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 kind,
             );
         }
-        let boot_fenced = matches!(self.progress.status(), Status::Restarting | Status::Joining)
+        let boot_fenced = matches!(self.progress.status(), Status::Rejoining | Status::Joining)
             && current == self.progress.retained();
         if !matches!(self.progress.status(), Status::Normal) && !boot_fenced {
             return self.drop_plan(
@@ -228,8 +228,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .config()
             .record(header.view.era)
             .is_some_and(|record| record.config.weight_of(self.own).is_some());
-        let adopt = matches!(self.progress.status(), Status::Restarting | Status::Joining)
-            && member_of_view;
+        let adopt =
+            matches!(self.progress.status(), Status::Rejoining | Status::Joining) && member_of_view;
         // Era discipline (§8.7.3): era(view) <= era(entry) <= era(view) + 1.
         let era_legal = entry.era == header.view.era || header.view.era.next() == Some(entry.era);
         if !era_legal {
@@ -756,7 +756,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // (`docs/uvr-protocols.md`, the reincarnation chapter §10), staying fenced, the
         // frontier is clamped by the journal as ever (§5 invariant 2).
         if header.view > current {
-            let boot_fence = matches!(self.progress.status(), Status::Restarting | Status::Joining)
+            let boot_fence = matches!(self.progress.status(), Status::Rejoining | Status::Joining)
                 && current == self.progress.retained();
             if !boot_fence {
                 return self.plan_higher_view_signal(journal, from, header.view, at, kind);
@@ -771,7 +771,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 kind,
             );
         }
-        let boot_fenced = matches!(self.progress.status(), Status::Restarting | Status::Joining)
+        let boot_fenced = matches!(self.progress.status(), Status::Rejoining | Status::Joining)
             && current == self.progress.retained();
         if !matches!(self.progress.status(), Status::Normal) && !boot_fenced {
             return self.drop_plan(
@@ -792,7 +792,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .config()
             .record(header.view.era)
             .is_some_and(|record| record.config.weight_of(self.own).is_some());
-        let status = if matches!(self.progress.status(), Status::Restarting | Status::Joining)
+        let status = if matches!(self.progress.status(), Status::Rejoining | Status::Joining)
             && member_of_view
         {
             Status::Normal

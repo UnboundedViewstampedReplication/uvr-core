@@ -8,7 +8,7 @@
 //! (universally unique and never recycled, so the proposed identity belongs
 //! to exactly one operation and the refusal to deduplicate can never alias
 //! two proposals onto one identity), the boot-gate marker states (a halt
-//! classifies `Clean` and reopens fenced [`uvr::progress::Status::Restarting`]), and the quorum gate
+//! classifies `Clean` and reopens fenced [`uvr::progress::Status::Rejoining`]), and the quorum gate
 //! fixed at construction (Q1). The core never inspects the identity and never
 //! deduplicates on it (B2), so the twice-proposed identity orders twice, at
 //! two slots.
@@ -40,9 +40,9 @@ const ROLE_ALL: [Role; 2] = [Role::Primary, Role::Backup];
 /// The node's assembled boot status.
 #[rustfmt::skip]
 #[derive(Clone, Copy)]
-enum Boot { Normal, Joining, Restarting }
+enum Boot { Normal, Joining, Rejoining }
 
-const BOOT_ALL: [Boot; 3] = [Boot::Normal, Boot::Joining, Boot::Restarting];
+const BOOT_ALL: [Boot; 3] = [Boot::Normal, Boot::Joining, Boot::Rejoining];
 
 /// Whether the host proposes the same identity twice.
 #[rustfmt::skip]
@@ -59,7 +59,7 @@ enum Route { NotPrimary { primary: NodeId }, Accept }
 fn route(role: Role, boot: Boot) -> Route {
     match boot {
         Boot::Joining => Route::NotPrimary { primary: n(0) },
-        Boot::Restarting => Route::NotPrimary { primary: n(1) },
+        Boot::Rejoining => Route::NotPrimary { primary: n(1) },
         Boot::Normal => match role {
             Role::Primary => Route::Accept,
             Role::Backup => Route::NotPrimary { primary: n(1) },
@@ -79,7 +79,7 @@ fn assembled(role: Role, boot: Boot) -> Harness {
     h.deliver_all();
     for _ in 0..=TIMEOUT { h.tick(n(1)); }
     h.deliver_all();
-    if let Boot::Restarting = boot {
+    if let Boot::Rejoining = boot {
         let receiver = match role { Role::Primary => n(1), Role::Backup => n(2) };
         h.halt(receiver); h.restart_with(receiver).expect("the halt classifies clean");
     }

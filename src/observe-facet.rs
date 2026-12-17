@@ -70,7 +70,7 @@ pub enum Diagnostic {
     },
     /// The message's view matches the node's current view but the node's
     /// status refuses service (§9.1): only [`crate::progress::Status::Normal`] serves the current
-    /// view, and an entry state ([`crate::progress::Status::Restarting`], [`crate::progress::Status::Joining`]) only while it
+    /// view, and an entry state ([`crate::progress::Status::Rejoining`], [`crate::progress::Status::Joining`]) only while it
     /// still sits at its boot fence. A node mid view change or replaying
     /// drops even same-view traffic; the status names the refusing state.
     StatusGate {

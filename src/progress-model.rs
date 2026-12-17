@@ -20,7 +20,7 @@
 //! - the §1.3 frontier chain `checkpoint <= applied <= committed <= accepted`;
 //! - the §1.3 status/view relations: [`Status::Normal`] requires `current == retained`;
 //!   [`Status::ViewChange`] requires `current >= retained`; the fenced entry states
-//!   [`Status::Restarting`], [`Status::Joining`], and [`Status::Replaying`]
+//!   [`Status::Rejoining`], [`Status::Joining`], and [`Status::Replaying`]
 //!   carry no relation, because in them `current` is not an authority to
 //!   participate;
 //! - era/slot discipline (§8.7.3, W1): the era authorising `accepted` is
@@ -45,7 +45,7 @@
 //! recovery), not a state transition the core performs on itself.
 //!
 //! `status` is process control as well as protocol state. A reopened node that has
-//! not proved its state current starts fenced and restarting, whatever status was
+//! not proved its state current starts fenced and rejoining, whatever status was
 //! last observed before failure, which is why [`Progress::genesis`] is
 //! [`Status::Joining`] and not [`Status::Normal`]. The pre-failure status is evidence
 //! about the past, not authority over the present; [`Progress::reconstitute`]
@@ -72,9 +72,14 @@ pub enum Status {
     /// replica has entered the later view as a fence but no new history has been
     /// selected and installed, which is exactly why `retained` exists.
     ViewChange,
-    /// A node restarting with persisted knowledge, proving its state currency
-    /// through the restart path. `current` is not an authority to participate.
-    Restarting,
+    /// A node resuming under the identity of a clean shutdown: the state a
+    /// node earns only by holding the clean-stop record, the same identity
+    /// and a controlled stop, and proves its state current through the
+    /// resume path. A crashed identity can never enter it: a crash kills
+    /// the identity, and what returns, returns reincarnated under a fresh
+    /// identity in [`Status::Joining`]. `current` is not an authority to
+    /// participate.
+    Rejoining,
     /// A node joining the cluster fresh (provision): proving membership and
     /// state currency from the genesis knowledge. `current` is not an
     /// authority to participate.
@@ -96,7 +101,7 @@ impl Status {
         match self {
             Status::Normal => 0,
             Status::ViewChange => 1,
-            Status::Restarting => 2,
+            Status::Rejoining => 2,
             Status::Joining => 4,
             Status::Replaying => 3,
         }
@@ -112,7 +117,7 @@ impl Status {
         match self {
             Status::Normal => "normal",
             Status::ViewChange => "view_change",
-            Status::Restarting => "restarting",
+            Status::Rejoining => "rejoining",
             Status::Replaying => "replaying",
             Status::Joining => "joining",
         }
@@ -126,7 +131,7 @@ impl Status {
         match word {
             0 => Some(Status::Normal),
             1 => Some(Status::ViewChange),
-            2 => Some(Status::Restarting),
+            2 => Some(Status::Rejoining),
             3 => Some(Status::Replaying),
             4 => Some(Status::Joining),
             _ => None,
@@ -273,7 +278,7 @@ impl Progress {
     /// "no view": a freshly provisioned node has a real genesis view, so no
     /// `Option<Ballot>` appears anywhere in the crate.
     ///
-    /// The status is the caller's fenced entry state ([`Status::Restarting`] on reopen,
+    /// The status is the caller's fenced entry state ([`Status::Rejoining`] on reopen,
     /// [`Status::Joining`] on provision) per §5: a node that has not proved its
     /// state current starts fenced, and genesis is the uniform case of that rule,
     /// fresh and reopened nodes enter the protocol the same way, through the
@@ -385,7 +390,7 @@ impl Progress {
         let holds = match self.status {
             Status::Normal => self.current == self.retained,
             Status::ViewChange => self.current >= self.retained,
-            Status::Restarting | Status::Joining | Status::Replaying => true,
+            Status::Rejoining | Status::Joining | Status::Replaying => true,
         };
         if holds {
             Ok(())

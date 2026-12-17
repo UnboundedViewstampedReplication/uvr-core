@@ -54,7 +54,7 @@ The load balancer products that provide exactly this behaviour:
 All three poll the dead backend's port and resume sending new connections
 to it once it passes again. The pattern a host depends on is the common
 L4 one: connect-time distribution, probe-driven failover, reset on
-failure, poll-driven rejoin.
+failure, poll-driven return to service.
 
 ## The command circuit
 

@@ -325,7 +325,7 @@ fn status_name(status: Status) -> &'static str {
     match status {
         Status::Normal => "Normal",
         Status::ViewChange => "ViewChange",
-        Status::Restarting => "Restarting",
+        Status::Rejoining => "Rejoining",
         Status::Replaying => "Replaying",
         Status::Joining => "Joining",
     }

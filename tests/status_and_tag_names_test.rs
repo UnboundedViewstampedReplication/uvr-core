@@ -14,7 +14,7 @@ fn every_status_names_itself_and_the_words_are_unchanged() {
     let cases: [(Status, u32, &str); 5] = [
         (Status::Normal, 0, "normal"),
         (Status::ViewChange, 1, "view_change"),
-        (Status::Restarting, 2, "restarting"),
+        (Status::Rejoining, 2, "rejoining"),
         (Status::Replaying, 3, "replaying"),
         (Status::Joining, 4, "joining"),
     ];
