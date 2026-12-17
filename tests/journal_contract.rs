@@ -1,5 +1,5 @@
 //! Contract for [`uvr::journal`], the §4 logical journal capabilities, `LogEntry`, and
-//! the default [`uvr::journal::SegmentedLog`].
+//! the default [`uvr::journal::SegmentedBlackboard`].
 //!
 //! Spec §4 (the four capabilities, and the explicit absence of any fifth) and decisions
 //! S1 (reclamation is host policy, absent from the portable traits), W3/W4 (the binary
@@ -17,7 +17,7 @@
 //!    slab is dropped (refcount observed); a partially superseded slab is copied up to
 //!    the boundary and re-sealed (new `Arc` identity, same retained contents), never
 //!    mutated in place, because other views may hold the `Arc`.
-//! 4. **Reclamation is inherent, gated, lazy.** [`uvr::journal::SegmentedLog::reclaim_through`] drops
+//! 4. **Reclamation is inherent, gated, lazy.** [`uvr::journal::SegmentedBlackboard::reclaim_through`] drops
 //!    whole covered slabs only; a partially covered slab is retained whole; reclaimed
 //!    slots read as absent while the logical accepted frontier is unaffected. A run
 //!    that never reclaims is a legitimate configuration (S1).
@@ -37,7 +37,7 @@ use proptest::prelude::*;
 use uvr::configuration::{SystemOperation, VOID_SLOT};
 use uvr::ids::{Era, NodeId, OperationId, Slot};
 use uvr::journal::{
-    Journal, JournalError, JournalView, LogEntry, Payload, RangeOutcome, SegmentedLog,
+    Journal, JournalError, JournalView, LogEntry, Payload, RangeOutcome, SegmentedBlackboard,
 };
 use uvr::wire::{Malformed, Pack, Unpack, UnpackError};
 
@@ -79,8 +79,8 @@ fn genesis() -> LogEntry {
 
 /// A default log holding client entries at slots `1..=count` (no genesis payload;
 /// these tests exercise journal structure, not the configuration fold).
-fn log_with(count: u64) -> SegmentedLog {
-    let mut log = SegmentedLog::new();
+fn log_with(count: u64) -> SegmentedBlackboard {
+    let mut log = SegmentedBlackboard::new();
     if count > 0 {
         log.accept(&run(1, count)).expect("contiguous append");
     }
@@ -93,7 +93,7 @@ fn log_with(count: u64) -> SegmentedLog {
 
 #[test]
 fn append_single_and_batch_advance_the_frontier() {
-    let mut log = SegmentedLog::new();
+    let mut log = SegmentedBlackboard::new();
     assert_eq!(log.view().accepted(), None);
 
     log.accept(&[client(Slot(1))]).expect("first append");
@@ -165,9 +165,9 @@ fn noncontiguous_and_regressive_appends_are_refused_atomically() {
 #[test]
 fn variable_slab_sizes_lookup_is_exact_across_every_boundary() {
     // Tail capacity 4: appends of 4 seal into slabs of exactly 4; one batch of 9
-    // bypasses the tail and seals as a single slab of 9. Slab sizes are therefore
+    // bypasses the tail and seals as a single slab of 9. BlackboardPanel sizes are therefore
     // [4, 4, 4, 9] and the layout exercises every boundary shape.
-    let mut log = SegmentedLog::with_tail_capacity(4);
+    let mut log = SegmentedBlackboard::with_tail_capacity(4);
     for batch in 0..3u64 {
         log.accept(&run(1 + batch * 4, 4))
             .expect("tail-filling batch");
@@ -193,7 +193,7 @@ fn variable_slab_sizes_lookup_is_exact_across_every_boundary() {
 fn zero_tail_capacity_is_clamped_not_spinning() {
     // Zero asks for a slab that can hold nothing; the log clamps to 1 rather than
     // spinning on a seal that can never drain.
-    let mut log = SegmentedLog::with_tail_capacity(0);
+    let mut log = SegmentedBlackboard::with_tail_capacity(0);
     log.accept(&run(1, 3))
         .expect("clamped capacity still appends");
     assert_eq!(log.view().accepted(), Some(Slot(3)));
@@ -208,7 +208,7 @@ fn zero_tail_capacity_is_clamped_not_spinning() {
 
 #[test]
 fn iter_range_is_ordered_and_double_ended_across_slab_boundaries() {
-    let mut log = SegmentedLog::with_tail_capacity(4);
+    let mut log = SegmentedBlackboard::with_tail_capacity(4);
     log.accept(&run(1, 4)).expect("slab one");
     log.accept(&run(5, 4)).expect("slab two");
     log.accept(&run(9, 2)).expect("tail of 2"); // slabs [4, 4], tail of 2
@@ -277,7 +277,7 @@ fn iter_range_is_ordered_and_double_ended_across_slab_boundaries() {
 
 #[test]
 fn view_is_a_snapshot_and_sealed_slabs_are_shared_by_arc() {
-    let mut log = SegmentedLog::with_tail_capacity(4);
+    let mut log = SegmentedBlackboard::with_tail_capacity(4);
     log.accept(&run(1, 4)).expect("slab one");
     log.accept(&run(5, 4)).expect("slab two");
 
@@ -327,7 +327,7 @@ fn view_is_a_snapshot_and_sealed_slabs_are_shared_by_arc() {
 
 #[test]
 fn install_suffix_replaces_the_divergent_tail_copy_on_write() {
-    let mut log = SegmentedLog::with_tail_capacity(4);
+    let mut log = SegmentedBlackboard::with_tail_capacity(4);
     log.accept(&run(1, 4)).expect("slab one");
     log.accept(&run(5, 4)).expect("slab two");
     log.accept(&run(9, 2)).expect("tail"); // slabs [1..4], [5..8]; tail 9,10
@@ -489,7 +489,7 @@ fn install_suffix_refusals_are_total_and_named() {
 
 #[test]
 fn copy_out_reports_exactly_what_is_physically_present() {
-    let mut log = SegmentedLog::with_tail_capacity(4);
+    let mut log = SegmentedBlackboard::with_tail_capacity(4);
     log.accept(&run(1, 4)).expect("slab one");
     log.accept(&run(5, 4)).expect("slab two");
     log.accept(&run(9, 2)).expect("tail of 2"); // 1..=10 present
@@ -554,7 +554,7 @@ fn copy_out_reports_exactly_what_is_physically_present() {
     assert_eq!(into, run(5, 3));
 
     // Empty log: nothing is physically present.
-    let empty = SegmentedLog::new();
+    let empty = SegmentedBlackboard::new();
     let mut sink = Vec::new();
     assert_eq!(
         empty.view().copy_out(Slot(1), Slot(5), &mut sink),
@@ -569,7 +569,7 @@ fn copy_out_reports_exactly_what_is_physically_present() {
 
 #[test]
 fn reclaim_drops_whole_covered_slabs_only() {
-    let mut log = SegmentedLog::with_tail_capacity(4);
+    let mut log = SegmentedBlackboard::with_tail_capacity(4);
     log.accept(&run(1, 4)).expect("slab one");
     log.accept(&run(5, 4)).expect("slab two");
     log.accept(&run(9, 4)).expect("slab three"); // [1..4][5..8][9..12]
@@ -627,7 +627,7 @@ fn reclaim_drops_whole_covered_slabs_only() {
 
 #[test]
 fn reclaim_through_a_checkpoint_past_the_tail_is_total() {
-    let mut log = SegmentedLog::with_tail_capacity(4);
+    let mut log = SegmentedBlackboard::with_tail_capacity(4);
     log.accept(&run(1, 4)).expect("sealed slab");
     log.accept(&run(5, 2)).expect("tail of 2"); // [1..4], tail 5,6
     // A checkpoint at or past the frontier drains the tail into a covered slab too:
@@ -670,7 +670,7 @@ proptest! {
     /// boundaries, so the retained window is read from the log itself.
     #[test]
     fn interleaving_preserves_last_writer_per_slot(ops in proptest::collection::vec(op_strategy(), 1..60)) {
-        let mut log = SegmentedLog::with_tail_capacity(3);
+        let mut log = SegmentedBlackboard::with_tail_capacity(3);
         // Shadow history: index `i` holds the entry last installed at slot `i + 1`
         //, history begins at slot 1, the genesis anchor.
         let mut shadow: Vec<LogEntry> = Vec::new();
@@ -758,14 +758,14 @@ proptest! {
 
 #[test]
 fn retained_brackets_exactly_the_physically_present_slots() {
-    let log = SegmentedLog::new();
+    let log = SegmentedBlackboard::new();
     assert_eq!(
         log.view().retained(),
         (VOID_SLOT, Slot(u64::MAX)),
         "empty: first exceeds last (the anchor has no predecessor position)"
     );
 
-    let mut log = SegmentedLog::with_tail_capacity(4);
+    let mut log = SegmentedBlackboard::with_tail_capacity(4);
     log.accept(&run(1, 4)).expect("slab one");
     log.accept(&run(5, 4)).expect("slab two");
     log.accept(&run(9, 2)).expect("tail of 2");
@@ -798,7 +798,7 @@ fn genesis_begins_at_slot_one_and_is_explicit() {
     // position. There is no `first_slot` constructor knob; a state-transfer
     // restore is a journal whose prefix has been reclaimed, achieved by `accept`
     // + `reclaim_through`, so `accepted() == None` is unambiguous.
-    let mut log = SegmentedLog::new();
+    let mut log = SegmentedBlackboard::new();
     assert_eq!(log.view().accepted(), None);
 
     // The sentinel is refused outright: slot 0 can never hold an entry, and an
@@ -821,7 +821,7 @@ fn genesis_begins_at_slot_one_and_is_explicit() {
 
     // A state-transfer-restored log: history accepted, prefix reclaimed. The
     // frontier is honest and reads below retention report unavailability.
-    let mut restored = SegmentedLog::with_tail_capacity(8);
+    let mut restored = SegmentedBlackboard::with_tail_capacity(8);
     for batch in 0..5u64 {
         restored
             .accept(&run(1 + batch * 8, 8))
@@ -840,7 +840,7 @@ fn genesis_begins_at_slot_one_and_is_explicit() {
 
 #[test]
 fn install_suffix_refuses_the_end_of_slot_space_without_mutation() {
-    let mut log = SegmentedLog::new();
+    let mut log = SegmentedBlackboard::new();
     assert_eq!(
         log.install_suffix(Slot(u64::MAX), &[client(Slot(u64::MAX))]),
         Err(JournalError::SlotExhausted)
@@ -1085,7 +1085,7 @@ fn s1_gate_traits_carry_no_reclamation_vocabulary() {
     );
 }
 
-/// The inherent escape hatch exists on [`uvr::journal::SegmentedLog`] only, that placement is the
+/// The inherent escape hatch exists on [`uvr::journal::SegmentedBlackboard`] only, that placement is the
 /// split made physical. Asserted by calling it through the concrete type (this test
 /// fails to compile if the method moves or is renamed) and by the trait scan above
 /// (which fails if it is ever promoted into a trait).
@@ -1094,12 +1094,12 @@ fn s1_gate_reclaim_is_inherent_not_trait() {
     fn assert_journal<J: Journal>(journal: &J) -> &J {
         journal
     }
-    let mut log = SegmentedLog::new();
+    let mut log = SegmentedBlackboard::new();
     log.accept(&run(1, 4)).expect("genesis run");
     // Reachable only as an inherent method on the concrete type.
-    SegmentedLog::reclaim_through(&mut log, Slot(0));
+    SegmentedBlackboard::reclaim_through(&mut log, Slot(0));
     // And the value still satisfies the portable traits afterwards.
     let _ = assert_journal(&log);
-    let view = <SegmentedLog as Journal>::view(&log);
+    let view = <SegmentedBlackboard as Journal>::view(&log);
     let _ = JournalView::accepted(&view);
 }

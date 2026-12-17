@@ -1,12 +1,26 @@
-//! The logical journal contract: the four capabilities the algorithm requires of
-//! accepted protocol history, and the default in-memory fulfilment of them.
+//! The journal contract and the blackboard: the host obligation for accepted
+//! protocol history, and the crate's in-memory reference fulfilment of it.
 //!
 //! Spec §4 and decision S1.
 //!
-//! [`Journal`] is a trait over exactly the semantics §4 enumerates: identify the accepted
-//! frontier, read history, record acceptance, record a view selection. "Journal" names a
-//! host strategy, not a file, it implies no WAL, no table, no mutable array, and no
-//! indefinite retention.
+//! [`Journal`] and [`JournalView`] are the host obligation for accepted history, a
+//! trait over exactly the semantics §4 enumerates: identify the accepted frontier,
+//! read history, record acceptance, record a view selection. "Journal" names a host
+//! strategy, not a file: it implies no WAL, no table, no mutable array, and no
+//! indefinite retention, and a real host mounts a real write-ahead log behind it.
+//!
+//! The in-memory reference fulfilment is the blackboard, [`SegmentedBlackboard`]:
+//! the canonical executable semantics of that contract. A blackboard is written on,
+//! so accepted history accumulates in sealed slabs behind a mutable tail and
+//! snapshots are handed out by `Arc`; a blackboard is wiped, so
+//! [`SegmentedBlackboard::reclaim_through`], an inherent method that is not part of
+//! the contract, erases the physical history a host checkpoint has declared
+//! dispensable while the logical frontier stands untouched; and a crash wipes the
+//! whole board, because memory is not durability. A host that wants durability
+//! journals the blackboard to disk behind the same [`Journal`] trait, on its own
+//! terms and in its own store: the `maelstrom-lin-kv` bin does exactly this,
+//! persisting accepted history through its own durable store. A unit or stress run
+//! that never reclaims at all is a legitimate configuration, not a leak.
 //!
 //! There is deliberately no reclamation, rotation, segment-management or retention
 //! operation in either trait, because none of those is a VRR-2012 state transition
@@ -19,12 +33,6 @@
 //! `docs/architecture.md` classifies as a defect. The split is enforced mechanically:
 //! `tests/journal_contract.rs` scans the trait definitions and fails the build if the
 //! vocabulary of reclamation ever appears inside them.
-//!
-//! The default [`SegmentedLog`] keeps history as a sequence of sealed slabs behind a
-//! mutable tail, hands out snapshots by `Arc`, and reclaims lazily through
-//! [`SegmentedLog::reclaim_through`], an inherent method that is not part of the
-//! contract. A unit or stress run that never reclaims at all is a legitimate
-//! configuration, not a leak.
 //!
 //! History begins at slot 1. Slot 0 is the crate-wide "no slot" sentinel, reserved
 //! by wire headers and empty frontiers (`invariant::header_slot_role`), and never a
@@ -354,33 +362,34 @@ pub enum RangeOutcome {
 /// supersedes part of it, copies the retained prefix into a fresh slab and seals
 /// that instead. The fields are private so the only slabs that exist are sealed ones.
 #[derive(Debug)]
-pub struct Slab {
+pub struct BlackboardPanel {
     entries: Box<[LogEntry]>,
 }
 
-impl Slab {
+impl BlackboardPanel {
     /// Seals `entries`, which must be contiguous and non-empty.
-    fn from_vec(entries: Vec<LogEntry>) -> Slab {
-        Slab {
+    fn from_vec(entries: Vec<LogEntry>) -> BlackboardPanel {
+        BlackboardPanel {
             entries: entries.into_boxed_slice(),
         }
     }
 }
 
-/// The default journal: sealed slabs behind a mutable tail, snapshots by `Arc`.
+/// The blackboard: the in-memory reference fulfilment of [`Journal`], sealed slabs
+/// behind a mutable tail, snapshots by `Arc`.
 ///
 /// Structure and cost model:
 ///
-/// - History is a sequence of immutable [`Slab`]s plus one mutable tail. A slab seals
+/// - History is a sequence of immutable [`BlackboardPanel`]s plus one mutable tail. A slab seals
 ///   when the tail fills; sealing moves the tail into an `Arc` and starts a fresh
 ///   tail, so the per-entry bookkeeping cost is paid once per slab.
 /// - Lookup is a binary search over recorded slab boundaries, `(first_slot, len)`
 ///   per slab, so slabs may be any size and the search never reads a neighbouring
 ///   slab's entry. No linked list, no per-entry allocation.
-/// - [`SegmentedLog::view`] clones the slab `Arc`s and snapshots the tail: O(number
+/// - [`SegmentedBlackboard::view`] clones the slab `Arc`s and snapshots the tail: O(number
 ///   of slabs), not O(entries). This is the cheap candidate-state fork the
 ///   plan/publish protocol relies on.
-/// - Reclamation is [`SegmentedLog::reclaim_through`]: inherent to this type, absent
+/// - Reclamation is [`SegmentedBlackboard::reclaim_through`]: inherent to this type, absent
 ///   from the [`Journal`] trait, gated on a checkpoint the host chose to publish
 ///   (S1).
 ///
@@ -392,15 +401,15 @@ impl Slab {
 /// below it is refused. There is deliberately no `first_slot` construction
 /// knob. A replica restored by state transfer holds a transferred history
 /// whose early slots it has let go of, which is this type plus
-/// [`SegmentedLog::reclaim_through`], not a different construction, so
+/// [`SegmentedBlackboard::reclaim_through`], not a different construction, so
 /// `accepted()` returning `None` means "no history" without ambiguity, and the
 /// contiguity rule has one starting point rather than two.
 #[derive(Debug)]
-pub struct SegmentedLog {
+pub struct SegmentedBlackboard {
     /// Sealed slabs, in slot order. A `Vec`, not a deque: reclamation drains a prefix
     /// and a `Vec` prefix-drain is a shift of the remaining `Arc` pointers, which is
     /// cheap at slab counts and buys a contiguous slice for sharing checks.
-    slabs: Vec<Arc<Slab>>,
+    slabs: Vec<Arc<BlackboardPanel>>,
     /// `(first_slot, len)` per slab, kept in step with `slabs` so lookup is a binary
     /// search over boundaries and never touches an entry to find its slab.
     boundaries: Vec<(Slot, usize)>,
@@ -419,17 +428,17 @@ pub struct SegmentedLog {
     accepted: Option<Slot>,
 }
 
-impl Default for SegmentedLog {
+impl Default for SegmentedBlackboard {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl SegmentedLog {
+impl SegmentedBlackboard {
     /// An empty log with the default tail capacity, ready to accept [`crate::configuration::SystemOperation::Void`] at
     /// [`crate::configuration::VOID_SLOT`].
     #[must_use]
-    pub fn new() -> SegmentedLog {
+    pub fn new() -> SegmentedBlackboard {
         Self::with_tail_capacity(DEFAULT_TAIL_CAPACITY)
     }
 
@@ -442,8 +451,8 @@ impl SegmentedLog {
     /// split: durability is the host's strategy, this is the in-memory fulfilment of
     /// the four §4 capabilities.
     #[must_use]
-    pub fn with_tail_capacity(tail_capacity: usize) -> SegmentedLog {
-        SegmentedLog {
+    pub fn with_tail_capacity(tail_capacity: usize) -> SegmentedBlackboard {
+        SegmentedBlackboard {
             slabs: Vec::new(),
             boundaries: Vec::new(),
             tail: Vec::with_capacity(tail_capacity.max(1)),
@@ -459,7 +468,7 @@ impl SegmentedLog {
     /// hold these very `Arc`s, and the copy-on-write boundary of [`Journal::install_suffix`] is
     /// observable as `Arc` identity, not merely as contents.
     #[must_use]
-    pub fn slabs(&self) -> &[Arc<Slab>] {
+    pub fn slabs(&self) -> &[Arc<BlackboardPanel>] {
         &self.slabs
     }
 
@@ -478,7 +487,7 @@ impl SegmentedLog {
         // Non-empty by the guard above.
         let first = tail.first().expect("sealed tail is non-empty").slot;
         let len = tail.len();
-        self.slabs.push(Arc::new(Slab::from_vec(tail)));
+        self.slabs.push(Arc::new(BlackboardPanel::from_vec(tail)));
         self.boundaries.push((first, len));
     }
 
@@ -528,7 +537,7 @@ impl SegmentedLog {
     }
 }
 
-impl Journal for SegmentedLog {
+impl Journal for SegmentedBlackboard {
     type View = LogView;
 
     fn view(&self) -> LogView {
@@ -576,7 +585,7 @@ impl Journal for SegmentedLog {
         // the case that exercises them.
         if entries.len() >= self.tail_capacity && self.tail.is_empty() {
             let batch = entries.to_vec();
-            self.slabs.push(Arc::new(Slab::from_vec(batch)));
+            self.slabs.push(Arc::new(BlackboardPanel::from_vec(batch)));
             self.boundaries.push((first_entry.slot, entries.len()));
         } else {
             for entry in entries {
@@ -654,7 +663,8 @@ impl Journal for SegmentedLog {
                 let keep = usize::try_from(from.0 - first.0).expect("from > first");
                 let old = self.slabs.pop().expect("boundaries and slabs are in step");
                 let retained_prefix = old.entries[..keep].to_vec();
-                self.slabs.push(Arc::new(Slab::from_vec(retained_prefix)));
+                self.slabs
+                    .push(Arc::new(BlackboardPanel::from_vec(retained_prefix)));
                 self.boundaries.pop();
                 self.boundaries.push((first, keep));
             }
@@ -670,7 +680,7 @@ impl Journal for SegmentedLog {
     }
 }
 
-/// A [`SegmentedLog`] snapshot: the journal as it was when [`Journal::view`] ran.
+/// A [`SegmentedBlackboard`] snapshot: the journal as it was when [`Journal::view`] ran.
 ///
 /// Sealed slabs are shared with the log, and with every other view, by `Arc`; the
 /// tail is copied once into an immutable slice. That is the whole cost model: taking
@@ -681,7 +691,7 @@ impl Journal for SegmentedLog {
 /// the copy at a partial slab supersession, paid by the mutation instead.
 #[derive(Clone, Debug)]
 pub struct LogView {
-    slabs: Vec<Arc<Slab>>,
+    slabs: Vec<Arc<BlackboardPanel>>,
     boundaries: Vec<(Slot, usize)>,
     tail: Arc<[LogEntry]>,
     /// First physically present slot.
@@ -693,11 +703,11 @@ pub struct LogView {
 impl LogView {
     /// The sealed slabs this view shares with the log it was taken from.
     ///
-    /// Exposed for the same reason as [`SegmentedLog::slabs`]: sharing is a property
+    /// Exposed for the same reason as [`SegmentedBlackboard::slabs`]: sharing is a property
     /// of pointer identity, and a host or a contract test can only assert identity if
     /// the `Arc`s are observable.
     #[must_use]
-    pub fn slabs(&self) -> &[Arc<Slab>] {
+    pub fn slabs(&self) -> &[Arc<BlackboardPanel>] {
         &self.slabs
     }
 

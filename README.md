@@ -41,7 +41,7 @@ redundant writes with quorum reads logic.
 use uvr::configuration::{Member, Weight};
 use uvr::effects::Stability;
 use uvr::ids::{NodeId, Operation, OperationId, HostId, Tick};
-use uvr::journal::{Journal, SegmentedLog};
+use uvr::journal::{Journal, SegmentedBlackboard};
 use uvr::quorum::WeightedMajority;
 use uvr::replica::{Input, Replica, TimedInput, ViewChangeKnobs};
 
@@ -54,7 +54,7 @@ let mut replica = Replica::provision(
         Member { system: HostId::new(3).expect("non-zero"), node: NodeId(3), weight: Weight(1) },
     ],
     WeightedMajority,
-    SegmentedLog::new(),
+    SegmentedBlackboard::new(),
     Stability::Volatile,
     ViewChangeKnobs { primary_timeout: 0, view_change_budget: usize::MAX },
 )

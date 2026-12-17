@@ -167,7 +167,7 @@ use uvr::configuration::{SystemOperation, VOID_SLOT};
 use uvr::effects::{Effect, Stability};
 use uvr::ids::HostId;
 use uvr::ids::{Era, NodeId, Operation, OperationId, Slot, Tick};
-use uvr::journal::{Journal, LogEntry, Payload, SegmentedLog};
+use uvr::journal::{Journal, LogEntry, Payload, SegmentedBlackboard};
 use uvr::lifecycle::{
     BootError, BootOutcome, Clean, CopyState, Crashed, LifecycleStore, Marker, Session,
     SuperblockCopies, boot,
@@ -198,7 +198,7 @@ const PRIMARY_TIMEOUT_TICKS: u64 = 25;
 
 /// The replica this host runs: the default journal and the default quorum
 /// strategy, exactly as the test harness provisions them.
-type Node = Replica<SegmentedLog, WeightedMajority>;
+type Node = Replica<SegmentedBlackboard, WeightedMajority>;
 
 enum Event {
     Message(Incoming),
@@ -581,7 +581,7 @@ impl NodeRunner {
                     Identity::system(index),
                     genesis_order,
                     WeightedMajority,
-                    SegmentedLog::new(),
+                    SegmentedBlackboard::new(),
                     Stability::Volatile,
                     knobs,
                 ) {
@@ -609,7 +609,7 @@ impl NodeRunner {
                         Identity::system(index),
                         genesis_order,
                         WeightedMajority,
-                        SegmentedLog::new(),
+                        SegmentedBlackboard::new(),
                         Stability::Volatile,
                         knobs,
                     ) {
@@ -843,8 +843,11 @@ impl NodeRunner {
         &mut self,
         state: &NodeState,
         message: &Incoming,
-    ) -> Option<(SegmentedLog, std::sync::Arc<uvr::configuration::EraTable>)> {
-        let mut journal = SegmentedLog::new();
+    ) -> Option<(
+        SegmentedBlackboard,
+        std::sync::Arc<uvr::configuration::EraTable>,
+    )> {
+        let mut journal = SegmentedBlackboard::new();
         if let Some(first) = state.entries.first() {
             if first.slot != VOID_SLOT {
                 self.refuse_node(
@@ -1825,7 +1828,7 @@ enum StagedBeneath {
         /// The progress record written beneath the markers.
         progress: uvr::replica::PersistedProgress,
         /// The journal written beneath the markers.
-        view: <SegmentedLog as Journal>::View,
+        view: <SegmentedBlackboard as Journal>::View,
     },
 }
 
@@ -1849,7 +1852,7 @@ impl Gate {
     fn stage_state(
         &self,
         progress: uvr::replica::PersistedProgress,
-        view: <SegmentedLog as Journal>::View,
+        view: <SegmentedBlackboard as Journal>::View,
     ) {
         *self.staged.borrow_mut() = Some(StagedBeneath::State { progress, view });
     }
