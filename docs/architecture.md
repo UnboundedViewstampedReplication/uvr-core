@@ -407,8 +407,12 @@ implements whatever retention policy it likes without exposing it to the core, p
 either satisfies a protocol read or reports the requested history unavailable, at which
 point restart or state transfer obtains an adequate state elsewhere.
 
-The default `SegmentedLog` reclaims lazily and opportunistically on append, gated on a
-published checkpoint. Few knobs: initial slab capacity, growth factor, shrink hint. A unit
+The in-memory reference fulfilment of the trait is the `SegmentedBlackboard`: a shared
+blackboard of accepted history that a crash wipes. A host that wants durability journals
+the blackboard to disk behind the same `Journal` trait, in its own store. Wiping the
+board is reclamation: it reclaims lazily and opportunistically on append, gated on a
+published checkpoint, dropping whole sealed panels whose final slot the checkpoint covers.
+Few knobs: initial panel capacity, growth factor, shrink hint. A unit
 or stress run that never reclaims at all is a legitimate configuration, not a leak.
 
 **Consequence.** No host can be locked out by a retention obligation it cannot meet, and

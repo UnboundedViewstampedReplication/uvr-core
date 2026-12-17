@@ -49,7 +49,7 @@ use uvr::configuration::{ConfigError, Configuration, Member, SystemOperation};
 use uvr::effects::{Effect, Stability, StabilityResult};
 use uvr::ids::{Ballot, Era, Fault, NodeId, Operation, OperationId, Slot, Tick, View};
 use uvr::invariant::{InputKind, header_slot_role};
-use uvr::journal::{Journal, JournalView, LogEntry, LogView, Payload, SegmentedLog};
+use uvr::journal::{Journal, JournalView, LogEntry, LogView, Payload, SegmentedBlackboard};
 use uvr::lifecycle::{
     BootOutcome, CopyState, LifecycleStore, Marker, SuperblockCopies, Vouched, boot,
 };
@@ -66,7 +66,7 @@ use uvr::wire::{Header, Malformed, Pack, Tag, Unpack, UnpackError};
 // Fixtures
 // ---------------------------------------------------------------------------
 
-type TestReplica = Replica<SegmentedLog, WeightedMajority>;
+type TestReplica = Replica<SegmentedBlackboard, WeightedMajority>;
 
 /// The view-change knobs that keep the view-change machinery inert: this
 /// suite contracts the pipeline and the lifecycle, not the
@@ -112,8 +112,8 @@ fn genesis_entries(order: Vec<Member>) -> [LogEntry; 2] {
     ]
 }
 
-fn genesis_journal() -> SegmentedLog {
-    let mut log = SegmentedLog::new();
+fn genesis_journal() -> SegmentedBlackboard {
+    let mut log = SegmentedBlackboard::new();
     log.install_suffix(Slot(1), &genesis_entries(order3()))
         .expect("genesis history installs on an empty log");
     log
@@ -125,7 +125,7 @@ fn provision_volatile() -> TestReplica {
         uvr::ids::HostId::new(1).expect("non-zero"),
         order3(),
         WeightedMajority,
-        SegmentedLog::new(),
+        SegmentedBlackboard::new(),
         Stability::Volatile,
         NO_VIEW_CHANGE,
     )
@@ -138,7 +138,7 @@ fn provision_forced() -> TestReplica {
         uvr::ids::HostId::new(1).expect("non-zero"),
         order3(),
         WeightedMajority,
-        SegmentedLog::new(),
+        SegmentedBlackboard::new(),
         Stability::Forced,
         NO_VIEW_CHANGE,
     )
@@ -367,7 +367,7 @@ fn provision_refuses_a_non_member() {
         uvr::ids::HostId::new(10).expect("non-zero"),
         order3(),
         WeightedMajority,
-        SegmentedLog::new(),
+        SegmentedBlackboard::new(),
         Stability::Volatile,
         NO_VIEW_CHANGE,
     );
@@ -384,7 +384,7 @@ fn provision_surfaces_configuration_refusals() {
         uvr::ids::HostId::new(1).expect("non-zero"),
         vec![member(0), member(1), member(1)],
         WeightedMajority,
-        SegmentedLog::new(),
+        SegmentedBlackboard::new(),
         Stability::Volatile,
         NO_VIEW_CHANGE,
     );
@@ -399,7 +399,7 @@ fn provision_surfaces_configuration_refusals() {
         uvr::ids::HostId::new(1).expect("non-zero"),
         over_cap,
         WeightedMajority,
-        SegmentedLog::new(),
+        SegmentedBlackboard::new(),
         Stability::Volatile,
         NO_VIEW_CHANGE,
     );
@@ -418,7 +418,7 @@ fn provision_runs_the_quorum_gate_on_genesis() {
         uvr::ids::HostId::new(1).expect("non-zero"),
         order3(),
         AnythingQuorums,
-        SegmentedLog::new(),
+        SegmentedBlackboard::new(),
         Stability::Volatile,
         NO_VIEW_CHANGE,
     );

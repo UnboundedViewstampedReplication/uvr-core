@@ -21,7 +21,7 @@ use uvr::configuration::{
 };
 use uvr::effects::{Effect, Stability};
 use uvr::ids::{Ballot, Era, NodeId, Slot, Tick, View};
-use uvr::journal::{Journal, JournalView, LogEntry, Payload, SegmentedLog};
+use uvr::journal::{Journal, JournalView, LogEntry, Payload, SegmentedBlackboard};
 use uvr::message::{Body, Message};
 use uvr::observe::Diagnostic;
 use uvr::progress::Status;
@@ -563,7 +563,7 @@ fn unsafe_transition_is_refused_pre_proposal_with_its_witness() {
         harness::provisioned_system(0),
         order,
         strategy,
-        SegmentedLog::new(),
+        SegmentedBlackboard::new(),
         Stability::Volatile,
         ViewChangeKnobs {
             primary_timeout: 0,

@@ -75,7 +75,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::configuration::{EraTable, INIT_SLOT, Member, SystemOperation, VOID_SLOT, Weight};
 use crate::effects::{Effect, PlanVerdict, Stability, StabilityResult};
 use crate::ids::{Ballot, Era, Fault, HostId, NodeId, Operation, OperationId, Slot, Tick, View};
-use crate::journal::{Journal, JournalView, LogEntry, Payload, RangeOutcome, SegmentedLog};
+use crate::journal::{Journal, JournalView, LogEntry, Payload, RangeOutcome, SegmentedBlackboard};
 use crate::lifecycle::{
     BootError, BootOutcome, CopyState, LifecycleStore, Marker, Session, SuperblockCopies, boot,
 };
@@ -160,7 +160,7 @@ pub fn provisioned_member(i: usize, weight: u32) -> Member {
 /// The replica configuration every harness node runs: the default journal
 /// and the default quorum strategy. Overridable per-node configuration is a
 /// later milestone's concern; nothing in the current suites needs it.
-pub type HarnessReplica = Replica<SegmentedLog, WeightedMajority>;
+pub type HarnessReplica = Replica<SegmentedBlackboard, WeightedMajority>;
 
 /// Step-trace ring capacity. A failure prints the whole buffer; a script
 /// longer than this still shows the breaking step and its neighbourhood.
@@ -356,7 +356,7 @@ struct Node {
 /// in an external-stability mode nothing unpersisted is durable.
 struct Disk {
     persisted: PersistedProgress,
-    journal: SegmentedLog,
+    journal: SegmentedBlackboard,
     config: Arc<EraTable>,
 }
 
@@ -729,7 +729,7 @@ pub struct Harness {
 }
 
 impl Harness {
-    /// `n` provisioned nodes, volatile stability, [`crate::journal::SegmentedLog`],
+    /// `n` provisioned nodes, volatile stability, [`crate::journal::SegmentedBlackboard`],
     /// [`crate::quorum::WeightedMajority`], genesis order the first lives of systems 1
     /// through `n` (system `i + 1`, crash counter 1, packed).
     ///
@@ -758,7 +758,7 @@ impl Harness {
         Self::assemble(n, stability, Harness::no_view_change_knobs(), None, &[])
     }
 
-    /// [`crate::conformance::harness::Harness::provision`] with an explicit journal tail capacity. Slab
+    /// [`crate::conformance::harness::Harness::provision`] with an explicit journal tail capacity. BlackboardPanel
     /// boundaries decide what checkpoint-authorized reclamation can drop
     /// (whole slabs only, §4), so a reclamation script pins the capacity
     /// rather than inheriting the default journal's.
@@ -2271,7 +2271,10 @@ impl Harness {
 /// never reclaims below the published checkpoint, so the copy is always
 /// the retained window; a disk recorded with a retained base (S1, see
 /// `crash_with_retained_base`) copies that window.
-fn clone_journal(journal: &SegmentedLog, tail_capacity: Option<usize>) -> SegmentedLog {
+fn clone_journal(
+    journal: &SegmentedBlackboard,
+    tail_capacity: Option<usize>,
+) -> SegmentedBlackboard {
     let view = journal.view();
     let mut clone = make_journal(tail_capacity);
     if let Some(frontier) = view.accepted() {
@@ -2294,9 +2297,9 @@ fn clone_journal(journal: &SegmentedLog, tail_capacity: Option<usize>) -> Segmen
 
 /// The cluster's journal construction: the default log, or one with the
 /// script-pinned tail capacity (see [`crate::conformance::harness::Harness::with_journal_capacity`]).
-fn make_journal(tail_capacity: Option<usize>) -> SegmentedLog {
+fn make_journal(tail_capacity: Option<usize>) -> SegmentedBlackboard {
     match tail_capacity {
-        Some(capacity) => SegmentedLog::with_tail_capacity(capacity),
-        None => SegmentedLog::new(),
+        Some(capacity) => SegmentedBlackboard::with_tail_capacity(capacity),
+        None => SegmentedBlackboard::new(),
     }
 }

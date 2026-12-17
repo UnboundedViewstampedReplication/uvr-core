@@ -107,7 +107,7 @@ use crate::effects::{
 };
 use crate::ids::{Ballot, Era, Fault, HostId, NodeId, Operation, Slot, Tick, View};
 use crate::invariant::{InputKind, legal};
-use crate::journal::{Journal, JournalError, JournalView, LogEntry, Payload, SegmentedLog};
+use crate::journal::{Journal, JournalError, JournalView, LogEntry, Payload, SegmentedBlackboard};
 use crate::lifecycle::{Bumped, Vouched};
 use crate::message::{Body, EraProof, EvidenceKind, Message};
 use crate::observe::{Diagnostic, Observation};
@@ -3192,7 +3192,7 @@ fn suffix_shape_ok(suffix: &[LogEntry], accepted: Slot) -> bool {
 /// concrete type, because the portable [`crate::journal::Journal`] contract deliberately
 /// does not name reclamation (S1, and `tests/journal_contract.rs` enforces
 /// the omission mechanically).
-impl Replica<SegmentedLog, crate::quorum::WeightedMajority> {
+impl Replica<SegmentedBlackboard, crate::quorum::WeightedMajority> {
     /// Offers the published checkpoint frontier to the journal as the
     /// reclamation authorization (§4, S1): whole slabs whose final slot
     /// the frontier covers are dropped, never the tail, never a slot past

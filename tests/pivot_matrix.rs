@@ -24,7 +24,7 @@ use harness::StepOutcome;
 use uvr::configuration::{Configuration, SystemOperation};
 use uvr::effects::Stability;
 use uvr::ids::NodeId;
-use uvr::journal::{Journal, SegmentedLog};
+use uvr::journal::{Journal, SegmentedBlackboard};
 use uvr::quorum::{QuorumStrategy, Role, WeightedMajority};
 use uvr::replica::{Input, Pivot, PlanRefusal, Replica, ViewChangeKnobs};
 
@@ -351,7 +351,7 @@ fn valid_pivot_does_not_bypass_transition_gate() {
         harness::provisioned_system(0),
         order,
         strategy,
-        SegmentedLog::new(),
+        SegmentedBlackboard::new(),
         Stability::Volatile,
         ViewChangeKnobs {
             primary_timeout: 0,
