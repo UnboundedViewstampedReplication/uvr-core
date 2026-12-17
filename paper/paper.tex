@@ -37,22 +37,18 @@
 \thispagestyle{fancy}
 
 \begin{abstract}
-Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where normal client operations run uninterrupted during cluster membership changes.
-This allows all hosts in a cluster to be security patched while normal client operations run non-stop.
+Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where normal client operations run uninterrupted during cluster reconfigurations.
+Its allows all hosts in a cluster to be security patched while normal client operations run non-stop.
 Traditional strong consistency protocols typically trade off between synchronous disk flushes, protocol complexity, and reconfiguration availability. UVR breaks this trilemma by replacing Crash-Recovery (CR) with Crash-Stop-Reincarnation (CSR) in all crash scenarios.
-
+It does this by optimising for single round-trip cluster reconfigurations with a runtime solver.
+The solver generates reconfiguration plans where the view is advanced to maintain a stable leader.
+Each replica applies the reconfiguration plan using the normal Viewstamped Replication (VR) protocol.
+The leader uses casting votes to retain crash-consistent quorums that avoid a pipeline stall.
 Both Raft and (multi-)Paxos rely upon writes to stable storage on the phase-one voting path.
 UVR is diskless as it only requires boot fence writes to stable storage during clean shutdown or when a crashed replica resumes.
-Alternative Diskless Crash Recovery (DSR) protocols rely on the exchange of crash vectors between replicas.
-UVR instead optimises for single round-trip cluster reconfigurations using a runtime solver.
-
-
-Prior consensus typically trade off between synchronous disk flushes, recovery complexity, and reconfiguration availability.
-
-Each replica applies the reconfiguration plan using the normal VR protocol.
-The accompanying artefacts include a Rust implementation of UVR with an embeddable reconfiguration solver, exhaustive property tests, a formal specification in Lean, TLA+
-models and a Maelstrom fault-injection harness.
-A demonstration embeddable advisory locking service written in Rust is discussed as a complete working example.
+The accompanying artefacts include a Rust implementation of UVR with an embeddable reconfiguration solver,
+a formal specification in Lean, and a Maelstrom fault injection harness.
+A demonstration embeddable advisory locking service is discussed as a complete working example.
 \end{abstract}
 
 \begin{IEEEkeywords}
