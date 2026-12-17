@@ -1,0 +1,126 @@
+# The testing regime
+
+This document states what the tests of this crate ARE: the three styles, the
+roles they run against, and the layering that makes the small tests
+trustworthy. The placement rules (no test modules under `src/`, everything
+through the public interface) are [tests/README.md](../tests/README.md); the
+discipline bullets are in `AGENTS.md`. This is the regime those rules serve.
+
+The crate publishes a proof ladder (Lean), TLA+ models, a Maelstrom
+fault-injection harness and this test corpus. No layer claims the code is
+bug-free. The claim is narrower and honest: a reasonable implementation of an
+algorithm that has a proof, demonstrated by executable evidence a reader can
+check against the artefacts.
+
+## The three styles
+
+**Manual demonstrations.** Hand-scripted message choreographies
+(`tests/nonstop_overlap_protocol.rs`, `tests/view_change.rs`,
+`tests/reincarnation.rs`). Their job is to show the principle: the reader
+follows one walk of the protocol and sees it work. A manual test is a
+demonstration, never the only coverage of the behaviour it walks.
+
+**Exhaustive over a closed domain — the shield check.** For-loops over every
+case a domain admits, run against the public transition function as a black
+box: snapshot the state before, deliver the input, snapshot the state after,
+and assert one rule: **the after-state differs from the before-state only for
+a legal transition**. Dropping a message is doing nothing, and the guards are
+cheap comparisons, so there is no pruning and no need for any: brute force
+the whole lattice and let the drop assert itself as `after == before`. The
+wire-tag matrices (`tests/exhaustive_*.rs`, one file per tag) throw at the
+replica every message shape it can receive on the wire, legal and illegal,
+forwards and backwards in time. The assertion is the invariant, not a replay
+of the implementation. The likely role transitions the shield guards:
+
+- primary → follower: **backing down** (a higher ballot from any member at a
+  legal slot), or the fence/evidence quorum of a later view;
+- backup → primary: the view-change win (`StartView` installs the new
+  history), or the era-boundary nomination rider re-electing the same leader;
+- Normal → ViewChange: a higher-view `StartViewChange` fence, or the election
+  timeout tick;
+- ViewChange → Normal: a new history installed, or a later committed view
+  adopted;
+- Joining → standby → voter: the joining node tracks its catch-up until a
+  committed `Increment` admits it, then it stops tracking the join and emits
+  as a regular node (the promise ratchet applies while it still may not
+  vote);
+- Restarting → Normal: resumption under the same identity with its state
+  currency proven;
+- Replaying → Normal: the transferred suffix is re-applied and the node
+  catches up;
+- any role → reincarnated fresh identity: the old identity is crash-stopped
+  and the fresh one starts as an outsider.
+
+A guard no test exercises is a guard nobody has. The invariants are checked
+in the test harness, on the state pair — not on a production path: the core
+is a total function over immutable state that returns its effects for the
+host to drain, so no side effect can corrupt the transition mid-flight and
+no production-path validator is owed the critical path.
+
+**Property tests — the tracked things inside a role.** Within any role there
+is state that accrues or follows (the primary's proposal bookkeeping, the
+planned-overlap latch and its per-sender evidence, a witness's streamed
+suffix, a learner's catch-up frontier). Those are the property tests' domain:
+generators (`proptest`, 512 cases, shrinking on failure) whose alphabet is
+only the messages that legally pass through the shield — a sender among the
+few members, a ballot equal to the current or higher, a slot at or above the
+committed frontier, contiguous or gapped. Never a lower ballot, never a
+committed slot, never a foreign sender: those omissions are licensed by the
+exhaustive layer, and the generator is allowed to be small and obvious
+precisely because the shield has already proven that anything it omits is
+dropped, refused, or collapses the scenario to a follower. The property then
+asserts the tracked state's own invariant (the latch fires exactly when the
+quorum completes; the witness's prefix never retreats) against inputs only
+the shield admits.
+
+## The keystone: backing down
+
+The replica is split by role (`src/replica/`: normal, view change, transfer,
+reconfiguration, reincarnation). A role's exhaustive domain test asserts its
+transitions; the one transition every role shares with the leader is
+**backing down**: any message, from any member, at a slot at or above the
+committed slot, carrying a ballot higher than the current one, must move the
+promise to that ballot, and a replica that was leading must stop leading in
+the same transition — the leader's in-flight tracking (the planned-overlap
+machine, the proposal bookkeeping) is cleared in one move, and the node
+continues as an ordinary voter. A joining standby holds the same promise
+ratchet internally and may not vote until a commit admits it.
+
+Backing down is a guard. Because it is a guard, the property tests of the
+leader's accounting never need to generate view-change traffic or stale
+ballots: any such message provably collapses the scenario to a follower, so
+the generator omits it without loss.
+
+## The matrix
+
+Styles across the replica's statuses (`uvr::progress::Status`), with what
+holds today. A cell naming a file holds; a cell naming a ticket is the
+acknowledged gap, tracked in the ticket database and not yet written — the
+suite carries no deliberately failing test, so a gap is a ticket, never a red
+test in `tests/`.
+
+| Role / status | Manual demonstration | Exhaustive domain | Property (pruned) |
+|---|---|---|---|
+| Primary (Normal, leading) | `normal_operation.rs`, `nominate_leader_assignment.rs` | tag matrices + `replica_contract.rs`; **backing-down proof: gap, ticket #205** | **pivot-latch property: gap** (generator: sender ∈ {A,B,C(,D)}, ballot = current or higher, slot = current or gapped; the latch fires exactly when the quorum completes) |
+| Backup (Normal, following) | `normal_operation.rs` | tag matrices (`exhaustive_prepare.rs`, `exhaustive_commit.rs`, …) | covered by the model-layer properties transitively |
+| View-change participant | `view_change.rs`, `admin_forced_view.rs` | `exhaustive_start_view_change.rs`, `exhaustive_do_view_change.rs`, `exhaustive_start_view.rs` | gap (low priority: not novel, the exhaustive matrices carry it) |
+| Joining standby (weight 0) | `learner_acquisition.rs`, `gossip_rejoin.rs` | `exhaustive_gossip_request.rs`, `exhaustive_reincarnation.rs`; **ingress-guard ratchet: gap, ticket #206** | gap (the promise ratchet of a non-voter is named in #206) |
+| Restarting / Replaying | `cold_start.rs`, `higher_view_transfer.rs` | `exhaustive_new_state.rs`, `exhaustive_get_state.rs` | gap (transfer is exercised by the compliance corpus) |
+| Leader mid non-stop overlap (the pivot) | `nonstop_overlap_protocol.rs`, `pivot_matrix.rs`, `leave_pivot_qi.rs` | none beyond the general matrices — **the recognised gap** | the pivot-latch property above, licensed by #205 + #206 |
+
+The solver and the pivot are the novel contributions; their cells are where
+the gaps sit, and the licence chain is explicit: the exhaustive layer proves
+the guards (#205 backing down, #206 the drop ratchet), and only a green
+exhaustive layer makes the pivot property generator's omissions sound.
+
+## What the model layer holds
+
+The pure vocabulary and laws are covered by both exhaustive enumeration and
+generated streams: `tests/solve_spec.rs` enumerates the whole solver grids
+(weights {1,2}: 3 identities → 8 configurations × 64 ordered pairs, 5
+identities → 32 × 1,024), `tests/reconfiguration_property.rs` runs 512
+random operation streams against first-principles oracles, and the contract
+files (`configuration_contract.rs`, `journal_contract.rs`, `wire_contract.rs`,
+`ids_contract.rs`) pin the folds, the blackboard and the codec. The compliance
+corpus (`docs/uvr-host-compliance.md`) replays committed reference behaviour
+and gates drift on every push.

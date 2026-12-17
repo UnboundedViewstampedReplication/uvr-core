@@ -1,5 +1,9 @@
 # Test placement
 
+For the testing regime — the three styles, the roles they run against, and
+the layering that licenses the property generators' prunes — see
+[docs/testing.md](../docs/testing.md). This file states placement only.
+
 - Do not put `#[cfg(test)]` modules, `mod tests`, or test functions in Rust
   implementation files under `src/`.
 - Put unit, contract, and regression tests in `tests/`. Put shared test support in

@@ -219,8 +219,7 @@ envelope per recipient: leader to each backup, one `FuseOk` back, one
 `CommitBatch` out. That is one round trip for the schedule, the standard
 batching optimisation: the per-datagram transport and authenticated-encryption
 overheads are paid once across the packed operations, not once per operation.
-The cross-DC maximum RTT of 3.3 ms measured in
-`docs/uvr-experiment-design.md` therefore bounds the whole swap, not each
+One cross-DC round trip therefore bounds the whole swap, not each
 era of it; the per-op `Prepare` round trips no longer multiply it.
 
 The round trip is one collection of replies, not one per op, because the
