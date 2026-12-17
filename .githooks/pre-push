@@ -83,7 +83,7 @@ if [ "$lane" = "fast" ]; then
 	# module that rots fails here too.
 	cargo clippy --all-targets -- -D warnings
 	cargo test --lib --bins --tests --features serde
-	cargo check --all-targets --features demo
+	cargo check --all-targets --features tbio-lifecycle
 	echo "pre-push: the gate is green, the push proceeds"
 	exit 0
 fi

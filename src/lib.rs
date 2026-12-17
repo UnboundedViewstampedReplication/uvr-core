@@ -63,11 +63,18 @@ pub mod backoff;
 #[path = "configuration-model.rs"]
 pub mod configuration;
 pub mod conformance;
-#[cfg(feature = "locks")]
-pub mod locks;
 
-#[cfg(feature = "demo")]
-pub mod demo;
+// The tbio-lifecycle boot-fence example: the boot fence's contract
+// ([`crate::tbio_lifecycle::BootFence`], with its
+// [`crate::tbio_lifecycle::FenceWord`]), the least implementation of both
+// over the [`crate::tbio_lifecycle::Disk`] seam. Gated off every default
+// build. Unlike the layered `#[path]` modules above, the
+// example is a folder module under `src/lifecycle/` because it carries more
+// than one file (the contract, the fence, the disk seam).
+#[cfg(feature = "tbio-lifecycle")]
+#[path = "lifecycle/mod.rs"]
+pub mod tbio_lifecycle;
+
 #[path = "effects-model.rs"]
 pub mod effects;
 #[path = "ids-model.rs"]
