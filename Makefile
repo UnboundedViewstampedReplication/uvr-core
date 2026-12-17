@@ -20,7 +20,7 @@ RATE       ?= 20
 INTERVAL   ?= 10
 WORKLOAD   ?= lin-kv
 
-.PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs
+.PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph
 
 help:
 	@echo "make test            - the Rust test suite"
@@ -36,6 +36,7 @@ help:
 	@echo "make labbook         - build the proof lab book (docs/labbook/index.html)"
 	@echo "make paper           - generate both paper editions and their reading copies, and report the gates"
 	@echo "make docs            - regenerate the site, all six paper artefacts and the committed lab book, and report the gates"
+	@echo "make callgraph       - regenerate .tmp/callgraph.json and .tmp/callgraph.dot (requires cargo-callgraph)"
 	@echo "make e2e             - Docker: build image and run all Maelstrom tests"
 	@echo "make tla             - Docker: model-check the TLA+ safety models"
 	@echo "make tla-even        - Docker: exhaustively check the even-split transition"
@@ -173,6 +174,17 @@ docs:
 		status=$$gate_status; \
 	fi; \
 	exit $$status
+
+# The call graph: cargo-callgraph builds the workspace under its rustc
+# wrapper and writes the JSON and DOT forms into .tmp/ (gitignored scratch,
+# kept alive by the tracked .tmp/keep), so repeated runs clobber the previous
+# graph and nothing lands in the committed tree.
+callgraph:
+	@command -v cargo-callgraph >/dev/null 2>&1 || { \
+		printf 'cargo-callgraph is required to build the call graph and is not on PATH.\n' >&2; \
+		exit 127; \
+	}
+	cargo callgraph --json .tmp/callgraph.json --dot .tmp/callgraph.dot
 
 # Docker targets - no local JDK/Leiningen required
 # Works with Colima (no BuildKit, no volume mounts).
