@@ -1040,12 +1040,12 @@ proptest! {
 /// a reworded sentence while a false negative costs the S1 split itself.
 #[test]
 fn s1_gate_traits_carry_no_reclamation_vocabulary() {
-    let source = include_str!("../src/journal.rs");
+    let source = include_str!("../src/journal-seam.rs");
 
     for trait_decl in ["pub trait JournalView {", "pub trait Journal {"] {
         let start = source
             .find(trait_decl)
-            .unwrap_or_else(|| panic!("{trait_decl} must exist in src/journal.rs"));
+            .unwrap_or_else(|| panic!("{trait_decl} must exist in src/journal-seam.rs"));
         let rest = &source[start..];
         let end = rest
             .find("\n}\n")

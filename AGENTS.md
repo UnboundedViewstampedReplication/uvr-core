@@ -106,7 +106,8 @@ You MUST use the skill gh-actions-poll if it is installed. You are FOBRIDDEN fro
 - The pre-push hook runs the verification gate before anything reaches the
   remote, and the lane follows what is being pushed: activate once with
   `git config core.hooksPath .githooks`. A branch push runs the fast lane —
-  fmt, the default-feature clippy and test lanes, the record checks, about a
+  fmt, the default-feature clippy lane and the serde-feature test lane (so the
+  compliance corpus sync gate runs on every push), the record checks, about a
   minute on a warm tree. A tag push (a release) runs the full gate — fmt,
   clippy under all features, both test lanes, the doc tests, the
   documentation build, the Lean proofs, the record checks. A deletion

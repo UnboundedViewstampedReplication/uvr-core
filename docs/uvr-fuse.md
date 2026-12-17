@@ -46,7 +46,7 @@ establishing op and the riders it carries) is an in-era slab and lands
 `[first_slot, first_slot + count)`.
 
 The body discriminant and pack/unpack live beside the membership command codec
-(`src/configuration.rs`); the tag tables carry the mapping. No range encodings:
+(`src/configuration-model.rs`); the tag tables carry the mapping. No range encodings:
 the count names the things and the things follow, one slot at a time.
 
 ## 2. The atomic batch property

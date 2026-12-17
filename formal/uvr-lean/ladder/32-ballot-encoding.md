@@ -63,7 +63,7 @@ audit covered 539 declarations and found only the permitted standard Lean
 axioms (`propext`, `Quot.sound`, `Classical.choice`).
 
 The Rust corpus is untouched by this rung: the core carries the pair
-(`src/ids.rs`, `Ballot { era, view }`, derived lexicographic `Ord`), and this
+(`src/ids-model.rs`, `Ballot { era, view }`, derived lexicographic `Ord`), and this
 rung licenses a host scalar representation rather than installing one.
 
 ## Scope

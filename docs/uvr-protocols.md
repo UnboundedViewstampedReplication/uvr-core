@@ -13,8 +13,8 @@ that chapter.
 ## UVR reconfiguration rules: the command alphabet, its boundaries, and the era planner
 
 The rules of this document are mechanically confirmable. Each one is checked by
-exactly one refusal in the fold (`src/configuration.rs`) or the era planner
-(`src/reconfiguration.rs`), and each is exercised by a named test in
+exactly one refusal in the fold (`src/configuration-model.rs`) or the era planner
+(`src/reconfiguration-fold.rs`), and each is exercised by a named test in
 `tests/reconfiguration_plan.rs` or `tests/reincarnation.rs`. The safety argument
 behind them is integer arithmetic over weighted majorities; its named forms are in
 §8. This chapter states what the rules ARE; the reincarnation chapter states how

@@ -150,7 +150,7 @@ byte-identical to upstream `src/*` except where listed below.
   {identity u128, weight u16, learner u8}; capacity 12 members), checkpoint
   before WAL wrap or every N ops (N = host param), replay on open.
 - `uvr/store.zig` — sync driver and the marker transition machine (§5.1 of
-  `docs/uvr-durability-model.md`; the twin of `src/lifecycle.rs`):
+  `docs/uvr-durability-model.md`; the twin of `src/lifecycle-seam.rs`):
   `format`/`open` take the Host Coordinate Pair (`cluster: u128`,
   `system: u128` — full identity width on both seats, the record's guard —
   no format-version field): format stamps both into every copy; the boot

@@ -45,7 +45,7 @@ through a C-ABI static library; `examples/uvr-reincarnation/` is the consumer.
   header's `vsr_state()` accessor)
 - `uvr/store.zig` — synchronous driver over the vendored IO + quorums; the
   marker transition machine (§5.1 of `docs/uvr-durability-model.md`, the
-  twin of `src/lifecycle.rs`): `format` (pristine `stopped`
+  twin of `src/lifecycle-seam.rs`): `format` (pristine `stopped`
   copyset), `open` (the boot: 2-of-4 open quorum, higher-identity-wins
   inside the working quorum, the T2-continue / T3-mint decision — the
   crash path MINTS a fresh random UUIDv7 (`mint()`), never a "+1" bump —

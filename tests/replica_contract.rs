@@ -1071,8 +1071,8 @@ fn the_pipeline_reads_no_clock_and_performs_no_io() {
             "replica/reconfiguration",
             include_str!("../src/replica/reconfiguration.rs"),
         ),
-        ("effects", include_str!("../src/effects.rs")),
-        ("message", include_str!("../src/message.rs")),
+        ("effects", include_str!("../src/effects-model.rs")),
+        ("message", include_str!("../src/message-model.rs")),
     ];
     for (name, source) in sources {
         for banned in [

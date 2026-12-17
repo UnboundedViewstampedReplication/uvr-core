@@ -51,7 +51,16 @@ mod readme_doctests {
     #![doc = include_str!("../README.md")]
 }
 
+// The file names carry the architectural layer (`-model` for the pure
+// vocabulary, `-check` for the laws over it, `-policy` for pure arithmetic
+// advice, `-codec` for the wire, `-seam` for the host joints, `-facet` for a
+// read-side view, `-fold` for the shared reduce-left law). Rust module
+// identifiers cannot contain a hyphen, so each module keeps its unhyphenated
+// name and points at its layered file with `#[path]`: the `ls` broadcasts the
+// layer, and every use site and the public API keep their existing spelling.
+#[path = "backoff-policy.rs"]
 pub mod backoff;
+#[path = "configuration-model.rs"]
 pub mod configuration;
 pub mod conformance;
 #[cfg(feature = "locks")]
@@ -59,20 +68,33 @@ pub mod locks;
 
 #[cfg(feature = "demo")]
 pub mod demo;
+#[path = "effects-model.rs"]
 pub mod effects;
+#[path = "ids-model.rs"]
 pub mod ids;
+#[path = "invariant-check.rs"]
 pub mod invariant;
+#[path = "journal-seam.rs"]
 pub mod journal;
+#[path = "lifecycle-seam.rs"]
 pub mod lifecycle;
+#[path = "message-model.rs"]
 pub mod message;
+#[path = "observe-facet.rs"]
 pub mod observe;
+#[path = "plan-model.rs"]
 pub mod plan;
+#[path = "progress-model.rs"]
 pub mod progress;
+#[path = "quorum-check.rs"]
 pub mod quorum;
+#[path = "reconfiguration-fold.rs"]
 pub mod reconfiguration;
 pub mod replica;
 pub mod solve;
+#[path = "timeout-policy.rs"]
 pub mod timeout;
+#[path = "wire-codec.rs"]
 pub mod wire;
 
 /// Compile-time trace logging of the protocol's internal state at the top and

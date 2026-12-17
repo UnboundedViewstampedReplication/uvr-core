@@ -33,8 +33,9 @@ state the results through rung 20 and the remaining end-to-end proof obligations
 The [laboratory book](../../docs/labbook/) records commands, failures, bounded Leanstral
 experiments, and commit checkpoints (its counterexample-era entries are dated
 history about the classic crash-recovery attempt that reincarnation removed).
-The original DOCX and rungs 1–8 remain
-audit inputs; the original README is retained in baseline commit `05a4d67`.
+The original DOCX manuscript and the Leanstral attempt transcripts were
+removed as superseded; both remain recoverable from git history, and the
+original README is retained in baseline commit `05a4d67`.
 
 All eight original Showboat transcripts reproduce. Rung 8 reproduces a failed
 draft, rather than a proved theorem. The current ladder is:
