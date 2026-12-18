@@ -280,13 +280,21 @@ Section references are to `docs/uvr-durability-model.md`.
 
 #### W1, Explicit `Ballot { era: u32, view: u32 }`, 20-byte big-endian header
 
+**AMENDED by W7** (below): the header's shape is now
+`(tag: u32, ballot: u64, slot: u64)`, the ballot one packed word; W1's
+twenty bytes and its overlap-mode routing fact stand unchanged. This
+section is retained as the decision of record for the era-visible
+authorisation W7 keeps in substance.
+
 **Context.** Overlap mode (§8.7.7) has the primary address era `e` and era `e+1` in the
 same instant, so the era authorising a message is a transport-visible routing fact about
 that message, not an attribute of the sender's state.
 
 **Decision.** A view is `Ballot { era: u32, view: u32 }`. The wire header is 20 bytes
 big-endian: `(tag: u32, era: u32, view: u32, slot: u64)`. No bit packing appears anywhere
-in the wire format.
+in the wire format. *(The header shape and the no-packing sentence are
+superseded by W7; the type statement is superseded by the hard ballot
+ruling, one packed word, same section order.)*
 
 **Rationale.**
 
@@ -391,6 +399,50 @@ statement: `docs/uvr-fuse.md`.
 **Consequence.** Three new tags and a build-site guard instead of a parallel protocol.
 The reconfiguration machine is untouched; the wire contract gains three golden
 vectors.
+
+#### W7, The ballot crosses the wire whole
+
+**Context.** The hard ballot ruling made `Ballot` one opaque packed word in the core:
+compared whole by the ingress guard, ratcheted to whole, never taken apart by a
+handler. The wire header still carried its era and its view as two separate fields,
+a mix-and-match hole: two wire fields someone could recombine, one
+correctness-critical value delivered in pieces.
+
+**Decision.** The ballot is ONE indivisible value end to end. The wire header is 20
+bytes big-endian: `(tag: u32, ballot: u64, slot: u64)`, the ballot field the packed
+word, era in its high 32 bits, view in its low 32. Era and view are not header fields;
+they exist behind the conversion in one place. The word accessor is crate-scoped to the
+wire codec and the C ABI, the two boundaries that carry the word as a word. This
+amends W1's header shape and its no-bit-packing sentence; the twenty bytes, the
+field order and the byte order stand, because a big-endian packed word IS the
+era-then-view pair W1 always wrote: the golden vectors pin the same bytes.
+
+**Rationale.**
+
+1. A wire format that carries a value in pieces invites piecewise reassembly, and the
+   ballot is exactly the value whose piecewise treatment is a protocol error.
+2. The change is semantic, not byte-breaking: alpha, no compatibility owed, and the
+   vectors prove the bytes unmoved.
+
+**The doctrine this fixes: ballot-first everywhere.** Never pass an era and a view
+around when the ballot would do; pass the ballot. The parts pop out only at the
+point of use, through the conversion, and those call sites ARE the conversions: the
+era is needed to look up the configuration that ballot authorises (asking the ballot
+"which configuration era is this?"), and the view is needed to locate and rotate the
+leader (asking the ballot "who leads this?"). Everywhere else, including the whole
+external surface (the transport, the host, the application world), the value is one
+ballot, welded: internally the parts are generated and popped back out at exactly
+those two questions, externally it is one ballot, always. The header is
+`(tag, ballot, slot)` because the ballot is the value the protocol passes; era and
+view are answers to questions asked OF a ballot, not values that travel.
+
+**Consequence.** `Era` and `View` keep wire codecs only where a body genuinely carries
+one part alone (a log entry's era stamp, a `Nominate`'s from-view); the header and every
+body ballot field carry the word. A host writing a decoder reads one `u64` and hands it
+to the conversion, never recombining it at the reading site. Signatures that
+genuinely consume a part (the leader rotation's `primary(view)`, the era lookup)
+are the conversion call sites and stay; no other signature gains a part where the
+ballot would do.
 
 ### Durability & stability
 

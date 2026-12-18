@@ -380,9 +380,11 @@ impl Slot {
 /// A ballot is compared whole or not at all. A handler that could read `era` and
 /// `view` separately could also compare them separately, and a piecewise comparison
 /// of a ballot is a different protocol from the one the higher-view rule (§10)
-/// states. The fields are therefore invisible: the codec and the C ABI read the
-/// parts through [`Ballot::resolve`], and every other consumer holds the whole
-/// value. That claim is discharged by `tests/ids_contract.rs`, not by this comment.
+/// states. The fields are therefore invisible: the wire codec and the C ABI
+/// carry the whole packed word ([`Ballot::word`], [`Ballot::from_word`]) or
+/// read the parts through [`Ballot::resolve`] where a body genuinely
+/// carries one part alone, and every other consumer holds the whole value.
+/// That claim is discharged by `tests/ids_contract.rs`, not by this comment.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Ballot(u64);
 
@@ -419,6 +421,25 @@ impl Ballot {
     /// The primary-succession number within that generation (§1.2).
     pub const fn view(self) -> View {
         self.resolve().1
+    }
+
+    /// The packed word itself, era in the high 32 bits, view in the low 32.
+    ///
+    /// Crate-scoped, because exactly two boundaries carry the word as a word:
+    /// the wire codec (the ballot crosses the wire whole, one `u64` field,
+    /// decision W7) and the C ABI. Everywhere else a ballot is built through
+    /// [`Ballot::from_parts`] and read through [`Ballot::resolve`], and no
+    /// handler recombines the parts; the crate-scoped accessor keeps the
+    /// recombination inside the conversion, in one place.
+    pub(crate) const fn word(self) -> u64 {
+        self.0
+    }
+
+    /// The ballot a packed word carries, the decode side of
+    /// [`Ballot::word`]: the wire codec and the C ABI build a ballot from
+    /// exactly the word they read, and the packing is stated once, here.
+    pub(crate) const fn from_word(word: u64) -> Ballot {
+        Ballot(word)
     }
 
     /// The **genesis view**: [`Era::INITIAL`] and [`View::INITIAL`], the view a

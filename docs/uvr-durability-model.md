@@ -464,7 +464,10 @@ The preconditions are:
 
 #### 8.7.3 View-number construction
 
-A view is an explicit pair of the configuration era and the primary-succession number: `Ballot { era: u32, view: u32 }`. The primary is:
+A view is one value: the configuration era and the primary-succession number
+packed in one word, `Ballot`, era in the high 32 bits and view in the low 32,
+compared whole and never taken apart outside the conversion (decision W7; the
+wire carries it whole, one `u64` header field). The primary is:
 
 ```text
 primary(view) = config(era).order[

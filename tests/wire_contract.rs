@@ -81,15 +81,23 @@ fn encode<T: Pack>(value: &T) -> Vec<u8> {
 // 1. `Header` golden vector
 // ---------------------------------------------------------------------------
 
-/// The 20-byte header of decision W1 is `(tag: u32, era: u32, view: u32, slot: u64)`,
-/// big-endian, in that order and with no padding.
+/// The 20-byte header of decision W7 (amending W1) is
+/// `(tag: u32, ballot: u64, slot: u64)`, big-endian, in that order and with no
+/// padding: the ballot is ONE packed word, era in its high 32 bits, view in
+/// its low 32, and the word's big-endian bytes are exactly the era-then-view
+/// pair W1's header always carried, so the ruling changes the field
+/// structure, not the bytes.
 ///
 /// Byte-for-byte rather than a round trip: a round trip passes when the encoder and the
 /// decoder share a mistake. This is the assertion that a host writing a decoder in C or
 /// LuaJIT from the specification will agree with.
 #[test]
 fn header_golden_vector() {
-    assert_eq!(Header::LEN, 20, "decision W1 fixes the header at 20 bytes");
+    assert_eq!(
+        Header::LEN,
+        20,
+        "decisions W1 and W7 fix the header at 20 bytes"
+    );
 
     let header = Header {
         tag: Tag::Prepare,
@@ -104,14 +112,12 @@ fn header_golden_vector() {
         vec![
             // tag: Prepare = 2
             0x00, 0x00, 0x00, 0x02, //
-            // era
-            0x01, 0x02, 0x03, 0x04, //
-            // view
-            0x05, 0x06, 0x07, 0x08, //
+            // ballot: the one packed word, era 0x01020304 high, view 0x05060708 low
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, //
             // slot
             0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
         ],
-        "header field order and endianness are normative (W1)"
+        "header field order and endianness are normative (W7, amending W1)"
     );
     assert_eq!(bytes.len(), Header::LEN);
     assert_eq!(header.packed_len(), Header::LEN);

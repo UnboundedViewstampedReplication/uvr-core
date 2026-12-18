@@ -21,7 +21,7 @@ carries the head ballot of the slab once:
 
 | Field | Role |
 |---|---|
-| `view`, `era` | `head_ballot`: the ballot of the first packed slot |
+| `ballot` | `head_ballot`: the ballot of the first packed slot, one packed word (W7) |
 | `slot` | `first_slot`: the slot of the first packed op; each subsequent op occupies `first_slot + i` |
 | body | `count`, then `count × SystemOperation`, in batch order |
 

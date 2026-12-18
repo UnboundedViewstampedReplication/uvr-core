@@ -4,7 +4,15 @@
 //! W1, W3, W5, W4.
 //!
 //! The normative encoding is binary big-endian with a 20-byte header
-//! `(tag: u32, era: u32, view: u32, slot: u64)` and no bit packing. Binary is normative
+//! `(tag: u32, ballot: u64, slot: u64)`, the ballot ONE packed word, era in
+//! its high 32 bits, view in its low 32 (decision W7, amending W1: the
+//! ballot crosses the wire whole, and era and view are not header fields).
+//! The shape is the ballot-first doctrine stated at the wire: the ballot is
+//! the value the protocol passes, and era and view are answers to questions
+//! asked OF a ballot (which configuration era is this? who leads this?),
+//! not values that travel; the parts pop out only at the conversion call
+//! sites that ask, and the external surface carries one ballot, always.
+//! Binary is normative
 //! rather than merely available because the §13.1 suffix budget must be computable
 //! exactly: a primary deciding how much history fits in a report needs the encoded size
 //! of a candidate suffix to be a function of the suffix, not of the serializer's
@@ -621,9 +629,13 @@ impl Unpack for HostId {
 
 // `Era` and `View` are opaque newtypes, so their codecs are written out through
 // the constructor and the accessor rather than through the `impl_newtype!`
-// macro's private field: the codec is one of the two lawful readers of the
-// number, and the wire bytes are unchanged, era and view each one big-endian
-// `u32` (W4), pinned by the golden vector in `tests/wire_contract.rs`.
+// macro's private field. These impls are NOT the header's (W7 took the era
+// and the view out of the header, whole ballot in): they are the body
+// fields that genuinely carry one part alone, a log entry's era stamp
+// (`journal::LogEntry`, `src/journal-seam.rs`) and a `Nominate`'s from-view
+// (`configuration::SystemOperation`, `src/configuration-model.rs`), each one
+// big-endian `u32` (W4), pinned by the golden vectors in
+// `tests/wire_contract.rs`.
 impl Pack for Era {
     fn packed_len(&self) -> usize {
         self.get().packed_len()
@@ -684,26 +696,25 @@ impl Unpack for OperationId {
 
 impl Pack for Ballot {
     fn packed_len(&self) -> usize {
-        let (era, view) = self.resolve();
-        era.packed_len() + view.packed_len()
+        self.word().packed_len()
     }
 
     fn pack(&self, w: &mut PackWriter<'_>) {
-        // Era before view, matching the W1 header layout, so a `Ballot` nested in a body
-        // is byte-identical to the pair in the header and a host has one field order to
-        // learn rather than two. The codec reads the parts through `resolve`, the one
-        // accessor that hands them out, so the wire keeps the whole-value discipline.
-        let (era, view) = self.resolve();
-        era.pack(w);
-        view.pack(w);
+        // The ballot crosses the wire whole: one `u64` word, era in the high
+        // 32 bits, view in the low 32 (decision W7). The word is read
+        // through `Ballot::word`, the crate-scoped accessor that exists for
+        // this boundary and the C ABI, so no piece of a ballot is packed or
+        // recombined anywhere else. Big-endian, the word's bytes are the
+        // era-then-view pair W1's header always carried, so the ruling
+        // changes the field structure, not the bytes: the golden vectors
+        // pin the same 20 bytes.
+        w.u64(self.word());
     }
 }
 
 impl Unpack for Ballot {
     fn unpack(c: &mut UnpackCursor<'_>) -> Result<Self, UnpackError> {
-        let era = Era::unpack(c)?;
-        let view = View::unpack(c)?;
-        Ok(Ballot::from_parts(era, view))
+        Ok(Ballot::from_word(c.u64()?))
     }
 }
 
@@ -913,15 +924,22 @@ impl Unpack for Tag {
 
 /// The 20-byte prefix of every protocol datagram.
 ///
-/// Encoded big-endian as `(tag: u32, era: u32, view: u32, slot: u64)`, decision W1.
+/// Encoded big-endian as `(tag: u32, ballot: u64, slot: u64)`, decision W7 (amending
+/// W1): the ballot is ONE `u64` word, era in its high 32 bits, view in its low 32.
 ///
-/// # Why era is a header field rather than derived
+/// # Why the ballot is one field rather than an era and a view
 ///
-/// Overlap mode (§8.7.7) has the primary address era `e` and era `e+1` **in the same
-/// instant**: step 2 keeps streaming client operations to `qII` under view `v` while
-/// step 4 solicits planned evidence from `qI - {L}` for a view `v'` whose era is `e+1`.
-/// The era authorizing a message is therefore a transport-visible routing fact about
-/// that message, not an attribute of the sender's current state.
+/// The ballot is one indivisible, correctness-critical value end to end: the guard
+/// compares it whole, the promise ratchets to it whole, and a header that carried its
+/// era and its view as two separate fields would be a mix-and-match hole, two pieces
+/// someone could recombine. Ballot-first: the header carries the ballot because the
+/// ballot is the value the protocol passes, and the era and the view are answers to
+/// questions asked OF the ballot (which configuration era is this? who leads
+/// this?), popped out only at the conversion call sites that ask, never values
+/// that travel. The overlap-mode routing fact W1 stated survives unchanged in
+/// substance: the era authorising a message is still transport-visible, as the
+/// high half of the one word, read through the conversion in one place, never
+/// recombined at the reading site.
 ///
 /// # Why `slot` is in the header
 ///
@@ -947,7 +965,9 @@ pub struct Header {
 }
 
 impl Header {
-    /// Encoded size, fixed at 20 bytes by decision W1.
+    /// Encoded size, fixed at 20 bytes by decisions W1 and W7: the same
+    /// twenty bytes, the ballot now one packed word where W1 had the era
+    /// and the view beside it.
     ///
     /// A named constant as well as a [`Pack::packed_len`] result, because a host framing
     /// a datagram needs the header size before it has a header to ask. The two are
@@ -956,10 +976,11 @@ impl Header {
     pub const LEN: usize = 20;
 }
 
-// `Header::LEN` against the widths of its fields, at compile time: tag 4, era 4, view 4,
-// slot 8. A field added or widened without updating `LEN` becomes a build failure here
-// rather than a wire-format disagreement discovered by a peer.
-const _: () = assert!(Header::LEN == size_of::<u32>() * 3 + size_of::<u64>());
+// `Header::LEN` against the widths of its fields, at compile time: tag 4,
+// ballot 8, slot 8. A field added or widened without updating `LEN` becomes a
+// build failure here rather than a wire-format disagreement discovered by a
+// peer.
+const _: () = assert!(Header::LEN == size_of::<u32>() + 2 * size_of::<u64>());
 
 impl Pack for Header {
     fn packed_len(&self) -> usize {

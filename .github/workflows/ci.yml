@@ -1,32 +1,10 @@
 name: CI
 
-# Two lanes, split by what a run proves. A push or a pull request runs
-# the gate: the three-platform build matrix, and the repository
-# verification gate exactly as it runs locally (fmt, clippy with
-# warnings denied, both test lanes, the doc tests, the record checks).
-# The matrix runs on pull requests and on pushes to the working
-# branches, the protected trunk, and the release series.
-#
-# A v* tag runs no build of its own: no matrix, no release build, no
-# platform archive. A tag is cut from a commit already merged to main,
-# and main is protected, so that commit has passed this gate in the push
-# that merged it: rebuilding it on the tag proves nothing the merge did
-# not already prove. What remains for a release is regeneration and
-# publication. The tag's own job stamps the manifest from the tag name
-# in its own checkout, regenerates the two compliance artefact sets
-# there (one debug compile, the exporters being `cargo test`
-# invocations), and attaches the archive to the release carrying the
-# same tag. A release tag therefore publishes only when the stamped
-# manifest version equals the tag, and it fails closed on a bad stamp.
-
 on:
   pull_request:
     branches: [main]
   push:
-    # `0.*` is the release-series pattern: 0.15.x and every successor
-    # carrying the 0.x.y line. The series branches are verified by the
-    # same gate as main, never in silence.
-    branches: [main, UVR, '0.*']
+    branches: ['**']
     tags:
       - 'v*'
     # A docs-only push proves nothing about the code: a changed .md file
@@ -36,10 +14,11 @@ on:
     # release path is untouched.
     paths-ignore:
       - 'docs/**'
+      - 'paper/**'
       - '*.md'
 
 permissions:
-  contents: write # publish-release creates GitHub releases on v* tags
+  contents: read
 
 # A proof that passes with a compile warning is no proof. Every lane in
 # every job compiles with warnings denied: rustc and rustdoc treat any
@@ -51,46 +30,38 @@ env:
 
 # Cancel previous runs when a new commit is pushed to the same PR/branch.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  setup-matrix:
-    name: Setup build matrix
-    # The matrix exists for the gate, and the gate runs on branches and
-    # pull requests only: a tag builds nothing, so the tag path has no
-    # matrix to set up.
-    if: github.ref_type != 'tag'
+  push-gate:
+    name: ${{ github.ref_type == 'tag' && 'Release gate' || 'Fast gate' }}
+    if: github.event_name == 'push' && !github.event.deleted
     runs-on: ubuntu-24.04
-    # A matrix read from a string literal is seconds of work. The bound is
-    # here so a queue stall or a stuck checkout bills minutes, not hours.
-    timeout-minutes: 10
-    outputs:
-      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    timeout-minutes: ${{ github.ref_type == 'tag' && 45 || 4 }}
     steps:
       - uses: actions/checkout@v4
-      - id: set-matrix
-        run: |
-          # The lane: Linux amd64 + arm64 + macOS — the branch rules require the macos status check on every run.
-          ALL='{"include":[{"os":"ubuntu-24.04","target_key":"linux-amd64"},{"os":"blacksmith-4vcpu-ubuntu-2404-arm","target_key":"linux-arm64"},{"os":"macos-latest","target_key":"macos"}]}'
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          components: rustfmt, clippy
+      - name: Install Lean toolchain manager
+        if: github.ref_type == 'tag'
+        run: sudo apt-get update && sudo apt-get install --yes elan
+      - name: Verify the pushed ref
+        run: printf '%s %s %s %s\n' "$GITHUB_REF" "$GITHUB_SHA" "$GITHUB_REF" "$GITHUB_SHA" | .githooks/pre-push
 
-          echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
   gate:
     name: ${{ matrix.target_key }}
-    # Pull requests and pushes to the working branches only. A tag does
-    # not build: the commit it names was merged to a protected branch
-    # and passed this gate there.
-    if: github.ref_type != 'tag'
-    needs: setup-matrix
+    if: github.event_name == 'pull_request'
     runs-on: ${{ matrix.os }}
-    # The gate builds libsodium from source, lints all targets, runs both
-    # test lanes, the doc tests and the documentation build, on three
-    # runners. Without a bound a hung lane bills the six-hour maximum;
-    # with one it fails and reports.
-    timeout-minutes: 45
+    timeout-minutes: 4
     strategy:
       fail-fast: false
-      matrix: ${{ fromJson(needs.setup-matrix.outputs.matrix) }}
+      matrix:
+        include:
+          - {os: ubuntu-24.04, target_key: linux-amd64}
+          - {os: blacksmith-4vcpu-ubuntu-2404-arm, target_key: linux-arm64}
+          - {os: macos-latest, target_key: macos}
     steps:
       - uses: actions/checkout@v4
       # One toolchain: CI builds with exactly the toolchain the crate is
@@ -154,25 +125,20 @@ jobs:
           # other lane notices either.
           cargo test --all-features --doc
           cargo doc --no-deps --all-features
-          ! rg -n '#\[cfg\(test\)\]|mod tests' src
-          ! rg -in 'paxos' src/ tests/
+          if rg -n '#\[cfg\(test\)\]|mod tests' src; then exit 1; fi
+          if rg -in 'paxos' src/ tests/; then exit 1; fi
           # `item[0-9]` is scratch-work numbering: forbidden in the product
           # tree, exempt in the committed evidence archives (study/, the
           # literature and its dated extractions, and the dated formal/
           # reports and lab book).
           ! (git ls-files | rg -v '^maelstrom|^study/|^formal/|\.github/' | xargs rg -n 'item[0-9]')
 
-  # Tagged releases only. The tag's jobs are regeneration and
-  # publication, in this order and nothing else: the manifest is stamped
-  # from the tag name before anything reads it, the compliance corpus is
-  # regenerated in this checkout, and the archive of it is attached to
-  # the release carrying the same tag.
-  # The gate is not a dependency: it runs on pull requests and pushes,
-  # and the commit a tag names was merged to a protected branch through
-  # one of them.
   publish-release:
     name: Publish release
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: push-gate
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     # Regenerate the corpus, archive it, publish: no build of its own, so
     # the bound is generous and still finite.

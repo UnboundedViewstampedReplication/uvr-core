@@ -58,9 +58,9 @@ fn layout_matches_primitive() {
     assert_eq!(size_of::<OperationId>(), 2 * size_of::<u64>());
     assert_eq!(align_of::<OperationId>(), align_of::<u64>());
 
-    // `Ballot` is two `u32` fields and nothing else. The 20-byte big-endian header of
-    // W1 is `(tag, era, view, slot)`; the eight bytes contributed by `Ballot` must not
-    // acquire padding.
+    // `Ballot` is one packed `u64` word and nothing else. The 20-byte
+    // big-endian header of W7 (amending W1) is `(tag, ballot, slot)`; the
+    // eight bytes contributed by `Ballot` must not acquire padding.
     assert_eq!(size_of::<Ballot>(), 8);
 }
 

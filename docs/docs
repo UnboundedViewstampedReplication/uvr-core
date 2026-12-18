@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["zensical"]
+# dependencies = ["zensical", "beautifulsoup4"]
 # ///
 
 """Publish the repository documentation and the paper.
@@ -16,6 +16,8 @@ Zensical renders the site, and the paper's three PDFs and three reading copies
 are then generated into the same directory by the one generator that makes
 them, so a site build cannot wipe them.
 """
+
+from discovery import publish_reading_formats
 
 import shutil
 import subprocess
@@ -54,6 +56,8 @@ for page, source in pages.items():
     text = (doc_dir / source).read_text()
     for old, new in rewrites.items():
         text = text.replace(old, new)
+    if page == "index.md":
+        text += "\n\n## Reading formats\n\n[Plain text](plain.txt) · [Print edition](print.html) · [Documentation index](llms.txt)\n"
     (src_dir / page).write_text(text)
 
 figures = src_dir / "diagrams"
@@ -67,3 +71,5 @@ subprocess.run(["zensical", "build"], cwd=doc_dir, check=True)
 # afterwards: one code path makes the six artefacts, and the site build
 # cannot wipe what an earlier step produced.
 subprocess.run([str(doc_dir.parent / "paper" / "build.sh"), "docs/site"], check=True)
+
+publish_reading_formats(doc_dir)

@@ -9,8 +9,7 @@
 # default-feature clippy and test lanes, the record checks. It completes in
 # about a minute on a warm tree. The full correctness suite — the
 # all-features maelstrom run, the doc gates, the Lean build — is the
-# RELEASE lane's work, and the remote CI runs it on every branch anyway, so
-# a branch push pays the fast lane locally and the full lane in CI.
+# RELEASE lane's work. Remote push verification uses these same lanes.
 #
 # The RELEASE lane, a tag push: the full gate, exactly as the CI lanes run
 # it. A release is the one push that must be verified end to end before it
