@@ -639,8 +639,10 @@ failure leaves the write outcome unknowable to the caller, who must reconnect an
 query according to the host protocol. Transport, leader forwarding, connection
 tracking, and response formatting remain host extensions. The role a node
 holds when it terminates alien application traffic is the **gateway**; the
-gateway, the session it holds, and the obligations an application protocol
-owes are specified in `docs/uvr-application-protocol.md`. The reference
+gateway, the session it holds, and the opt-in contract an application
+protocol writes with its host (an invariants floor, with every capability
+beyond it binding only the host whose use case calls for it) are specified
+in `docs/uvr-application-protocol.md`. The reference
 client-facing deployment (a two-site cluster behind a layer-4 load balancer,
 the command circuit from accept to reply, and where the paper's
 one-outstanding-request rule lands in the host) is stated in

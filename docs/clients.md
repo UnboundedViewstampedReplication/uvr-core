@@ -97,7 +97,7 @@ identifier as a new arrival, so the host decides between retry, replay,
 and reject. A crash clears the map; an I/O failure leaves the write
 outcome unknowable to the caller, per the same section.
 
-## The one-outstanding-request obligation, mapped
+## The one-outstanding-request rule, mapped
 
 VRR-2012's constraint that a client has at most one outstanding request
 maps, in this deployment, onto the map itself: at the node where the
@@ -111,7 +111,7 @@ requests down one socket is a host choice; the map is per command, not
 per connection, so pipelining is supportable if the host wants it, but the
 reference shape stays one outstanding command per client.
 
-## The host's committed-membership observation obligations
+## The host's committed-membership observation contract
 
 Clients never need to know the leader; the host always must. The
 forwarding step of the command circuit and the health checks around it
@@ -120,33 +120,44 @@ configuration change to the host: a committed system operation is
 core-internal, it folds into the configuration and advances `applied`
 exactly like an acknowledged operation slot, but it emits no upcall, so
 no `Effect` ever announces that a membership changed. The observation
-obligations are therefore the host's:
+terms follow the contract shape of the application protocol
+(`docs/uvr-application-protocol.md`): one is invariant floor, and the
+rest bind the host that meets their condition.
 
-- **Pull the membership, never wait for a push.** Committed membership,
-  the overlap table and the frontiers are read from the core's observation
-  surfaces whenever the host needs them: at boot, at reopen, and behind
-  every forwarding or health decision. A configuration commit is silent
-  at the effect boundary, so a host that polls nothing serves a stale
-  roster.
-- **Persist what the journal implies, and fold the overlap table at
-  reopen.** The overlap table's own record is the committed system
-  operations the journal holds. A host that persists the journal
-  re-derives the table at reopen, folding each committed system
-  operation in slot order (`OverlapTable::extend`), and serves no traffic
-  before the fold has caught up with the journal.
-- **Address nodes by committed identity.** The committed configuration
-  is the addressing authority: transport addresses and host names are
-  aliases the host maps onto committed identities, never the key. A
-  reincarnation seats a fresh identity and the old identity's messages
-  are refused by name on ingress (`docs/uvr-protocols.md`, the
+- **Address nodes by committed identity (floor).** The committed
+  configuration is the addressing authority: transport addresses and
+  host names are aliases the host maps onto committed identities, never
+  the key. A reincarnation seats a fresh identity and the old identity's
+  messages are refused by name on ingress (`docs/uvr-protocols.md`, the
   ingress-guard drop ratchet), so an address book keyed by anything but
-  committed identity reaches a member that no longer exists.
-- **Keep the gossip alive.** The core owns no clock and no transport:
-  the join gossip that finds the cluster, the resend timers that keep a
-  witness stream alive, and the timeout baselines that depose a silent
-  leader are host machinery (`docs/uvr-protocols.md`, the
-  reincarnation-gossip chapter). Gossip liveness is the host's job; the
-  core only answers what arrives.
+  committed identity reaches a member that no longer exists. No other
+  term licenses a breach of this one.
+- **Pull the membership, never wait for a push (conditional).** IF the
+  host keys any decision on the committed configuration, THEN it reads
+  the membership, the overlap table and the frontiers from the core's
+  observation surfaces whenever it makes one: at boot, at reopen, and
+  behind every forwarding or health decision. A configuration commit is
+  silent at the effect boundary, so a host that polls nothing serves a
+  stale roster.
+- **Persist what the journal implies, and fold the overlap table at
+  reopen (conditional on persistence).** The overlap table's own record
+  is the committed system operations the journal holds. IF the host
+  persists the journal at all, THEN it re-derives the table at reopen,
+  folding each committed system operation in slot order
+  (`OverlapTable::extend`), and serves no traffic before the fold has
+  caught up with the journal: serving from an unfolded configuration
+  would address members by something other than committed identity, a
+  breach of the floor.
+- **Keep the gossip alive (opt-in, for liveness).** The core owns no
+  clock and no transport: the join gossip that finds the cluster, the
+  resend timers that keep a witness stream alive, and the timeout
+  baselines that depose a silent leader are host machinery
+  (`docs/uvr-protocols.md`, the reincarnation-gossip chapter). IF the
+  host wants the liveness these provide, THEN the gossip is its own to
+  run; the core only answers what arrives. Safety never depends on the
+  gossip: a host that runs none keeps every invariant and loses a dead
+  leader's deposition, a joiner's discovery, and a witness stream, and
+  nothing else.
 
 ## Transport note: PAXE
 
