@@ -257,7 +257,7 @@ runs back to back.
   the slab's `tail_ballot`, the per-slot promises discharged in the journal's
   stamps.
 - On quorum, every packed slot commits in order; one `CommitBatch` is
-  broadcast per establishing run; the era table advances through the whole
+  broadcast per establishing run; the overlap table advances through the whole
   schedule, one era per establishing slot, the serving view landing at the
   slab's final era on the rider's bump; subsequent client proposals land
   above the fused range.

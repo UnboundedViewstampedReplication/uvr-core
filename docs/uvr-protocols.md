@@ -1,4 +1,4 @@
-# UVR protocols: reconfiguration, reincarnation, reincarnation gossip, and the leader's instruments
+# UVR protocols: reconfiguration, reincarnation, reincarnation gossip, the leader's instruments, and the ingress guards
 
 The protocol documents in one place. The reconfiguration-rules chapter
 states the command alphabet, its boundaries, and the era planner; the
@@ -6,7 +6,8 @@ reincarnation chapter states the Crash-Stop-Self-Evict protocol that uses
 them; the reincarnation-gossip chapter states the gossip and witness layer outside the
 main protocol; the solver chapter states the operator's weighted
 reconfiguration plans; the NOMINATE chapter states the leader-assignment
-letter that rides them. Each chapter keeps its own section numbering: a
+letter that rides them; the ingress chapter states the drop ratchet every
+received message passes. Each chapter keeps its own section numbering: a
 reference of the form "the reincarnation chapter §6" names a section within
 that chapter.
 
@@ -1060,3 +1061,70 @@ constant leader at every committed slot of all three scenarios. The
 bumped life's own seating is the §10 acquisition, the reincarnation path's
 business, and is not the ladder's assertion: the scenario asserts the
 plan's commits and the leader's constancy at the serving voters.
+
+## The ingress-guard drop ratchet
+
+Every message a replica receives passes the ingress guards in a fixed
+order: sender first, then ballot, then slot. Each refusal is named and
+total, published as a `Diagnostic` (or, where the content outruns the
+journal, a `PlanRefusal`), never a silent no-op, and a refused message
+leaves the progress record exactly where it was: the publication revision
+advances by one either way, and nothing else moves. The ratchet is the
+completeness argument for the property-test generators
+(`docs/testing.md`): whatever the guards refuse, a generator need never
+emit, so a generator's alphabet is only the messages the shield admits
+and the search space closes at the guards' resolution. The proof is
+exhaustive, not an argument: `tests/exhaustive_backdown.rs` runs the whole
+lattice (the primary, the backup and the view-change participant, across
+`Prepare`, `StartViewChange`, `DoViewChange` and `Commit`, the ballot and
+slot relations materialised as anchors around the running view and the
+committed frontier, the sender a peer, the node itself, an outsider; 324
+cases) and asserts every junk case's named refusal against a
+before/after progress pair that differs in nothing.
+
+**Sender.** An identity outside the committed membership is refused as
+`Diagnostic::UnknownSender` before any handler runs: the
+membership-discard of the reincarnation chapter §6, with the documented
+entry-ticket exceptions, the `Reincarnation` announcement, the
+`GossipRequest`, and the departing member's solicited
+`EvidenceKind::Planned` answer (R5). Past the discard, an era outside the
+retention window is refused as `Diagnostic::UnevaluableEra`, the
+configuration that would judge the message being gone, and for
+normal-operation traffic the sender must be the primary the message's
+own view selects: `Diagnostic::SenderNotPrimary`.
+
+**Ballot.** A lower ballot never passes: normal-operation traffic behind
+the current view is `Diagnostic::ViewMismatch`, a same-view message the
+receiver's status refuses to serve is `Diagnostic::StatusGate`, a fence
+vote at or behind the fence target is `Diagnostic::StaleViewChange`,
+evidence for a view the node is not fencing into is
+`Diagnostic::StaleEvidence`, and evidence at a node that never solicited
+it is `Diagnostic::EvidenceNotCollected`. A higher ballot is never
+dropped: it fences the running view forward to exactly itself in the same
+transition, and at a leader it clears the volatile leadership, the
+proposal bookkeeping and the planned-overlap machine, in one move. The
+fence precedes the slot rule for content, and this is the code's law, not
+an idealisation: a higher ballot ratchets the promise whatever slot the
+message carries, an already-committed slot included, and the content is
+judged afterwards by the fenced status. The lattice's fence arm pins the
+precedence at every slot relation.
+
+**Slot.** An entry at or below the accepted frontier never appends and
+never replaces: a re-delivery of the held entry re-acknowledges with its
+piggybacked frontier clamped at the accepted frontier, a differing entry
+at a held slot is refused as `Diagnostic::ConflictingEntry`, and content
+whose journal support is missing is refused as
+`PlanRefusal::JournalEntryUnavailable`, a refusal of the planned
+transition rather than a drop diagnostic. A slot past the accepted
+frontier's successor is a gap, `Diagnostic::GapDetected`, with the fetch
+riding the same transition.
+
+Within a role, then, nothing outside the admitted alphabet can move the
+tracked state: a foreign sender never reaches a handler, a lower ballot
+never passes, backwards content never appends, and the one message that
+crosses the lattice against time, the higher ballot, is not a case to
+explore but the fence, one deterministic transition that exits the role
+and clears what it tracked. As each reconfiguration rule is checked by
+exactly one refusal in the fold, each ingress guard is checked by exactly
+one named refusal on the wire, and the property generators license their
+omissions on exactly this table.

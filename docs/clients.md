@@ -111,6 +111,43 @@ requests down one socket is a host choice; the map is per command, not
 per connection, so pipelining is supportable if the host wants it, but the
 reference shape stays one outstanding command per client.
 
+## The host's committed-membership observation obligations
+
+Clients never need to know the leader; the host always must. The
+forwarding step of the command circuit and the health checks around it
+key on the committed configuration, and the core never pushes a
+configuration change to the host: a committed system operation is
+core-internal, it folds into the configuration and advances `applied`
+exactly like an acknowledged operation slot, but it emits no upcall, so
+no `Effect` ever announces that a membership changed. The observation
+obligations are therefore the host's:
+
+- **Pull the membership, never wait for a push.** Committed membership,
+  the overlap table and the frontiers are read from the core's observation
+  surfaces whenever the host needs them: at boot, at reopen, and behind
+  every forwarding or health decision. A configuration commit is silent
+  at the effect boundary, so a host that polls nothing serves a stale
+  roster.
+- **Persist what the journal implies, and fold the overlap table at
+  reopen.** The overlap table's own record is the committed system
+  operations the journal holds. A host that persists the journal
+  re-derives the table at reopen, folding each committed system
+  operation in slot order (`OverlapTable::extend`), and serves no traffic
+  before the fold has caught up with the journal.
+- **Address nodes by committed identity.** The committed configuration
+  is the addressing authority: transport addresses and host names are
+  aliases the host maps onto committed identities, never the key. A
+  reincarnation seats a fresh identity and the old identity's messages
+  are refused by name on ingress (`docs/uvr-protocols.md`, the
+  ingress-guard drop ratchet), so an address book keyed by anything but
+  committed identity reaches a member that no longer exists.
+- **Keep the gossip alive.** The core owns no clock and no transport:
+  the join gossip that finds the cluster, the resend timers that keep a
+  witness stream alive, and the timeout baselines that depose a silent
+  leader are host machinery (`docs/uvr-protocols.md`, the
+  reincarnation-gossip chapter). Gossip liveness is the host's job; the
+  core only answers what arrives.
+
 ## Transport note: PAXE
 
 Cluster links and forwarded commands can ride

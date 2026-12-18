@@ -101,17 +101,18 @@ test in `tests/`.
 
 | Role / status | Manual demonstration | Exhaustive domain | Property (pruned) |
 |---|---|---|---|
-| Primary (Normal, leading) | `normal_operation.rs`, `nominate_leader_assignment.rs` | tag matrices + `replica_contract.rs`; **backing-down proof: gap, ticket #205** | **pivot-latch property: gap** (generator: sender ∈ {A,B,C(,D)}, ballot = current or higher, slot = current or gapped; the latch fires exactly when the quorum completes) |
+| Primary (Normal, leading) | `normal_operation.rs`, `nominate_leader_assignment.rs` | tag matrices + `replica_contract.rs`; **backing-down proof: `tests/exhaustive_backdown.rs`, the 324-case lattice (PR #230)** | **pivot-latch property: `tests/pivot_latch_lattice.rs`, 10,208 cases at sizes 3/4/5/6** (axes: sender ∈ {A,B,C(,D)}, ballot = current or higher, slot = current or gapped; the latch fires exactly when the quorum completes) |
 | Backup (Normal, following) | `normal_operation.rs` | tag matrices (`exhaustive_prepare.rs`, `exhaustive_commit.rs`, …) | covered by the model-layer properties transitively |
 | View-change participant | `view_change.rs`, `admin_forced_view.rs` | `exhaustive_start_view_change.rs`, `exhaustive_do_view_change.rs`, `exhaustive_start_view.rs` | gap (low priority: not novel, the exhaustive matrices carry it) |
-| Joining standby (weight 0) | `learner_acquisition.rs`, `gossip_reincarnation.rs` | `exhaustive_gossip_request.rs`, `exhaustive_reincarnation.rs`; **ingress-guard ratchet: gap, ticket #206** | gap (the promise ratchet of a non-voter is named in #206) |
+| Joining standby (weight 0) | `learner_acquisition.rs`, `gossip_reincarnation.rs` | `exhaustive_gossip_request.rs`, `exhaustive_reincarnation.rs`; **ingress-guard ratchet: `tests/exhaustive_backdown.rs`, which names the seven drops** | gap (the non-voter promise ratchet is the remaining edge of #206) |
 | Rejoining / Replaying | `cold_start.rs`, `higher_view_transfer.rs` | `exhaustive_new_state.rs`, `exhaustive_get_state.rs` | gap (transfer is exercised by the compliance corpus) |
-| Leader mid non-stop overlap (the pivot) | `nonstop_overlap_protocol.rs`, `pivot_matrix.rs`, `leave_pivot_qi.rs` | none beyond the general matrices — **the recognised gap** | the pivot-latch property above, licensed by #205 + #206 |
+| Leader mid non-stop overlap (the pivot) | `nonstop_overlap_protocol.rs`, `pivot_matrix.rs`, `leave_pivot_qi.rs` | none beyond the general matrices | `tests/pivot_latch_lattice.rs` (the cell above), licensed by the landed exhaustive lattice |
 
-The solver and the pivot are the novel contributions; their cells are where
-the gaps sit, and the licence chain is explicit: the exhaustive layer proves
-the guards (#205 backing down, #206 the drop ratchet), and only a green
-exhaustive layer makes the pivot property generator's omissions sound.
+The solver and the pivot are the novel contributions, and the licence chain
+is explicit: the exhaustive layer proves the guards
+(`tests/exhaustive_backdown.rs` backs down and names the drop ratchet), and
+only a green exhaustive layer makes the pivot-latch lattice's small alphabet
+sound.
 
 ## What the model layer holds
 

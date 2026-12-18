@@ -50,9 +50,9 @@
   <text x="420" y="568" class="label">read quorum: no FLUSHED, so there is no clean record to resume</text>
   <text x="420" y="606" class="label">mint a uuid in the process: no counter, no box name, no commit of any kind</text>
   <line x1="240" y1="646" x2="976" y2="646" class="msg"/>
-  <text x="600" y="634" class="label">rejoin gossip to every known node: host identifier, new identity, frontiers</text>
+  <text x="600" y="634" class="label">reincarnation gossip to every known node: host identifier, new identity, frontiers</text>
   <line x1="976" y1="686" x2="244" y2="686" class="good"/>
   <text x="600" y="674" class="label">the leader resolves the old identity from committed membership and streams the frontier</text>
   <text x="380" y="724" class="small">seated at weight zero, then promoted: only a committed reconfiguration gives the fresh identity a vote</text>
-  <text x="380" y="748" class="small">a second crash before the rejoin reads no clean record and mints again: an identity is never recycled</text>
+  <text x="380" y="748" class="small">a second crash before the reincarnation reads no clean record and mints again: an identity is never recycled</text>
 </svg>
