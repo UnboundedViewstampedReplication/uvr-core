@@ -89,10 +89,7 @@ fn order3() -> Vec<Member> {
 }
 
 fn genesis_view() -> Ballot {
-    Ballot {
-        era: Era(1),
-        view: View::INITIAL,
-    }
+    Ballot::from_parts(Era::new(1), View::INITIAL)
 }
 
 /// The genesis history exactly as [`uvr::replica::Replica::provision`] installs it: [`uvr::configuration::SystemOperation::Void`] at slot 1,
@@ -106,7 +103,7 @@ fn genesis_entries(order: Vec<Member>) -> [LogEntry; 2] {
         },
         LogEntry {
             slot: Slot(2),
-            era: Era(1),
+            era: Era::new(1),
             payload: Payload::System(SystemOperation::Init { order }),
         },
     ]
@@ -314,7 +311,7 @@ fn let_go_shared_slot_reports_the_unverifiable_slot_and_offer_base() {
 
     let offered = LogEntry {
         slot: Slot(3),
-        era: Era(1),
+        era: Era::new(1),
         payload: Payload::Operation {
             id: OperationId { msb: 0, lsb: 3 },
             payload: b"three".to_vec().into_boxed_slice(),
@@ -327,10 +324,7 @@ fn let_go_shared_slot_reports_the_unverifiable_slot_and_offer_base() {
             message: Message {
                 header: Header {
                     tag: Tag::StartView,
-                    view: Ballot {
-                        era: Era(1),
-                        view: View(1),
-                    },
+                    view: Ballot::from_parts(Era::new(1), View::new(1)),
                     slot: Slot(3),
                 },
                 body: Body::StartView {
@@ -907,7 +901,7 @@ fn a_faulted_replica_refuses_every_input_variant() {
         body: Body::Prepare {
             entry: LogEntry {
                 slot: Slot(3),
-                era: Era(1),
+                era: Era::new(1),
                 payload: Payload::Operation {
                     id: OperationId { msb: 0, lsb: 1 },
                     payload: Box::new([1]),
@@ -939,10 +933,7 @@ fn a_faulted_replica_refuses_every_input_variant() {
             pivot: None,
         },
         Input::AdminForceView {
-            target: Ballot {
-                era: Era(1),
-                view: View(9),
-            },
+            target: Ballot::from_parts(Era::new(1), View::new(9)),
         },
         Input::SubmitPlan {
             plan: uvr::plan::Plan {
@@ -1097,7 +1088,7 @@ fn the_pipeline_reads_no_clock_and_performs_no_io() {
 fn entry(slot: u64) -> LogEntry {
     LogEntry {
         slot: Slot(slot),
-        era: Era(1),
+        era: Era::new(1),
         payload: Payload::Operation {
             id: OperationId { msb: 0, lsb: slot },
             payload: Box::new([0xAB, slot as u8]),

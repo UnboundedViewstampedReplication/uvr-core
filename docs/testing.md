@@ -63,9 +63,9 @@ planned-overlap latch and its per-sender evidence, a witness's streamed
 suffix, a learner's catch-up frontier). Those are the property tests' domain:
 generators (`proptest`, 512 cases, shrinking on failure) whose alphabet is
 only the messages that legally pass through the shield — a sender among the
-few members, a ballot equal to the current or higher, a slot at or above the
-committed frontier, contiguous or gapped. Never a lower ballot, never a
-committed slot, never a foreign sender: those omissions are licensed by the
+few members, a ballot equal to the current or higher, a slot above the
+committed frontier, contiguous or gapped. Never a lower ballot, never an
+at-or-below-committed slot, never a foreign sender: those omissions are licensed by the
 exhaustive layer, and the generator is allowed to be small and obvious
 precisely because the shield has already proven that anything it omits is
 dropped, refused, or collapses the scenario to a follower. The property then
@@ -78,10 +78,12 @@ the shield admits.
 The replica is split by role (`src/replica/`: normal, view change, transfer,
 reconfiguration, reincarnation). A role's exhaustive domain test asserts its
 transitions; the one transition every role shares with the leader is
-**backing down**: any message, from any member, at a slot at or above the
-committed slot, carrying a ballot higher than the current one, must move the
-promise to that ballot, and a replica that was leading must stop leading in
-the same transition — the leader's in-flight tracking (the planned-overlap
+**backing down**: any message, from any member, at a slot ABOVE the
+committed frontier, carrying a ballot higher than the current one, must move
+the promise to that ballot, and a replica that was leading must stop leading
+in the same transition (the ingress ruling is slot-drop-first: at or below
+the committed frontier the message is a named drop before its ballot is
+read, so the promise never ratchets on committed-slot gossip) — the leader's in-flight tracking (the planned-overlap
 machine, the proposal bookkeeping) is cleared in one move, and the node
 continues as an ordinary voter. A joining standby holds the same promise
 ratchet internally and may not vote until a commit admits it.
@@ -104,7 +106,7 @@ test in `tests/`.
 | Primary (Normal, leading) | `normal_operation.rs`, `nominate_leader_assignment.rs` | tag matrices + `replica_contract.rs`; **backing-down proof: `tests/exhaustive_backdown.rs`, the 324-case lattice (PR #230)** | **pivot-latch property: `tests/pivot_latch_lattice.rs`, 10,208 cases at sizes 3/4/5/6** (axes: sender ∈ {A,B,C(,D)}, ballot = current or higher, slot = current or gapped; the latch fires exactly when the quorum completes) |
 | Backup (Normal, following) | `normal_operation.rs` | tag matrices (`exhaustive_prepare.rs`, `exhaustive_commit.rs`, …) | covered by the model-layer properties transitively |
 | View-change participant | `view_change.rs`, `admin_forced_view.rs` | `exhaustive_start_view_change.rs`, `exhaustive_do_view_change.rs`, `exhaustive_start_view.rs` | gap (low priority: not novel, the exhaustive matrices carry it) |
-| Joining standby (weight 0) | `learner_acquisition.rs`, `gossip_reincarnation.rs` | `exhaustive_gossip_request.rs`, `exhaustive_reincarnation.rs`; **ingress-guard ratchet: `tests/exhaustive_backdown.rs`, which names the seven drops** | gap (the non-voter promise ratchet is the remaining edge of #206) |
+| Joining standby (weight 0) | `learner_acquisition.rs`, `gossip_reincarnation.rs` | `exhaustive_gossip_request.rs`, `exhaustive_reincarnation.rs`; **ingress-guard ratchet: `tests/exhaustive_backdown.rs`, which names the eight drops** | gap (the non-voter ingress is the remaining edge of #206; the boot-fence carve-out refuses the ratchet whole, a higher ballot is never obeyed) |
 | Rejoining / Replaying | `cold_start.rs`, `higher_view_transfer.rs` | `exhaustive_new_state.rs`, `exhaustive_get_state.rs` | gap (transfer is exercised by the compliance corpus) |
 | Leader mid non-stop overlap (the pivot) | `nonstop_overlap_protocol.rs`, `pivot_matrix.rs`, `leave_pivot_qi.rs` | none beyond the general matrices | `tests/pivot_latch_lattice.rs` (the cell above), licensed by the landed exhaustive lattice |
 

@@ -47,10 +47,7 @@ use uvr::wire::{Header, Tag};
 /// The view every node here bootstraps into: era 1, view 0, primary `n(0)`
 /// under the genesis order (§1.2).
 fn current_view() -> Ballot {
-    Ballot {
-        era: Era(1),
-        view: View(0),
-    }
+    Ballot::from_parts(Era::new(1), View::new(0))
 }
 
 /// The schedule: join a fresh learner at the succession end, then promote
@@ -184,12 +181,20 @@ fn equivalence_case(size: u32) {
         primary,
         acceptor,
         head,
-        Era(1),
+        Era::new(1),
         &ops[0],
         Slot(2),
     );
     commit_through(&mut stepped, primary, acceptor, head);
-    prepare_slot(&mut stepped, primary, acceptor, tail, Era(2), &ops[1], head);
+    prepare_slot(
+        &mut stepped,
+        primary,
+        acceptor,
+        tail,
+        Era::new(2),
+        &ops[1],
+        head,
+    );
     commit_through(&mut stepped, primary, acceptor, tail);
 
     let fused_state = post_state(&fused, acceptor);

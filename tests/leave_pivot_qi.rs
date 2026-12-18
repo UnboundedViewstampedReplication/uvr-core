@@ -25,10 +25,7 @@ use uvr::wire::Tag;
 
 /// A view in era 3, the era the planned [`uvr::configuration::SystemOperation::Leave`] establishes.
 fn era3_view(number: u32) -> Ballot {
-    Ballot {
-        era: Era(3),
-        view: View(number),
-    }
+    Ballot::from_parts(Era::new(3), View::new(number))
 }
 
 /// A four-node cluster whose view-change machinery is live.
@@ -76,7 +73,7 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
         "the DECREMENT publishes: {outcome:?}"
     );
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(2));
+    assert_eq!(current_era(&h, n(0)), Era::new(2));
     for _ in 0..=TIMEOUT {
         h.tick_all();
     }
@@ -87,7 +84,7 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
     for id in [n(0), n(1), n(2), n(3)] {
         assert_eq!(status_of(&h, id), Status::Normal, "{id:?} installs");
         assert_eq!(current_view(&h, id), era2_view(1), "{id:?} is in era 2");
-        assert_eq!(current_era(&h, id), Era(2));
+        assert_eq!(current_era(&h, id), Era::new(2));
     }
 
     // Phase 2: the planned Leave. The pivot is `construct_pivot`'s own
@@ -133,7 +130,11 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
     );
     deliver(&mut h, n(0), Tag::Prepare);
     deliver(&mut h, n(1), Tag::PrepareOk);
-    assert_eq!(current_era(&h, n(1)), Era(3), "the commit folded era 3");
+    assert_eq!(
+        current_era(&h, n(1)),
+        Era::new(3),
+        "the commit folded era 3"
+    );
     assert_eq!(
         current_view(&h, n(1)),
         era2_view(1),
@@ -150,12 +151,12 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
     );
     assert_eq!(
         current_era(&h, n(0)),
-        Era(3),
+        Era::new(3),
         "n0 folds era 3 from the announcement"
     );
     assert_eq!(
         current_era(&h, n(2)),
-        Era(2),
+        Era::new(2),
         "n2 holds no slot 4: its fold waits for the offer route (§10)"
     );
 
@@ -219,7 +220,7 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
     deliver(&mut h, n(2), Tag::NewState);
     assert_eq!(
         current_era(&h, n(2)),
-        Era(3),
+        Era::new(3),
         "the fetched commit folded era 3"
     );
     h.tick(n(2));
@@ -234,7 +235,7 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
     h.assert_safety();
     assert_eq!(
         current_era(&h, n(3)),
-        Era(2),
+        Era::new(2),
         "no era-3 traffic is evaluable at the departed member"
     );
 }

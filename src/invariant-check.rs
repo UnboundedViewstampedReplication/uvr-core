@@ -290,16 +290,16 @@ fn is_grounded_nomination_walk(old: &Progress, new: &Progress) -> bool {
     if new.status() != Status::Normal || new.retained() != to {
         return false;
     }
-    if to.era <= from.era || to.view <= from.view {
+    if to.era() <= from.era() || to.view() <= from.view() {
         return false;
     }
-    let jump = u64::from(to.era.0 - from.era.0);
+    let jump = u64::from(to.era().get() - from.era().get());
     let count = new.committed().0.saturating_sub(old.committed().0);
     if jump > count {
         return false;
     }
-    let mut era = from.era;
-    while era < to.era {
+    let mut era = from.era();
+    while era < to.era() {
         let Some(next) = era.next() else {
             return false;
         };

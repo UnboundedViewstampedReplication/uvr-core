@@ -47,10 +47,7 @@ fn join_then_promote() -> Plan {
 /// leader: the learner's weight 0 keeps three voters, so view 3 selects the
 /// node at voter position 0, the leader that holds the machine.
 fn retained_era_view() -> Ballot {
-    Ballot {
-        era: Era(2),
-        view: View(3),
-    }
+    Ballot::from_parts(Era::new(2), View::new(3))
 }
 
 // ---------------------------------------------------------------------------
@@ -89,7 +86,7 @@ fn accepted_plan_executes_both_eras_amid_client_traffic() {
     assert_eq!(
         h.overlap_table(n(0))
             .expect("live")
-            .record(Era(2))
+            .record(Era::new(2))
             .expect("era 2 is recorded")
             .establishing_operation,
         SystemOperation::Batch(vec![SystemOperation::Join {
@@ -126,7 +123,7 @@ fn accepted_plan_executes_both_eras_amid_client_traffic() {
     assert_eq!(
         h.overlap_table(n(0))
             .expect("live")
-            .record(Era(3))
+            .record(Era::new(3))
             .expect("era 3 is recorded")
             .establishing_operation,
         SystemOperation::Batch(vec![SystemOperation::Increment(n(3))]),
@@ -159,7 +156,10 @@ fn accepted_plan_executes_both_eras_amid_client_traffic() {
     h.tick_all();
     h.tick_all();
     h.quiesce();
-    assert_eq!(h.overlap_table(n(0)).expect("live").current().era, Era(3));
+    assert_eq!(
+        h.overlap_table(n(0)).expect("live").current().era,
+        Era::new(3)
+    );
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 7);
     assert_eq!(h.diagnostic(n(0)), Some(Diagnostic::None));
     h.assert_safety();
@@ -226,7 +226,10 @@ fn rejected_stale_plans_name_the_reason_and_change_nothing() {
         // Nothing about the cluster changes; no step was proposed.
         assert_eq!(h.queued_len(), 0, "no datagram was queued");
         assert_eq!(h.snapshot(n(0)).expect("live").accepted, 2);
-        assert_eq!(h.overlap_table(n(0)).expect("live").current().era, Era(1));
+        assert_eq!(
+            h.overlap_table(n(0)).expect("live").current().era,
+            Era::new(1)
+        );
         assert_eq!(
             h.overlap_table(n(0))
                 .expect("live")
@@ -253,7 +256,10 @@ fn drift_aborts_the_machine_with_a_named_diagnostic() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.quiesce();
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 3);
-    assert_eq!(h.overlap_table(n(0)).expect("live").current().era, Era(2));
+    assert_eq!(
+        h.overlap_table(n(0)).expect("live").current().era,
+        Era::new(2)
+    );
 
     // Leadership retained across the era boundary (§14.2).
     assert!(matches!(
@@ -270,7 +276,10 @@ fn drift_aborts_the_machine_with_a_named_diagnostic() {
     ));
     h.quiesce();
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 4);
-    assert_eq!(h.overlap_table(n(0)).expect("live").current().era, Era(3));
+    assert_eq!(
+        h.overlap_table(n(0)).expect("live").current().era,
+        Era::new(3)
+    );
     assert_eq!(
         h.overlap_table(n(0))
             .expect("live")
@@ -295,7 +304,10 @@ fn drift_aborts_the_machine_with_a_named_diagnostic() {
     // machine proposes nothing further.
     h.tick(n(0));
     h.deliver_all();
-    assert_eq!(h.overlap_table(n(0)).expect("live").current().era, Era(3));
+    assert_eq!(
+        h.overlap_table(n(0)).expect("live").current().era,
+        Era::new(3)
+    );
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 4);
     assert_eq!(h.diagnostic(n(0)), Some(Diagnostic::None));
     h.assert_safety();
@@ -366,7 +378,7 @@ fn admin_first_polling_puts_the_first_era_in_flight_before_client_traffic() {
     assert_eq!(
         h.overlap_table(n(0))
             .expect("live")
-            .record(Era(2))
+            .record(Era::new(2))
             .expect("era 2 is recorded")
             .established_by,
         Slot(3),
@@ -388,7 +400,10 @@ fn leader_crash_discards_the_machine_and_the_new_leader_continues_nothing() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.quiesce();
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 3);
-    assert_eq!(h.overlap_table(n(0)).expect("live").current().era, Era(2));
+    assert_eq!(
+        h.overlap_table(n(0)).expect("live").current().era,
+        Era::new(2)
+    );
 
     // The leader crashes with the machine armed at the second step.
     h.crash(n(0));
@@ -396,13 +411,7 @@ fn leader_crash_discards_the_machine_and_the_new_leader_continues_nothing() {
     // The era boundary completes without it: the forced change elects the
     // new primary of the established-but-unentered era (§8.7.8, §14.2).
     assert!(matches!(
-        h.force_view(
-            n(1),
-            Ballot {
-                era: Era(2),
-                view: View(1)
-            }
-        ),
+        h.force_view(n(1), Ballot::from_parts(Era::new(2), View::new(1))),
         StepOutcome::Published { .. }
     ));
     h.quiesce();
@@ -413,7 +422,10 @@ fn leader_crash_discards_the_machine_and_the_new_leader_continues_nothing() {
     h.tick(n(1));
     h.tick(n(1));
     h.quiesce();
-    assert_eq!(h.overlap_table(n(1)).expect("live").current().era, Era(2));
+    assert_eq!(
+        h.overlap_table(n(1)).expect("live").current().era,
+        Era::new(2)
+    );
     assert_eq!(h.snapshot(n(1)).expect("live").committed, 3);
     assert_eq!(h.diagnostic(n(1)), Some(Diagnostic::None));
     h.assert_safety();

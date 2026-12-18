@@ -167,7 +167,7 @@ fn shape(config: &Configuration) -> Vec<(NodeId, u32)> {
 fn void_is_quorum_impossible() {
     let void = Configuration::void();
 
-    assert_eq!(void.era(), Era(0));
+    assert_eq!(void.era(), Era::new(0));
     assert_eq!(void.order(), &[] as &[Member]);
     assert_eq!(void.len(), 0);
     assert_eq!(void.total(), 0);
@@ -181,7 +181,7 @@ fn void_is_quorum_impossible() {
 fn void_has_no_primary() {
     let void = Configuration::void();
     for view in 0..64u32 {
-        assert_eq!(void.primary(View(view)), None, "view {view}");
+        assert_eq!(void.primary(View::new(view)), None, "view {view}");
     }
 }
 
@@ -229,7 +229,7 @@ fn void_accepted_only_at_slot_one() {
     let established = void
         .apply(&SystemOperation::Void, VOID_SLOT)
         .expect("Void at slot 1");
-    assert_eq!(established.era(), Era(0));
+    assert_eq!(established.era(), Era::new(0));
     assert_eq!(established.len(), 0);
     assert_eq!(established.total(), 0);
 
@@ -259,7 +259,7 @@ fn init_accepted_only_at_slot_two_and_sets_unit_weights() {
     };
 
     let config = void.apply(&init, INIT_SLOT).expect("Init at slot 2");
-    assert_eq!(config.era(), Era(1));
+    assert_eq!(config.era(), Era::new(1));
     assert_eq!(shape(&config), vec![(N0, 1), (N1, 1), (N2, 1)]);
     assert_eq!(config.total(), 3);
 
@@ -441,7 +441,7 @@ fn increment_requires_membership() {
         .expect("Increment on a member");
     assert_eq!(shape(&up), vec![(N0, 1), (N1, 2), (N2, 1)]);
     assert_eq!(up.total(), 4);
-    assert_eq!(up.era(), Era(2));
+    assert_eq!(up.era(), Era::new(2));
 }
 
 /// [`uvr::configuration::SystemOperation::Increment`] at the weight cap is refused, not saturated (rules §3, R7). A
@@ -539,7 +539,7 @@ fn double_requires_every_weight_inside_the_domain() {
         .expect("Double unit weights");
     assert_eq!(shape(&doubled), vec![(N0, 2), (N1, 2), (N2, 2)]);
     assert_eq!(doubled.total(), 6);
-    assert_eq!(doubled.era(), Era(2));
+    assert_eq!(doubled.era(), Era::new(2));
 }
 
 /// [`uvr::configuration::SystemOperation::Halve`] requires **every** `W(n)` even (rules §3, R10). This is the row most likely to be
@@ -956,7 +956,7 @@ fn alphabet() -> Vec<SystemOperation> {
         },
         SystemOperation::Leave(N3),
         SystemOperation::Nominate {
-            from: View(3),
+            from: View::new(3),
             offset: 2,
         },
     ]
@@ -1006,7 +1006,7 @@ fn era_advances_by_exactly_one_per_accepted_operation() {
                 Ok(next) => {
                     assert_eq!(
                         next.current().era,
-                        Era(before_era.0 + 1),
+                        Era::new(before_era.get() + 1),
                         "era must advance by one on {op:?} in {seq:?}"
                     );
                     assert_eq!(next.current().established_by, slot);
@@ -1047,7 +1047,7 @@ fn nominate_is_a_rider_that_never_establishes_an_era_of_its_own() {
     assert_eq!(
         config.apply(
             &SystemOperation::Nominate {
-                from: View(3),
+                from: View::new(3),
                 offset: 2,
             },
             Slot(3)
@@ -1062,7 +1062,7 @@ fn nominate_is_a_rider_that_never_establishes_an_era_of_its_own() {
             &SystemOperation::Batch(vec![
                 SystemOperation::Increment(N1),
                 SystemOperation::Nominate {
-                    from: View(3),
+                    from: View::new(3),
                     offset: 0,
                 },
             ]),
@@ -1078,7 +1078,7 @@ fn nominate_is_a_rider_that_never_establishes_an_era_of_its_own() {
             &SystemOperation::Batch(vec![
                 SystemOperation::Increment(N1),
                 SystemOperation::Nominate {
-                    from: View(3),
+                    from: View::new(3),
                     offset: 2,
                 },
             ]),
@@ -1231,7 +1231,7 @@ fn primary_is_modular_over_the_host_supplied_order() {
         for view in 0..64u32 {
             let expected = nodes[usize::try_from(view % len).unwrap()];
             assert_eq!(
-                config.primary(View(view)),
+                config.primary(View::new(view)),
                 Some(expected),
                 "len {len} view {view}"
             );
@@ -1276,12 +1276,12 @@ fn primary_succession_excludes_learners() {
     for view in 0..64u32 {
         let expected = voters[usize::try_from(view % 3).unwrap()];
         assert_ne!(
-            config.primary(View(view)),
+            config.primary(View::new(view)),
             Some(learner),
             "view {view}: a learner is never the primary"
         );
         assert_eq!(
-            config.primary(View(view)),
+            config.primary(View::new(view)),
             Some(expected),
             "view {view}: the index is over the voters"
         );
@@ -1301,9 +1301,9 @@ fn primary_succession_excludes_learners() {
 #[test]
 fn overlap_table_retains_a_three_era_window() {
     let mut table = overlap_table_three();
-    assert_eq!(table.current().era, Era(1));
-    assert!(table.record(Era(0)).is_some());
-    assert!(table.record(Era(1)).is_some());
+    assert_eq!(table.current().era, Era::new(1));
+    assert!(table.record(Era::new(0)).is_some());
+    assert!(table.record(Era::new(1)).is_some());
 
     let mut slot = Slot(3);
     for round in 0..8 {
@@ -1325,20 +1325,20 @@ fn overlap_table_retains_a_three_era_window() {
             table.record(current).is_some(),
             "current era {current:?} must be resident"
         );
-        if let Some(previous) = current.0.checked_sub(1) {
+        if let Some(previous) = current.get().checked_sub(1) {
             assert!(
-                table.record(Era(previous)).is_some(),
+                table.record(Era::new(previous)).is_some(),
                 "era {previous} must be resident"
             );
         }
-        if let Some(older) = current.0.checked_sub(2) {
+        if let Some(older) = current.get().checked_sub(2) {
             assert!(
-                table.record(Era(older)).is_none(),
+                table.record(Era::new(older)).is_none(),
                 "era {older} is outside the window and must be absent"
             );
         }
         assert!(
-            table.record(Era(current.0 + 1)).is_none(),
+            table.record(Era::new(current.get() + 1)).is_none(),
             "an era not yet established has no record"
         );
     }
@@ -1351,12 +1351,12 @@ fn overlap_table_retains_a_three_era_window() {
 #[test]
 fn overlap_table_shares_retained_arcs() {
     let table = overlap_table_three();
-    let before = Arc::as_ptr(&table.record(Era(1)).expect("era 1").config);
+    let before = Arc::as_ptr(&table.record(Era::new(1)).expect("era 1").config);
 
     let extended = table
         .extend(&SystemOperation::Double, Slot(3))
         .expect("Double");
-    let after = Arc::as_ptr(&extended.record(Era(1)).expect("era 1 retained").config);
+    let after = Arc::as_ptr(&extended.record(Era::new(1)).expect("era 1 retained").config);
 
     assert!(
         std::ptr::eq(before, after),
@@ -1379,18 +1379,18 @@ fn extend_does_not_mutate_the_receiver() {
 
     let before_current_era = kept.current().era;
     let before_shape = shape(&kept.current().config);
-    let before_ptr = Arc::as_ptr(&kept.record(Era(1)).expect("era 1").config);
+    let before_ptr = Arc::as_ptr(&kept.record(Era::new(1)).expect("era 1").config);
 
     let extended = table
         .extend(&SystemOperation::Increment(N0), Slot(3))
         .expect("Increment");
-    assert_eq!(extended.current().era, Era(2));
+    assert_eq!(extended.current().era, Era::new(2));
 
     assert_eq!(kept.current().era, before_current_era);
     assert_eq!(shape(&kept.current().config), before_shape);
     assert!(std::ptr::eq(
         before_ptr,
-        Arc::as_ptr(&kept.record(Era(1)).expect("era 1 still there").config)
+        Arc::as_ptr(&kept.record(Era::new(1)).expect("era 1 still there").config)
     ));
 
     // And `apply` on a `Configuration` is equally non-mutating.
@@ -1425,7 +1425,7 @@ fn all_variants() -> Vec<SystemOperation> {
         },
         SystemOperation::Leave(N2),
         SystemOperation::Nominate {
-            from: View(3),
+            from: View::new(3),
             offset: 2,
         },
         SystemOperation::Batch(vec![

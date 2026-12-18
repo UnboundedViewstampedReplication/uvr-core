@@ -25,13 +25,7 @@ pub fn member(id: usize, weight: u32) -> Member {
 /// Forces the cluster's serving view to `(1, view)` (§14.2), the leader
 /// the primary under the genesis order.
 pub fn serve_at(h: &mut Harness, view: u32) {
-    h.force_view(
-        n(0),
-        Ballot {
-            era: Era(1),
-            view: View(view),
-        },
-    );
+    h.force_view(n(0), Ballot::from_parts(Era::new(1), View::new(view)));
     h.quiesce();
     for id in [n(0), n(1), n(2)] {
         let snapshot = h.snapshot(id).expect("the node is live");
@@ -52,7 +46,7 @@ pub fn committed_leader(h: &Harness, id: NodeId) -> Option<NodeId> {
         .expect("the node is live")
         .current()
         .config
-        .primary(View(snapshot.view))
+        .primary(View::new(snapshot.view))
 }
 
 /// The committed configuration the cluster's history has established.
@@ -127,7 +121,7 @@ pub fn cross_boundary(h: &mut Harness, roster: &[NodeId], leader: NodeId, scenar
     let snapshot = h.snapshot(leader).expect("the leader is live");
     let table = h.overlap_table(leader).expect("the leader is live");
     let established = table.current().era;
-    if Era(snapshot.era) == established {
+    if Era::new(snapshot.era) == established {
         return;
     }
     let voters: Vec<NodeId> = table
@@ -143,18 +137,12 @@ pub fn cross_boundary(h: &mut Harness, roster: &[NodeId], leader: NodeId, scenar
         .position(|&voter| voter == leader)
         .expect("the constant leader is a voter of the established era");
     let target = next_view_selecting(
-        View(snapshot.view),
+        View::new(snapshot.view),
         u32::try_from(index).expect("the roster fits the view arithmetic"),
         u32::try_from(voters.len()).expect("the roster fits the view arithmetic"),
     )
     .expect("a view selecting the leader always exists past any view");
-    h.force_view(
-        leader,
-        Ballot {
-            era: established,
-            view: target,
-        },
-    );
+    h.force_view(leader, Ballot::from_parts(established, target));
     h.quiesce();
     for id in roster {
         let Some(live) = h.snapshot(*id) else {
@@ -175,7 +163,7 @@ pub fn cross_boundary(h: &mut Harness, roster: &[NodeId], leader: NodeId, scenar
         }
         assert_eq!(
             (live.era, live.view),
-            (established.0, target.0),
+            (established.get(), target.get()),
             "{scenario}: n{} crossed the boundary into the established era",
             id.0
         );

@@ -3,7 +3,8 @@
 //! Spec §1.2 (view and configuration generation), §1.3 (slots and frontiers), and
 //! decision W1.
 //!
-//! A view is an explicit `Ballot { era: u32, view: u32 }`.
+//! A view is an explicit `Ballot`, one packed word whose era part and view part
+//! are visible only to the codec and the C ABI.
 //!
 //! Identifiers are supplied by the host (decision W2): [`OperationId`] is 128
 //! host-chosen bits the core carries opaque. The core never mints one, so it needs
@@ -147,13 +148,33 @@ impl core::fmt::Display for NodeId {
 /// of committed reconfiguration operations through the operation establishing `e`. It is
 /// a separate field from [`View`], so a host can
 /// dispatch overlap-mode traffic on era.
+///
+/// The field is private: the era is a whole value that only the constructors and
+/// accessors here mint and read, so no handler can compare or assemble pieces of a
+/// ballot behind the type's back. The wire codec and the C ABI are the two lawful
+/// readers of the number, through [`Era::get`].
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Era(pub u32);
+pub struct Era(u32);
 
 const _: () = assert!(size_of::<Era>() == size_of::<u32>());
 const _: () = assert!(align_of::<Era>() == align_of::<u32>());
+
+impl Era {
+    /// The lawful constructor: every era in the core arrives through here or
+    /// [`Era::INITIAL`], so a bit pattern nobody vouched for cannot appear.
+    pub const fn new(value: u32) -> Era {
+        Era(value)
+    }
+
+    /// The number the configuration sequence assigned. The codec and the C ABI
+    /// read the era through this accessor; the rest of the crate holds the
+    /// whole value and never reaches inside.
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
 
 /// Primary-succession number, and nothing else.
 ///
@@ -161,13 +182,30 @@ const _: () = assert!(align_of::<Era>() == align_of::<u32>());
 /// N]`. Membership and quorum-policy changes advance [`Era`], never this. View-number
 /// gaps are legal (§8.7.3), so a successor is not required to be the immediate integer
 /// successor of its predecessor.
+///
+/// The field is private, for the same reason as [`Era`]'s: the view is carried whole
+/// or not at all, and only the constructors and accessors here (plus the codec and the
+/// C ABI through [`View::get`]) ever see the number.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct View(pub u32);
+pub struct View(u32);
 
 const _: () = assert!(size_of::<View>() == size_of::<u32>());
 const _: () = assert!(align_of::<View>() == align_of::<u32>());
+
+impl View {
+    /// The lawful constructor: every view in the core arrives through here or
+    /// [`View::INITIAL`].
+    pub const fn new(value: u32) -> View {
+        View(value)
+    }
+
+    /// The succession number itself, for the codec and the C ABI.
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
 
 /// Log position.
 ///
@@ -322,29 +360,67 @@ impl Slot {
 ///
 /// Spec §1.2, §8.7.3, decision W1.
 ///
-/// # Field order, and the ordering claim it rests on
+/// # One packed word, and the ordering claim it rests on
 ///
-/// The order `{ era, view }` is deliberate: the derived lexicographic [`Ord`] is
-/// therefore `(era, view)`.
+/// The ballot is one private `u64`: the era in the high 32 bits, the view in the low
+/// 32. The derived [`Ord`] is therefore the whole-value order of that word, which IS
+/// the lexicographic `(era, view)` order the protocol speaks, established by the
+/// packing itself rather than by field order, so no later edit can silently reverse
+/// it.
 ///
-/// On any legal pair the orderings `(era, view)` and `(view, era)` coincide, because era
-/// advances only as views advance, a higher era implies a higher view within any single
-/// legitimate history. Pairs on which the two orderings disagree are illegal and are
-/// rejected by `invariant`, not silently ordered. `Ord` is therefore a total order that
-/// is only *meaningful* on validated pairs, and callers must validate before they
-/// compare across nodes.
+/// On any legal pair the orderings `(era, view)` and `(view, era)` coincide, because
+/// era advances only as views advance, a higher era implies a higher view within any
+/// single legitimate history. Pairs on which the two orderings disagree are illegal
+/// and are rejected by `invariant`, not silently ordered. `Ord` is therefore a total
+/// order that is only *meaningful* on validated pairs, and callers must validate
+/// before they compare across nodes.
 ///
-/// That claim is discharged by `tests/ids_contract.rs`, not by this comment.
+/// # Why the field is private
+///
+/// A ballot is compared whole or not at all. A handler that could read `era` and
+/// `view` separately could also compare them separately, and a piecewise comparison
+/// of a ballot is a different protocol from the one the higher-view rule (§10)
+/// states. The fields are therefore invisible: the codec and the C ABI read the
+/// parts through [`Ballot::resolve`], and every other consumer holds the whole
+/// value. That claim is discharged by `tests/ids_contract.rs`, not by this comment.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Ballot {
-    /// The configuration generation authorising this view (§8.7.1).
-    pub era: Era,
-    /// The primary-succession number within that generation (§1.2).
-    pub view: View,
-}
+pub struct Ballot(u64);
+
+const _: () = assert!(size_of::<Ballot>() == size_of::<u64>());
+const _: () = assert!(align_of::<Ballot>() == align_of::<u64>());
 
 impl Ballot {
+    /// Packs `era` into the high 32 bits and `view` into the low 32 of one word.
+    ///
+    /// The one widening cast in this module: `u32` into the half of a `u64` that
+    /// holds it is lossless by construction, the cast the no-`as` law below
+    /// carves out, because every other width change here narrows and can lie.
+    const fn pack(era: Era, view: View) -> u64 {
+        ((era.get() as u64) << 32) | (view.get() as u64)
+    }
+
+    /// The lawful constructor: the one place a ballot is assembled from its parts,
+    /// which is why the wire codec decodes through it and nothing else constructs
+    /// a ballot by hand.
+    pub const fn from_parts(era: Era, view: View) -> Ballot {
+        Ballot(Self::pack(era, view))
+    }
+
+    /// The pair the word carries, in packing order, for the codec and the C ABI.
+    pub const fn resolve(self) -> (Era, View) {
+        (Era::new((self.0 >> 32) as u32), View::new(self.0 as u32))
+    }
+
+    /// The configuration generation authorising the view (§8.7.1).
+    pub const fn era(self) -> Era {
+        self.resolve().0
+    }
+
+    /// The primary-succession number within that generation (§1.2).
+    pub const fn view(self) -> View {
+        self.resolve().1
+    }
+
     /// The **genesis view**: [`Era::INITIAL`] and [`View::INITIAL`], the view a
     /// freshly provisioned node advertises, pinned by [`crate::progress::Progress::genesis`] (the
     /// genesis ruling, §1.3). Era 0 is the void configuration, quorum-impossible by arithmetic,
@@ -354,10 +430,7 @@ impl Ballot {
     /// rather than a `Default` impl, because a [`Ballot`] that nobody chose can
     /// reach a journal record and a [`crate::wire::Tag::StartView`] message, where it is
     /// indistinguishable from the genesis view.
-    pub const INITIAL: Ballot = Ballot {
-        era: Era::INITIAL,
-        view: View::INITIAL,
-    };
+    pub const INITIAL: Ballot = Ballot(Self::pack(Era::INITIAL, View::INITIAL));
 
     /// Next view in the same era, or `None` on [`View`] overflow.
     ///
@@ -365,22 +438,21 @@ impl Ballot {
     /// term advances (§9.1).
     #[must_use]
     pub fn next_in_era(self) -> Option<Ballot> {
-        self.view.next().map(|view| Ballot {
-            era: self.era,
-            view,
-        })
+        self.view()
+            .next()
+            .map(|view| Ballot::from_parts(self.era(), view))
     }
 
     /// Next view in the next era, or `None` on either overflow.
     ///
     /// The pivot of §8.7.7 step 3: the primary picks `v' > v` with `era(v') = e+1` once
-    /// the reconfiguration establishing `e+1` has committed. Both fields are checked
-    /// independently because they cannot alias (W1), so exhausting one must not silently
-    /// alter the other.
+    /// the reconfiguration establishing `e+1` has committed. Both parts are checked
+    /// independently because they cannot alias (W1), so exhausting one must not
+    /// silently alter the other.
     #[must_use]
     pub fn next_in_next_era(self) -> Option<Ballot> {
-        match (self.era.next(), self.view.next()) {
-            (Some(era), Some(view)) => Some(Ballot { era, view }),
+        match (self.era().next(), self.view().next()) {
+            (Some(era), Some(view)) => Some(Ballot::from_parts(era, view)),
             (None, _) | (_, None) => None,
         }
     }
@@ -401,13 +473,44 @@ impl Ballot {
     /// configuration whose intersection obligations were never checked (§8.7.4, Q1).
     #[must_use]
     pub fn is_legal_successor(self, next: Ballot) -> bool {
-        let view_advances = next.view > self.view;
-        let era_legal = match self.era.next() {
-            Some(era_plus_one) => next.era == self.era || next.era == era_plus_one,
+        let view_advances = next.view() > self.view();
+        let era_legal = match self.era().next() {
+            Some(era_plus_one) => next.era() == self.era() || next.era() == era_plus_one,
             // The era space is exhausted, so only "era unchanged" remains legal.
-            None => next.era == self.era,
+            None => next.era() == self.era(),
         };
         view_advances && era_legal
+    }
+}
+
+// The serde shape is the host's, not the word's: a host that wants its own
+// encoding (`serde` is never the wire format, the binary codec is) has
+// always seen a ballot as its two parts, era first, the same W1 order the
+// header's bytes use, and the packed word must not leak into that contract.
+// The impls read and build through [`Ballot::resolve`] and
+// [`Ballot::from_parts`], so the parts stay private to the lawful readers.
+#[cfg(feature = "serde")]
+impl serde::Serialize for Ballot {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let (era, view) = self.resolve();
+        let mut state = serializer.serialize_struct("Ballot", 2)?;
+        state.serialize_field("era", &era)?;
+        state.serialize_field("view", &view)?;
+        state.end()
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for Ballot {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct Parts {
+            era: Era,
+            view: View,
+        }
+        let parts = Parts::deserialize(deserializer)?;
+        Ok(Ballot::from_parts(parts.era, parts.view))
     }
 }
 
@@ -437,7 +540,7 @@ pub fn next_view_selecting(current: View, index: u32, members: u32) -> Option<Vi
 
     // Advance past `current` first, so the answer is strictly greater even when
     // `current` already selects `index`.
-    let floor = current.0.checked_add(1)?;
+    let floor = current.get().checked_add(1)?;
 
     // Distance from `floor` up to the next view congruent to `index` modulo `members`,
     // i.e. `(index - residue) mod members`, split into the two cases so the subtraction
@@ -453,7 +556,7 @@ pub fn next_view_selecting(current: View, index: u32, members: u32) -> Option<Vi
     };
 
     let selecting = floor.checked_add(gap)?;
-    Some(View(selecting))
+    Some(View::new(selecting))
 }
 
 /// Why a node has declared itself unfit to participate.

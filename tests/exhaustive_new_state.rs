@@ -78,7 +78,7 @@ fn assembled() -> Harness {
     let header = Header { tag: Tag::Prepare, view: view(1), slot: Slot(5) };
     let entry = LogEntry {
         slot: Slot(5),
-        era: Era(1),
+        era: Era::new(1),
         payload: Payload::Operation { id: op, payload: PAYLOAD.into() },
     };
     let body = Body::Prepare { entry, committed: Slot(2) };
@@ -99,7 +99,7 @@ fn run_case(sender: Sender, v: Rel, t: Rel, more: More) {
     let through = Slot(rel(t, 3));
     let entry_of = |slot: Slot| LogEntry {
         slot,
-        era: Era(1),
+        era: Era::new(1),
         payload: Payload::Operation {
             id: OperationId { msb: op.msb, lsb: slot.0 }, payload: PAYLOAD.into(),
         },

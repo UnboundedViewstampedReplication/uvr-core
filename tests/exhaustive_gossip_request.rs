@@ -73,7 +73,7 @@ fn run_case(role: Role, sender: Sender, r: Rel) {
     };
     let before = h.snapshot(receiver).expect("the receiver is live");
     let committed = before.committed;
-    let header_view = Ballot { era: Era(before.era), view: View(before.view) };
+    let header_view = Ballot::from_parts(Era::new(before.era), View::new(before.view));
     let from = match sender {
         Sender::Member => n(0),
         Sender::Foreign => mint_id(),

@@ -81,10 +81,7 @@ fn gossip_request(prepared: Slot, committed: Slot) -> Message {
     Message {
         header: Header {
             tag: Tag::GossipRequest,
-            view: Ballot {
-                era: Era(1),
-                view: View(0),
-            },
+            view: Ballot::from_parts(Era::new(1), View::new(0)),
             slot: Slot(0),
         },
         body: Body::GossipRequest {
@@ -319,10 +316,7 @@ fn a_stale_stream_message_never_moves_the_sink_backwards() {
     let stale = Message {
         header: Header {
             tag: Tag::NewState,
-            view: Ballot {
-                era: Era(1),
-                view: View(0),
-            },
+            view: Ballot::from_parts(Era::new(1), View::new(0)),
             slot: Slot(2),
         },
         body: Body::NewState {

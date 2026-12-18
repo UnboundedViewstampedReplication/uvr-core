@@ -230,18 +230,15 @@ mod serde_gated {
             .harness()
             .snapshot(id)
             .expect("the probed node is live");
-        let view = Ballot {
-            era: Era(snapshot.era),
-            view: View(snapshot.view),
-        };
+        let view = Ballot::from_parts(Era::new(snapshot.era), View::new(snapshot.view));
         let primary = probe
             .harness()
             .overlap_table(id)
             .expect("the probed node is live")
-            .record(view.era)
+            .record(view.era())
             .expect("the probed era is retained")
             .config
-            .primary(view.view)
+            .primary(view.view())
             .expect("a non-void configuration always answers");
         (view, pair_of(primary))
     }
@@ -256,10 +253,7 @@ mod serde_gated {
             .snapshot(id)
             .expect("the probed node is live");
         (
-            Ballot {
-                era: Era(snapshot.era),
-                view: View(snapshot.view),
-            },
+            Ballot::from_parts(Era::new(snapshot.era), View::new(snapshot.view)),
             snapshot.accepted,
             snapshot.committed,
         )
@@ -489,7 +483,7 @@ mod serde_gated {
             wire: wire_hex(&prepare(
                 view,
                 slot,
-                system_entry(slot, view.era, join),
+                system_entry(slot, view.era(), join),
                 piggyback,
             )),
         });
@@ -512,7 +506,7 @@ mod serde_gated {
                     wire: wire_hex(&prepare(
                         view,
                         tail,
-                        system_entry(tail, view.era, promote.clone()),
+                        system_entry(tail, view.era(), promote.clone()),
                         piggyback,
                     )),
                 },
@@ -533,7 +527,7 @@ mod serde_gated {
                     wire: wire_hex(&prepare(
                         view,
                         slot,
-                        system_entry(slot, view.era, promote),
+                        system_entry(slot, view.era(), promote),
                         piggyback,
                     )),
                 },
@@ -579,7 +573,7 @@ mod serde_gated {
                 .harness()
                 .journal_entry(receiver, entry_slot)
                 .expect("the slot is held"),
-            _ => op_entry(entry_slot, header_view.era, seq),
+            _ => op_entry(entry_slot, header_view.era(), seq),
         };
         let input = Op::Deliver {
             to: "00000000000000000000000000000003".into(),
@@ -832,8 +826,8 @@ mod serde_gated {
             ops.push(SystemOperation::Nominate { from, offset: 1 });
             ops
         };
-        let walked = schedule(view.view);
-        let idle = schedule(View(view.view.0 + 1));
+        let walked = schedule(view.view());
+        let idle = schedule(View::new(view.view().get() + 1));
         let tail_slot = Slot(head_slot.0 + walked.len() as u64 - 1);
         let folded = |ops: Vec<SystemOperation>| {
             let mut setup = settled.clone();
@@ -952,10 +946,7 @@ mod serde_gated {
         stale.push(Op::DeliverAll);
         let (current, stale_accepted, _) = probe_state(&stale, "00000000000000000000000000000002");
         let stale_slot = Slot(stale_accepted + 1);
-        let stale_view = Ballot {
-            era: current.era,
-            view: View(current.view.0 - 1),
-        };
+        let stale_view = Ballot::from_parts(current.era(), View::new(current.view().get() - 1));
         let mut cases = vec![
             case(
                 "fuse-the-valid-batch-is-accepted-as-a-whole",
@@ -1020,7 +1011,7 @@ mod serde_gated {
         let ops = fuse_ops();
         let head_slot = Slot(accepted + 1);
         let tail_slot = Slot(head_slot.0 + ops.len() as u64 - 1);
-        let head_era = view.era;
+        let head_era = view.era();
         let tail_era = head_era.next().expect("the era space is not spent");
         // The piggyback rides the sender's own commit frontier, as it does
         // on the wire: the two cases of a slot differ in the era alone.

@@ -337,7 +337,7 @@ impl Configuration {
         if voters == 0 {
             return None;
         }
-        let index = usize::try_from(view.0 % voters).ok()?;
+        let index = usize::try_from(view.get() % voters).ok()?;
         self.order
             .iter()
             .filter(|member| member.weight.0 != 0)
@@ -476,7 +476,7 @@ impl Configuration {
                     }
                 }
                 Ok(Configuration {
-                    era: Era(1),
+                    era: Era::new(1),
                     order: order.clone(),
                 })
             }
@@ -1478,8 +1478,8 @@ impl OverlapTable {
         });
         // Evict everything older than `current - 1`. `saturating_sub` rather than a
         // guard: at era 0 the cutoff is era 0 and nothing is evicted.
-        let cutoff = era.0.saturating_sub(1);
-        let first_kept = records.partition_point(|record| record.era.0 < cutoff);
+        let cutoff = era.get().saturating_sub(1);
+        let first_kept = records.partition_point(|record| record.era.get() < cutoff);
         records.drain(..first_kept);
         Ok(OverlapTable { records })
     }

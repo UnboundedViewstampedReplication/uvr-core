@@ -106,6 +106,7 @@ use crate::effects::{
     Effect, JournalIntent, PersistenceIntent, ProgressIntent, Stability, StabilityResult,
 };
 use crate::ids::{Ballot, Era, Fault, HostId, NodeId, Operation, Slot, Tick, View};
+use crate::ingress::{self, Admitted, Decision};
 use crate::invariant::{InputKind, legal};
 use crate::journal::{Journal, JournalError, JournalView, LogEntry, Payload, SegmentedBlackboard};
 use crate::lifecycle::{Bumped, Vouched};
@@ -1239,6 +1240,22 @@ impl<J: Journal, Q: QuorumStrategy> core::fmt::Debug for Replica<J, Q> {
     }
 }
 
+/// What the content-class ingress hands its caller, after the shared
+/// qualification and the ruling's decision table have both run: the §10
+/// staleness signal, the admitted message with its minted proof, or the
+/// published drop the ruling ordered.
+enum ContentIngress {
+    /// The ruling dropped the message; the named no-change plan is already
+    /// built and publishes as the transition's answer. Boxed: the variant
+    /// dwarfs the signal and the proof it travels beside.
+    Dropped(Box<PlannedTransition>),
+    /// A higher ballot the sender's view legitimises: the §10 staleness
+    /// signal, fence and fetch, the message installs nothing.
+    Promise(Ballot),
+    /// The message is admitted; the proof travels with it.
+    Continue(Admitted),
+}
+
 impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// The first life of a node: construct the genesis history and start
     /// fenced in it.
@@ -1322,10 +1339,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .install_suffix(VOID_SLOT, &genesis)
             .map_err(LifecycleRefusal::Journal)?;
 
-        let view = Ballot {
-            era,
-            view: View::INITIAL,
-        };
+        let view = Ballot::from_parts(era, View::INITIAL);
         // The §11 system-slot ruling, applied at birth: the genesis history
         // is system operations only, core-internal, committed by
         // construction, never upcalled, so `applied` is born having walked
@@ -1611,10 +1625,10 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             "PLAN in: event={:?} at={:?} | self: current=({:?},{:?}) retained=({:?},{:?}) accepted={:?} committed={:?} applied={:?} status={:?} table_era={:?} revision={:?}",
             input.event,
             input.at,
-            self.progress.current().era,
-            self.progress.current().view,
-            self.progress.retained().era,
-            self.progress.retained().view,
+            self.progress.current().era(),
+            self.progress.current().view(),
+            self.progress.retained().era(),
+            self.progress.retained().view(),
             self.progress.accepted(),
             self.progress.committed(),
             self.progress.applied(),
@@ -1717,7 +1731,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         let current = self.progress.current();
         let promotable = matches!(self.progress.status(), Status::Rejoining | Status::Joining)
             && current == self.progress.retained()
-            && current.view == View::INITIAL
+            && current.view() == View::INITIAL
             && self.progress.accepted() == INIT_SLOT
             && self.progress.committed() == INIT_SLOT
             && journal.get(VOID_SLOT).is_some()
@@ -2307,7 +2321,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     fn view_change_target(&self) -> Option<Ballot> {
         let current = self.progress.current();
         let established = self.progress.config().current().era;
-        if Some(established) == current.era.next() {
+        if Some(established) == current.era().next() {
             current.next_in_next_era()
         } else {
             current.next_in_era()
@@ -2326,7 +2340,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// established-but-unentered era ([`crate::Self::view_change_target`],
     /// §8.7.8).
     fn stop_the_world_transition_outstanding(&self) -> bool {
-        self.progress.config().current().era != self.progress.current().era
+        self.progress.config().current().era != self.progress.current().era()
             && self.planned.is_none()
     }
 
@@ -2464,10 +2478,10 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             )?;
             trace!(
                 "PLAN out: published | self: current=({:?},{:?}) retained=({:?},{:?}) accepted={:?} committed={:?} applied={:?} status={:?} table_era={:?} revision={:?} diagnostic={:?}",
-                self.progress.current().era,
-                self.progress.current().view,
-                self.progress.retained().era,
-                self.progress.retained().view,
+                self.progress.current().era(),
+                self.progress.current().view(),
+                self.progress.retained().era(),
+                self.progress.retained().view(),
                 self.progress.accepted(),
                 self.progress.committed(),
                 self.progress.applied(),
@@ -2487,8 +2501,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         let intent = planned.intent;
         trace!(
             "PLAN out: parked | self: current=({:?},{:?}) accepted={:?} committed={:?} status={:?} revision={:?}",
-            self.progress.current().era,
-            self.progress.current().view,
+            self.progress.current().era(),
+            self.progress.current().view(),
             self.progress.accepted(),
             self.progress.committed(),
             self.progress.status(),
@@ -2631,15 +2645,15 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     fn primary_of(&self, view: Ballot) -> Option<NodeId> {
         self.progress
             .config()
-            .record(view.era)?
+            .record(view.era())?
             .config
-            .primary(view.view)
+            .primary(view.view())
     }
 
     /// The current era's configuration record, when the table can still
     /// name it.
     fn current_record(&self) -> Option<&EraRecord> {
-        self.progress.config().record(self.progress.current().era)
+        self.progress.config().record(self.progress.current().era())
     }
 
     /// Every member of the current configuration except this node, in
@@ -2686,7 +2700,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .into_iter()
             .map(|to| Effect::Send {
                 to,
-                era: current.era,
+                era: current.era(),
                 message: message.clone(),
             })
             .collect()
@@ -2940,6 +2954,79 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         }
     }
 
+    /// Whether the node still sits at its boot fence: a fenced entry state
+    /// (`Rejoining` or `Joining`) whose current view is the one it booted
+    /// with. The §10 carve-out's qualification (`docs/uvr-protocols.md`,
+    /// the reincarnation chapter §10): such a node neither fences into a
+    /// higher advertised view nor serves one, and it adopts a matching
+    /// view only through the bootstrap rule.
+    fn at_boot_fence(&self) -> bool {
+        matches!(self.progress.status(), Status::Rejoining | Status::Joining)
+            && self.progress.current() == self.progress.retained()
+    }
+
+    /// The content-class ingress: the qualification the Prepare and Commit
+    /// handlers share (the era must be evaluable, the sender must be the
+    /// primary the message's view selects), then the slot and ballot ruling
+    /// of [`crate::ingress`], the single place the ingress law is stated.
+    ///
+    /// The order is the observable protocol: the membership discard of
+    /// [`Self::plan_peer`] has already fired, the era and primary gates
+    /// precede the ruling (a message whose era is unevaluable is refused as
+    /// such, whatever its ballot carries), and a node still inside its boot
+    /// fence runs the ruling's carve-out
+    /// ([`crate::ingress::guard_at_boot_fence`], §10): it neither fences
+    /// into the advertised view nor serves it.
+    fn content_ingress(
+        &self,
+        from: NodeId,
+        message: &Message,
+        slot: Slot,
+        kind: InputKind,
+    ) -> Result<ContentIngress, PlanRefusal> {
+        let header = message.header;
+        // The era must be evaluable: outside the retention window the
+        // configuration that would judge the message is gone.
+        if self.progress.config().record(header.view.era()).is_none() {
+            return self
+                .drop_plan(
+                    Diagnostic::UnevaluableEra {
+                        era: header.view.era(),
+                    },
+                    kind,
+                )
+                .map(|plan| ContentIngress::Dropped(Box::new(plan)));
+        }
+        // The sender must be the primary of the message's view under that
+        // view's era configuration (§1.2).
+        if self.primary_of(header.view) != Some(from) {
+            return self
+                .drop_plan(
+                    Diagnostic::SenderNotPrimary {
+                        sender: from,
+                        view: header.view,
+                    },
+                    kind,
+                )
+                .map(|plan| ContentIngress::Dropped(Box::new(plan)));
+        }
+        // The ruling: the node's boot fence selects the carve-out, and the
+        // slot relation precedes the ballot comparison in both.
+        let current = self.progress.current();
+        let decision = if self.at_boot_fence() {
+            ingress::guard_at_boot_fence(slot, self.progress.committed(), header.view, current)
+        } else {
+            ingress::guard(slot, self.progress.committed(), header.view, current)
+        };
+        match decision {
+            Decision::Drop(dropped) => self
+                .drop_plan(dropped.diagnostic(), kind)
+                .map(|plan| ContentIngress::Dropped(Box::new(plan))),
+            Decision::Promise(view) => Ok(ContentIngress::Promise(view)),
+            Decision::Continue(admitted) => Ok(ContentIngress::Continue(admitted)),
+        }
+    }
+
     /// The peer-message dispatch (§4, §9): normal operation, the ordinary
     /// view-change exchange, the non-stop overlap exchange (§8.7.7), and
     /// state transfer are live.
@@ -2949,7 +3036,9 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// drop), it refreshes the suspicion baseline (S4). A higher-view
     /// [`crate::wire::Tag::Prepare`]/[`crate::wire::Tag::Commit`] from the legitimate primary of the view it names
     /// is proof the node is stale (§10): the node fences into that view
-    /// and fetches, but the message itself installs nothing (§13.4).
+    /// and fetches, but the message itself installs nothing (§13.4). The
+    /// content class reaches its handlers only through the ingress
+    /// ruling ([`Self::content_ingress`]).
     fn plan_peer(
         &self,
         journal: &J::View,
@@ -3027,11 +3116,35 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         };
         let plan = match &message.body {
             Body::Prepare { entry, committed } => {
-                self.plan_prepare(journal, from, message, entry, *committed, at, kind)
+                // The content class ingress: the shared era and primary gate,
+                // then the ruling's slot and ballot table
+                // (`crate::ingress`), then the handler with the minted proof.
+                // The handler cannot be reached without the guard's
+                // `Continue`, and the `Promise` arm is the §10 staleness
+                // signal: fence and fetch, one serialized transition.
+                match self.content_ingress(from, message, entry.slot, kind)? {
+                    ContentIngress::Dropped(plan) => Ok(*plan),
+                    ContentIngress::Promise(view) => {
+                        self.plan_higher_view_signal(journal, from, view, at, kind)
+                    }
+                    ContentIngress::Continue(admitted) => {
+                        self.plan_prepare(journal, from, message, entry, *committed, kind, admitted)
+                    }
+                }
             }
             Body::PrepareOk {} => self.plan_prepare_ok(journal, from, message, kind),
             Body::Commit { committed } => {
-                self.plan_commit(journal, from, message, *committed, at, kind)
+                // The content class ingress, as the Prepare arm above: the
+                // message's slot is the commit frontier it carries.
+                match self.content_ingress(from, message, *committed, kind)? {
+                    ContentIngress::Dropped(plan) => Ok(*plan),
+                    ContentIngress::Promise(view) => {
+                        self.plan_higher_view_signal(journal, from, view, at, kind)
+                    }
+                    ContentIngress::Continue(admitted) => {
+                        self.plan_commit(journal, message, *committed, kind, admitted)
+                    }
+                }
             }
             Body::StartViewChange {} => {
                 self.plan_start_view_change(journal, from, message, at, kind)

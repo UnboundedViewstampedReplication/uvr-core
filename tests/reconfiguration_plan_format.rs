@@ -26,9 +26,12 @@ fn m(id: u32, weight: u32) -> Member {
 }
 
 fn config(order: Vec<Member>) -> Configuration {
-    Snapshot { era: Era(1), order }
-        .inflate()
-        .expect("the configuration is legal")
+    Snapshot {
+        era: Era::new(1),
+        order,
+    }
+    .inflate()
+    .expect("the configuration is legal")
 }
 
 /// The operator's replacement plan: the target with `old`'s seat and
@@ -44,7 +47,7 @@ fn plan_replacement(start: &Configuration, old: NodeId, new: NodeId) -> Plan {
     }
     let target = snapshot.inflate().expect("the replacement target is legal");
     let path = solve::solve(start, &target).expect("the schedule solves");
-    let steps = solve::fold(&path, start, (start.era(), View(0), Slot(0)))
+    let steps = solve::fold(&path, start, (start.era(), View::new(0), Slot(0)))
         .expect("the fold rides a legal path");
     Plan {
         initial: start.order().to_vec(),
@@ -87,28 +90,28 @@ fn three_node_replacement_is_the_per_slot_schedule() {
                     position: 2,
                 },
                 SystemOperation::Nominate {
-                    from: View(0),
+                    from: View::new(0),
                     offset: 3,
                 },
             ],
             vec![
                 SystemOperation::Increment(n(3)),
                 SystemOperation::Nominate {
-                    from: View(3),
+                    from: View::new(3),
                     offset: 1,
                 },
             ],
             vec![
                 SystemOperation::Decrement(n(2)),
                 SystemOperation::Nominate {
-                    from: View(4),
+                    from: View::new(4),
                     offset: 2,
                 },
             ],
             vec![
                 SystemOperation::Leave(n(2)),
                 SystemOperation::Nominate {
-                    from: View(6),
+                    from: View::new(6),
                     offset: 3,
                 },
             ],
@@ -134,28 +137,28 @@ fn five_node_replacement_is_the_per_slot_schedule() {
                     position: 4,
                 },
                 SystemOperation::Nominate {
-                    from: View(0),
+                    from: View::new(0),
                     offset: 5,
                 },
             ],
             vec![
                 SystemOperation::Increment(n(5)),
                 SystemOperation::Nominate {
-                    from: View(5),
+                    from: View::new(5),
                     offset: 1,
                 },
             ],
             vec![
                 SystemOperation::Decrement(n(4)),
                 SystemOperation::Nominate {
-                    from: View(6),
+                    from: View::new(6),
                     offset: 4,
                 },
             ],
             vec![
                 SystemOperation::Leave(n(4)),
                 SystemOperation::Nominate {
-                    from: View(10),
+                    from: View::new(10),
                     offset: 5,
                 },
             ],
@@ -338,7 +341,7 @@ mod jsonl {
                         position: 2,
                     },
                     SystemOperation::Nominate {
-                        from: View(0),
+                        from: View::new(0),
                         offset: 2,
                     },
                 ],
@@ -346,7 +349,7 @@ mod jsonl {
                     SystemOperation::Increment(n(3)),
                     SystemOperation::Leave(n(2)),
                     SystemOperation::Nominate {
-                        from: View(2),
+                        from: View::new(2),
                         offset: 1,
                     },
                 ],

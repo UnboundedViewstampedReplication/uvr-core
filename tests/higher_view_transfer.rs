@@ -68,7 +68,7 @@ use uvr::wire::{Header, Pack, Tag};
 fn operation_entry(slot: u64, lsb: u64, payload: &[u8]) -> LogEntry {
     LogEntry {
         slot: Slot(slot),
-        era: Era(1),
+        era: Era::new(1),
         payload: Payload::Operation {
             id: op_id(lsb),
             payload: payload.to_vec().into_boxed_slice(),
@@ -582,13 +582,22 @@ fn chunked_transfer_resumes_from_cursor_and_tolerates_reordering() {
         "the laggard holds the primary's history"
     );
 
-    // The Prepare that exposed the gap now meets held history: an
-    // idempotent re-acknowledgement.
+    // The Prepare that exposed the gap now meets held history at the
+    // committed frontier: the ingress ruling drops it whole by name
+    // before its ballot is read, and no re-acknowledgement rides a
+    // committed slot (the primary could no longer count the vote, the
+    // slot is not outstanding there).
     h.inject(n(0), n(2), newest);
-    assert_eq!(h.diagnostic(n(2)), Some(Diagnostic::None));
+    assert_eq!(
+        h.diagnostic(n(2)),
+        Some(Diagnostic::StaleSlot {
+            slot: Slot(5),
+            committed: Slot(5)
+        })
+    );
     assert!(
-        h.peek_queued(n(0), Tag::PrepareOk).is_some(),
-        "the held entry is re-acknowledged"
+        h.peek_queued(n(0), Tag::PrepareOk).is_none(),
+        "a committed slot is never re-acknowledged"
     );
     h.drop_queued(n(2));
     h.deliver_all();

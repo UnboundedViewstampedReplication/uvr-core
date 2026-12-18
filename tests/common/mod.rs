@@ -77,10 +77,7 @@ pub fn op_id(lsb: u64) -> OperationId {
 
 /// A view in era 1, the era every node here bootstraps into.
 pub fn view(number: u32) -> Ballot {
-    Ballot {
-        era: Era(1),
-        view: View(number),
-    }
+    Ballot::from_parts(Era::new(1), View::new(number))
 }
 
 /// The snapshot of a live node (tests never snapshot a crashed one).
@@ -96,10 +93,7 @@ pub fn status_of(h: &Harness, id: NodeId) -> Status {
 /// The node's current view as a [`uvr::ids::Ballot`].
 pub fn current_view(h: &Harness, id: NodeId) -> Ballot {
     let snapshot = snap(h, id);
-    Ballot {
-        era: Era(snapshot.era),
-        view: View(snapshot.view),
-    }
+    Ballot::from_parts(Era::new(snapshot.era), View::new(snapshot.view))
 }
 
 /// Bootstraps the cluster: the genesis primary promotes itself and both
@@ -172,8 +166,8 @@ pub fn current_era(h: &Harness, id: NodeId) -> Era {
 /// The primary of a view, as the observer's own overlap table names it.
 pub fn primary_of(h: &Harness, observer: NodeId, view: Ballot) -> Option<NodeId> {
     h.overlap_table(observer)?
-        .record(view.era)
-        .and_then(|record| record.config.primary(view.view))
+        .record(view.era())
+        .and_then(|record| record.config.primary(view.view()))
 }
 
 /// The member weights of the node's current configuration, in order.
@@ -205,10 +199,7 @@ pub fn current_order(h: &Harness, id: NodeId) -> Vec<NodeId> {
 /// (§8.7.8). The primary of that view is whoever the position names.
 pub fn fence_target(h: &Harness, node: NodeId) -> Ballot {
     let current = current_view(h, node);
-    Ballot {
-        era: current_era(h, node),
-        view: View(current.view.0 + 1),
-    }
+    Ballot::from_parts(current_era(h, node), View::new(current.view().get() + 1))
 }
 
 /// Drives the view change the fence machinery targets, asserting every
@@ -243,18 +234,12 @@ pub fn tick_into_view_change(h: &mut Harness, id: NodeId, target: Ballot) {
 
 /// A ballot in era 2, the era a pivot reconfiguration establishes.
 pub fn era2_view(number: u32) -> Ballot {
-    Ballot {
-        era: Era(2),
-        view: View(number),
-    }
+    Ballot::from_parts(Era::new(2), View::new(number))
 }
 
 /// The genesis view: era 1, the initial view.
 pub fn genesis_view() -> Ballot {
-    Ballot {
-        era: Era(1),
-        view: View::INITIAL,
-    }
+    Ballot::from_parts(Era::new(1), View::INITIAL)
 }
 
 /// The next view in `era` whose configuration selects `leader`.
@@ -265,9 +250,9 @@ pub fn view_selecting(h: &Harness, leader: NodeId, era: Era) -> Ballot {
         .record(era)
         .unwrap_or_else(|| panic!("era {era:?} is established"));
     for index in snapshot.view + 1.. {
-        let view = View(index);
+        let view = View::new(index);
         if record.config.primary(view) == Some(leader) {
-            return Ballot { era, view };
+            return Ballot::from_parts(era, view);
         }
     }
     unreachable!("a view selecting the leader is representable")

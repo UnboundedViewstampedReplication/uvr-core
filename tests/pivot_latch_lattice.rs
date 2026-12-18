@@ -87,7 +87,13 @@
 //!    one transition): the node enters `ViewChange` at the fence ballot,
 //!    no switch ever publishes, and every later answer is refused
 //!    `StaleEvidence` with the state unchanged. Fails if any lattice of
-//!    the machine survives the fence;
+//!    the machine survives the fence. The fence rides a `StartViewChange`
+//!    vote, the view-change class, which the ingress ruling
+//!    (`src/ingress-policy.rs`) deliberately does not cover: the content
+//!    class's slot law stops a higher ballot only at or below the
+//!    committed frontier, and this arm's fence is above it, so the
+//!    collapse the arm pins is the ruling's own Promise arm, unchanged
+//!    by slot-drop-first;
 //! 6. the exactly-once arm: the completing delivery's whole publication
 //!    is one `StartView(v')` per non-leader member of config(e+1),
 //!    routed under the successor era, and no second round ever exists.
@@ -257,8 +263,8 @@ fn state(s: &ProgressSnapshot) -> (u32, u32, u32, u32, u32, bool, u64, u64, u64,
 fn primary_of(r: &TestReplica, ballot: Ballot) -> Option<NodeId> {
     r.progress()
         .config()
-        .record(ballot.era)
-        .and_then(|record| record.config.primary(ballot.view))
+        .record(ballot.era())
+        .and_then(|record| record.config.primary(ballot.view()))
 }
 
 // ---------------------------------------------------------------------------
@@ -357,7 +363,7 @@ fn answer(size: u32, target: Ballot, rel: Frontier) -> Message {
             committed: frontier,
             suffix: vec![LogEntry {
                 slot: frontier,
-                era: Era(1),
+                era: Era::new(1),
                 payload: Payload::Operation {
                     id: op_id(frontier.0),
                     payload: PAYLOAD.into(),
@@ -438,7 +444,7 @@ fn solicited(size: u32) -> (TestReplica, Ballot) {
     );
     assert_eq!(
         committed.config().current().era,
-        Era(2),
+        Era::new(2),
         "the commit folded the successor era"
     );
 
@@ -464,7 +470,11 @@ fn solicited(size: u32) -> (TestReplica, Ballot) {
             _ => None,
         })
         .expect("the commit cascade solicits the planned evidence");
-    assert_eq!(target.era, Era(2), "the transition view sits in era 2");
+    assert_eq!(
+        target.era(),
+        Era::new(2),
+        "the transition view sits in era 2"
+    );
     assert_eq!(
         primary_of(&r, target),
         Some(n(0)),
@@ -735,12 +745,12 @@ fn run_case(
                         );
                         assert_eq!(
                             (after.era, after.view),
-                            (target.era.0, target.view.0),
+                            (target.era().get(), target.view().get()),
                             "the casting vote and the switch are one transition: {coordinates}"
                         );
                         assert_eq!(
                             (after.retained_era, after.retained_view),
-                            (target.era.0, target.view.0),
+                            (target.era().get(), target.view().get()),
                             "retained joins current in the same step: {coordinates}"
                         );
                         assert_eq!(
@@ -779,7 +789,7 @@ fn run_case(
                         assert!(
                             effects.iter().all(|effect| matches!(effect,
                                 Effect::Send { era, message, .. }
-                                    if *era == Era(2)
+                                    if *era == Era::new(2)
                                         && message.header.tag == Tag::StartView
                                         && message.header.view == target)),
                             "the round is the whole publication: {effects:?}"

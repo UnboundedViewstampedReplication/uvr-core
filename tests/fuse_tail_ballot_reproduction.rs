@@ -29,10 +29,7 @@ use uvr::message::{Body, Message};
 use uvr::wire::{Header, Tag};
 
 fn current_view() -> Ballot {
-    Ballot {
-        era: Era(1),
-        view: View(0),
-    }
+    Ballot::from_parts(Era::new(1), View::new(0))
 }
 
 /// The join-and-promote schedule: two packed slots, one establishing
@@ -85,14 +82,8 @@ fn the_slab_carries_one_ballot_per_packed_slot_and_strictly_advances() {
 
     // The ballot of a packed slot, as the library installed it: the era
     // stamp of the entry, under the slab's one view.
-    let head_ballot = Ballot {
-        era: head_entry.era,
-        view: current_view().view,
-    };
-    let tail_ballot = Ballot {
-        era: tail_entry.era,
-        view: current_view().view,
-    };
+    let head_ballot = Ballot::from_parts(head_entry.era, current_view().view());
+    let tail_ballot = Ballot::from_parts(tail_entry.era, current_view().view());
 
     assert!(
         tail_ballot > head_ballot,

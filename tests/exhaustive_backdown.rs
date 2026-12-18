@@ -23,7 +23,7 @@
 //!   `Tag::DoViewChange` (ordinary evidence), `Tag::Commit` — the minimal
 //!   legal body shape per tag, exactly as the per-tag matrices build them;
 //! - the ballot axis: less, equal, greater than the running view/promise,
-//!   materialised as anchors ±1 around `Ballot { era: Era(1), view: View(1) }`;
+//!   materialised as anchors ±1 around `Ballot::from_parts(Era::new(1), View::new(1))`;
 //! - the slot axis: below, at, above the committed frontier, anchored at
 //!   `Slot(10)`;
 //! - the sender axis: a peer member, the node itself, an identity outside
@@ -36,15 +36,18 @@
 //!    regresses, the committed frontier never retreats, the accepted
 //!    frontier never retreats, and a peer input never faults a live node;
 //! 2. the junk arms (#206, the ingress ratchet): an outsider sender, a
-//!    lower ballot, an illegal self-sender, a below-committed offer —
-//!    each is dropped with its named diagnostic and the protocol state is
-//!    unchanged;
+//!    lower ballot, an illegal self-sender, an at-or-below-committed
+//!    offer — each is dropped with its named diagnostic and the protocol
+//!    state is unchanged;
 //! 3. the ratchet arm: a HIGHER ballot from the sender the message's view
 //!    legitimises fences the running view forward to exactly that ballot —
 //!    `StartViewChange` by its fence vote, `Prepare`/`Commit` by the
 //!    legitimate primary of the higher view's staleness signal (§10). The
-//!    slot relation never stops a fence: the higher-view check precedes
-//!    it, which is what the code owes;
+//!    ingress ruling is slot-drop-first: a content message at or below the
+//!    committed frontier is dropped whole before its ballot is read, so
+//!    the slot relation stops the fence there and the promise never
+//!    ratchets on committed-slot gossip; above the committed frontier the
+//!    fence proceeds exactly as the §10 signal always did;
 //! 4. the backing-down arm (#205): when the fixture is the primary of the
 //!    running view, the higher-ballot fence leaves the node neither
 //!    `Normal` nor the configuration's primary of its current view (the
@@ -120,14 +123,14 @@ enum Sender { Peer, Own, Foreign }
 const SENDER_ALL: [Sender; 3] = [Sender::Peer, Sender::Own, Sender::Foreign];
 
 /// What the guards do with the case, named by an exhaustive match: the
-/// seven named drops of the ingress ratchet (UnknownSender,
-/// SenderNotPrimary, ViewMismatch, StatusGate, StaleViewChange,
-/// StaleEvidence, EvidenceNotCollected), the legal no-progress
-/// transition, the accept, and the fence.
+/// eight named drops of the ingress (UnknownSender, SenderNotPrimary,
+/// ViewMismatch, StatusGate, StaleViewChange, StaleEvidence,
+/// EvidenceNotCollected, StaleSlot), the legal no-progress transition,
+/// the accept, and the fence.
 #[rustfmt::skip]
 enum Route {
     UnknownSender, SenderNotPrimary, ViewMismatch, StatusGate,
-    StaleViewChange, StaleEvidence, EvidenceNotCollected,
+    StaleViewChange, StaleEvidence, EvidenceNotCollected, StaleSlot,
     Idle, Accept, Fence,
 }
 
@@ -183,8 +186,8 @@ fn state(s: &ProgressSnapshot) -> (u32, u32, u32, u32, u32, bool, u64, u64, u64,
 /// the status word, decides whether a node is leading its current view.
 #[rustfmt::skip]
 fn primary_of(r: &TestReplica, ballot: Ballot) -> Option<NodeId> {
-    r.progress().config().record(ballot.era)
-        .and_then(|record| record.config.primary(ballot.view))
+    r.progress().config().record(ballot.era())
+        .and_then(|record| record.config.primary(ballot.view()))
 }
 
 // ---------------------------------------------------------------------------
@@ -202,7 +205,7 @@ fn op_id(slot: u64) -> OperationId {
 fn op_entry(slot: u64) -> LogEntry {
     LogEntry {
         slot: Slot(slot),
-        era: Era(1),
+        era: Era::new(1),
         payload: Payload::Operation { id: op_id(slot), payload: PAYLOAD.into() },
     }
 }
@@ -261,7 +264,7 @@ fn genesis_evidence(target: Ballot) -> Message {
             committed: Slot(2),
             suffix: vec![
                 LogEntry { slot: Slot(1), era: Era::INITIAL, payload: Payload::System(SystemOperation::Void) },
-                LogEntry { slot: Slot(2), era: Era(1), payload: Payload::System(SystemOperation::Init { order: order3() }) },
+                LogEntry { slot: Slot(2), era: Era::new(1), payload: Payload::System(SystemOperation::Init { order: order3() }) },
             ],
             evidence: EvidenceKind::Ordinary,
             era_proof: init_proof(),
@@ -434,14 +437,22 @@ fn route(role: Role, tag: Tag, ballot: Rel, slot: Rel, sender: Sender) -> Route 
             if sender_id != primary {
                 return SenderNotPrimary;
             }
-            match ballot {
-                Rel::Greater => Fence,
-                Rel::Less => ViewMismatch,
-                Rel::Equal => match role {
-                    Role::Participant => StatusGate,
-                    _ => match (tag, slot) {
-                        (Tag::Prepare, Rel::Greater) => Accept,
-                        _ => Idle,
+            // The ingress ruling, slot-drop-first: the content class's
+            // slot relation precedes the ballot comparison, so an
+            // at-or-below-committed offer drops whatever its ballot
+            // carries (none of these fixtures sits at a boot fence, so
+            // the plain guard applies at every role).
+            match slot {
+                Rel::Less | Rel::Equal => StaleSlot,
+                Rel::Greater => match ballot {
+                    Rel::Greater => Fence,
+                    Rel::Less => ViewMismatch,
+                    Rel::Equal => match role {
+                        Role::Participant => StatusGate,
+                        _ => match (tag, slot) {
+                            (Tag::Prepare, Rel::Greater) => Accept,
+                            _ => Idle,
+                        },
                     },
                 },
             }
@@ -530,6 +541,19 @@ fn run_case(role: Role, tag: Tag, ballot: Rel, slot: Rel, sender: Sender) {
             assert_eq!(diagnostic, Diagnostic::EvidenceNotCollected { sender: from, view: ballot_view });
             assert!(effects.is_empty(), "{effects:?}");
         }
+        Route::StaleSlot => {
+            // The ingress ruling's first law: the offered slot sits at or
+            // below the committed frontier, so the message drops whole
+            // before its ballot is read, the promise is untouched, and
+            // the published state is exactly the before-state.
+            assert_eq!(state(&after), state(&before), "an at-or-below-committed offer does nothing");
+            assert_eq!(
+                diagnostic,
+                Diagnostic::StaleSlot { slot: offered, committed: Slot(COMMITTED) },
+                "{diagnostic:?}"
+            );
+            assert!(effects.is_empty(), "{effects:?}");
+        }
         Route::Idle => {
             // A legal transition that moves no published progress: the
             // idempotent re-acknowledgement, the clamped commit frontier,
@@ -579,8 +603,8 @@ fn run_case(role: Role, tag: Tag, ballot: Rel, slot: Rel, sender: Sender) {
                 // #205: the demoted node is neither Normal nor the
                 // configuration's primary of the view it now runs.
                 assert_ne!(Status::from_word(after.status), Some(Status::Normal));
-                assert_eq!(primary_of(&r, Ballot { era: Era(after.era), view: View(after.view) }), Some(n(2)));
-                assert_ne!(primary_of(&r, Ballot { era: Era(after.era), view: View(after.view) }), Some(own));
+                assert_eq!(primary_of(&r, Ballot::from_parts(Era::new(after.era), View::new(after.view))), Some(n(2)));
+                assert_ne!(primary_of(&r, Ballot::from_parts(Era::new(after.era), View::new(after.view))), Some(own));
             }
             // The cleared leadership, asserted by observable refusal: the
             // duplicate of the demoting input and a stale old-view message
@@ -643,7 +667,7 @@ fn solicited_leader() -> (TestReplica, Ballot) {
     assert_eq!(r.progress().accepted(), Slot(COMMITTED + 1), "the establishing proposal appends");
     let effects = peer_step(&mut r, 21, n(0), prepare_ok(view(1), Slot(COMMITTED + 1)));
     assert_eq!(r.progress().committed(), Slot(COMMITTED + 1), "the establishing entry committed");
-    assert_eq!(r.progress().config().current().era, Era(2), "the commit folded the successor era");
+    assert_eq!(r.progress().config().current().era, Era::new(2), "the commit folded the successor era");
     let target = effects
         .iter()
         .find_map(|effect| match effect {
@@ -671,7 +695,7 @@ fn planned_answer(target: Ballot) -> Message {
             committed: frontier,
             suffix: vec![LogEntry {
                 slot: frontier,
-                era: Era(1),
+                era: Era::new(1),
                 payload: Payload::System(SystemOperation::Increment(n(0))),
             }],
             evidence: EvidenceKind::Planned,
@@ -688,8 +712,8 @@ fn backing_down_clears_the_solicited_overlap_machine() {
     // order.
     let (mut live, target) = solicited_leader();
     assert_eq!(
-        target.era,
-        Era(2),
+        target.era(),
+        Era::new(2),
         "the transition view sits in the established successor era"
     );
     let before = live.progress().to_snapshot();
@@ -699,17 +723,14 @@ fn backing_down_clears_the_solicited_overlap_machine() {
     assert_eq!(Status::from_word(switched.status), Some(Status::Normal));
     assert_eq!(
         (switched.era, switched.view),
-        (target.era.0, target.view.0),
+        (target.era().get(), target.view().get()),
         "the switch installs v'"
     );
     assert!(switched.committed >= before.committed && switched.accepted >= before.accepted);
     assert_eq!(
         primary_of(
             &live,
-            Ballot {
-                era: Era(switched.era),
-                view: View(switched.view)
-            }
+            Ballot::from_parts(Era::new(switched.era), View::new(switched.view))
         ),
         Some(n(1)),
         "the overlap keeps the leader"
@@ -723,10 +744,7 @@ fn backing_down_clears_the_solicited_overlap_machine() {
         live.observer().read_diagnostic(),
         Diagnostic::StaleEvidence {
             got: target,
-            current: Ballot {
-                era: Era(switched.era),
-                view: View(switched.view)
-            }
+            current: Ballot::from_parts(Era::new(switched.era), View::new(switched.view))
         }
     );
     assert_eq!(state(&live.progress().to_snapshot()), state(&switched));

@@ -43,14 +43,11 @@ fn run_case(role: Role, v: Rel) {
         Role::Backup => n(2),
     };
     let before = h.snapshot(receiver).expect("the receiver is live");
-    let current = Ballot {
-        era: Era(before.era),
-        view: View(before.view),
-    };
+    let current = Ballot::from_parts(Era::new(before.era), View::new(before.view));
     let header_view = match v {
-        Rel::Less => view(current.view.0 - 1),
+        Rel::Less => view(current.view().get() - 1),
         Rel::Equal => current,
-        Rel::Greater => view(current.view.0 + 1),
+        Rel::Greater => view(current.view().get() + 1),
     };
     let message = Message {
         header: Header {

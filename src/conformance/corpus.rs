@@ -362,7 +362,7 @@ fn system_op_name(op: &SystemOperation) -> String {
         }
         SystemOperation::Leave(node) => format!("leave {}", pair_of(*node)),
         SystemOperation::Nominate { from, offset } => {
-            format!("nominate from={} offset={offset}", from.0)
+            format!("nominate from={} offset={offset}", from.get())
         }
         SystemOperation::Batch(ops) => format!(
             "batch [{}]",
@@ -393,7 +393,7 @@ fn system_op_of(op: &SystemOp) -> Result<SystemOperation, String> {
         }
         SystemOp::Leave { node } => SystemOperation::Leave(identity(node)?),
         SystemOp::Nominate { from, offset } => SystemOperation::Nominate {
-            from: View(*from),
+            from: View::new(*from),
             offset: *offset,
         },
         SystemOp::Batch { ops } => {
@@ -750,10 +750,7 @@ pub fn assert_expectation(case: &Case, captured: &Expect) -> Result<(), String> 
 
 /// The builder's re-export for the exporter families.
 pub fn view(number: u32) -> Ballot {
-    Ballot {
-        era: Era(1),
-        view: View(number),
-    }
+    Ballot::from_parts(Era::new(1), View::new(number))
 }
 
 /// A [`crate::wire::Tag::Prepare`] message as the exporter builds it.

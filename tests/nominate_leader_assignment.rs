@@ -78,7 +78,7 @@ fn expansion_keeps_the_leader_constant() {
 
     let start = committed_config(&h, n(0));
     let target = Snapshot {
-        era: Era(1),
+        era: Era::new(1),
         order: [
             member(0, 1),
             member(1, 1),
@@ -91,7 +91,7 @@ fn expansion_keeps_the_leader_constant() {
     .inflate()
     .expect("the target is a legal configuration");
     let live: Vec<NodeId> = (0..5).map(n).collect();
-    let steps = solver_steps(&start, &target, View(3));
+    let steps = solver_steps(&start, &target, View::new(3));
     // The route: join, promote, join, promote — each appended member
     // joins at weight zero and is promoted at its join, the promotion the
     // wrap that carries the re-electing rider.
@@ -141,7 +141,7 @@ fn replacement_keeps_the_leader_constant() {
     let start = committed_config(&h, n(0));
     let target = replacement_target(&start, n(2), n(3));
     let live: Vec<NodeId> = (0..4).map(n).collect();
-    let steps = solver_steps(&start, &target, View(3));
+    let steps = solver_steps(&start, &target, View::new(3));
     drive_steps(&mut h, &live, n(0), &steps, "replacement");
 
     let final_config = committed_config(&h, n(0));
@@ -177,13 +177,7 @@ fn replacement_keeps_the_leader_constant() {
 fn crash_reincarnation_replace_keeps_the_leader_constant() {
     let mut h = Harness::provision(5);
     h.bootstrap();
-    h.force_view(
-        n(0),
-        Ballot {
-            era: Era(1),
-            view: View(5),
-        },
-    );
+    h.force_view(n(0), Ballot::from_parts(Era::new(1), View::new(5)));
     h.quiesce();
     for id in 0..5 {
         let snapshot = h.snapshot(n(id)).expect("the node is live");
@@ -199,7 +193,7 @@ fn crash_reincarnation_replace_keeps_the_leader_constant() {
     let start = committed_config(&h, n(0));
     let live: Vec<NodeId> = (0..4).map(n).chain(std::iter::once(bumped)).collect();
     let target = replacement_target(&start, n(4), bumped);
-    let steps = solver_steps(&start, &target, View(5));
+    let steps = solver_steps(&start, &target, View::new(5));
     assert_eq!(
         steps.len(),
         4,

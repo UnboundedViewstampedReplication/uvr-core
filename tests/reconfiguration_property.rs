@@ -57,9 +57,12 @@ fn arb_start() -> impl Strategy<Value = Configuration> {
                     weight: Weight(weight),
                 })
                 .collect();
-            Snapshot { era: Era(1), order }
-                .inflate()
-                .expect("in-domain weights inflate")
+            Snapshot {
+                era: Era::new(1),
+                order,
+            }
+            .inflate()
+            .expect("in-domain weights inflate")
         })
 }
 

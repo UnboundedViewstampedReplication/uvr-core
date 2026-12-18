@@ -68,6 +68,25 @@ pub enum Diagnostic {
         /// The node's current view.
         current: Ballot,
     },
+    /// A [`crate::wire::Tag::Prepare`] or [`crate::wire::Tag::Commit`] whose slot sits at or
+    /// below the receiver's committed frontier: the ingress ruling's first
+    /// law, slot-drop-first. The content is already durable, so the message
+    /// is dropped whole before its ballot is read, whatever the ballot
+    /// carries: a higher ballot riding committed-slot content is gossip the
+    /// promise does not answer, and the drop is indistinguishable from the
+    /// network losing the message, a loss every safety proof's environment
+    /// already admits. No data is lost (a committed slot holds its data by
+    /// quorum), no progress is lost (progress concerns uncommitted slots),
+    /// and the view news such a message might have carried is learned from
+    /// current traffic.
+    StaleSlot {
+        /// The slot the message offered: the entry's slot for a
+        /// [`crate::wire::Tag::Prepare`], the carried frontier for a
+        /// [`crate::wire::Tag::Commit`].
+        slot: Slot,
+        /// The receiver's committed frontier at the drop.
+        committed: Slot,
+    },
     /// The message's view matches the node's current view but the node's
     /// status refuses service (§9.1): only [`crate::progress::Status::Normal`] serves the current
     /// view, and an entry state ([`crate::progress::Status::Rejoining`], [`crate::progress::Status::Joining`]) only while it

@@ -38,22 +38,31 @@ const BOOT_ALL: [Boot; 2] = [Boot::Normal, Boot::Rejoining];
 
 /// What the handler does with the case, named by an exhaustive match.
 #[rustfmt::skip]
-enum Route { Mismatch, Idle, AdoptIdle, Commit, Fence }
+enum Route { Mismatch, StaleSlot, AdoptIdle, Commit, Fence }
 
+/// The route per the ingress ruling, slot-drop-first, with the boot
+/// fence's carve-out: a serving node drops a commit announcement whose
+/// carried frontier sits at or below its committed frontier before the
+/// ballot is read (the no-information announcement no longer publishes a
+/// `None` outcome, it is a named drop), while a boot-fenced member keeps
+/// the fence's own ingress and adopts the view on the equal-frontier
+/// announcement, the genesis bootstrap's own vehicle.
 #[rustfmt::skip]
 fn route(boot: Boot, v: Rel, f: Rel) -> Route {
-    match v {
-        Rel::Less => Route::Mismatch,
-        Rel::Greater => match boot {
-            Boot::Normal => Route::Fence,
-            Boot::Rejoining => Route::Mismatch,
-        },
-        Rel::Equal => match f {
-            Rel::Greater => Route::Commit,
-            _ => match boot {
-                Boot::Normal => Route::Idle,
-                Boot::Rejoining => Route::AdoptIdle,
+    match boot {
+        Boot::Normal => match f {
+            Rel::Less | Rel::Equal => Route::StaleSlot,
+            Rel::Greater => match v {
+                Rel::Less => Route::Mismatch,
+                Rel::Equal => Route::Commit,
+                Rel::Greater => Route::Fence,
             },
+        },
+        Boot::Rejoining => match (v, f) {
+            (Rel::Less, _) => Route::Mismatch,
+            (Rel::Greater, _) => Route::Mismatch,
+            (Rel::Equal, Rel::Greater) => Route::Commit,
+            (Rel::Equal, _) => Route::AdoptIdle,
         },
     }
 }
@@ -103,10 +112,15 @@ fn run_case(boot: Boot, v: Rel, f: Rel) {
             assert!(published && sent.is_empty() && mismatch, "{sent:?} {diagnostic:?}");
             assert_eq!(after.committed, committed, "a drop moves no frontier");
         }
-        Route::Idle => {
-            assert!(published && sent.is_empty() && matches!(diagnostic, Some(Diagnostic::None)),
-                "{sent:?} {diagnostic:?}");
-            assert_eq!(after.committed, committed);
+        Route::StaleSlot => {
+            // The ingress ruling's first law: the carried frontier sits at
+            // or below the committed frontier, so the announcement drops
+            // whole before its ballot is read and nothing moves.
+            assert!(published && sent.is_empty(), "{sent:?} {diagnostic:?}");
+            assert!(matches!(diagnostic, Some(Diagnostic::StaleSlot { slot, committed: at })
+                if slot == frontier && at == Slot(committed)),
+                "{diagnostic:?}");
+            assert_eq!(after.committed, committed, "a drop moves no frontier");
             assert_eq!(after.accepted, before.accepted);
         }
         Route::AdoptIdle => {

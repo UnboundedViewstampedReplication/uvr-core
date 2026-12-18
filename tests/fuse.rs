@@ -33,10 +33,7 @@ use uvr::wire::{Header, Pack, Tag, Unpack, UnpackError};
 /// The view every node here bootstraps into: era 1, view 0, primary `n(0)`
 /// under the genesis order `[0, 1, 2]` (§1.2).
 fn current_view() -> Ballot {
-    Ballot {
-        era: Era(1),
-        view: View(0),
-    }
+    Ballot::from_parts(Era::new(1), View::new(0))
 }
 
 /// A [`uvr::wire::Tag::Fuse`] envelope from the primary carrying `ops`, whose batch begins at
@@ -113,7 +110,7 @@ fn valid_fuse_is_accepted_as_a_whole() {
     assert_eq!(*to, n(0), "the reply goes to the sender (the primary)");
     assert_eq!(
         *era,
-        Era(1),
+        Era::new(1),
         "the reply is routed under the ballot's era (W1)"
     );
     assert_eq!(message.header.tag, Tag::FuseOk);
@@ -148,7 +145,7 @@ fn valid_fuse_is_accepted_as_a_whole() {
     assert_eq!(entries[2].slot, Slot(3));
     assert_eq!(
         entries[2].era,
-        Era(1),
+        Era::new(1),
         "the head slot is authorised by the header's era"
     );
     assert_eq!(
@@ -162,7 +159,7 @@ fn valid_fuse_is_accepted_as_a_whole() {
     assert_eq!(entries[3].slot, Slot(4));
     assert_eq!(
         entries[3].era,
-        Era(2),
+        Era::new(2),
         "the tail slot carries the era the head slot's fold established"
     );
     assert_eq!(
@@ -196,10 +193,7 @@ fn stale_view_fuse_is_refused_as_a_whole() {
     let stale = Message {
         header: Header {
             tag: Tag::Fuse,
-            view: Ballot {
-                era: Era::INITIAL,
-                view: View(0),
-            },
+            view: Ballot::from_parts(Era::INITIAL, View::new(0)),
             slot: Slot(3),
         },
         body: Body::Fuse {
@@ -417,7 +411,7 @@ fn reincarnation_shape_plan() -> Plan {
                 // Two voters after the crossing: the least jump from view
                 // 0 re-electing the leader is 2.
                 SystemOperation::Nominate {
-                    from: View(0),
+                    from: View::new(0),
                     offset: 2,
                 },
             ],
@@ -427,7 +421,7 @@ fn reincarnation_shape_plan() -> Plan {
                 // Three voters after the promotion: from the running view
                 // 2 the least re-electing jump is 1.
                 SystemOperation::Nominate {
-                    from: View(2),
+                    from: View::new(2),
                     offset: 1,
                 },
             ],
@@ -451,7 +445,7 @@ fn join_and_promote_step() -> Plan {
             },
             SystemOperation::Increment(n(3)),
             SystemOperation::Nominate {
-                from: View(0),
+                from: View::new(0),
                 offset: 4,
             },
         ]],
@@ -505,7 +499,7 @@ fn leader_emits_one_fuse_per_backup_for_a_whole_schedule() {
                     position: 2
                 },
                 SystemOperation::Nominate {
-                    from: View(0),
+                    from: View::new(0),
                     offset: 2
                 },
             ],
@@ -521,13 +515,13 @@ fn leader_emits_one_fuse_per_backup_for_a_whole_schedule() {
     let entries = h.journal_entries(n(0));
     assert_eq!(entries.len(), 5, "genesis plus the three packed slots");
     assert_eq!(entries[2].slot, Slot(3));
-    assert_eq!(entries[2].era, Era(1));
+    assert_eq!(entries[2].era, Era::new(1));
     assert_eq!(
         entries[2].payload,
         Payload::System(SystemOperation::Decrement(n(2)))
     );
     assert_eq!(entries[3].slot, Slot(4));
-    assert_eq!(entries[3].era, Era(2));
+    assert_eq!(entries[3].era, Era::new(2));
     assert_eq!(
         entries[3].payload,
         Payload::System(SystemOperation::Join {
@@ -537,11 +531,15 @@ fn leader_emits_one_fuse_per_backup_for_a_whole_schedule() {
         })
     );
     assert_eq!(entries[4].slot, Slot(5));
-    assert_eq!(entries[4].era, Era(2), "the rider shares its carrier's era");
+    assert_eq!(
+        entries[4].era,
+        Era::new(2),
+        "the rider shares its carrier's era"
+    );
     assert_eq!(
         entries[4].payload,
         Payload::System(SystemOperation::Nominate {
-            from: View(0),
+            from: View::new(0),
             offset: 2
         })
     );
@@ -616,7 +614,7 @@ fn fuseok_majority_commits_every_slot_and_emits_commitbatch() {
         "the nomination carried the leader's view into the slab's final era"
     );
     let table = h.overlap_table(n(0)).expect("live");
-    let record = table.record(Era(2)).expect("era 2 is recorded");
+    let record = table.record(Era::new(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3), "the join's own slot");
     assert_eq!(
         record.establishing_operation,
@@ -627,14 +625,14 @@ fn fuseok_majority_commits_every_slot_and_emits_commitbatch() {
         },
         "the head slot establishes its own era"
     );
-    let record = table.record(Era(3)).expect("era 3 is recorded");
+    let record = table.record(Era::new(3)).expect("era 3 is recorded");
     assert_eq!(record.established_by, Slot(4), "the promotion's own slot");
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Batch(vec![
             SystemOperation::Increment(n(3)),
             SystemOperation::Nominate {
-                from: View(0),
+                from: View::new(0),
                 offset: 4
             },
         ]),
@@ -693,7 +691,7 @@ fn fuseok_is_one_atomic_vote_telescoping_the_batch() {
             // Five voters after the promotion: the least jump from view 0
             // re-electing the leader is 5.
             SystemOperation::Nominate {
-                from: View(0),
+                from: View::new(0),
                 offset: 5,
             },
         ]],
@@ -778,7 +776,7 @@ fn fuseok_is_one_atomic_vote_telescoping_the_batch() {
         );
     }
     let table = h.overlap_table(n(0)).expect("live");
-    let record = table.record(Era(2)).expect("era 2 is recorded");
+    let record = table.record(Era::new(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3), "the join's own slot");
     assert_eq!(
         record.establishing_operation,
@@ -789,14 +787,14 @@ fn fuseok_is_one_atomic_vote_telescoping_the_batch() {
         },
         "the head slot establishes its own era"
     );
-    let record = table.record(Era(3)).expect("era 3 is recorded");
+    let record = table.record(Era::new(3)).expect("era 3 is recorded");
     assert_eq!(record.established_by, Slot(4), "the promotion's own slot");
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Batch(vec![
             SystemOperation::Increment(n(4)),
             SystemOperation::Nominate {
-                from: View(0),
+                from: View::new(0),
                 offset: 5
             },
         ]),
@@ -899,7 +897,7 @@ fn the_riderless_slab_commits_as_the_view_paces_its_eras() {
     assert_eq!(snapshot.committed, 3, "the head era committed");
     assert_eq!((snapshot.era, snapshot.view), (1, 0));
     let table = h.overlap_table(n(1)).expect("live");
-    let record = table.record(Era(2)).expect("era 2 is recorded");
+    let record = table.record(Era::new(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3));
     assert_eq!(
         record.establishing_operation,
@@ -911,20 +909,17 @@ fn the_riderless_slab_commits_as_the_view_paces_its_eras() {
         "the head slot establishes its own era"
     );
     assert!(
-        table.record(Era(3)).is_none(),
+        table.record(Era::new(3)).is_none(),
         "the tail's era is not established before the view walks"
     );
     h.assert_safety();
 
     // The view walks into the era the head slot established (the §14.2
     // host say-so), and the tail commits behind it.
-    let target = view_selecting(&h, n(0), Era(2));
+    let target = view_selecting(&h, n(0), Era::new(2));
     assert_eq!(
         target,
-        Ballot {
-            era: Era(2),
-            view: View(3)
-        },
+        Ballot::from_parts(Era::new(2), View::new(3)),
         "the least view past the current one selecting the leader"
     );
     view_change_between_eras(&mut h, n(0), target, &[n(0), n(1), n(2)]);
@@ -941,7 +936,7 @@ fn the_riderless_slab_commits_as_the_view_paces_its_eras() {
         "the tail committed behind the walked view"
     );
     let table = h.overlap_table(n(1)).expect("live");
-    let record = table.record(Era(3)).expect("era 3 is recorded");
+    let record = table.record(Era::new(3)).expect("era 3 is recorded");
     assert_eq!(record.established_by, Slot(4));
     assert_eq!(
         record.establishing_operation,
@@ -1025,7 +1020,7 @@ fn oversized_schedule_falls_back_to_ordinary_prepares() {
         .and_then(|init| init.apply(&SystemOperation::Batch(joins), Slot(3)))
         .expect("the schedule folds");
     let table = h.overlap_table(n(0)).expect("live");
-    assert_eq!(table.current().era, Era(2));
+    assert_eq!(table.current().era, Era::new(2));
     assert_eq!(
         table.current().config,
         Arc::new(expected),
@@ -1071,13 +1066,7 @@ fn leadership_loss_kills_the_pending_fuse_slots() {
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 2);
 
     // The leadership loss: the pending fuse slots die with the epoch.
-    let outcome = h.force_view(
-        n(1),
-        Ballot {
-            era: Era(1),
-            view: View(1),
-        },
-    );
+    let outcome = h.force_view(n(1), Ballot::from_parts(Era::new(1), View::new(1)));
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.quiesce();
     assert_eq!(
@@ -1087,7 +1076,7 @@ fn leadership_loss_kills_the_pending_fuse_slots() {
     );
     assert_eq!(
         h.overlap_table(n(1)).expect("live").current().era,
-        Era(1),
+        Era::new(1),
         "no era was established"
     );
 
@@ -1105,7 +1094,7 @@ fn leadership_loss_kills_the_pending_fuse_slots() {
         "the head era committed; the tail and the client slot defer past the era window"
     );
     let table = h.overlap_table(n(1)).expect("live");
-    let record = table.record(Era(2)).expect("era 2 is recorded");
+    let record = table.record(Era::new(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3));
     assert_eq!(
         record.establishing_operation,
@@ -1117,7 +1106,7 @@ fn leadership_loss_kills_the_pending_fuse_slots() {
         "the head slot establishes its own era"
     );
     assert!(
-        table.record(Era(3)).is_none(),
+        table.record(Era::new(3)).is_none(),
         "the tail's era waits for the view to pace it"
     );
 
@@ -1125,7 +1114,7 @@ fn leadership_loss_kills_the_pending_fuse_slots() {
     // next proposal's acknowledgements vouch the accepted tail: the
     // deferred run, the stranded client slot, and the new proposal commit
     // in slot order.
-    let target = view_selecting(&h, n(1), Era(2));
+    let target = view_selecting(&h, n(1), Era::new(2));
     view_change_between_eras(&mut h, n(1), target, &[n(0), n(1), n(2), n(3)]);
     let outcome = h.propose(n(1), op_id(2), b"paced");
     assert!(matches!(outcome, StepOutcome::Published { .. }));
@@ -1136,7 +1125,7 @@ fn leadership_loss_kills_the_pending_fuse_slots() {
         "the tail, the stranded client slot, and the new proposal committed"
     );
     let table = h.overlap_table(n(1)).expect("live");
-    let record = table.record(Era(3)).expect("era 3 is recorded");
+    let record = table.record(Era::new(3)).expect("era 3 is recorded");
     assert_eq!(record.established_by, Slot(4));
     assert_eq!(
         record.establishing_operation,
@@ -1199,7 +1188,7 @@ fn client_operations_are_not_blocked_by_the_fuse_round() {
     assert_eq!(
         h.journal_entry(n(0), Slot(5)).expect("packed").payload,
         Payload::System(SystemOperation::Nominate {
-            from: View(0),
+            from: View::new(0),
             offset: 4
         }),
         "the rider packs its own slot, sharing its carrier's era"
@@ -1346,7 +1335,7 @@ fn view_change_between_eras(h: &mut Harness, leader: NodeId, target: Ballot, liv
             .unwrap_or_else(|| panic!("{id:?} is not live\n{}", h.trace_dump()));
         assert_eq!(
             (snapshot.era, snapshot.view),
-            (target.era.0, target.view.0),
+            (target.era().get(), target.view().get()),
             "{id:?} installs the target"
         );
     }
@@ -1402,7 +1391,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
                         position: 2
                     },
                     SystemOperation::Nominate {
-                        from: View(0),
+                        from: View::new(0),
                         offset: 2
                     },
                 ]
@@ -1415,7 +1404,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
     // decrement establishes era 2 at its own slot, the join and its rider
     // fold as era 3's establishing run.
     let table = h.overlap_table(n(0)).expect("live");
-    let record = table.record(Era(2)).expect("era 2 is recorded");
+    let record = table.record(Era::new(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3));
     assert_eq!(
         record.establishing_operation,
@@ -1427,7 +1416,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
         [member(0, 1), member(1, 1), member(2, 0)],
         "the draining era: the old identity at zero"
     );
-    let record = table.record(Era(3)).expect("era 3 is recorded");
+    let record = table.record(Era::new(3)).expect("era 3 is recorded");
     assert_eq!(record.established_by, Slot(4));
     assert_eq!(
         record.establishing_operation,
@@ -1438,7 +1427,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
                 position: 2
             },
             SystemOperation::Nominate {
-                from: View(0),
+                from: View::new(0),
                 offset: 2
             },
         ]),
@@ -1465,21 +1454,21 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
     propose_next_step(&mut h, n(0));
     fuse_round(&mut h, n(0), &[n(1), n(3), n(2)], 8);
     let table = h.overlap_table(n(0)).expect("live");
-    let record = table.record(Era(4)).expect("era 4 is recorded");
+    let record = table.record(Era::new(4)).expect("era 4 is recorded");
     assert_eq!(record.established_by, Slot(6));
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Increment(n(3)),
         "the promotion establishes its own era"
     );
-    let record = table.record(Era(5)).expect("era 5 is recorded");
+    let record = table.record(Era::new(5)).expect("era 5 is recorded");
     assert_eq!(record.established_by, Slot(7));
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Batch(vec![
             SystemOperation::Leave(n(2)),
             SystemOperation::Nominate {
-                from: View(2),
+                from: View::new(2),
                 offset: 1
             },
         ])
@@ -1544,14 +1533,14 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
                 },
                 SystemOperation::Increment(n(5)),
                 SystemOperation::Nominate {
-                    from: View(5),
+                    from: View::new(5),
                     offset: 1,
                 },
             ],
             vec![
                 SystemOperation::Decrement(n(4)),
                 SystemOperation::Nominate {
-                    from: View(6),
+                    from: View::new(6),
                     offset: 6,
                 },
             ],
@@ -1559,14 +1548,14 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
                 SystemOperation::Decrement(n(4)),
                 SystemOperation::Leave(n(4)),
                 SystemOperation::Nominate {
-                    from: View(12),
+                    from: View::new(12),
                     offset: 3,
                 },
             ],
             vec![
                 SystemOperation::Increment(n(5)),
                 SystemOperation::Nominate {
-                    from: View(15),
+                    from: View::new(15),
                     offset: 5,
                 },
             ],
@@ -1591,7 +1580,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
     // one per backup, no envelope. Proposed with the verdict.
     prepare_round(&mut h, n(0), &[n(1), n(2), n(3), n(4)], 3);
     let table = h.overlap_table(n(0)).expect("live");
-    let record = table.record(Era(2)).expect("era 2 is recorded");
+    let record = table.record(Era::new(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3));
     assert_eq!(
         record.establishing_operation,
@@ -1610,14 +1599,8 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
 
     // The scaling step rides no rider: the host's view change crosses the
     // boundary. The doubled voters keep the leader.
-    let target = view_selecting(&h, n(0), Era(2));
-    assert_eq!(
-        target,
-        Ballot {
-            era: Era(2),
-            view: View(5)
-        }
-    );
+    let target = view_selecting(&h, n(0), Era::new(2));
+    assert_eq!(target, Ballot::from_parts(Era::new(2), View::new(5)));
     view_change_between_eras(&mut h, n(0), target, &[n(0), n(1), n(2), n(3), n(4)]);
 
     // The introduce step packs two establishing ops and the rider: ONE
@@ -1627,7 +1610,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
     propose_next_step(&mut h, n(0));
     fuse_round(&mut h, n(0), &[n(1), n(2), n(3), n(4)], 6);
     let table = h.overlap_table(n(0)).expect("live");
-    let record = table.record(Era(3)).expect("era 3 is recorded");
+    let record = table.record(Era::new(3)).expect("era 3 is recorded");
     assert_eq!(record.established_by, Slot(4));
     assert_eq!(
         record.establishing_operation,
@@ -1649,14 +1632,14 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
             member(4, 2)
         ]
     );
-    let record = table.record(Era(4)).expect("era 4 is recorded");
+    let record = table.record(Era::new(4)).expect("era 4 is recorded");
     assert_eq!(record.established_by, Slot(5));
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Batch(vec![
             SystemOperation::Increment(n(5)),
             SystemOperation::Nominate {
-                from: View(5),
+                from: View::new(5),
                 offset: 1
             },
         ]),
@@ -1686,14 +1669,14 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
     propose_next_step(&mut h, n(0));
     fuse_round(&mut h, n(0), &[n(1), n(2), n(3), n(5), n(4)], 8);
     let table = h.overlap_table(n(0)).expect("live");
-    let record = table.record(Era(5)).expect("era 5 is recorded");
+    let record = table.record(Era::new(5)).expect("era 5 is recorded");
     assert_eq!(record.established_by, Slot(7));
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Batch(vec![
             SystemOperation::Decrement(n(4)),
             SystemOperation::Nominate {
-                from: View(6),
+                from: View::new(6),
                 offset: 6
             },
         ])
@@ -1718,7 +1701,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
     propose_next_step(&mut h, n(0));
     fuse_round(&mut h, n(0), &[n(1), n(2), n(3), n(5), n(4)], 11);
     let table = h.overlap_table(n(0)).expect("live");
-    let record = table.record(Era(6)).expect("era 6 is recorded");
+    let record = table.record(Era::new(6)).expect("era 6 is recorded");
     assert_eq!(record.established_by, Slot(9));
     assert_eq!(
         record.establishing_operation,
@@ -1736,14 +1719,14 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
             member(4, 0)
         ]
     );
-    let record = table.record(Era(7)).expect("era 7 is recorded");
+    let record = table.record(Era::new(7)).expect("era 7 is recorded");
     assert_eq!(record.established_by, Slot(10));
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Batch(vec![
             SystemOperation::Leave(n(4)),
             SystemOperation::Nominate {
-                from: View(12),
+                from: View::new(12),
                 offset: 3
             },
         ])
@@ -1767,14 +1750,14 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
     propose_next_step(&mut h, n(0));
     fuse_round(&mut h, n(0), &[n(1), n(2), n(3), n(5)], 13);
     let table = h.overlap_table(n(0)).expect("live");
-    let record = table.record(Era(8)).expect("era 8 is recorded");
+    let record = table.record(Era::new(8)).expect("era 8 is recorded");
     assert_eq!(record.established_by, Slot(12));
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Batch(vec![
             SystemOperation::Increment(n(5)),
             SystemOperation::Nominate {
-                from: View(15),
+                from: View::new(15),
                 offset: 5
             },
         ])
@@ -1797,7 +1780,7 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
     propose_next_step(&mut h, n(0));
     prepare_round(&mut h, n(0), &[n(1), n(2), n(3), n(5)], 14);
     let table = h.overlap_table(n(0)).expect("live");
-    let record = table.record(Era(9)).expect("era 9 is recorded");
+    let record = table.record(Era::new(9)).expect("era 9 is recorded");
     assert_eq!(record.established_by, Slot(14));
     assert_eq!(
         record.establishing_operation,
@@ -1821,14 +1804,8 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
     // installs nothing; the joiner was never booted in this harness —
     // it exists as a journal identity alone — so the installing set is
     // the four live voters.
-    let target = view_selecting(&h, n(0), Era(9));
-    assert_eq!(
-        target,
-        Ballot {
-            era: Era(9),
-            view: View(25)
-        }
-    );
+    let target = view_selecting(&h, n(0), Era::new(9));
+    assert_eq!(target, Ballot::from_parts(Era::new(9), View::new(25)));
     view_change_between_eras(&mut h, n(0), target, &[n(0), n(1), n(2), n(3)]);
 
     // The client stream is never blocked by the sequence.
@@ -1880,7 +1857,7 @@ fn even_sized_four_node_cluster_commits_the_fused_batch_with_an_eager_majority()
                 },
                 SystemOperation::Increment(n(4)),
                 SystemOperation::Nominate {
-                    from: View(0),
+                    from: View::new(0),
                     offset: 5,
                 },
             ]],
@@ -1950,7 +1927,7 @@ fn even_sized_four_node_cluster_commits_the_fused_batch_with_an_eager_majority()
     // The era rows: one era per establishing slot, the rider sharing its
     // carrier's era, the joiner voting.
     let table = h.overlap_table(n(0)).expect("live");
-    let record = table.record(Era(2)).expect("era 2 is recorded");
+    let record = table.record(Era::new(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3));
     assert_eq!(
         record.establishing_operation,
@@ -1961,7 +1938,7 @@ fn even_sized_four_node_cluster_commits_the_fused_batch_with_an_eager_majority()
         },
         "the head slot establishes its own era"
     );
-    let record = table.record(Era(3)).expect("era 3 is recorded");
+    let record = table.record(Era::new(3)).expect("era 3 is recorded");
     assert_eq!(record.established_by, Slot(4));
     assert_eq!(
         record.config.order(),
@@ -2004,7 +1981,7 @@ fn even_sized_six_node_cluster_commits_the_fused_batch_with_an_eager_majority() 
                 },
                 SystemOperation::Increment(n(6)),
                 SystemOperation::Nominate {
-                    from: View(0),
+                    from: View::new(0),
                     offset: 7,
                 },
             ]],
@@ -2040,7 +2017,7 @@ fn even_sized_six_node_cluster_commits_the_fused_batch_with_an_eager_majority() 
     // The era rows: one era per establishing slot, the batch's span
     // established over seven members.
     let table = h.overlap_table(n(0)).expect("live");
-    let record = table.record(Era(2)).expect("era 2 is recorded");
+    let record = table.record(Era::new(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3));
     assert_eq!(
         record.establishing_operation,
@@ -2051,7 +2028,7 @@ fn even_sized_six_node_cluster_commits_the_fused_batch_with_an_eager_majority() 
         },
         "the head slot establishes its own era"
     );
-    let record = table.record(Era(3)).expect("era 3 is recorded");
+    let record = table.record(Era::new(3)).expect("era 3 is recorded");
     assert_eq!(record.established_by, Slot(4));
     assert_eq!(
         record.config.order(),

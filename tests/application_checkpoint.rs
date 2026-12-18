@@ -332,10 +332,7 @@ fn get_state_below_retained_base_is_refused() {
     // A lagging peer asks for the range from slot 1, below the retained
     // base. The header slot is the requester's accepted frontier (the
     // per-tag table's Frontier role).
-    let view = Ballot {
-        era: Era(1),
-        view: View(0),
-    };
+    let view = Ballot::from_parts(Era::new(1), View::new(0));
     let request = Message {
         header: Header {
             tag: Tag::GetState,
@@ -389,17 +386,14 @@ fn view_change_after_reclaiming_the_era_establishing_slab() {
         );
     }
 
-    let target = Ballot {
-        era: Era(1),
-        view: View(1),
-    };
+    let target = Ballot::from_parts(Era::new(1), View::new(1));
     let outcome = h.force_view(n(1), target);
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     for id in [n(0), n(1), n(2)] {
         let snapshot = snap(&h, id);
-        assert_eq!(snapshot.era, target.era.0);
-        assert_eq!(snapshot.view, target.view.0);
+        assert_eq!(snapshot.era, target.era().get());
+        assert_eq!(snapshot.view, target.view().get());
         assert_eq!(status_of(&h, id), Status::Normal);
     }
     h.assert_safety();

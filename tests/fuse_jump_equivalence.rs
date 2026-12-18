@@ -105,10 +105,7 @@ fn run_stepped(journal: &[LogEntry]) -> FinalState {
         // The backups are in sync: the sender's view is either's.
         let header_view = {
             let snapshot = h.snapshot(acceptor).expect("live");
-            Ballot {
-                era: Era(snapshot.era),
-                view: View(snapshot.view),
-            }
+            Ballot::from_parts(Era::new(snapshot.era), View::new(snapshot.view))
         };
         let accepted_before = h.snapshot(acceptor).expect("live").accepted;
         let claim = Slot(h.snapshot(acceptor).expect("live").committed);
@@ -224,7 +221,7 @@ fn the_fused_jump_lands_where_the_step_through_steps() {
         committed_config(&h, n(0))
     };
     let target = Snapshot {
-        era: Era(1),
+        era: Era::new(1),
         order: [
             member(0, 1),
             member(1, 1),
@@ -236,7 +233,7 @@ fn the_fused_jump_lands_where_the_step_through_steps() {
     }
     .inflate()
     .expect("the target is a legal configuration");
-    let steps = solver_steps(&probe, &target, View(3));
+    let steps = solver_steps(&probe, &target, View::new(3));
     assert_eq!(steps.len(), 4, "join, promote, join, promote");
 
     // The fused run first: the armed plan's batches travel as Fuse

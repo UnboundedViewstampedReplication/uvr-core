@@ -54,7 +54,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .into_iter()
             .map(|to| Effect::Send {
                 to,
-                era: target.era,
+                era: target.era(),
                 message: message.clone(),
             })
             .collect();
@@ -86,7 +86,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         at: Tick,
     ) -> Result<PlannedTransition, PlanRefusal> {
         let current = self.progress.current();
-        if target.view <= current.view {
+        if target.view() <= current.view() {
             return Err(PlanRefusal::AdminTargetNotAhead { current, target });
         }
         // The target era must be one the committed overlap table
@@ -94,10 +94,10 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // established-but-unentered era the table has already folded to
         // (§8.7.1). An era beyond that was never decided here.
         let established = self.progress.config().current().era;
-        if target.era != current.era && target.era != established {
+        if target.era() != current.era() && target.era() != established {
             return Err(PlanRefusal::AdminEraNotCurrent {
-                current: current.era,
-                got: target.era,
+                current: current.era(),
+                got: target.era(),
             });
         }
         if target.next_in_era().is_none() {
@@ -121,8 +121,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         kind: InputKind,
     ) -> Result<PlannedTransition, PlanRefusal> {
         let target = view_change.target;
-        let Some(record) = self.progress.config().record(target.era) else {
-            return self.drop_plan(Diagnostic::UnevaluableEra { era: target.era }, kind);
+        let Some(record) = self.progress.config().record(target.era()) else {
+            return self.drop_plan(Diagnostic::UnevaluableEra { era: target.era() }, kind);
         };
         // The fence: once a `Role::Fence` quorum holds, the node records
         // its own evidence and reports it to the designated new primary
@@ -246,7 +246,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .ok_or(PlanRefusal::Progress(ProgressError::EraSlotDiscipline))?;
         Ok(Effect::Send {
             to,
-            era: target.era,
+            era: target.era(),
             message: Message {
                 header: Header {
                     tag: Tag::DoViewChange,
@@ -259,7 +259,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                     committed: own.committed,
                     suffix: own.suffix.clone(),
                     evidence: EvidenceKind::Ordinary,
-                    era_proof: self.era_proof(journal, target.era)?,
+                    era_proof: self.era_proof(journal, target.era())?,
                 },
             },
         })
@@ -287,10 +287,10 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         kind: InputKind,
     ) -> Result<PlannedTransition, PlanRefusal> {
         let header = message.header;
-        let Some(record) = self.progress.config().record(header.view.era) else {
+        let Some(record) = self.progress.config().record(header.view.era()) else {
             return self.drop_plan(
                 Diagnostic::UnevaluableEra {
-                    era: header.view.era,
+                    era: header.view.era(),
                 },
                 kind,
             );
@@ -358,10 +358,10 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 journal, from, message, retained, accepted, committed, suffix, era_proof, at, kind,
             );
         }
-        let Some(record) = self.progress.config().record(header.view.era) else {
+        let Some(record) = self.progress.config().record(header.view.era()) else {
             return self.drop_plan(
                 Diagnostic::UnevaluableEra {
-                    era: header.view.era,
+                    era: header.view.era(),
                 },
                 kind,
             );
@@ -452,7 +452,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     ) -> Result<PlannedTransition, PlanRefusal> {
         let header = message.header;
         let current = self.progress.current();
-        let Some(record) = self.progress.config().record(header.view.era) else {
+        let Some(record) = self.progress.config().record(header.view.era()) else {
             // A `StartView` one era past the current is the overlap
             // transition's offer arriving before the establishing
             // operation did (§8.7.7, a reordering): the ruling is the
@@ -480,25 +480,25 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             // all.
             let plan = self.drop_plan(
                 Diagnostic::UnevaluableEra {
-                    era: header.view.era,
+                    era: header.view.era(),
                 },
                 kind,
             )?;
-            let next = current.era.next();
+            let next = current.era().next();
             trace!(
                 "OFFER: era={:?} current=({:?},{:?}) record_present={} status={:?} ==retained={} names_self={}",
-                header.view.era,
-                current.era,
-                current.view,
-                self.progress.config().record(header.view.era).is_some(),
+                header.view.era(),
+                current.era(),
+                current.view(),
+                self.progress.config().record(header.view.era()).is_some(),
                 self.progress.status(),
                 current == self.progress.retained(),
                 establishing_op_names(&era_proof.op, self.own)
             );
-            let retainable = if Some(header.view.era) == next {
+            let retainable = if Some(header.view.era()) == next {
                 true
             } else {
-                next.is_some_and(|successor| header.view.era > successor)
+                next.is_some_and(|successor| header.view.era() > successor)
                     && matches!(self.progress.status(), Status::Rejoining | Status::Joining)
                     && current == self.progress.retained()
                     && establishing_op_names(&era_proof.op, self.own)
@@ -755,12 +755,12 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 suffix,
                 accepted: selected.accepted,
                 committed,
-                era_proof: self.era_proof(journal, target.era)?,
+                era_proof: self.era_proof(journal, target.era())?,
             },
         };
         effects.extend(self.backups().into_iter().map(|to| Effect::Send {
             to,
-            era: target.era,
+            era: target.era(),
             message: message.clone(),
         }));
         let plan = self

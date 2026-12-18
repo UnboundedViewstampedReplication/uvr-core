@@ -56,7 +56,7 @@ fn prepare(slot: u64, committed: u64, operation_id: OperationId, payload: &[u8])
         body: Body::Prepare {
             entry: LogEntry {
                 slot: Slot(slot),
-                era: Era(1),
+                era: Era::new(1),
                 payload: Payload::Operation {
                     id: operation_id,
                     payload: payload.into(),
@@ -130,7 +130,7 @@ fn bootstrap_and_one_request_end_to_end() {
     for effect in &effects {
         assert!(
             matches!(effect, Effect::Send { era, message, .. }
-                if *era == Era(1)
+                if *era == Era::new(1)
                     && message.header.tag == Tag::Prepare
                     && message.header.slot == Slot(3)),
             "a Prepare for slot 3 under era 1: {effect:?}"
@@ -481,16 +481,13 @@ fn a_prepare_from_the_non_primary_of_its_named_view_is_a_named_drop() {
     let forged = Message {
         header: Header {
             tag: Tag::Prepare,
-            view: Ballot {
-                era: Era(1),
-                view: View(1),
-            },
+            view: Ballot::from_parts(Era::new(1), View::new(1)),
             slot: Slot(3),
         },
         body: Body::Prepare {
             entry: LogEntry {
                 slot: Slot(3),
-                era: Era(1),
+                era: Era::new(1),
                 payload: Payload::Operation {
                     id: op_id(1),
                     payload: b"impersonated".to_vec().into_boxed_slice(),
@@ -505,10 +502,7 @@ fn a_prepare_from_the_non_primary_of_its_named_view_is_a_named_drop() {
         h.diagnostic(n(1)),
         Some(Diagnostic::SenderNotPrimary {
             sender: n(2),
-            view: Ballot {
-                era: Era(1),
-                view: View(1),
-            },
+            view: Ballot::from_parts(Era::new(1), View::new(1)),
         }),
         "the forged attribution is a named drop"
     );
@@ -892,25 +886,38 @@ fn duplicate_prepare_reacknowledges_without_reapplying() {
     );
     assert_eq!(h.snapshot(n(1)).expect("up").committed, 3);
 
-    // The duplicate, same slot and same entry: re-acknowledged, never
-    // re-appended, never re-applied.
+    // The duplicate, same slot and same entry, now at the committed
+    // frontier: the ingress ruling drops it whole by name before its
+    // ballot is read, never re-appended, never re-applied, and no
+    // re-acknowledgement rides a committed slot (the primary could no
+    // longer count the vote, the slot is not outstanding there). The
+    // re-acknowledgement band itself, accepted-but-uncommitted, was the
+    // first re-offer above.
     h.send(n(0), n(1), prepare(3, 3, op_id(1), b"x"));
     let delivery = h
         .deliver_to_matching(n(1), Tag::Prepare, Slot(3))
         .expect("queued");
     let StepOutcome::Published { effects, .. } = delivery.outcome else {
-        panic!("the re-acknowledgement publishes: {:?}", delivery.outcome);
+        panic!("the drop publishes: {:?}", delivery.outcome);
     };
+    assert_eq!(
+        h.diagnostic(n(1)),
+        Some(Diagnostic::StaleSlot {
+            slot: Slot(3),
+            committed: Slot(3)
+        }),
+        "the committed-slot duplicate is a named drop"
+    );
     assert!(
         apply_slots(&effects).is_empty(),
         "no second Apply for the slot: {effects:?}"
     );
     assert!(
-        effects
+        !effects
             .iter()
             .any(|effect| matches!(effect, Effect::Send { message, .. }
             if message.header.tag == Tag::PrepareOk)),
-        "the duplicate is re-acknowledged: {effects:?}"
+        "a committed slot is never re-acknowledged: {effects:?}"
     );
     let s1 = h.snapshot(n(1)).expect("up");
     assert_eq!(s1.accepted, 3, "still one journal entry");

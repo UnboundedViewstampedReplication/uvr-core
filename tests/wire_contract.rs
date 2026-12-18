@@ -93,10 +93,7 @@ fn header_golden_vector() {
 
     let header = Header {
         tag: Tag::Prepare,
-        view: Ballot {
-            era: Era(0x0102_0304),
-            view: View(0x0506_0708),
-        },
+        view: Ballot::from_parts(Era::new(0x0102_0304), View::new(0x0506_0708)),
         slot: Slot(0x090a_0b0c_0d0e_0f10),
     };
 
@@ -171,10 +168,7 @@ fn any_header() -> impl Strategy<Value = Header> {
     )
         .prop_map(|(tag_index, era, view, slot)| Header {
             tag: ALL_TAGS[tag_index],
-            view: Ballot {
-                era: Era(era),
-                view: View(view),
-            },
+            view: Ballot::from_parts(Era::new(era), View::new(view)),
             slot: Slot(slot),
         })
 }
@@ -244,11 +238,11 @@ proptest! {
 
         round_trip(NodeId(e));
         round_trip(HostId::new(host).expect("a non-zero draw is lawful"));
-        round_trip(Era(c));
-        round_trip(View(c));
+        round_trip(Era::new(c));
+        round_trip(View::new(c));
         round_trip(Slot(d));
         round_trip(OperationId { msb: d, lsb: d });
-        round_trip(Ballot { era: Era(c), view: View(c) });
+        round_trip(Ballot::from_parts(Era::new(c), View::new(c)));
         round_trip(header);
     }
 }
@@ -291,10 +285,7 @@ fn round_trip_every_tag() {
 fn every_prefix_of_a_header_is_incomplete() {
     let header = Header {
         tag: Tag::StartView,
-        view: Ballot {
-            era: Era(7),
-            view: View(9),
-        },
+        view: Ballot::from_parts(Era::new(7), View::new(9)),
         slot: Slot(u64::MAX),
     };
     let bytes = encode(&header);
@@ -526,10 +517,7 @@ fn trailing_bytes_are_rejected() {
 fn pack_into_makes_no_partial_write() {
     let header = Header {
         tag: Tag::DoViewChange,
-        view: Ballot {
-            era: Era(1),
-            view: View(2),
-        },
+        view: Ballot::from_parts(Era::new(1), View::new(2)),
         slot: Slot(3),
     };
     let needed = header.packed_len();
@@ -695,10 +683,7 @@ fn tag_match_is_exhaustive_and_discriminants_are_pinned() {
 fn fuse_header(first_slot: Slot) -> Header {
     Header {
         tag: Tag::Fuse,
-        view: Ballot {
-            era: Era(1),
-            view: View(0),
-        },
+        view: Ballot::from_parts(Era::new(1), View::new(0)),
         slot: first_slot,
     }
 }
@@ -791,10 +776,7 @@ fn fuseok_and_commitbatch_round_trip() {
     let fuseok = Message {
         header: Header {
             tag: Tag::FuseOk,
-            view: Ballot {
-                era: Era(1),
-                view: View(0),
-            },
+            view: Ballot::from_parts(Era::new(1), View::new(0)),
             slot: Slot(12),
         },
         body: Body::FuseOk {
@@ -804,10 +786,7 @@ fn fuseok_and_commitbatch_round_trip() {
     let commit_batch = Message {
         header: Header {
             tag: Tag::CommitBatch,
-            view: Ballot {
-                era: Era(1),
-                view: View(0),
-            },
+            view: Ballot::from_parts(Era::new(1), View::new(0)),
             slot: Slot(12),
         },
         body: Body::CommitBatch {
@@ -968,10 +947,7 @@ fn fuse_full_cluster_shape_is_well_under_the_payload_budget() {
 /// The shared golden header ballot and slot: asymmetric bytes, distinct in
 /// every field, so the header's own order stays pinned in every body vector.
 const GOLDEN_HEADER: (Ballot, Slot) = (
-    Ballot {
-        era: Era(0x0102_0304),
-        view: View(0x0506_0708),
-    },
+    Ballot::from_parts(Era::new(0x0102_0304), View::new(0x0506_0708)),
     Slot(0x090a_0b0c_0d0e_0f10),
 );
 
@@ -1094,7 +1070,7 @@ fn prepare_golden_vector() {
         Body::Prepare {
             entry: LogEntry {
                 slot: Slot(0x1112_1314_1516_1718),
-                era: Era(0x191a_1b1c),
+                era: Era::new(0x191a_1b1c),
                 payload: Payload::Operation {
                     id: OperationId {
                         msb: 0x2021_2223_2425_2627,
@@ -1149,15 +1125,12 @@ fn do_view_change_golden_vector() {
     let message = golden_message(
         Tag::DoViewChange,
         Body::DoViewChange {
-            retained: Ballot {
-                era: Era(0x2122_2324),
-                view: View(0x2526_2728),
-            },
+            retained: Ballot::from_parts(Era::new(0x2122_2324), View::new(0x2526_2728)),
             accepted: Slot(0x3132_3334_3536_3738),
             committed: Slot(0x393a_3b3c_3d3e_3f40),
             suffix: vec![LogEntry {
                 slot: Slot(0x4142_4344_4546_4748),
-                era: Era(0x494a_4b4c),
+                era: Era::new(0x494a_4b4c),
                 payload: Payload::Operation {
                     id: OperationId {
                         msb: 0x5051_5253_5455_5657,
@@ -1223,10 +1196,10 @@ fn do_view_change_golden_vector() {
     assert_eq!(Message::unpack_from(&bytes), Ok(message));
 
     // The nested Ballot is byte-identical to the pair a header would carry.
-    let nested = encode(&Ballot {
-        era: Era(0x2122_2324),
-        view: View(0x2526_2728),
-    });
+    let nested = encode(&Ballot::from_parts(
+        Era::new(0x2122_2324),
+        View::new(0x2526_2728),
+    ));
     assert_eq!(
         &bytes[21..29],
         &nested,
@@ -1244,7 +1217,7 @@ fn start_view_golden_vector() {
         Body::StartView {
             suffix: vec![LogEntry {
                 slot: Slot(0x7172_7374_7576_7778),
-                era: Era(0x797a_7b7c),
+                era: Era::new(0x797a_7b7c),
                 payload: Payload::System(SystemOperation::Double),
             }],
             accepted: Slot(0x8182_8384_8586_8788),
@@ -1291,7 +1264,7 @@ fn new_state_golden_vector() {
         Body::NewState {
             entries: vec![LogEntry {
                 slot: Slot(0xa1a2_a3a4_a5a6_a7a8),
-                era: Era(0xa9aa_abac),
+                era: Era::new(0xa9aa_abac),
                 payload: Payload::Operation {
                     id: OperationId {
                         msb: 0xb0b1_b2b3_b4b5_b6b7,
@@ -1494,7 +1467,7 @@ fn every_prefix_of_every_golden_body_is_incomplete() {
             Body::Prepare {
                 entry: LogEntry {
                     slot: Slot(0x1112_1314_1516_1718),
-                    era: Era(0x191a_1b1c),
+                    era: Era::new(0x191a_1b1c),
                     payload: Payload::Operation {
                         id: OperationId {
                             msb: 0x2021_2223_2425_2627,
@@ -1509,15 +1482,12 @@ fn every_prefix_of_every_golden_body_is_incomplete() {
         golden_message(
             Tag::DoViewChange,
             Body::DoViewChange {
-                retained: Ballot {
-                    era: Era(0x2122_2324),
-                    view: View(0x2526_2728),
-                },
+                retained: Ballot::from_parts(Era::new(0x2122_2324), View::new(0x2526_2728)),
                 accepted: Slot(0x3132_3334_3536_3738),
                 committed: Slot(0x393a_3b3c_3d3e_3f40),
                 suffix: vec![LogEntry {
                     slot: Slot(0x4142_4344_4546_4748),
-                    era: Era(0x494a_4b4c),
+                    era: Era::new(0x494a_4b4c),
                     payload: Payload::Operation {
                         id: OperationId {
                             msb: 0x5051_5253_5455_5657,
@@ -1543,7 +1513,7 @@ fn every_prefix_of_every_golden_body_is_incomplete() {
             Body::StartView {
                 suffix: vec![LogEntry {
                     slot: Slot(0x7172_7374_7576_7778),
-                    era: Era(0x797a_7b7c),
+                    era: Era::new(0x797a_7b7c),
                     payload: Payload::System(SystemOperation::Double),
                 }],
                 accepted: Slot(0x8182_8384_8586_8788),
@@ -1559,7 +1529,7 @@ fn every_prefix_of_every_golden_body_is_incomplete() {
             Body::NewState {
                 entries: vec![LogEntry {
                     slot: Slot(0xa1a2_a3a4_a5a6_a7a8),
-                    era: Era(0xa9aa_abac),
+                    era: Era::new(0xa9aa_abac),
                     payload: Payload::Operation {
                         id: OperationId {
                             msb: 0xb0b1_b2b3_b4b5_b6b7,
@@ -1659,10 +1629,7 @@ fn golden_bodies_refuse_trailing_bytes() {
 fn serde_round_trip_header() {
     let header = Header {
         tag: Tag::PlannedViewChange,
-        view: Ballot {
-            era: Era(4),
-            view: View(11),
-        },
+        view: Ballot::from_parts(Era::new(4), View::new(11)),
         slot: Slot(1234),
     };
 
@@ -1697,8 +1664,8 @@ fn serde_round_trip_ids() {
     }
 
     assert_round_trip(NodeId(7));
-    assert_round_trip(Era(3));
-    assert_round_trip(View(9));
+    assert_round_trip(Era::new(3));
+    assert_round_trip(View::new(9));
     assert_round_trip(Slot(u64::MAX));
     assert_round_trip(uvr::ids::Tick(1_000_000));
     assert_round_trip(OperationId {
@@ -1706,10 +1673,7 @@ fn serde_round_trip_ids() {
         lsb: u64::MAX,
     });
     assert_round_trip(OperationId { msb: 0, lsb: 42 });
-    assert_round_trip(Ballot {
-        era: Era(1),
-        view: View(2),
-    });
+    assert_round_trip(Ballot::from_parts(Era::new(1), View::new(2)));
 
     for tag in ALL_TAGS {
         assert_round_trip(tag);
@@ -1724,10 +1688,7 @@ fn serde_round_trip_ids() {
 fn unpack_to_json_renders_a_binary_header() {
     let header = Header {
         tag: Tag::PlannedViewChange,
-        view: Ballot {
-            era: Era(2),
-            view: View(5),
-        },
+        view: Ballot::from_parts(Era::new(2), View::new(5)),
         slot: Slot(77),
     };
     let bytes = encode(&header);

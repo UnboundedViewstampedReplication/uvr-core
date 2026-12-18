@@ -617,10 +617,10 @@ impl SlotBytes {
             buf[at + 4..at + 4 + name.len()].copy_from_slice(name.as_bytes());
             at += 4 + name.len();
         }
-        put_u32(buf, AT_CURRENT, self.progress.current.era.0);
-        put_u32(buf, AT_CURRENT + 4, self.progress.current.view.0);
-        put_u32(buf, AT_RETAINED, self.progress.retained.era.0);
-        put_u32(buf, AT_RETAINED + 4, self.progress.retained.view.0);
+        put_u32(buf, AT_CURRENT, self.progress.current.era().get());
+        put_u32(buf, AT_CURRENT + 4, self.progress.current.view().get());
+        put_u32(buf, AT_RETAINED, self.progress.retained.era().get());
+        put_u32(buf, AT_RETAINED + 4, self.progress.retained.view().get());
         put_u32(buf, AT_STATUS, self.progress.status.to_word());
         put_u64(buf, AT_ACCEPTED, self.progress.accepted.0);
         put_u64(buf, AT_COMMITTED, self.progress.committed.0);
@@ -686,14 +686,14 @@ impl SlotBytes {
             },
             roster,
             progress: PersistedProgress {
-                current: Ballot {
-                    era: Era(get_u32(buf, AT_CURRENT)),
-                    view: View(get_u32(buf, AT_CURRENT + 4)),
-                },
-                retained: Ballot {
-                    era: Era(get_u32(buf, AT_RETAINED)),
-                    view: View(get_u32(buf, AT_RETAINED + 4)),
-                },
+                current: Ballot::from_parts(
+                    Era::new(get_u32(buf, AT_CURRENT)),
+                    View::new(get_u32(buf, AT_CURRENT + 4)),
+                ),
+                retained: Ballot::from_parts(
+                    Era::new(get_u32(buf, AT_RETAINED)),
+                    View::new(get_u32(buf, AT_RETAINED + 4)),
+                ),
                 status,
                 accepted: Slot(get_u64(buf, AT_ACCEPTED)),
                 committed: Slot(get_u64(buf, AT_COMMITTED)),
