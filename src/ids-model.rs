@@ -381,7 +381,7 @@ impl Slot {
 /// `view` separately could also compare them separately, and a piecewise comparison
 /// of a ballot is a different protocol from the one the higher-view rule (§10)
 /// states. The fields are therefore invisible: the wire codec and the C ABI
-/// carry the whole packed word ([`Ballot::word`], [`Ballot::from_word`]) or
+/// carry the whole packed word (`Ballot::word`, `Ballot::from_word`) or
 /// read the parts through [`Ballot::resolve`] where a body genuinely
 /// carries one part alone, and every other consumer holds the whole value.
 /// That claim is discharged by `tests/ids_contract.rs`, not by this comment.
