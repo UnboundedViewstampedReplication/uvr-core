@@ -120,7 +120,9 @@ enum Sender { Peer, Own, Foreign }
 const SENDER_ALL: [Sender; 3] = [Sender::Peer, Sender::Own, Sender::Foreign];
 
 /// What the guards do with the case, named by an exhaustive match: the
-/// six named drops of the ingress ratchet, the legal no-progress
+/// seven named drops of the ingress ratchet (UnknownSender,
+/// SenderNotPrimary, ViewMismatch, StatusGate, StaleViewChange,
+/// StaleEvidence, EvidenceNotCollected), the legal no-progress
 /// transition, the accept, and the fence.
 #[rustfmt::skip]
 enum Route {
