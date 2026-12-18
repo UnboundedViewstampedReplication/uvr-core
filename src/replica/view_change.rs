@@ -73,7 +73,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// order, no state is installed from the host's say-so. The target
     /// must strictly advance the view within the current era or the
     /// established-but-unentered era: a non-advancing target is bad
-    /// input, an era the committed configuration history has not
+    /// input, an era the committed overlap table has not
     /// established names a membership order the replica cannot map the
     /// target under (its establishing operation was never committed
     /// here, or the era is superseded), and the last representable view
@@ -89,7 +89,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         if target.view <= current.view {
             return Err(PlanRefusal::AdminTargetNotAhead { current, target });
         }
-        // The target era must be one the committed configuration history
+        // The target era must be one the committed overlap table
         // has established: either the current view's own era, or the
         // established-but-unentered era the table has already folded to
         // (§8.7.1). An era beyond that was never decided here.
@@ -372,7 +372,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // Shape: the header slot names the reported accepted frontier
         // (rule 7's Frontier role); the frontiers are a legal chain; the
         // suffix is a contiguous ascending run ending at the frontier; the
-        // era proof matches the configuration history
+        // era proof matches the overlap table
         // (§8.7.8).
         if header.slot != accepted
             || committed > accepted

@@ -15,7 +15,7 @@ mod common;
 
 use common::{TIMEOUT, bootstrap, current_era, current_view, era2_view, n, snap, status_of};
 use harness::{Harness, StepOutcome};
-use uvr::configuration::{EraTable, SystemOperation};
+use uvr::configuration::{OverlapTable, SystemOperation};
 use uvr::ids::{Ballot, Era, NodeId, Slot, View};
 use uvr::observe::Diagnostic;
 use uvr::progress::Status;
@@ -48,10 +48,10 @@ fn deliver(h: &mut Harness, id: NodeId, tag: Tag) -> harness::DeliveryOutcome {
         .unwrap_or_else(|| panic!("a {tag:?} is queued for n{}", id.0))
 }
 
-/// The era table one `Leave(n3)` past `table`: the fold the Leave's own
+/// The overlap table one `Leave(n3)` past `table`: the fold the Leave's own
 /// establishing slot would record. The slot is one past the primary's
 /// accepted frontier, where the entry will sit.
-fn era_after_leave(table: &EraTable, accepted: Slot) -> EraTable {
+fn era_after_leave(table: &OverlapTable, accepted: Slot) -> OverlapTable {
     table
         .extend(
             &SystemOperation::Leave(n(3)),
@@ -95,7 +95,7 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
     // commit quorum under both configurations, and qI = {n1, n2, n3}, a
     // view-change quorum under config(e), with the cardinality rule
     // |qI| + |qII| = N + 1 forcing the departing standby n3 into qI.
-    let table = h.era_table(n(1)).expect("the primary is live");
+    let table = h.overlap_table(n(1)).expect("the primary is live");
     let accepted = Slot(snap(&h, n(1)).accepted);
     let next = era_after_leave(&table, accepted);
     let pivot = construct_pivot(

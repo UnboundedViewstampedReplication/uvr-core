@@ -50,7 +50,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::configuration::{ConfigError, EraTable};
+use crate::configuration::{ConfigError, OverlapTable};
 use crate::effects::Effect;
 use crate::ids::{Ballot, Era, NodeId, Slot, Tick, View, next_view_selecting};
 use crate::journal::{JournalView, LogEntry, Payload};
@@ -83,7 +83,7 @@ pub(in crate::replica) enum CommitFold {
     /// total.
     SplitBatch,
     /// A committed system operation the §8.7.2 preconditions refuse: the
-    /// journal and the configuration history disagree about a COMMITTED
+    /// journal and the overlap table disagree about a COMMITTED
     /// slot, the same class of breach as a committed-slot conflict
     /// (§9.1), so the transition declares it, never guesses.
     Breach {
@@ -142,7 +142,7 @@ fn run_nominations(running: Option<Ballot>, ops: &[SystemOperation], era: Era) -
 }
 
 impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
-    /// The era table after folding the system operations the
+    /// The overlap table after folding the system operations the
     /// commit-frontier advance `(from, through]` newly covers (§8.7.1).
     /// `overlay` supplies the entries an in-transition install adds to the
     /// picture, exactly as in [`crate::replica::Replica::applied_walk`]. Returns the
@@ -199,7 +199,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         from: Slot,
         through: Slot,
         paced: bool,
-    ) -> Result<(Arc<EraTable>, Slot, bool, Option<Ballot>), CommitFold> {
+    ) -> Result<(Arc<OverlapTable>, Slot, bool, Option<Ballot>), CommitFold> {
         trace!(
             "FOLD_W from={:?} through={:?} paced={} table_era={:?}",
             from,
@@ -343,7 +343,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         journal: &J::View,
         op: &SystemOperation,
         slot: Slot,
-    ) -> Result<EraTable, PlanRefusal> {
+    ) -> Result<OverlapTable, PlanRefusal> {
         // Gate 3: one era transition in flight at a time. The table's
         // newest era is at most one past the current view's (the gate
         // itself is what keeps the relation closed), so equality is the
@@ -401,7 +401,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     ///    ([`crate::replica::PlanRefusal::ReconfigurePivot`]);
     /// 2. the node is the [`crate::progress::Status::Normal`] primary of its current view
     ///    ([`crate::replica::PlanRefusal::NotPrimary`], as for any proposal);
-    /// 3. the era table has NOT advanced past the current view, the
+    /// 3. the overlap table has NOT advanced past the current view, the
     ///    committed operation establishing the next era awaits the
     ///    ordinary view change into it (§8.7.8), and a second advance
     ///    would put the accepted frontier outside §8.7.3's relation
@@ -596,7 +596,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// validates the batch applier's preconditions (R13–R15) and the
     /// closed intersection obligations for the one era the batch
     /// establishes, so the envelope's acceptance implies the batch's
-    /// legality at every packed slot. Nothing commits here: the era table
+    /// legality at every packed slot. Nothing commits here: the overlap table
     /// folds at commit (§8.7.1), so the candidate carries the published
     /// configuration unchanged.
     pub(in crate::replica) fn plan_fuse_batch(
@@ -730,7 +730,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// promises that slot's ballot even when the Phase1 was lost, so the
     /// slab installs over `[first_slot, first_slot + count)` with the promise
     /// ending at the tail ballot.
-    /// Nothing commits: the era table folds at commit (§8.7.1), so the
+    /// Nothing commits: the overlap table folds at commit (§8.7.1), so the
     /// candidate carries the published configuration unchanged. All ops
     /// accepted: one [`crate::wire::Tag::FuseOk`] to the sender, its header slot the LAST
     /// accepted slot, its acks one accepted slot per op in batch order,
@@ -881,7 +881,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
 
     /// §8.7.7 steps 1 and 4, at the commit of the establishing operation:
     /// the fold that just established the successor era records the pivot
-    /// that carries the transition ([`crate::configuration::EraTable::with_transition_pivot`]),
+    /// that carries the transition ([`crate::configuration::OverlapTable::with_transition_pivot`]),
     /// and the [`crate::wire::Tag::PlannedViewChange`] solicitation goes to `qI − {L}`,
     /// NEVER to `qII − {L}`, whose ordinary prepare stream is the one the
     /// non-stop transition exists to preserve. The solicitation rides the
@@ -893,9 +893,9 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// machine's establishing operation committed in this advance.
     pub(in crate::replica) fn overlap_solicitation(
         &self,
-        config: Arc<EraTable>,
+        config: Arc<OverlapTable>,
         covered: Slot,
-    ) -> (Arc<EraTable>, Vec<Effect>, PlannedOverlapUpdate) {
+    ) -> (Arc<OverlapTable>, Vec<Effect>, PlannedOverlapUpdate) {
         let no_op = |config| (config, Vec::new(), PlannedOverlapUpdate::Unchanged);
         let Some(planned) = &self.planned else {
             return no_op(config);
@@ -1161,7 +1161,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         }
         // §8.7.7 step 5: the casting vote and the switch are ONE
         // published transition. `v'` was named at proposal; the frontiers
-        // and the configuration history are exactly the published ones,
+        // and the overlap table are exactly the published ones,
         // the era-(e+1) stream's proposals keep accumulating under the
         // new view.
         let own_accepted = self.progress.accepted();

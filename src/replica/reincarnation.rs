@@ -55,7 +55,7 @@ use super::{
 /// Volatile by design: a leader crash discards it, and the bumped node
 /// re-announces to the stable leader (§8), whose first act is to recompute
 /// the remaining steps from the configuration the observed intermediate era
-/// committed. The steps are never stored, the configuration history is
+/// committed. The steps are never stored, the overlap table is
 /// their only authority.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::replica) struct ForcedSequence {

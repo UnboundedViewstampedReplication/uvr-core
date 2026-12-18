@@ -29,7 +29,7 @@ use uvr::progress::Status;
 
 /// The weight the node's current configuration gives `member`, if present.
 fn weight_of(h: &Harness, id: NodeId, member: NodeId) -> Option<u64> {
-    h.era_table(id)?
+    h.overlap_table(id)?
         .current()
         .config
         .weight_of(member)
@@ -170,7 +170,7 @@ fn play_a_isolated_backup_reincarnated_witness_heal_and_slot_order_commit() {
     // promoted member's ack.
     drive_view_change(&mut h, &[n(0), n(1), bumped]);
     let leader = h
-        .era_table(n(0))
+        .overlap_table(n(0))
         .expect("live")
         .current()
         .config
@@ -385,7 +385,7 @@ fn play_b_tail_sequence_fence_completes_with_promoted_witness_behind() {
     h.deliver_all();
     drive_view_change(&mut h, &[n(1), n(2), n(3)]);
     {
-        let table = h.era_table(n(1)).expect("n1 live");
+        let table = h.overlap_table(n(1)).expect("n1 live");
         for era in [3u32, 4] {
             if let Some(record) = table.record(Era(era)) {
                 let order: Vec<_> = record
@@ -402,7 +402,7 @@ fn play_b_tail_sequence_fence_completes_with_promoted_witness_behind() {
                 eprintln!("PROBE4 era {era}: no record at n1");
             }
         }
-        let t5 = h.era_table(bumped).expect("n5 live");
+        let t5 = h.overlap_table(bumped).expect("n5 live");
         eprintln!(
             "PROBE4 n5 current {:?} era4 record {:?}",
             t5.current().era,
@@ -424,7 +424,7 @@ fn play_b_tail_sequence_fence_completes_with_promoted_witness_behind() {
         if let Some(observer) = observer {
             let view = current_view(&h, observer);
             if let Some(primary) = h
-                .era_table(observer)
+                .overlap_table(observer)
                 .and_then(|table| table.current().config.primary(view.view))
                 .filter(|&primary| status_of(&h, primary) == Status::Normal)
             {

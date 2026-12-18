@@ -87,7 +87,7 @@ fn accepted_plan_executes_both_eras_amid_client_traffic() {
     // The plan's first era committed, establishing era 2 (§8.7.1).
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 4);
     assert_eq!(
-        h.era_table(n(0))
+        h.overlap_table(n(0))
             .expect("live")
             .record(Era(2))
             .expect("era 2 is recorded")
@@ -124,7 +124,7 @@ fn accepted_plan_executes_both_eras_amid_client_traffic() {
     h.quiesce();
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 6);
     assert_eq!(
-        h.era_table(n(0))
+        h.overlap_table(n(0))
             .expect("live")
             .record(Era(3))
             .expect("era 3 is recorded")
@@ -142,7 +142,12 @@ fn accepted_plan_executes_both_eras_amid_client_traffic() {
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 7);
 
     // The final configuration is the plan's target.
-    let target = h.era_table(n(0)).expect("live").current().config.clone();
+    let target = h
+        .overlap_table(n(0))
+        .expect("live")
+        .current()
+        .config
+        .clone();
     assert_eq!(
         target.order(),
         [member(0, 1), member(1, 1), member(2, 1), member(3, 1)]
@@ -154,7 +159,7 @@ fn accepted_plan_executes_both_eras_amid_client_traffic() {
     h.tick_all();
     h.tick_all();
     h.quiesce();
-    assert_eq!(h.era_table(n(0)).expect("live").current().era, Era(3));
+    assert_eq!(h.overlap_table(n(0)).expect("live").current().era, Era(3));
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 7);
     assert_eq!(h.diagnostic(n(0)), Some(Diagnostic::None));
     h.assert_safety();
@@ -221,9 +226,13 @@ fn rejected_stale_plans_name_the_reason_and_change_nothing() {
         // Nothing about the cluster changes; no step was proposed.
         assert_eq!(h.queued_len(), 0, "no datagram was queued");
         assert_eq!(h.snapshot(n(0)).expect("live").accepted, 2);
-        assert_eq!(h.era_table(n(0)).expect("live").current().era, Era(1));
+        assert_eq!(h.overlap_table(n(0)).expect("live").current().era, Era(1));
         assert_eq!(
-            h.era_table(n(0)).expect("live").current().config.order(),
+            h.overlap_table(n(0))
+                .expect("live")
+                .current()
+                .config
+                .order(),
             [member(0, 1), member(1, 1), member(2, 1)]
         );
         h.quiesce();
@@ -244,7 +253,7 @@ fn drift_aborts_the_machine_with_a_named_diagnostic() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.quiesce();
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 3);
-    assert_eq!(h.era_table(n(0)).expect("live").current().era, Era(2));
+    assert_eq!(h.overlap_table(n(0)).expect("live").current().era, Era(2));
 
     // Leadership retained across the era boundary (§14.2).
     assert!(matches!(
@@ -261,9 +270,13 @@ fn drift_aborts_the_machine_with_a_named_diagnostic() {
     ));
     h.quiesce();
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 4);
-    assert_eq!(h.era_table(n(0)).expect("live").current().era, Era(3));
+    assert_eq!(h.overlap_table(n(0)).expect("live").current().era, Era(3));
     assert_eq!(
-        h.era_table(n(0)).expect("live").current().config.order(),
+        h.overlap_table(n(0))
+            .expect("live")
+            .current()
+            .config
+            .order(),
         [member(0, 1), member(1, 1), member(2, 1)]
     );
 
@@ -282,7 +295,7 @@ fn drift_aborts_the_machine_with_a_named_diagnostic() {
     // machine proposes nothing further.
     h.tick(n(0));
     h.deliver_all();
-    assert_eq!(h.era_table(n(0)).expect("live").current().era, Era(3));
+    assert_eq!(h.overlap_table(n(0)).expect("live").current().era, Era(3));
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 4);
     assert_eq!(h.diagnostic(n(0)), Some(Diagnostic::None));
     h.assert_safety();
@@ -351,7 +364,7 @@ fn admin_first_polling_puts_the_first_era_in_flight_before_client_traffic() {
     // Both commit in slot order: the plan's era first.
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 4);
     assert_eq!(
-        h.era_table(n(0))
+        h.overlap_table(n(0))
             .expect("live")
             .record(Era(2))
             .expect("era 2 is recorded")
@@ -375,7 +388,7 @@ fn leader_crash_discards_the_machine_and_the_new_leader_continues_nothing() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.quiesce();
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 3);
-    assert_eq!(h.era_table(n(0)).expect("live").current().era, Era(2));
+    assert_eq!(h.overlap_table(n(0)).expect("live").current().era, Era(2));
 
     // The leader crashes with the machine armed at the second step.
     h.crash(n(0));
@@ -400,7 +413,7 @@ fn leader_crash_discards_the_machine_and_the_new_leader_continues_nothing() {
     h.tick(n(1));
     h.tick(n(1));
     h.quiesce();
-    assert_eq!(h.era_table(n(1)).expect("live").current().era, Era(2));
+    assert_eq!(h.overlap_table(n(1)).expect("live").current().era, Era(2));
     assert_eq!(h.snapshot(n(1)).expect("live").committed, 3);
     assert_eq!(h.diagnostic(n(1)), Some(Diagnostic::None));
     h.assert_safety();
@@ -428,7 +441,11 @@ fn leader_crash_discards_the_machine_and_the_new_leader_continues_nothing() {
     h.quiesce();
     assert_eq!(h.snapshot(n(1)).expect("live").committed, 4);
     assert_eq!(
-        h.era_table(n(1)).expect("live").current().config.order(),
+        h.overlap_table(n(1))
+            .expect("live")
+            .current()
+            .config
+            .order(),
         [member(0, 1), member(1, 1), member(2, 1), member(3, 1)],
         "the plan's target is reached"
     );

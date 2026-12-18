@@ -48,7 +48,7 @@ pub fn serve_at(h: &mut Harness, view: u32) {
 /// The leader the node's own committed history names at its view number.
 pub fn committed_leader(h: &Harness, id: NodeId) -> Option<NodeId> {
     let snapshot = h.snapshot(id).expect("the node is live");
-    h.era_table(id)
+    h.overlap_table(id)
         .expect("the node is live")
         .current()
         .config
@@ -57,7 +57,7 @@ pub fn committed_leader(h: &Harness, id: NodeId) -> Option<NodeId> {
 
 /// The committed configuration the cluster's history has established.
 pub fn committed_config(h: &Harness, id: NodeId) -> Configuration {
-    h.era_table(id)
+    h.overlap_table(id)
         .expect("the node is live")
         .current()
         .config
@@ -95,7 +95,7 @@ pub fn assert_constant_leader(
         let Some(snapshot) = h.snapshot(*id) else {
             continue;
         };
-        let table = h.era_table(*id).expect("the node is live");
+        let table = h.overlap_table(*id).expect("the node is live");
         let voting = table
             .current()
             .config
@@ -125,7 +125,7 @@ pub fn assert_constant_leader(
 /// carried names.
 pub fn cross_boundary(h: &mut Harness, roster: &[NodeId], leader: NodeId, scenario: &str) {
     let snapshot = h.snapshot(leader).expect("the leader is live");
-    let table = h.era_table(leader).expect("the leader is live");
+    let table = h.overlap_table(leader).expect("the leader is live");
     let established = table.current().era;
     if Era(snapshot.era) == established {
         return;
@@ -164,7 +164,7 @@ pub fn cross_boundary(h: &mut Harness, roster: &[NodeId], leader: NodeId, scenar
         // the era's members, and a standby outside the configuration is
         // the §10 acquisition's business, not the boundary's.
         let voting = h
-            .era_table(*id)
+            .overlap_table(*id)
             .expect("the node is live")
             .current()
             .config

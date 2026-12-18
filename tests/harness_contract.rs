@@ -26,7 +26,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
-use uvr::configuration::{EraTable, INIT_SLOT, SystemOperation, VOID_SLOT};
+use uvr::configuration::{INIT_SLOT, OverlapTable, SystemOperation, VOID_SLOT};
 use uvr::effects::{Effect, Stability, StabilityResult};
 use uvr::ids::{Ballot, Era, Fault, OperationId, Slot, Tick, View};
 use uvr::journal::{LogEntry, Payload};
@@ -126,7 +126,7 @@ fn genesis_log(order: &[u32]) -> Vec<LogEntry> {
     ]
 }
 
-fn era_table(order: &[u32]) -> Arc<EraTable> {
+fn overlap_table(order: &[u32]) -> Arc<OverlapTable> {
     let order: Vec<uvr::configuration::Member> = order
         .iter()
         .map(|&id| uvr::configuration::Member {
@@ -136,7 +136,7 @@ fn era_table(order: &[u32]) -> Arc<EraTable> {
         })
         .collect();
     Arc::new(
-        EraTable::genesis()
+        OverlapTable::genesis()
             .extend(&SystemOperation::Void, VOID_SLOT)
             .and_then(|table| table.extend(&SystemOperation::Init { order }, INIT_SLOT))
             .expect("a legal genesis fold"),
@@ -179,7 +179,7 @@ fn evidence(
     NodeEvidence {
         id: n(id),
         snapshot: snap,
-        config: era_table(order),
+        config: overlap_table(order),
         committed,
         applied: applied
             .into_iter()

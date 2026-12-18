@@ -56,8 +56,8 @@
 //! # Persistence (rules §9)
 //!
 //! Nothing here is mutated. [`Configuration::apply`] folds one configuration into the
-//! next and [`EraTable::extend`] returns a new table that shares the retained `Arc`s
-//! with its receiver, so later consumers can hand configuration history out by `Arc`
+//! next and [`OverlapTable::extend`] returns a new table that shares the retained `Arc`s
+//! with its receiver, so later consumers can hand the overlap table out by `Arc`
 //! without copying and without locking. The durable record is a [`Snapshot`] plus a WAL
 //! of [`SystemOperation`] values, the WAL payload type, and replay is the fold.
 
@@ -1323,11 +1323,11 @@ impl Snapshot {
     }
 }
 
-/// One era of configuration history.
+/// One resident era of the overlap window.
 ///
-/// Carries the configuration by `Arc` so a table hands history out without copying and
-/// without locking, and precomputes `total` so a quorum evaluator never walks the
-/// membership to rediscover it.
+/// Carries the configuration by `Arc` so the overlap table hands the era's
+/// configuration out without copying and without locking, and precomputes
+/// `total` so a quorum evaluator never walks the membership to rediscover it.
 ///
 /// The `pivot` field records the concrete `qI`/`qII` vote sets that carried a
 /// non-stop transition (§8.7.6–§8.7.7), when one was used. `None` on the
@@ -1354,11 +1354,16 @@ pub struct EraRecord {
     pub pivot: Option<crate::replica::Pivot>,
 }
 
-/// The derived, log-independent record of configuration history.
+/// The resident window of at most two adjacent eras, whose service is overlap.
+///
+/// This is not a configuration history. It exists to evaluate quorums under era `e`
+/// and era `e+1` in the same instant, non-stop transitions and stop-the-world both
+/// (§8.7.7), and to rule on a lagging peer's previous-era traffic as a decision
+/// (evaluable) rather than incapacity (`Diagnostic::UnevaluableEra`).
 ///
 /// The journal may reclaim the physical slabs that carried the establishing operations
 /// (S1); this table is what remains correct afterwards, which is its reason to exist.
-/// It is persistent: [`EraTable::extend`] returns a new table that shares the retained
+/// It is persistent: [`OverlapTable::extend`] returns a new table that shares the retained
 /// `Arc`s with its receiver, so a table held by a diagnostic reader or a [`crate::progress::Progress`]
 /// snapshot stays valid while the replica advances, with no copy and no lock.
 ///
@@ -1374,21 +1379,21 @@ pub struct EraRecord {
 /// current state by state transfer (§14.2; VRR-2012's §10 names the same obligation
 /// recovery), which is the mechanism
 /// VRR-2012 already requires for a stale peer. The window is deliberately small: an
-/// unbounded table would make configuration history a memory leak, and a window of one
+/// unbounded table would make the resident window a memory leak, and a window of one
 /// would make the overlap mode unexpressible.
 ///
 /// The safety of *dropping* an out-of-window message is exercised end to end by the
 /// crash matrix (`docs/architecture.md`); that claim has a named owner and is not
 /// asserted by this module's own tests.
 #[derive(Clone, Debug)]
-pub struct EraTable {
+pub struct OverlapTable {
     /// Retained records, non-decreasing in era; the last is current. Never empty: the
     /// table is born with the genesis record and the retention window always covers
     /// the current era.
     records: Vec<EraRecord>,
 }
 
-impl EraTable {
+impl OverlapTable {
     /// The void era 0 alone.
     ///
     /// The genesis record predates the log, so its `established_by` is
@@ -1396,8 +1401,8 @@ impl EraTable {
     /// an operation. The [`SystemOperation::Void`] operation at [`VOID_SLOT`] records the first real
     /// establishing slot on top of it.
     #[must_use]
-    pub fn genesis() -> EraTable {
-        EraTable {
+    pub fn genesis() -> OverlapTable {
+        OverlapTable {
             records: vec![EraRecord {
                 era: Era::INITIAL,
                 config: Arc::new(Configuration::void()),
@@ -1417,7 +1422,7 @@ impl EraTable {
     pub fn current(&self) -> &EraRecord {
         self.records
             .last()
-            .expect("an EraTable always holds at least its current era")
+            .expect("an OverlapTable always holds at least its current era")
     }
 
     /// The record for `era`, if it is inside the retention window.
@@ -1434,7 +1439,7 @@ impl EraTable {
 
     /// Returns the table with `pivot` recorded on `era`'s record
     /// (§8.7.6–§8.7.7): the concrete vote sets that carried the non-stop
-    /// transition into that era. Persistent like [`EraTable::extend`].
+    /// transition into that era. Persistent like [`OverlapTable::extend`].
     /// `None` when `era` is outside the retention window.
     ///
     /// The pivot is leader-local transition evidence: only the leader that
@@ -1445,11 +1450,11 @@ impl EraTable {
         &self,
         era: Era,
         pivot: crate::replica::Pivot,
-    ) -> Option<EraTable> {
+    ) -> Option<OverlapTable> {
         let mut records = self.records.clone();
         let record = records.iter_mut().rev().find(|record| record.era == era)?;
         record.pivot = Some(pivot);
-        Some(EraTable { records })
+        Some(OverlapTable { records })
     }
 
     /// Folds `op` at slot `at` onto the current configuration and returns the
@@ -1458,7 +1463,7 @@ impl EraTable {
     /// Persistent: the receiver is unchanged, the retained records share their `Arc`s
     /// with the receiver rather than being re-created, and a refused operation leaves
     /// no trace. The retention window of the type applies to the result.
-    pub fn extend(&self, op: &SystemOperation, at: Slot) -> Result<EraTable, ConfigError> {
+    pub fn extend(&self, op: &SystemOperation, at: Slot) -> Result<OverlapTable, ConfigError> {
         let config = self.current().config.apply(op, at)?;
         let era = config.era();
         let total = config.total();
@@ -1476,6 +1481,6 @@ impl EraTable {
         let cutoff = era.0.saturating_sub(1);
         let first_kept = records.partition_point(|record| record.era.0 < cutoff);
         records.drain(..first_kept);
-        Ok(EraTable { records })
+        Ok(OverlapTable { records })
     }
 }

@@ -100,7 +100,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::configuration::{
-    ConfigError, EraRecord, EraTable, INIT_SLOT, Member, SystemOperation, VOID_SLOT,
+    ConfigError, EraRecord, INIT_SLOT, Member, OverlapTable, SystemOperation, VOID_SLOT,
 };
 use crate::effects::{
     Effect, JournalIntent, PersistenceIntent, ProgressIntent, Stability, StabilityResult,
@@ -384,14 +384,14 @@ pub enum PlanRefusal {
     /// under its named configuration. Bad input, never a fault, the
     /// operation never entered the log.
     ReconfigurePivot(PivotError),
-    /// An [`Input::Reconfigure`] while the era table is already one era
+    /// An [`Input::Reconfigure`] while the overlap table is already one era
     /// past the current view: the committed operation establishing that
     /// era awaits the ordinary view change into it (§8.7.8), and a second
     /// advance would put the accepted frontier outside §8.7.3's relation.
     EraTransitionOutstanding {
         /// The current view's era.
         view: Era,
-        /// The era the committed configuration history has established.
+        /// The era the committed overlap table has established.
         established: Era,
     },
     /// An [`Input::Reconfigure`] while an earlier system operation sits
@@ -568,7 +568,7 @@ pub enum LifecycleRefusal {
 
 /// The durable half of [`crate::progress::Progress`], as the host persists and returns it (§5).
 ///
-/// The configuration history is deliberately absent: an `Arc<EraTable>` is not
+/// The overlap table is deliberately absent: an `Arc<OverlapTable>` is not
 /// a durable value, so the later-life constructors take it as a separate
 /// argument, the host
 /// reconstructs it from the journal it also persists. Not every field must
@@ -1282,7 +1282,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // establishes era 1 at its (§8.7.2). Configuration legality,
         // duplicates, the cap, the ordinals, is decided here, at
         // construction.
-        let table = EraTable::genesis()
+        let table = OverlapTable::genesis()
             .extend(&SystemOperation::Void, VOID_SLOT)
             .and_then(|table| {
                 table.extend(
@@ -1364,7 +1364,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         strategy: Q,
         journal: J,
         persisted: PersistedProgress,
-        config: Arc<EraTable>,
+        config: Arc<OverlapTable>,
         stability: Stability,
         knobs: ViewChangeKnobs,
     ) -> Result<Self, LifecycleRefusal> {
@@ -1403,7 +1403,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         strategy: Q,
         journal: J,
         persisted: PersistedProgress,
-        config: Arc<EraTable>,
+        config: Arc<OverlapTable>,
         stability: Stability,
         knobs: ViewChangeKnobs,
     ) -> Result<Self, LifecycleRefusal> {
@@ -1431,7 +1431,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         strategy: Q,
         journal: J,
         persisted: PersistedProgress,
-        config: Arc<EraTable>,
+        config: Arc<OverlapTable>,
         stability: Stability,
         knobs: ViewChangeKnobs,
     ) -> Result<Self, LifecycleRefusal> {
@@ -1444,7 +1444,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         strategy: Q,
         journal: J,
         persisted: PersistedProgress,
-        config: Arc<EraTable>,
+        config: Arc<OverlapTable>,
         stability: Stability,
         knobs: ViewChangeKnobs,
     ) -> Result<Self, LifecycleRefusal> {
@@ -2153,7 +2153,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
 
     /// Builds a candidate over the published record, changing exactly the
     /// named fields, with the revision advanced by one (§12). The caller
-    /// supplies the configuration history the candidate carries: the
+    /// supplies the overlap table the candidate carries: the
     /// published table, or, when the transition moves the commit
     /// frontier, the table folded over the system operations the advance
     /// newly covers (§8.7.1, see `reconfiguration::fold_committed`).
@@ -2171,7 +2171,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         accepted: Slot,
         committed: Slot,
         applied: Slot,
-        config: Arc<EraTable>,
+        config: Arc<OverlapTable>,
         view: Option<Ballot>,
     ) -> Result<Progress, PlanRefusal> {
         let revision = self
@@ -2207,7 +2207,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// [`crate::progress::Status::Normal`], and the frontiers become the installed history's, with
     /// `applied` the §11 walk over that history (system slots committed by
     /// the install advance it without an upcall) and `config` the
-    /// configuration history folded over the system operations the
+    /// overlap table folded over the system operations the
     /// installed committed frontier covers (§8.7.1). The accepted frontier
     /// may regress across the re-selection (gate rule 1 admits it exactly
     /// then); the committed frontier never does, the callers guard it
@@ -2218,7 +2218,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         accepted: Slot,
         committed: Slot,
         applied: Slot,
-        config: Arc<EraTable>,
+        config: Arc<OverlapTable>,
     ) -> Result<Progress, PlanRefusal> {
         let revision = self
             .progress
@@ -2283,7 +2283,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .with_diagnostic(diagnostic))
     }
 
-    /// A breach: the journal and the configuration history disagree about
+    /// A breach: the journal and the overlap table disagree about
     /// a COMMITTED slot (a fold refusal the commit frontier covers, see
     /// `reconfiguration::fold_committed`). That is the same class of
     /// breach as a committed-slot conflict (§9.1): the transition declares
@@ -2303,7 +2303,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// era is established by a COMMITTED operation, which every legal
     /// accepted history holds, so the condition is dischargeable by
     /// construction. Fencing a new view in a superseded era would strand
-    /// the cluster one era behind its committed configuration history.
+    /// the cluster one era behind its committed overlap table.
     fn view_change_target(&self) -> Option<Ballot> {
         let current = self.progress.current();
         let established = self.progress.config().current().era;
@@ -2315,7 +2315,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     }
 
     /// Whether a stop-the-world era transition is OUTSTANDING at this
-    /// serving primary (§8.7.4): the committed configuration history has
+    /// serving primary (§8.7.4): the committed overlap table has
     /// established the successor era and the current view has not entered
     /// it, and no planned overlap machine is armed, the non-stop
     /// transition (§8.7.6–§8.7.7) completes by solicited evidence, never
@@ -2694,7 +2694,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
 
     /// The era proof for `era` (§8.7.8): the establishing operation and the
     /// slot it committed at, read from the node's bounded era records, the
-    /// recipient checks the claim against its configuration history. The
+    /// recipient checks the claim against its overlap table. The
     /// journal may already have reclaimed the establishing entry (S1).
     fn era_proof(&self, _journal: &J::View, era: Era) -> Result<EraProof, PlanRefusal> {
         let record = self

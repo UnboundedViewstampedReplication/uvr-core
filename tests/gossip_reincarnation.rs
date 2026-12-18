@@ -164,7 +164,7 @@ fn a_static_witness_receives_the_stream_and_never_votes() {
             "n={id:?} loaded the startup witness list",
         );
         assert!(
-            h.era_table(id)
+            h.overlap_table(id)
                 .expect("the member is live")
                 .current()
                 .config
@@ -376,7 +376,7 @@ fn promotion_removes_the_joined_voter_from_every_witness_list() {
         h.tick_all();
         h.deliver_all();
         let weights = h
-            .era_table(bumped)
+            .overlap_table(bumped)
             .map(|table| {
                 table
                     .current()

@@ -32,7 +32,7 @@ use uvr::wire::{Header, Tag};
 /// The primary of a view under the genesis order 0, 1, 2 (§1.2) while every
 /// member votes, the voter-only succession reduces to the modular position
 /// rule with no learner present. A configuration with a weight-0 member
-/// asserts its primary from the era table instead (§8.4).
+/// asserts its primary from the overlap table instead (§8.4).
 fn primary_of(view: Ballot) -> NodeId {
     n((view.view.0 % 3) as usize)
 }
@@ -40,7 +40,7 @@ fn primary_of(view: Ballot) -> NodeId {
 /// The member weights of the node's current configuration, in order,
 /// the configuration equality a reconfiguration script asserts.
 fn current_weights(h: &Harness, id: NodeId) -> Vec<u64> {
-    let table = h.era_table(id).expect("the node is live");
+    let table = h.overlap_table(id).expect("the node is live");
     table
         .current()
         .config
@@ -51,14 +51,14 @@ fn current_weights(h: &Harness, id: NodeId) -> Vec<u64> {
 }
 
 /// Drives a complete view change to `target` among the live nodes: the
-/// target's primary, the era table's voter-only succession names it
+/// target's primary, the overlap table's voter-only succession names it
 /// (§8.4), times out first, the exchange runs out, every live node
 /// installs the new view. The driver is a VOTING member by construction:
 /// a weight-0 member is never the primary (§8.7.8) and does not drive
 /// view change (§5, suspicion is a voting member's act).
 fn drive_view_change(h: &mut Harness, live: &[NodeId], target: Ballot) {
     let prime = h
-        .era_table(live[0])
+        .overlap_table(live[0])
         .expect("the driver is live")
         .record(target.era)
         .and_then(|record| record.config.primary(target.view))
@@ -101,7 +101,7 @@ fn genesis_is_law() {
         assert_eq!(snapshot.applied, 2);
         // The initial configuration is DERIVED from the entries: the
         // founding order as given, every weight 1 (§8.7.1).
-        let table = h.era_table(id).expect("the node is live");
+        let table = h.overlap_table(id).expect("the node is live");
         let current = table.current();
         assert_eq!(current.era, Era(1));
         assert_eq!(current.established_by, INIT_SLOT);
@@ -175,7 +175,7 @@ fn stop_the_world_reconfigure_advances_the_era() {
     h.deliver_all();
     assert_eq!(snap(&h, n(0)).committed, 3);
     assert_eq!(current_era(&h, n(0)), Era(2));
-    let table = h.era_table(n(0)).expect("the node is live");
+    let table = h.overlap_table(n(0)).expect("the node is live");
     assert_eq!(table.current().established_by, Slot(3));
     assert_eq!(table.current().config.weight_of(n(2)), Some(Weight(2)));
     // The era-1 record still names the genesis slot (§8.7.8).
@@ -188,7 +188,7 @@ fn stop_the_world_reconfigure_advances_the_era() {
     );
 
     // The backups fold on the Commit announcement (§13.3): the same
-    // configuration history, everywhere.
+    // overlap table, everywhere.
     assert_eq!(current_era(&h, n(1)), Era(2));
     assert_eq!(current_era(&h, n(2)), Era(2));
     assert_eq!(current_weights(&h, n(0)), vec![1, 1, 2]);
@@ -369,7 +369,7 @@ fn era_slot_relation_is_enforced_at_accept() {
 
 // ---------------------------------------------------------------------
 // 6. The committed configuration is reclamation-proof: the journal may
-//    drop the establishing entry; the era table never forgets it.
+//    drop the establishing entry; the overlap table never forgets it.
 // ---------------------------------------------------------------------
 #[test]
 fn committed_configuration_survives_reclamation() {
@@ -406,9 +406,9 @@ fn committed_configuration_survives_reclamation() {
         h.journal_entry(n(0), VOID_SLOT).is_none(),
         "genesis was reclaimed with it"
     );
-    // The era table is checkpoint-stable: era 2 is still established by
+    // The overlap table is checkpoint-stable: era 2 is still established by
     // the slot the journal no longer holds (§4, §8.7.1).
-    let table = h.era_table(n(0)).expect("the node is live");
+    let table = h.overlap_table(n(0)).expect("the node is live");
     assert_eq!(table.current().era, Era(2));
     assert_eq!(table.current().established_by, Slot(3));
     h.deliver_all();
@@ -417,7 +417,7 @@ fn committed_configuration_survives_reclamation() {
     // An era-2 view change runs over the reclaimed prefix: the evidence
     // suffix is bounded by the retained window, the slots the node itself
     // checkpoint-authorized away are fixed by §9.2's quorum-identity
-    // argument, and the view installs, from the era table, never from
+    // argument, and the view installs, from the overlap table, never from
     // the reclaimed entries.
     drive_view_change(&mut h, &[n(0), n(1), n(2)], era2_view(1));
     assert_eq!(primary_of(era2_view(1)), n(1));
@@ -615,7 +615,7 @@ fn unsafe_transition_is_refused_pre_proposal_with_its_witness() {
         "a refused operation never enters the log"
     );
     assert_eq!(replica.journal().view().accepted(), Some(INIT_SLOT));
-    // The era table is untouched too.
+    // The overlap table is untouched too.
     assert_eq!(replica.progress().config().current().era, Era(1));
 }
 
@@ -651,7 +651,7 @@ fn precondition_refusals_are_named_and_leave_the_log_untouched() {
     // the voter-only succession (§8.4) makes n2, the second VOTER, the
     // primary of view 1: a weight-0 member is never the primary (§8.7.8).
     drive_view_change(&mut h, &[n(0), n(1), n(2)], era2_view(1));
-    let era2 = h.era_table(n(0)).expect("the node is live");
+    let era2 = h.overlap_table(n(0)).expect("the node is live");
     assert_eq!(
         era2.record(Era(2))
             .and_then(|record| record.config.primary(View(1))),
@@ -811,7 +811,7 @@ fn five_node_replacement_completes_all_six_eras_after_leader_crash() {
     h.crash(n(4));
     let bumped = NodeId(n(4).0 | (1u128 << 127));
     h.restart_as(n(4), bumped).expect("the bumped node reopens");
-    let initial = h.era_table(n(0)).unwrap().current().config.clone();
+    let initial = h.overlap_table(n(0)).unwrap().current().config.clone();
     let steps = uvr::replica::forced_steps(&initial, harness::provisioned_system(4), n(4), bumped);
     assert_eq!(
         steps.len(),
@@ -847,7 +847,7 @@ fn five_node_replacement_completes_all_six_eras_after_leader_crash() {
         h.deliver_all();
         expected = expected.apply(step, Slot(3 + index as u64)).unwrap().into();
         for id in [n(1), n(2), n(3)] {
-            let table = h.era_table(id).unwrap();
+            let table = h.overlap_table(id).unwrap();
             // Each committed row makes the next step plannable, so a
             // member may legitimately sit one row ahead once the machine
             // is armed. Monotone progress is the assertion: the member's
@@ -902,7 +902,7 @@ fn five_node_replacement_completes_all_six_eras_after_leader_crash() {
     }
     assert_eq!(current_era(&h, n(1)), Era(7));
     assert_eq!(
-        h.era_table(n(1))
+        h.overlap_table(n(1))
             .unwrap()
             .current()
             .config
@@ -948,7 +948,7 @@ fn solver_reincarnation_all_six_leaders_and_failed_hosts() {
             assert_eq!(status_of(&h, n(leader)), Status::Normal);
             let bumped = NodeId(n(killed).0 | (1u128 << 127));
             h.restart_as(n(killed), bumped).unwrap();
-            let start = h.era_table(n(leader)).unwrap().current().config.clone();
+            let start = h.overlap_table(n(leader)).unwrap().current().config.clone();
             // The per-era oracle is the runtime's own forced schedule
             // (`replica::forced_steps`, the §6 recomputation the machine
             // itself runs), folded era by era on the spot: this test
@@ -972,7 +972,7 @@ fn solver_reincarnation_all_six_leaders_and_failed_hosts() {
                 h.reincarnate(bumped, n(killed));
                 h.deliver_all();
                 assert_eq!(
-                    h.era_table(n(leader)).unwrap().current().config,
+                    h.overlap_table(n(leader)).unwrap().current().config,
                     step_config.clone().into(),
                     "leader {original_leader}, failed {killed}, step {index}"
                 );
@@ -1007,7 +1007,7 @@ fn solver_reincarnation_all_six_leaders_and_failed_hosts() {
             }
             assert_eq!(current_weights(&h, n(leader)), vec![1; 6]);
             assert!(
-                h.era_table(n(leader))
+                h.overlap_table(n(leader))
                     .unwrap()
                     .current()
                     .config
@@ -1015,8 +1015,8 @@ fn solver_reincarnation_all_six_leaders_and_failed_hosts() {
                     .is_none()
             );
             assert_eq!(
-                h.era_table(bumped).unwrap().current().config.order(),
-                h.era_table(n(leader)).unwrap().current().config.order()
+                h.overlap_table(bumped).unwrap().current().config.order(),
+                h.overlap_table(n(leader)).unwrap().current().config.order()
             );
         }
     }

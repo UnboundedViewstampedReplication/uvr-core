@@ -219,7 +219,7 @@ pub enum EvidenceKind {
 ///
 /// Era and establishing operation are in one-to-one correspondence (§8.7.1's
 /// fold), so carrying the operation and its committed slot is the complete
-/// claim; the recipient checks it against its own configuration history rather
+/// claim; the recipient checks it against its own overlap table rather
 /// than trusting the sender's arithmetic.
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

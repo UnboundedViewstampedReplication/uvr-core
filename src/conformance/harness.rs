@@ -32,7 +32,7 @@
 //!    on every live node's observation.
 //! 2. **Single primary per view**: no two live nodes are [`crate::progress::Status::Normal`] in the
 //!    same `(era, view)` while each is the primary under its own
-//!    configuration history.
+//!    overlap table.
 //! 3. **Committed-prefix agreement**: for any two live nodes, one committed
 //!    history is a prefix of the other, entries identical at every shared
 //!    slot, era and payload included.
@@ -72,7 +72,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::configuration::{EraTable, INIT_SLOT, Member, SystemOperation, VOID_SLOT, Weight};
+use crate::configuration::{INIT_SLOT, Member, OverlapTable, SystemOperation, VOID_SLOT, Weight};
 use crate::effects::{Effect, PlanVerdict, Stability, StabilityResult};
 use crate::ids::{Ballot, Era, Fault, HostId, NodeId, Operation, OperationId, Slot, Tick, View};
 use crate::journal::{Journal, JournalView, LogEntry, Payload, RangeOutcome, SegmentedBlackboard};
@@ -351,13 +351,13 @@ struct Node {
 }
 
 /// What the harness's "disk" recorded at crash time: the published progress
-/// record, the journal, and the configuration history. The parked candidate
+/// record, the journal, and the overlap table. The parked candidate
 /// of an outstanding intent is volatile and dies with the node, correctly:
 /// in an external-stability mode nothing unpersisted is durable.
 struct Disk {
     persisted: PersistedProgress,
     journal: SegmentedBlackboard,
-    config: Arc<EraTable>,
+    config: Arc<OverlapTable>,
 }
 
 /// One datagram in flight. `era` is the era authorising this copy, carried
@@ -479,7 +479,7 @@ pub enum BoundaryEvent {
 
 /// The evidence the safety checker rules on, per live node. Everything the
 /// checker needs and nothing else: the published observation, the
-/// configuration history that authorises it, the committed journal prefix,
+/// overlap table that authorises it, the committed journal prefix,
 /// and the harness's own apply record.
 ///
 /// Constructed by [`crate::conformance::harness::Harness::check_safety`] from live replicas; also
@@ -491,9 +491,9 @@ pub struct NodeEvidence {
     pub id: NodeId,
     /// Its latest published observation (B1).
     pub snapshot: ProgressSnapshot,
-    /// Its configuration history, primary beliefs are computed under the
+    /// Its overlap table, primary beliefs are computed under the
     /// node's *own* table, so a divergent membership shows as two primaries.
-    pub config: Arc<EraTable>,
+    pub config: Arc<OverlapTable>,
     /// The committed journal prefix, from slot 1 through the committed
     /// frontier.
     pub committed: Vec<LogEntry>,
@@ -579,7 +579,7 @@ pub fn check_cluster_safety(nodes: &[NodeEvidence]) -> Result<(), SafetyViolatio
     }
 
     // Rule 2, single primary per view. A node believes itself primary when
-    // it is Normal and its own configuration history says `primary(view) ==
+    // it is Normal and its own overlap table says `primary(view) ==
     // self`; two divergent memberships can then name two primaries for one
     // view, which is exactly the violation.
     let mut claims: Vec<(Ballot, NodeId)> = Vec::new();
@@ -1278,11 +1278,11 @@ impl Harness {
             .and_then(|node| node.replica.journal().view().get(slot).cloned())
     }
 
-    /// The node's configuration history (§8.7.1), the record
+    /// The node's overlap table (§8.7.1), the record
     /// reconfiguration scripts assert over (the era, the establishing
     /// slot, the member weights). `None` if the node is down.
     #[must_use]
-    pub fn era_table(&self, id: NodeId) -> Option<Arc<EraTable>> {
+    pub fn overlap_table(&self, id: NodeId) -> Option<Arc<OverlapTable>> {
         self.slot_of(id)
             .and_then(|index| self.nodes.get(index))
             .and_then(Option::as_ref)
@@ -1539,7 +1539,7 @@ impl Harness {
 
     /// Crashes a node: its volatile state dies with it, and the harness's
     /// "disk" records the published progress, the journal, and the
-    /// configuration history. The markers are left exactly as they were,
+    /// overlap table. The markers are left exactly as they were,
     /// a crash writes nothing (`docs/uvr-io-obligations.md`, the boot-gate chapter §1). Deliveries to
     /// a down node are recorded undeliverable.
     pub fn crash(&mut self, id: NodeId) {
@@ -1784,7 +1784,7 @@ impl Harness {
     /// Boots a fresh later life over the deployment's genesis knowledge,
     /// the boot a joining member gets: the shared committed genesis
     /// (slots 1–2, byte-for-byte what [`crate::replica::Replica::provision`] installs)
-    /// journaled, the same genesis fold as the era table, and no progress
+    /// journaled, the same genesis fold as the overlap table, and no progress
     /// beyond it. The node is transport-addressable and fenced
     /// ([`crate::progress::Status::Rejoining`]) until the primary's stream proves currency;
     /// it is not a member of any configuration it can name, so a fresh
@@ -1802,7 +1802,7 @@ impl Harness {
             "n={id:?} is a genesis member; only a joining identity boots"
         );
         let mut journal = make_journal(self.tail_capacity);
-        let table = EraTable::genesis()
+        let table = OverlapTable::genesis()
             .extend(&SystemOperation::Void, VOID_SLOT)
             .and_then(|table| {
                 table.extend(

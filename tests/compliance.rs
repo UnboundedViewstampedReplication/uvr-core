@@ -236,7 +236,7 @@ mod serde_gated {
         };
         let primary = probe
             .harness()
-            .era_table(id)
+            .overlap_table(id)
             .expect("the probed node is live")
             .record(view.era)
             .expect("the probed era is retained")

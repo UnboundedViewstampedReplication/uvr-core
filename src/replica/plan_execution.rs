@@ -47,7 +47,7 @@ const NOT_LEADER: &str = "the replica is not the leader of its current view";
 ///
 /// Volatile by design: a leader crash discards it, and the operator re-plans
 /// from the configuration that committed. The steps are never stored anywhere
-/// else, the configuration history is their only authority.
+/// else, the overlap table is their only authority.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(in crate::replica) struct PlannedSequence {
     /// One batch per era, in commit order, exactly as accepted.

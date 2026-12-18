@@ -565,7 +565,7 @@ fn the_acquisition_completes_when_the_responder_runs_ahead_of_the_offer() {
 
 /// The serving gate answers a fetch whose requested era the responder's
 /// retention window has moved past. The window spans three eras and at
-/// most two are resident (`current - 1`, `current`, the [`uvr::configuration::EraTable`]
+/// most two are resident (`current - 1`, `current`, the [`uvr::configuration::OverlapTable`]
 /// contract): a
 /// reincarnated node, or any boot-fenced learner, fetches under an era of
 /// its OWN choosing, its boot view, and an incumbent that has folded two
@@ -877,7 +877,7 @@ fn a_far_future_offer_naming_the_boot_fenced_member_through_a_batch_is_retained(
 }
 
 /// The walked fetch: the boot acquisition's re-issued fetch rides the
-/// WALKED view, not the chunk header's view, so the era table's retention
+/// WALKED view, not the chunk header's view, so the overlap table's retention
 /// window cannot evict the record the next chunk needs. The acquisition
 /// crosses TWO era windows: a chunk three eras past the boot view folds
 /// one era per round, each round re-issuing its fetch under the view the

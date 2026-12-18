@@ -166,19 +166,19 @@ pub const ALL: [NodeId; 3] = [n(0), n(1), n(2)];
 
 /// The era the node's committed history has established.
 pub fn current_era(h: &Harness, id: NodeId) -> Era {
-    h.era_table(id).expect("the node is live").current().era
+    h.overlap_table(id).expect("the node is live").current().era
 }
 
-/// The primary of a view, as the observer's own era table names it.
+/// The primary of a view, as the observer's own overlap table names it.
 pub fn primary_of(h: &Harness, observer: NodeId, view: Ballot) -> Option<NodeId> {
-    h.era_table(observer)?
+    h.overlap_table(observer)?
         .record(view.era)
         .and_then(|record| record.config.primary(view.view))
 }
 
 /// The member weights of the node's current configuration, in order.
 pub fn current_weights(h: &Harness, id: NodeId) -> Vec<u64> {
-    h.era_table(id)
+    h.overlap_table(id)
         .expect("the node is live")
         .current()
         .config
@@ -190,7 +190,7 @@ pub fn current_weights(h: &Harness, id: NodeId) -> Vec<u64> {
 
 /// The member identities of the node's current configuration, in order.
 pub fn current_order(h: &Harness, id: NodeId) -> Vec<NodeId> {
-    h.era_table(id)
+    h.overlap_table(id)
         .expect("the node is live")
         .current()
         .config
@@ -260,7 +260,7 @@ pub fn genesis_view() -> Ballot {
 /// The next view in `era` whose configuration selects `leader`.
 pub fn view_selecting(h: &Harness, leader: NodeId, era: Era) -> Ballot {
     let snapshot = h.snapshot(leader).expect("live");
-    let table = h.era_table(leader).expect("live");
+    let table = h.overlap_table(leader).expect("live");
     let record = table
         .record(era)
         .unwrap_or_else(|| panic!("era {era:?} is established"));

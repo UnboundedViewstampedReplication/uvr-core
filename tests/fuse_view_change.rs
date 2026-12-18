@@ -189,7 +189,7 @@ fn fused_acceptance_survives_leader_crash_into_next_view() {
         );
         assert_fused_slots(&h, id, 3, 1, &join_and_promote_ops());
     }
-    let table = h.era_table(n(1)).expect("live");
+    let table = h.overlap_table(n(1)).expect("live");
     let record = table.record(Era(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3), "the head slot");
     assert_eq!(
@@ -229,7 +229,7 @@ fn fused_acceptance_survives_leader_crash_into_next_view() {
         );
         assert_fused_slots(&h, id, 3, 1, &join_and_promote_ops());
     }
-    let table = h.era_table(n(1)).expect("live");
+    let table = h.overlap_table(n(1)).expect("live");
     let record = table.record(Era(3)).expect("era 3 is recorded");
     assert_eq!(record.established_by, Slot(4), "the tail slot");
     assert_eq!(
@@ -503,7 +503,7 @@ fn per_slot_resolution_after_fuse_interrupted() {
         );
         assert_fused_slots(&h, id, 3, 1, &three_learner_join_ops());
     }
-    let table = h.era_table(n(1)).expect("live");
+    let table = h.overlap_table(n(1)).expect("live");
     let record = table.record(Era(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3), "the head slot");
     assert_eq!(
@@ -526,7 +526,7 @@ fn per_slot_resolution_after_fuse_interrupted() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.quiesce();
     assert_eq!(h.snapshot(n(1)).expect("live").committed, 4);
-    let table = h.era_table(n(1)).expect("live");
+    let table = h.overlap_table(n(1)).expect("live");
     let record = table.record(Era(3)).expect("era 3 is recorded");
     assert_eq!(record.established_by, Slot(4), "the second slot");
     assert_eq!(
@@ -563,7 +563,7 @@ fn per_slot_resolution_after_fuse_interrupted() {
             "the quorum's resolution, never the dead leader's private value"
         );
     }
-    let table = h.era_table(n(1)).expect("live");
+    let table = h.overlap_table(n(1)).expect("live");
     let record = table.record(Era(4)).expect("era 4 is recorded");
     assert_eq!(record.established_by, Slot(5), "the tail slot");
     assert_eq!(

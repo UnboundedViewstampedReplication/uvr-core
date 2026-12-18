@@ -256,7 +256,7 @@ pub enum Diagnostic {
     /// A view-change message whose shape is malformed: header slot and body
     /// frontier disagree, the suffix is not a contiguous ascending run
     /// ending at the accepted frontier, the era proof does not match the
-    /// configuration history (§8.7.8), or planned evidence arrived on the
+    /// overlap table (§8.7.8), or planned evidence arrived on the
     /// ordinary path (§8.7.7). Dropped whole; the wire cannot say which
     /// field lied.
     MalformedViewChange,

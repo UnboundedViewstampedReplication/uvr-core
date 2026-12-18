@@ -147,7 +147,7 @@ digraph callgraph {
         node_162 [label="shape (L147)", tooltip="shape"];
         node_163 [label="with_weights (L760)", tooltip="with_weights"];
         node_164 [label="alphabet (L945)", tooltip="alphabet"];
-        node_165 [label="era_table_three (L1094)", tooltip="era_table_three"];
+        node_165 [label="overlap_table_three (L1094)", tooltip="overlap_table_three"];
         node_166 [label="all_variants (L1410)", tooltip="all_variants"];
     }
     subgraph cluster_core {
@@ -575,8 +575,8 @@ digraph callgraph {
         node_263 [label="three_learner_joins_plan (L87)", tooltip="three_learner_joins_plan"];
         node_264 [label="assert_fused_slots (L101)", tooltip="assert_fused_slots"];
     }
-    subgraph cluster_gossip_rejoin {
-        label="gossip_rejoin";
+    subgraph cluster_gossip_reincarnation {
+        label="gossip_reincarnation";
         style=rounded;
         color=gray;
         node_265 [label="cluster_with_static_witness (L35)", tooltip="cluster_with_static_witness"];
@@ -594,7 +594,7 @@ digraph callgraph {
         node_272 [label="commit (L84)", tooltip="commit"];
         node_273 [label="indeterminate (L97)", tooltip="indeterminate"];
         node_274 [label="genesis_log (L105)", tooltip="genesis_log"];
-        node_275 [label="era_table (L129)", tooltip="era_table"];
+        node_275 [label="overlap_table (L129)", tooltip="overlap_table"];
         node_276 [label="snapshot (L148)", tooltip="snapshot"];
         node_277 [label="evidence (L172)", tooltip="evidence"];
         node_278 [label="run_script (L197)", tooltip="run_script"];
@@ -1260,7 +1260,7 @@ digraph callgraph {
         node_697 [label="snapshot (L2076)", tooltip="snapshot"];
         node_698 [label="with_knobs (L748)", tooltip="with_knobs"];
         node_700 [label="clone (L36)", tooltip="clone"];
-        node_701 [label="era_table (L1285)", tooltip="era_table"];
+        node_701 [label="overlap_table (L1285)", tooltip="overlap_table"];
         node_703 [label="tick (L977)", tooltip="tick"];
         node_707 [label="propose (L1358)", tooltip="propose"];
         node_708 [label="execute_apply_effects (L1471)", tooltip="execute_apply_effects"];

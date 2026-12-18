@@ -5,7 +5,7 @@
 //! [`ProgressSnapshot`] and [`crate::observe`].
 //!
 //! [`Progress`] is the compact protocol record `(current_view, retained_view, status,
-//! accepted, committed, applied, checkpoint, fault)` plus the configuration history
+//! accepted, committed, applied, checkpoint, fault)` plus the overlap table
 //! that authorises it and a `revision` counter. It is immutable: every transition
 //! produces a new value, and which fields survive a local crash is a property of the
 //! host's declared durability profile, not of this type.
@@ -55,7 +55,7 @@
 
 use std::sync::Arc;
 
-use crate::configuration::EraTable;
+use crate::configuration::OverlapTable;
 use crate::ids::{Ballot, Era, Fault, Slot};
 
 /// The process-control half of the record (§1.3).
@@ -164,8 +164,8 @@ pub struct Progress {
     checkpoint: Slot,
     /// Stale-plan rejection for the §12 serialized interval; +1 per transition.
     revision: u64,
-    /// The configuration history authorising `current` and `accepted`, shared.
-    config: Arc<EraTable>,
+    /// The overlap table authorising `current` and `accepted`, shared.
+    config: Arc<OverlapTable>,
     /// Sticky (§5 invariant 5). See the module docs for why.
     fault: Option<Fault>,
 }
@@ -199,7 +199,7 @@ pub enum ProgressError {
     /// accepted frontier, which means the frontier and the table disagree about
     /// history and no candidate built on both is coherent.
     EraSlotDiscipline,
-    /// A configuration swap moved the era table backwards. Eras are established by
+    /// A configuration swap moved the overlap table backwards. Eras are established by
     /// committed reconfiguration operations; there is no transition that
     /// un-establishes one.
     ConfigRegress,
@@ -214,9 +214,9 @@ pub enum ProgressError {
 ///
 /// Every field is `u64`, `u32` or `bool`: no pointers, no `Arc`, no enum with a
 /// niche, so a bitwise copy is a complete value and a torn read is detectable by
-/// sequence number rather than by content. The configuration history is
+/// sequence number rather than by content. The overlap table is
 /// deliberately absent, it is not POD, and a diagnostic reader that needs it holds
-/// the `Arc<EraTable>` it obtained inside the transition interval.
+/// the `Arc<OverlapTable>` it obtained inside the transition interval.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ProgressSnapshot {
     /// `current.era`.
@@ -249,10 +249,10 @@ pub struct ProgressSnapshot {
 /// Era `e` is established by the committed operation at `established_by` (§8.7.1:
 /// eras and establishing operations are in one-to-one correspondence), so the era
 /// of a slot is the greatest era whose establishing slot the frontier has reached.
-/// The table's three-era retention window means only the current and previous eras
-/// are answerable; anything older returns `None`, and a `None` here means the
-/// frontier and the table disagree about history.
-fn era_of_slot(table: &EraTable, slot: Slot) -> Option<Era> {
+/// This maps the slot into the resident window, not a history lookup: only the
+/// current and previous eras are answerable, anything older returns `None`, and a
+/// `None` here means the frontier and the resident window disagree.
+fn era_of_slot(table: &OverlapTable, slot: Slot) -> Option<Era> {
     let current = table.current();
     if current.established_by <= slot {
         return Some(current.era);
@@ -289,7 +289,7 @@ impl Progress {
     /// [`ProgressError::EraSlotDiscipline`] if `config` has moved past genesis: the
     /// empty frontier then belongs to no era the table can still name, which is
     /// the table telling the caller it is not a genesis table.
-    pub fn genesis(config: Arc<EraTable>) -> Result<Progress, ProgressError> {
+    pub fn genesis(config: Arc<OverlapTable>) -> Result<Progress, ProgressError> {
         Progress::reconstitute(
             Ballot::INITIAL,
             Ballot::INITIAL,
@@ -332,7 +332,7 @@ impl Progress {
         applied: Slot,
         checkpoint: Slot,
         revision: u64,
-        config: Arc<EraTable>,
+        config: Arc<OverlapTable>,
         fault: Option<Fault>,
     ) -> Result<Progress, ProgressError> {
         let progress = Progress {
@@ -461,9 +461,9 @@ impl Progress {
         self.revision
     }
 
-    /// The configuration history authorising this record.
+    /// The overlap table authorising this record.
     #[must_use]
-    pub fn config(&self) -> &Arc<EraTable> {
+    pub fn config(&self) -> &Arc<OverlapTable> {
         &self.config
     }
 
@@ -646,7 +646,7 @@ impl Progress {
         self.transition(|next| next.status = status)
     }
 
-    /// Replaces the configuration history (a committed reconfiguration, §8.7).
+    /// Replaces the overlap table (a committed reconfiguration, §8.7).
     ///
     /// # Errors
     ///
@@ -654,7 +654,7 @@ impl Progress {
     /// table's current era is behind the receiver's, committed reconfiguration
     /// has no inverse; [`ProgressError::EraSlotDiscipline`] if the new table can
     /// no longer name the era of the accepted frontier.
-    pub fn with_config(&self, config: Arc<EraTable>) -> Result<Progress, ProgressError> {
+    pub fn with_config(&self, config: Arc<OverlapTable>) -> Result<Progress, ProgressError> {
         self.refuse_if_faulted()?;
         if config.current().era < self.config.current().era {
             return Err(ProgressError::ConfigRegress);

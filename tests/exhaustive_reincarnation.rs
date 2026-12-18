@@ -113,7 +113,7 @@ fn run_case(role: Role, sender: Sender, pair: Pair, r: Rel) {
     // The gossip-witness list never names a voter: a sender that already
     // holds voting weight is listening, not joining.
     let voter = h
-        .era_table(receiver)
+        .overlap_table(receiver)
         .expect("the receiver is live")
         .current()
         .config

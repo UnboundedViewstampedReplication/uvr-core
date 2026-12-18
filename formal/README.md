@@ -137,7 +137,7 @@ The eras model makes these state-space cuts:
    folds typed system operations and runs the same intersection gates against
    every proposed successor configuration.
 4. Full histories replace chunked suffix transfer after history selection.
-   Era proofs and the three-record `EraTable` retention window are not model
+   Era proofs and the three-record `OverlapTable` retention window are not model
    variables. Consequently the model permits a follower to join a later-era
    fence without already holding that era's committed establishing operation;
    Rust requires an evaluable local era record before accepting that fence.

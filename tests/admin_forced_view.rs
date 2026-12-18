@@ -212,7 +212,7 @@ fn client_stream_survives_a_forced_view_change() {
 
 // ---------------------------------------------------------------------------
 // 9. The forced fence into the established-but-unentered era: a committed
-//    reconfiguration has advanced the era table past the current view's era,
+//    reconfiguration has advanced the overlap table past the current view's era,
 //    and the operator forces the view change into that established era.
 // ---------------------------------------------------------------------------
 
@@ -222,14 +222,14 @@ fn admin_force_view_into_the_established_era() {
     bootstrap(&mut h);
 
     // A committed reconfiguration establishes era 2. The view has NOT
-    // changed, only the era table advanced (§8.7.1). The current view
-    // is still (1, 0) but the committed configuration history names
+    // changed, only the overlap table advanced (§8.7.1). The current view
+    // is still (1, 0) but the committed overlap table names
     // era 2 as established.
     let outcome = h.reconfigure(n(0), SystemOperation::Increment(n(2)), None);
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     assert_eq!(snap(&h, n(0)).committed, 3);
-    let table = h.era_table(n(0)).expect("the node is live");
+    let table = h.overlap_table(n(0)).expect("the node is live");
     assert_eq!(table.current().era, Era(2), "era 2 is established");
     assert_eq!(
         current_view(&h, n(0)).era,

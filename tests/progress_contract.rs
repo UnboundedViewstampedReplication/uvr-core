@@ -26,7 +26,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use uvr::configuration::{EraTable, SystemOperation};
+use uvr::configuration::{OverlapTable, SystemOperation};
 use uvr::ids::{Ballot, Era, NodeId, Slot, View};
 use uvr::invariant::{Fault, HeaderSlotRole, InputKind, header_slot_role, legal};
 use uvr::observe::Observation;
@@ -46,9 +46,9 @@ use uvr::wire::Tag;
 /// promotes the sole member to weight 2, and every later era joins a fresh
 /// weight-0 learner and leaves it, zero-mass eras (R14), so the sequence is
 /// legal however long the fixture runs.
-fn table_upto(era: u32) -> Arc<EraTable> {
+fn table_upto(era: u32) -> Arc<OverlapTable> {
     let node = NodeId(0);
-    let mut table = EraTable::genesis();
+    let mut table = OverlapTable::genesis();
     table = table
         .extend(&SystemOperation::Void, Slot(1))
         .expect("Void at VOID_SLOT");
@@ -90,8 +90,8 @@ fn table_upto(era: u32) -> Arc<EraTable> {
     Arc::new(table)
 }
 
-fn genesis_table() -> Arc<EraTable> {
-    Arc::new(EraTable::genesis())
+fn genesis_table() -> Arc<OverlapTable> {
+    Arc::new(OverlapTable::genesis())
 }
 
 fn view(era: u32, view: u32) -> Ballot {
@@ -111,7 +111,7 @@ fn normal(
     applied: u64,
     checkpoint: u64,
     revision: u64,
-    table: &Arc<EraTable>,
+    table: &Arc<OverlapTable>,
 ) -> Progress {
     Progress::reconstitute(
         at,

@@ -415,7 +415,7 @@ fn b_backup_crashed_reincarnates_and_joins() {
     // `Increment`, which this corpus does not exercise).
     for id in [n(0), n(1)] {
         assert!(
-            h.era_table(id)
+            h.overlap_table(id)
                 .unwrap()
                 .current()
                 .config

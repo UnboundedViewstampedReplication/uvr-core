@@ -614,7 +614,7 @@ impl Executor {
             .unwrap_or((None, None, None, None, None));
         // The configuration through the public snapshot: the ordered
         // membership with its weights, learners included.
-        let config = self.h.era_table(id).map(|table| {
+        let config = self.h.overlap_table(id).map(|table| {
             let record = table.current();
             let snapshot = record.config.to_snapshot();
             (

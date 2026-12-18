@@ -836,7 +836,7 @@ impl NodeRunner {
     }
 
     /// The shared reconstruction of a later life: the journal rebuilt from
-    /// the persisted history, the era table folded at the committed
+    /// the persisted history, the overlap table folded at the committed
     /// frontier, and the application state replayed to the applied
     /// frontier. `None` is a refusal, already answered.
     fn rebuild(
@@ -845,7 +845,7 @@ impl NodeRunner {
         message: &Incoming,
     ) -> Option<(
         SegmentedBlackboard,
-        std::sync::Arc<uvr::configuration::EraTable>,
+        std::sync::Arc<uvr::configuration::OverlapTable>,
     )> {
         let mut journal = SegmentedBlackboard::new();
         if let Some(first) = state.entries.first() {
@@ -1455,7 +1455,7 @@ impl NodeRunner {
 
     /// The node's current configuration view (§8.7.1), read through the
     /// same public surface the KV path drives: the published progress and
-    /// its era table's newest record, the member order in succession
+    /// its overlap table's newest record, the member order in succession
     /// sequence, each with its weight, with the current view and era.
     fn config_view(&self) -> Value {
         let Some(replica) = self.replica.as_ref() else {
@@ -1916,7 +1916,7 @@ impl LifecycleStore for Gate {
     }
 }
 
-/// The era table a reopen needs, rebuilt from the persisted journal: the
+/// The overlap table a reopen needs, rebuilt from the persisted journal: the
 /// core folds a committed system operation exactly when the commit frontier
 /// covers it (§8.7.1), so replaying every system entry at or below the
 /// persisted committed frontier, in slot order, reproduces the table, the
@@ -1926,8 +1926,8 @@ impl LifecycleStore for Gate {
 fn fold_table(
     entries: &[LogEntry],
     committed: Slot,
-) -> Result<uvr::configuration::EraTable, String> {
-    let mut table = uvr::configuration::EraTable::genesis();
+) -> Result<uvr::configuration::OverlapTable, String> {
+    let mut table = uvr::configuration::OverlapTable::genesis();
     for entry in entries {
         if entry.slot > committed {
             break;

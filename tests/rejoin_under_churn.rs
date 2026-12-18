@@ -372,7 +372,7 @@ fn a_reincarnated_identity_is_seated_by_the_forced_sequence_then_survives_churn(
         h.tick_all();
         h.deliver_all();
         let weights = h
-            .era_table(bumped)
+            .overlap_table(bumped)
             .map(|table| {
                 table
                     .current()
@@ -392,7 +392,7 @@ fn a_reincarnated_identity_is_seated_by_the_forced_sequence_then_survives_churn(
     assert!(
         seated,
         "the bumped identity was never seated: members={:?} status={:?}\n{}",
-        h.era_table(n(1)).map(|t| t
+        h.overlap_table(n(1)).map(|t| t
             .current()
             .config
             .order()

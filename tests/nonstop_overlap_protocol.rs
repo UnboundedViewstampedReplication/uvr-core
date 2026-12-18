@@ -140,7 +140,7 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
         "qII − {{L}} never sees the solicitation"
     );
     let record = h
-        .era_table(n(0))
+        .overlap_table(n(0))
         .expect("the leader is live")
         .record(Era(2))
         .expect("the fold recorded era 2")
@@ -262,7 +262,7 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
     // no order, so an announcement list is never sorted by identity.
     let mut recipients: Vec<_> = announcements.iter().map(|(to, _, _)| *to).collect();
     recipients.sort_by_key(|id| {
-        h.era_table(n(0))
+        h.overlap_table(n(0))
             .expect("the leader is live")
             .record(Era(2))
             .expect("the establishing era is resident")

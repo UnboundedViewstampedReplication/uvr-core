@@ -370,7 +370,7 @@ fn an_op_illegal_alone_refuses_the_plan() {
 }
 
 /// A refused stream leaves the receiver untouched: `plan` is a pure what-if,
-/// and the committed configuration history is the only authority.
+/// and the committed overlap table is the only authority.
 #[test]
 fn a_refused_plan_does_not_mutate_the_receiver() {
     let genesis = fold_genesis();

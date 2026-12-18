@@ -33,10 +33,10 @@
 //!    §8.7.5's closure proofs are arithmetic identities over exact weights and a
 //!    rounded weight makes them vacuous. The domain is {0, 1, 2} (rules §1, R1), and
 //!    every weight below asserts the boundary at both ends.
-//! 5. **The fold is persistent.** `apply` and [`uvr::configuration::EraTable::extend`] return new values and
+//! 5. **The fold is persistent.** `apply` and [`uvr::configuration::OverlapTable::extend`] return new values and
 //!    share retained `Arc`s. `Arc` identity is asserted by pointer comparison, because
 //!    a table that deep-copied its history would still pass every behavioural test
-//!    while making configuration history a per-message allocation.
+//!    while making the overlap table a per-message allocation.
 //! 6. **The retention window is bounded and its overflow is a drop.** Three eras
 //!    resident; an era outside the window is absent from the table, which is what makes
 //!    an out-of-window message undecidable and therefore droppable (§10, §14.2).
@@ -50,7 +50,8 @@ use std::sync::Arc;
 
 use proptest::prelude::*;
 use uvr::configuration::{
-    ConfigError, Configuration, EraTable, MAX_MEMBERS, MAX_WEIGHT, Member, SystemOperation, Weight,
+    ConfigError, Configuration, MAX_MEMBERS, MAX_WEIGHT, Member, OverlapTable, SystemOperation,
+    Weight,
 };
 use uvr::ids::{Era, HostId, NodeId, Slot, View};
 use uvr::wire::{Malformed, Pack, Unpack, UnpackError};
@@ -972,7 +973,7 @@ fn alphabet() -> Vec<SystemOperation> {
 #[test]
 fn era_advances_by_exactly_one_per_accepted_operation() {
     let ops = alphabet();
-    let base = era_table_three();
+    let base = overlap_table_three();
 
     // Level-order enumeration: `frontier` holds only the sequences of the current
     // length, so each length-`n` sequence is generated exactly once.
@@ -1090,9 +1091,9 @@ fn nominate_is_a_rider_that_never_establishes_an_era_of_its_own() {
     assert_eq!(rider, plain);
 }
 
-/// An era table advanced through [`uvr::configuration::SystemOperation::Void`] and [`uvr::configuration::SystemOperation::Init`] onto a three-member unit cluster.
-fn era_table_three() -> EraTable {
-    let table = EraTable::genesis();
+/// An overlap table advanced through [`uvr::configuration::SystemOperation::Void`] and [`uvr::configuration::SystemOperation::Init`] onto a three-member unit cluster.
+fn overlap_table_three() -> OverlapTable {
+    let table = OverlapTable::genesis();
     let table = table
         .extend(&SystemOperation::Void, VOID_SLOT)
         .expect("Void at slot 1");
@@ -1288,7 +1289,7 @@ fn primary_succession_excludes_learners() {
 }
 
 // ---------------------------------------------------------------------------
-// 12. The `EraTable` retention window
+// 12. The `OverlapTable` retention window
 // ---------------------------------------------------------------------------
 
 /// The window spans exactly three eras; at most two are resident. After more
@@ -1298,8 +1299,8 @@ fn primary_succession_excludes_learners() {
 /// rather than faulting the node (§10, §14.2), and the crash matrix owns that
 /// claim end to end.
 #[test]
-fn era_table_retains_a_three_era_window() {
-    let mut table = era_table_three();
+fn overlap_table_retains_a_three_era_window() {
+    let mut table = overlap_table_three();
     assert_eq!(table.current().era, Era(1));
     assert!(table.record(Era(0)).is_some());
     assert!(table.record(Era(1)).is_some());
@@ -1345,11 +1346,11 @@ fn era_table_retains_a_three_era_window() {
 
 /// The retained records are shared, not copied: the `Arc` in the surviving previous-era
 /// record after an `extend` is pointer-identical to the one in the receiver. Without
-/// this, configuration history would be a per-advance deep copy, and [`uvr::progress::Progress`]
+/// this, the overlap table would be a per-advance deep copy, and [`uvr::progress::Progress`]
 /// snapshots ([`uvr::progress::Progress`]) would allocate a configuration per publication.
 #[test]
-fn era_table_shares_retained_arcs() {
-    let table = era_table_three();
+fn overlap_table_shares_retained_arcs() {
+    let table = overlap_table_three();
     let before = Arc::as_ptr(&table.record(Era(1)).expect("era 1").config);
 
     let extended = table
@@ -1369,11 +1370,11 @@ fn era_table_shares_retained_arcs() {
 
 /// `extend` never mutates its receiver. A clone of the old table held across an `extend`
 /// is unchanged in era, in shape, and in `Arc` identity. This is what lets a
-/// diagnostic reader hold an [`uvr::configuration::EraTable`] by value while the replica advances,
+/// diagnostic reader hold an [`uvr::configuration::OverlapTable`] by value while the replica advances,
 /// with no lock and no copy.
 #[test]
 fn extend_does_not_mutate_the_receiver() {
-    let table = era_table_three();
+    let table = overlap_table_three();
     let kept = table.clone();
 
     let before_current_era = kept.current().era;

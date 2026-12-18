@@ -267,7 +267,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             }
             // Re-acknowledge, and take the piggybacked frontier (§13.3).
             let new_committed = self.progress.committed().max(piggybacked.min(accepted));
-            // §8.7.1: the era table folds the system operations the
+            // §8.7.1: the overlap table folds the system operations the
             // advance newly covers. Every entry in the range is journaled
             // here, so a fold refusal is committed history the
             // configuration cannot hold, the breach faults. The paced
@@ -330,7 +330,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         }
         // Accept, and take the piggybacked frontier (§13.3).
         let new_committed = self.progress.committed().max(piggybacked.min(entry.slot));
-        // §8.7.1: the era table folds exactly what the commit frontier
+        // §8.7.1: the overlap table folds exactly what the commit frontier
         // newly covers; the arriving entry is visible to the fold through
         // the overlay. A fold refusal AT the arriving slot names the
         // peer's entry, the operation is invalid against the committed
