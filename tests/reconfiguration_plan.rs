@@ -146,7 +146,7 @@ fn many_zero_weight_joins_commit_one_era() {
     let era = genesis
         .apply(&batch, Slot(3))
         .expect("zero-weight joins fold as one batch");
-    assert_eq!(era.era(), Era(2), "one batch, one era");
+    assert_eq!(era.era(), Era::new(2), "one batch, one era");
     assert_eq!(
         weights(&era),
         vec![1, 1, 1, 0, 0, 0, 0],
@@ -203,7 +203,7 @@ fn learners_come_and_go_in_one_era() {
     let era = learner
         .apply(&mixed, Slot(4))
         .expect("the mixed zero-mass batch folds");
-    assert_eq!(era.era(), Era(3), "one batch, one era");
+    assert_eq!(era.era(), Era::new(3), "one batch, one era");
     assert_eq!(order(&era), vec![n(0), n(1), n(2), n(4), n(5)]);
     assert_eq!(weights(&era), vec![1, 1, 1, 0, 0]);
     assert_era_safe(&[genesis, learner.clone(), era]);
@@ -416,7 +416,7 @@ fn scaling_ops_are_solitary_in_a_batch() {
         )
         .expect("a solitary Double is its own legal batch");
     assert_eq!(weights(&doubled), vec![2, 2, 2]);
-    assert_eq!(doubled.era(), Era(2));
+    assert_eq!(doubled.era(), Era::new(2));
     let halved = doubled
         .apply(
             &SystemOperation::Batch(vec![SystemOperation::Halve]),
@@ -757,7 +757,7 @@ fn snapshot_inflates_to_the_configuration_it_serialized() {
 fn tampered_snapshots_are_refused_at_inflation() {
     // A weight outside {0, 1, 2}.
     let over = uvr::configuration::Snapshot {
-        era: Era(1),
+        era: Era::new(1),
         order: vec![Member {
             system: common::system(0),
             node: n(0),
@@ -774,7 +774,7 @@ fn tampered_snapshots_are_refused_at_inflation() {
 
     // A duplicated identity.
     let duplicate = uvr::configuration::Snapshot {
-        era: Era(1),
+        era: Era::new(1),
         order: vec![
             Member {
                 system: common::system(0),
@@ -792,17 +792,17 @@ fn tampered_snapshots_are_refused_at_inflation() {
 
     // A positive era with no members.
     let empty = uvr::configuration::Snapshot {
-        era: Era(1),
+        era: Era::new(1),
         order: vec![],
     };
     assert_eq!(
         empty.inflate(),
-        Err(ConfigError::SnapshotEmptyOrder { era: Era(1) })
+        Err(ConfigError::SnapshotEmptyOrder { era: Era::new(1) })
     );
 
     // Era 0 carrying members: the void is empty by definition.
     let void_with_members = uvr::configuration::Snapshot {
-        era: Era(0),
+        era: Era::new(0),
         order: vec![Member {
             system: common::system(0),
             node: n(0),
@@ -816,7 +816,7 @@ fn tampered_snapshots_are_refused_at_inflation() {
 
     // A positive era whose total is 0: quorum-impossible after commitment.
     let zero_total = uvr::configuration::Snapshot {
-        era: Era(1),
+        era: Era::new(1),
         order: vec![Member {
             system: common::system(0),
             node: n(0),
@@ -825,12 +825,12 @@ fn tampered_snapshots_are_refused_at_inflation() {
     };
     assert_eq!(
         zero_total.inflate(),
-        Err(ConfigError::SnapshotZeroTotal { era: Era(1) })
+        Err(ConfigError::SnapshotZeroTotal { era: Era::new(1) })
     );
 
     // The void itself inflates: era 0, empty, total 0.
     let void = uvr::configuration::Snapshot {
-        era: Era(0),
+        era: Era::new(0),
         order: vec![],
     };
     assert_eq!(void.inflate(), Ok(Configuration::void()));
@@ -912,12 +912,12 @@ fn snapshot_plus_wal_fold_equals_the_flat_stream() {
     assert_eq!(from_wal.total(), flat.total());
     assert_eq!(
         from_wal.era(),
-        Era(7),
+        Era::new(7),
         "six batches + the genesis two = era 7"
     );
     assert_eq!(
         flat.era(),
-        Era(9),
+        Era::new(9),
         "eight singles + the genesis two = era 9"
     );
 }
@@ -1041,7 +1041,7 @@ fn five_node_forced_replacement_has_all_six_weighted_steps() {
             configs.push(config.clone());
         }
     }
-    assert_eq!(config.era(), Era(7));
+    assert_eq!(config.era(), Era::new(7));
     assert_eq!(
         config.order().iter().map(|m| m.node).collect::<Vec<_>>(),
         vec![n(0), n(1), n(2), n(3), new]
@@ -1081,6 +1081,6 @@ fn three_node_forced_replacement_has_two_steps() {
             config = next;
         }
     }
-    assert_eq!(config.era(), Era(3));
+    assert_eq!(config.era(), Era::new(3));
     assert_eq!(shape(&config), vec![(n(0), 1), (n(1), 1), (n(3), 1)]);
 }

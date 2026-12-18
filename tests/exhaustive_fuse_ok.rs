@@ -92,9 +92,9 @@ fn run_case(sender: Sender, v: Rel, s: Rel) {
     let receiver = n(1);
     let current = view(1);
     let header_view = match v {
-        Rel::Less => view(current.view.0 - 1),
+        Rel::Less => view(current.view().get() - 1),
         Rel::Equal => current,
-        Rel::Greater => view(current.view.0 + 1),
+        Rel::Greater => view(current.view().get() + 1),
     };
     let slot = Slot(match s {
         Rel::Less => Slot(3).0 - 1,

@@ -156,9 +156,9 @@ pub fn fold(
             && let Some(leader) = base.primary(view)
         {
             for offset in 1..=2 * base.len() + 2 {
-                if after.primary(View(view.0 + offset)) == Some(leader) {
+                if after.primary(View::new(view.get() + offset)) == Some(leader) {
                     ops.push(SystemOperation::Nominate { from: view, offset });
-                    view = View(view.0 + offset);
+                    view = View::new(view.get() + offset);
                     break;
                 }
             }

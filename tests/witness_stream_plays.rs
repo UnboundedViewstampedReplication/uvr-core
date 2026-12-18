@@ -121,7 +121,11 @@ fn play_a_isolated_backup_reincarnated_witness_heal_and_slot_order_commit() {
         7,
         "the commit cascade took the contiguous tail in slot order"
     );
-    assert_eq!(current_era(&h, n(1)), Era(2), "the join batch committed");
+    assert_eq!(
+        current_era(&h, n(1)),
+        Era::new(2),
+        "the join batch committed"
+    );
     assert_eq!(
         snap(&h, n(0)).committed,
         7,
@@ -134,7 +138,7 @@ fn play_a_isolated_backup_reincarnated_witness_heal_and_slot_order_commit() {
     );
     assert_eq!(
         current_era(&h, bumped),
-        Era(2),
+        Era::new(2),
         "the witness folded the era that will admit it"
     );
     for slot in 1..=7u64 {
@@ -157,7 +161,11 @@ fn play_a_isolated_backup_reincarnated_witness_heal_and_slot_order_commit() {
     let outcome = h.reincarnate(bumped, n(2));
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(3), "the promotion committed");
+    assert_eq!(
+        current_era(&h, n(0)),
+        Era::new(3),
+        "the promotion committed"
+    );
     assert_eq!(
         current_weights(&h, n(0)),
         vec![1, 1, 1],
@@ -174,7 +182,7 @@ fn play_a_isolated_backup_reincarnated_witness_heal_and_slot_order_commit() {
         .expect("live")
         .current()
         .config
-        .primary(current_view(&h, n(0)).view)
+        .primary(current_view(&h, n(0)).view())
         .expect("a primary exists");
     let promoted = bumped;
     let incumbent = [n(0), n(1)]
@@ -255,7 +263,11 @@ fn play_b_isolated_leader_dies_new_leader_overrides_witness_tail() {
     h.deliver_all();
     for id in [n(1), n(2), n(3)] {
         assert_eq!(status_of(&h, id), Status::Normal, "{id:?} installs");
-        assert_eq!(current_view(&h, id).view, View(1), "{id:?} in view 1");
+        assert_eq!(
+            current_view(&h, id).view(),
+            View::new(1),
+            "{id:?} in view 1"
+        );
     }
 
     // The old leader crashes; the network heals. The witness's own timer
@@ -387,7 +399,7 @@ fn play_b_tail_sequence_fence_completes_with_promoted_witness_behind() {
     {
         let table = h.overlap_table(n(1)).expect("n1 live");
         for era in [3u32, 4] {
-            if let Some(record) = table.record(Era(era)) {
+            if let Some(record) = table.record(Era::new(era)) {
                 let order: Vec<_> = record
                     .config
                     .order()
@@ -396,7 +408,7 @@ fn play_b_tail_sequence_fence_completes_with_promoted_witness_behind() {
                     .collect();
                 eprintln!(
                     "PROBE4 era {era} order {order:?} primary(4) {:?}",
-                    record.config.primary(View(4))
+                    record.config.primary(View::new(4))
                 );
             } else {
                 eprintln!("PROBE4 era {era}: no record at n1");
@@ -406,7 +418,7 @@ fn play_b_tail_sequence_fence_completes_with_promoted_witness_behind() {
         eprintln!(
             "PROBE4 n5 current {:?} era4 record {:?}",
             t5.current().era,
-            t5.record(Era(4)).map(|_| "held")
+            t5.record(Era::new(4)).map(|_| "held")
         );
     }
     for round in 0..8u64 {
@@ -425,7 +437,7 @@ fn play_b_tail_sequence_fence_completes_with_promoted_witness_behind() {
             let view = current_view(&h, observer);
             if let Some(primary) = h
                 .overlap_table(observer)
-                .and_then(|table| table.current().config.primary(view.view))
+                .and_then(|table| table.current().config.primary(view.view()))
                 .filter(|&primary| status_of(&h, primary) == Status::Normal)
             {
                 let _ = h.propose(primary, op_id(100 + round), b"t");

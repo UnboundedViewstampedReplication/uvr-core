@@ -64,11 +64,11 @@ fn assert_legal_path(current: &Configuration, target: &Configuration) -> Vec<Ste
         shape(target),
         "the path reaches the target"
     );
-    let steps = solve::fold(&path, current, (Era(1), View(0), Slot(10)))
+    let steps = solve::fold(&path, current, (Era::new(1), View::new(0), Slot(10)))
         .expect("the fold rides a legal path");
     for (left, right) in steps.iter().zip(steps.iter().skip(1)) {
         assert!(
-            right.era.0 == left.era.0 + 1,
+            right.era.get() == left.era.get() + 1,
             "the era advances at every establishing slot: {:?} then {:?}",
             left.era,
             right.era
@@ -84,7 +84,7 @@ fn assert_legal_path(current: &Configuration, target: &Configuration) -> Vec<Ste
             if let SystemOperation::Nominate { from, offset } = op {
                 let leader = before.primary(*from).expect("a leader exists");
                 assert_eq!(
-                    after.primary(View(from.0 + offset)),
+                    after.primary(View::new(from.get() + offset)),
                     Some(leader),
                     "the rider preserves the leader"
                 );

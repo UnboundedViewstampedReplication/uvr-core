@@ -1351,7 +1351,7 @@ impl NodeRunner {
                 let progress = replica.progress();
                 let watch_era = progress
                     .current()
-                    .era
+                    .era()
                     .next()
                     .expect("an accepted establishing operation has a successor era");
                 self.pending.push(PendingMembership {
@@ -1476,9 +1476,9 @@ impl NodeRunner {
             })
             .collect::<Vec<_>>();
         serde_json::json!({
-            "era": established.era.0,
-            "view_era": current.era.0,
-            "view": current.view.0,
+            "era": established.era.get(),
+            "view_era": current.era().get(),
+            "view": current.view().get(),
             "members": members,
         })
     }
@@ -1569,9 +1569,9 @@ impl NodeRunner {
         replica
             .progress()
             .config()
-            .record(current.era)?
+            .record(current.era())?
             .config
-            .primary(current.view)
+            .primary(current.view())
     }
 
     /// Steps the replica and routes everything that falls out. Plan

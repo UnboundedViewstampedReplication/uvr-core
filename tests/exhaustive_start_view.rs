@@ -109,7 +109,7 @@ fn run_case(v: Rel, offer: Offer) {
         Rel::Greater => (view(before.view + 2), n(0)),
     };
     let op_entry = |slot: Slot| LogEntry {
-        slot, era: Era(1), payload: Payload::Operation { id: op, payload: PAYLOAD.into() },
+        slot, era: Era::new(1), payload: Payload::Operation { id: op, payload: PAYLOAD.into() },
     };
     let genesis = genesis(&h, receiver);
     let (accepted, committed, suffix) = match offer {
@@ -118,7 +118,7 @@ fn run_case(v: Rel, offer: Offer) {
         Offer::Greater => (Slot(3), Slot(2), vec![op_entry(Slot(3))]),
         Offer::Distant => (Slot(5), Slot(2), vec![op_entry(Slot(5))]),
         Offer::Conflict => (Slot(2), Slot(2), vec![LogEntry {
-            slot: Slot(2), era: Era(1), payload: Payload::System(SystemOperation::Halve),
+            slot: Slot(2), era: Era::new(1), payload: Payload::System(SystemOperation::Halve),
         }]),
     };
     let header = Header { tag: Tag::StartView, view: header_view, slot: accepted };
@@ -142,7 +142,7 @@ fn run_case(v: Rel, offer: Offer) {
         Route::Install { accepted } => {
             assert!(matches!(outcome, StepOutcome::Published { .. })
                 && Status::from_word(after.status) == Some(Status::Normal), "{outcome:?}");
-            assert_eq!(after.view, header_view.view.0, "the offered history installs");
+            assert_eq!(after.view, header_view.view().get(), "the offered history installs");
             assert_eq!((after.accepted, after.committed), (accepted, committed.0),
                 "the installed history's frontiers stand");
             assert!(sent.is_empty(), "nothing newly commits: {sent:?}");

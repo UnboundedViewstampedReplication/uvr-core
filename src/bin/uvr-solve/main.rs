@@ -88,8 +88,8 @@ fn parse(path: &str) -> Result<(Configuration, Era, View), String> {
     }
     Ok((
         config,
-        Era(era.ok_or("the era line is missing")?),
-        View(view.ok_or("the view line is missing")?),
+        Era::new(era.ok_or("the era line is missing")?),
+        View::new(view.ok_or("the view line is missing")?),
     ))
 }
 
@@ -103,7 +103,9 @@ fn render(op: &SystemOperation) -> String {
         SystemOperation::Halve => "halve".to_string(),
         SystemOperation::Join { node, position, .. } => format!("join {} at {}", node.0, position),
         SystemOperation::Leave(node) => format!("leave {}", node.0),
-        SystemOperation::Nominate { from, offset } => format!("nominate {} +{}", from.0, offset),
+        SystemOperation::Nominate { from, offset } => {
+            format!("nominate {} +{}", from.get(), offset)
+        }
         SystemOperation::Batch(ops) => format!("batch[{}]", ops.len()),
     }
 }
@@ -138,8 +140,8 @@ fn run(args: &[String]) -> ExitCode {
                 println!(
                     "slot {} era {} view {} ops {}",
                     step.slot.0,
-                    step.era.0,
-                    step.view.0,
+                    step.era.get(),
+                    step.view.get(),
                     ops.join(",")
                 );
             }

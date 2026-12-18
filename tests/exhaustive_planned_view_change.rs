@@ -91,14 +91,10 @@ fn run_case(sender: Sender, era: EraRel, boot: Boot) {
     let mut h = assembled(boot);
     let receiver = n(2);
     let before = h.snapshot(receiver).expect("the receiver is live");
-    let header_view = Ballot {
-        era: match era {
-            EraRel::Less => Era(before.era),
-            EraRel::Equal => Era(before.era + 1),
-            EraRel::Greater => Era(before.era + 2),
-        },
-        view: View(0),
-    };
+    let header_view = Ballot::from_parts(
+    match era { EraRel::Less => Era::new(before.era), EraRel::Equal => Era::new(before.era + 1), EraRel::Greater => Era::new(before.era + 2), },
+    View::new(0),
+);
     let from = match sender { Sender::Primary => n(1), Sender::Foreign => mint_id() };
     let header = Header { tag: Tag::PlannedViewChange, view: header_view, slot: Slot::NONE };
     let body = Body::PlannedViewChange {};
@@ -114,7 +110,7 @@ fn run_case(sender: Sender, era: EraRel, boot: Boot) {
             let named = match route(sender, era, boot) {
                 Route::UnknownSender => matches!(diagnostic, Some(Diagnostic::UnknownSender { sender: x }) if x == from),
                 Route::Stale => matches!(diagnostic, Some(Diagnostic::StaleEvidence { got, .. }) if got == header_view),
-                Route::Unevaluable => matches!(diagnostic, Some(Diagnostic::UnevaluableEra { era }) if era == header_view.era),
+                Route::Unevaluable => matches!(diagnostic, Some(Diagnostic::UnevaluableEra { era }) if era == header_view.era()),
                 Route::Fenced => matches!(diagnostic, Some(Diagnostic::StaleViewChange { got, .. }) if got == header_view),
                 _ => false,
             };

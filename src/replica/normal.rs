@@ -31,14 +31,14 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .current_record()
             .ok_or(PlanRefusal::Progress(ProgressError::EraSlotDiscipline))?;
         let is_primary = self.progress.status() == Status::Normal
-            && record.config.primary(current.view) == Some(self.own);
+            && record.config.primary(current.view()) == Some(self.own);
         if !is_primary {
             // Redirection (§13.4's convergence hint): the node names its
             // current view and the primary of that view, so the host can
             // point the proposer at the node this cluster would serve from.
             return Err(PlanRefusal::NotPrimary {
                 view: current,
-                primary: record.config.primary(current.view),
+                primary: record.config.primary(current.view()),
             });
         }
         let slot = self
@@ -140,75 +140,31 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         message: &Message,
         entry: &LogEntry,
         piggybacked: Slot,
-        at: Tick,
         kind: InputKind,
+        admitted: Admitted,
     ) -> Result<PlannedTransition, PlanRefusal> {
         let header = message.header;
-        // The era must be evaluable: outside the retention window the
-        // configuration that would judge the message is gone.
-        if self.progress.config().record(header.view.era).is_none() {
-            return self.drop_plan(
-                Diagnostic::UnevaluableEra {
-                    era: header.view.era,
-                },
-                kind,
-            );
-        }
-        // The sender must be the primary of the message's view under that
-        // view's era configuration (§1.2).
-        if self.primary_of(header.view) != Some(from) {
-            return self.drop_plan(
-                Diagnostic::SenderNotPrimary {
-                    sender: from,
-                    view: header.view,
-                },
-                kind,
-            );
-        }
-        // A Prepare from the legitimate primary of a HIGHER view is proof
-        // the node is stale (§10), never installation evidence (§13.4):
-        // fence into the advertised view and fetch, install only from the
-        // qualified evidence. The one §10 exception: a node still at its
-        // boot fence that is OUTSIDE every configuration it can name,
-        // the reincarnated standby (`docs/uvr-protocols.md`, the reincarnation chapter §10),
-        // takes the committed operations the leader-originated stream
-        // carries at its boot fence instead: adopting the advertised
-        // view here would leave the boot fence behind, and the standby's
-        // only route back through it (its own fetch) is lost with the
-        // fence. The slot discipline below keeps the accept honest, the
-        // piggybacked frontier is clamped as ever (§5 invariant 2), and
-        // the node stays fenced: no view adopted, no vote ever counted.
-        let current = self.progress.current();
-        if header.view > current {
-            let boot_fence = matches!(self.progress.status(), Status::Rejoining | Status::Joining)
-                && current == self.progress.retained();
-            if !boot_fence {
-                return self.plan_higher_view_signal(journal, from, header.view, at, kind);
-            }
-        }
-        // The message's view must be the node's current view; a fenced
-        // entry state (`Rejoining` or `Joining`) adopts it (the bootstrap
-        // rule above). Anything else is a view change or a state transfer, and
-        // the message drops. A differing view is a view mismatch; a
-        // matching view refused by the status is the status gate, named
-        // as such, the churn-window hunt read `ViewMismatch { got ==
+        // The ingress ruling (`crate::ingress`) has already run: the era
+        // was evaluable, the sender was the primary the header's view
+        // selects, the entry's slot is above the committed frontier, and
+        // the header's view equals the current view, the `Admitted` proof
+        // of all four in the signature. A higher-view Prepare from the
+        // legitimate primary never reaches here: it is the §10 staleness
+        // signal and the dispatch routed it to the fence-and-fetch
+        // transition, and a boot-fenced node's §10 carve-out refused it
+        // whole instead, no view adopted, no vote ever counted. The
+        // handler serves the ballot it was admitted for.
+        let current = admitted.view();
+        // A matching view refused by the status is the status gate, named
+        // as such: the churn-window hunt read `ViewMismatch { got ==
         // current }` as an era disagreement when the refusal was the
-        // receiver's status all along.
-        if header.view != current {
-            return self.drop_plan(
-                Diagnostic::ViewMismatch {
-                    got: header.view,
-                    current,
-                },
-                kind,
-            );
-        }
-        let boot_fenced = matches!(self.progress.status(), Status::Rejoining | Status::Joining)
-            && current == self.progress.retained();
-        if !matches!(self.progress.status(), Status::Normal) && !boot_fenced {
+        // receiver's status all along. A fenced entry state
+        // (`Rejoining` or `Joining`) still at its boot fence serves, the
+        // bootstrap rule below adopts it.
+        if !matches!(self.progress.status(), Status::Normal) && !self.at_boot_fence() {
             return self.drop_plan(
                 Diagnostic::StatusGate {
-                    got: header.view,
+                    got: current,
                     current,
                     status: self.progress.status(),
                 },
@@ -226,12 +182,13 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         let member_of_view = self
             .progress
             .config()
-            .record(header.view.era)
+            .record(header.view.era())
             .is_some_and(|record| record.config.weight_of(self.own).is_some());
         let adopt =
             matches!(self.progress.status(), Status::Rejoining | Status::Joining) && member_of_view;
         // Era discipline (§8.7.3): era(view) <= era(entry) <= era(view) + 1.
-        let era_legal = entry.era == header.view.era || header.view.era.next() == Some(entry.era);
+        let era_legal =
+            entry.era == header.view.era() || header.view.era().next() == Some(entry.era);
         if !era_legal {
             return self.drop_plan(
                 Diagnostic::EraDiscipline {
@@ -722,61 +679,26 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     pub(in crate::replica) fn plan_commit(
         &self,
         journal: &J::View,
-        from: NodeId,
         message: &Message,
         frontier: Slot,
-        at: Tick,
         kind: InputKind,
+        admitted: Admitted,
     ) -> Result<PlannedTransition, PlanRefusal> {
         let header = message.header;
-        if self.progress.config().record(header.view.era).is_none() {
-            return self.drop_plan(
-                Diagnostic::UnevaluableEra {
-                    era: header.view.era,
-                },
-                kind,
-            );
-        }
-        if self.primary_of(header.view) != Some(from) {
-            return self.drop_plan(
-                Diagnostic::SenderNotPrimary {
-                    sender: from,
-                    view: header.view,
-                },
-                kind,
-            );
-        }
-        let current = self.progress.current();
-        // A Commit from the legitimate primary of a HIGHER view: the same
-        // qualified staleness signal as a higher-view Prepare (§10),
-        // fence and fetch, never install from the hint (§13.4). The one
-        // §10 exception, as in `plan_prepare`: a boot-fenced standby
-        // outside every configuration it can name takes the commit
-        // frontier the leader-originated stream carries at its boot fence
-        // (`docs/uvr-protocols.md`, the reincarnation chapter §10), staying fenced, the
-        // frontier is clamped by the journal as ever (§5 invariant 2).
-        if header.view > current {
-            let boot_fence = matches!(self.progress.status(), Status::Rejoining | Status::Joining)
-                && current == self.progress.retained();
-            if !boot_fence {
-                return self.plan_higher_view_signal(journal, from, header.view, at, kind);
-            }
-        }
-        if header.view != current {
-            return self.drop_plan(
-                Diagnostic::ViewMismatch {
-                    got: header.view,
-                    current,
-                },
-                kind,
-            );
-        }
-        let boot_fenced = matches!(self.progress.status(), Status::Rejoining | Status::Joining)
-            && current == self.progress.retained();
-        if !matches!(self.progress.status(), Status::Normal) && !boot_fenced {
+        // The ingress ruling (`crate::ingress`) has already run, exactly as
+        // `plan_prepare` states it: the era was evaluable, the sender was
+        // the primary the header's view selects, the carried frontier is
+        // above the committed frontier, and the header's view equals the
+        // current view, the `Admitted` proof in the signature. A
+        // higher-view Commit is the same §10 staleness signal and never
+        // reaches here; the dispatch routed it to the fence-and-fetch
+        // transition, and a boot-fenced node's carve-out refused it, the
+        // node stays fenced, no view adopted, no vote ever counted.
+        let current = admitted.view();
+        if !matches!(self.progress.status(), Status::Normal) && !self.at_boot_fence() {
             return self.drop_plan(
                 Diagnostic::StatusGate {
-                    got: header.view,
+                    got: current,
                     current,
                     status: self.progress.status(),
                 },
@@ -790,7 +712,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         let member_of_view = self
             .progress
             .config()
-            .record(header.view.era)
+            .record(header.view.era())
             .is_some_and(|record| record.config.weight_of(self.own).is_some());
         let status = if matches!(self.progress.status(), Status::Rejoining | Status::Joining)
             && member_of_view
@@ -928,7 +850,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                     }
                     effects.extend(recipients.into_iter().map(|to| Effect::Send {
                         to,
-                        era: self.progress.current().era,
+                        era: self.progress.current().era(),
                         message: message.clone(),
                     }));
                 }
@@ -1043,7 +965,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
 fn prepare_ok(view: Ballot, to: NodeId, slot: Slot) -> Effect {
     Effect::Send {
         to,
-        era: view.era,
+        era: view.era(),
         message: Message {
             header: Header {
                 tag: Tag::PrepareOk,

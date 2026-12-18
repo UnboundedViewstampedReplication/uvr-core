@@ -93,7 +93,7 @@ fn run_case(role: Role, sender: Sender, pair: Pair, r: Rel) {
     if let Pair::Same = pair { new = old; }
     assert!(old.is_lawful() && new.is_lawful(), "the mint draws strictly inside");
     let before = h.snapshot(receiver).expect("the receiver is live");
-    let header_view = Ballot { era: Era(before.era), view: View(before.view) };
+    let header_view = Ballot::from_parts(Era::new(before.era), View::new(before.view));
     // A mismatched sender must be demonstrably some other identity: the
     // clock-seeded mint can repeat inside one nanosecond, so the wrong
     // sender is derived from the announced identity rather than drawn.

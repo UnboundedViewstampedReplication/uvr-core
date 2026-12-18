@@ -110,7 +110,7 @@ fn assert_fused_slots(h: &Harness, id: NodeId, first: u64, head_era: u32, ops: &
         assert_eq!(got, op, "the fused value at {slot:?}");
         assert_eq!(
             entry.era,
-            Era(head_era + u32::try_from(offset).expect("small")),
+            Era::new(head_era + u32::try_from(offset).expect("small")),
             "the stamp advances one era per establishing slot: the era the \
              fold of the preceding slots established"
         );
@@ -190,7 +190,7 @@ fn fused_acceptance_survives_leader_crash_into_next_view() {
         assert_fused_slots(&h, id, 3, 1, &join_and_promote_ops());
     }
     let table = h.overlap_table(n(1)).expect("live");
-    let record = table.record(Era(2)).expect("era 2 is recorded");
+    let record = table.record(Era::new(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3), "the head slot");
     assert_eq!(
         record.establishing_operation,
@@ -202,7 +202,7 @@ fn fused_acceptance_survives_leader_crash_into_next_view() {
         "the head slot establishes its own era"
     );
     assert!(
-        table.record(Era(3)).is_none(),
+        table.record(Era::new(3)).is_none(),
         "the tail's era waits for the view to pace it"
     );
     h.assert_safety();
@@ -210,7 +210,7 @@ fn fused_acceptance_survives_leader_crash_into_next_view() {
     // The host paces the view into the era the head established, and the
     // next proposal's acknowledgements vouch the accepted tail: the
     // deferred slot and both client slots commit in slot order.
-    let target = view_selecting(&h, n(1), Era(2));
+    let target = view_selecting(&h, n(1), Era::new(2));
     let outcome = h.force_view(n(1), target);
     assert!(
         matches!(outcome, StepOutcome::Published { .. }),
@@ -230,7 +230,7 @@ fn fused_acceptance_survives_leader_crash_into_next_view() {
         assert_fused_slots(&h, id, 3, 1, &join_and_promote_ops());
     }
     let table = h.overlap_table(n(1)).expect("live");
-    let record = table.record(Era(3)).expect("era 3 is recorded");
+    let record = table.record(Era::new(3)).expect("era 3 is recorded");
     assert_eq!(record.established_by, Slot(4), "the tail slot");
     assert_eq!(
         record.establishing_operation,
@@ -277,7 +277,7 @@ fn old_view_messages_are_fenced_after_the_view_change() {
         body: Body::Prepare {
             entry: LogEntry {
                 slot: Slot(5),
-                era: Era(1),
+                era: Era::new(1),
                 payload: Payload::Operation {
                     id: op_id(7),
                     payload: b"stray".to_vec().into_boxed_slice(),
@@ -504,7 +504,7 @@ fn per_slot_resolution_after_fuse_interrupted() {
         assert_fused_slots(&h, id, 3, 1, &three_learner_join_ops());
     }
     let table = h.overlap_table(n(1)).expect("live");
-    let record = table.record(Era(2)).expect("era 2 is recorded");
+    let record = table.record(Era::new(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3), "the head slot");
     assert_eq!(
         record.establishing_operation,
@@ -514,7 +514,7 @@ fn per_slot_resolution_after_fuse_interrupted() {
 
     // The host paces the view into era 2; the second catch-up proposal
     // commits the second join and defers the third.
-    let target = view_selecting(&h, n(1), Era(2));
+    let target = view_selecting(&h, n(1), Era::new(2));
     let outcome = h.force_view(n(1), target);
     assert!(
         matches!(outcome, StepOutcome::Published { .. }),
@@ -527,7 +527,7 @@ fn per_slot_resolution_after_fuse_interrupted() {
     h.quiesce();
     assert_eq!(h.snapshot(n(1)).expect("live").committed, 4);
     let table = h.overlap_table(n(1)).expect("live");
-    let record = table.record(Era(3)).expect("era 3 is recorded");
+    let record = table.record(Era::new(3)).expect("era 3 is recorded");
     assert_eq!(record.established_by, Slot(4), "the second slot");
     assert_eq!(
         record.establishing_operation,
@@ -538,7 +538,7 @@ fn per_slot_resolution_after_fuse_interrupted() {
     // And into era 3; the third catch-up proposal commits the last join
     // and every slot behind it — the fused slots keep their values, slot
     // 6 is the quorum's resolution, never the dead leader's private value.
-    let target = view_selecting(&h, n(1), Era(3));
+    let target = view_selecting(&h, n(1), Era::new(3));
     let outcome = h.force_view(n(1), target);
     assert!(
         matches!(outcome, StepOutcome::Published { .. }),
@@ -564,7 +564,7 @@ fn per_slot_resolution_after_fuse_interrupted() {
         );
     }
     let table = h.overlap_table(n(1)).expect("live");
-    let record = table.record(Era(4)).expect("era 4 is recorded");
+    let record = table.record(Era::new(4)).expect("era 4 is recorded");
     assert_eq!(record.established_by, Slot(5), "the tail slot");
     assert_eq!(
         record.establishing_operation,

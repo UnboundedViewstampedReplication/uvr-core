@@ -1065,11 +1065,24 @@ plan's commits and the leader's constancy at the serving voters.
 ## The ingress-guard drop ratchet
 
 Every message a replica receives passes the ingress guards in a fixed
-order: sender first, then ballot, then slot. Each refusal is named and
-total, published as a `Diagnostic` (or, where the content outruns the
-journal, a `PlanRefusal`), never a silent no-op, and a refused message
-leaves the progress record exactly where it was: the publication revision
-advances by one either way, and nothing else moves. The ratchet is the
+order: sender first, then, for the content class, slot before ballot. Each
+refusal is named and total, published as a `Diagnostic` (or, where the
+content outruns the journal, a `PlanRefusal`), never a silent no-op, and a
+refused message leaves the progress record exactly where it was: the
+publication revision advances by one either way, and nothing else moves.
+
+The ballot and slot discipline of the content class, `Prepare` and
+`Commit`, is one decision table, `ingress` (`src/ingress-policy.rs`), and
+the table is the sole producer of the capability its handlers require: an
+`Admitted` token, minted only by the guard's admit arm, carried in the
+handler's signature. The compiler proves the guard ran; no handler can be
+reached without it, no handler can construct the token, and no handler can
+read the pieces of a ballot, the ballot being one packed opaque word whose
+era and view parts only the wire codec and the C ABI see. The view-change
+class, `StartViewChange`, `DoViewChange` and `StartView`, keeps its own
+qualification in the view-change paths: those messages carry no content
+slot, their header slot is a correlation token, and their ballots are
+fenced by the view-change rules of §9.1. The ratchet is the
 completeness argument for the property-test generators
 (`docs/testing.md`): whatever the guards refuse, a generator need never
 emit, so a generator's alphabet is only the messages the shield admits
@@ -1093,31 +1106,66 @@ configuration that would judge the message being gone, and for
 normal-operation traffic the sender must be the primary the message's
 own view selects: `Diagnostic::SenderNotPrimary`.
 
-**Ballot.** A lower ballot never passes: normal-operation traffic behind
-the current view is `Diagnostic::ViewMismatch`, a same-view message the
-receiver's status refuses to serve is `Diagnostic::StatusGate`, a fence
-vote at or behind the fence target is `Diagnostic::StaleViewChange`,
-evidence for a view the node is not fencing into is
-`Diagnostic::StaleEvidence`, and evidence at a node that never solicited
-it is `Diagnostic::EvidenceNotCollected`. A higher ballot is never
+**Slot before ballot, the content class's own law.** A content message
+whose slot sits at or below the receiver's committed frontier is dropped
+whole as `Diagnostic::StaleSlot`, whatever its ballot carries, before the
+ballot is read. The law is slot-drop-first, and its one sentence of
+consequence: a higher ballot at an at-or-below-committed slot is a full
+drop, the promise untouched.
+
+What the drop foregoes, and why it is free. The model keeps its cross-slot
+ratchet, unchanged; the code's guard is strictly stricter than the model
+needs. A deterministic drop is indistinguishable, to every proof and to
+every peer, from the network losing the message, and message loss is
+already in the environment's contract of every safety proof: delivery is
+never assumed, a loss is a legal run. The code refines the model, nothing
+is weakened. What is foregone is only redundant view gossip riding
+committed-slot traffic: no data, because a committed slot already holds
+its data by quorum; no progress, because progress concerns uncommitted
+slots; and the view news such a message might have carried is learned
+from current traffic by any reachable node, and on its first leader
+attempt by an unreachable one. The checked corroboration is
+`formal/uvr-lean/evidence/guard-order-fence-precedes-slot.md`: the
+cross-slot discharge holds under the weaker ratchet too, belt and braces
+on top of the refinement argument.
+
+**Ballot.** Above the committed frontier the ballot decides. A lower
+ballot never passes: normal-operation traffic behind the current view is
+`Diagnostic::ViewMismatch`, a same-view message the receiver's status
+refuses to serve is `Diagnostic::StatusGate`, a fence vote at or behind
+the fence target is `Diagnostic::StaleViewChange`, evidence for a view the
+node is not fencing into is `Diagnostic::StaleEvidence`, and evidence at
+a node that never solicited it is `Diagnostic::EvidenceNotCollected`. A
+higher ballot from the sender the message's view legitimises is never
 dropped: it fences the running view forward to exactly itself in the same
 transition, and at a leader it clears the volatile leadership, the
 proposal bookkeeping and the planned-overlap machine, in one move. The
-fence precedes the slot rule for content, and this is the code's law, not
-an idealisation: a higher ballot ratchets the promise whatever slot the
-message carries, an already-committed slot included, and the content is
-judged afterwards by the fenced status. The lattice's fence arm pins the
-precedence at every slot relation.
+lattice's fence arm pins the fence above the committed frontier at every
+ballot relation, and the stale-slot arm pins the refusal below it.
 
-**Slot.** An entry at or below the accepted frontier never appends and
-never replaces: a re-delivery of the held entry re-acknowledges with its
-piggybacked frontier clamped at the accepted frontier, a differing entry
-at a held slot is refused as `Diagnostic::ConflictingEntry`, and content
-whose journal support is missing is refused as
-`PlanRefusal::JournalEntryUnavailable`, a refusal of the planned
-transition rather than a drop diagnostic. A slot past the accepted
-frontier's successor is a gap, `Diagnostic::GapDetected`, with the fetch
-riding the same transition.
+**The boot-fence carve-out.** A node still at its boot fence (`Rejoining`
+or `Joining` at `current == retained`, the reincarnation chapter §10)
+keeps the fence's own ingress: its same-view traffic is judged by ballot
+alone, so the legitimate stream's content at or below the committed
+frontier still reaches the fence's handlers, the genesis bootstrap's
+adoption vehicle and the retransmission re-acknowledgement included,
+while a higher ballot is refused as `Diagnostic::ViewMismatch`, never
+obeyed: adopting the advertised view would leave the boot fence behind,
+and the node's own fetch is its only route back through it. A node at its
+boot fence cannot ratchet, so the livelock the slot law forecloses for a
+serving node cannot occur there.
+
+**Slot, past the ingress.** An admitted entry at or below the accepted
+frontier never appends and never replaces: a re-delivery of the held entry
+re-acknowledges with its piggybacked frontier clamped at the accepted
+frontier (the ingress has already refused the band at or below the
+committed frontier, so the re-acknowledgement band is the
+accepted-but-uncommitted stretch), a differing entry at a held slot is
+refused as `Diagnostic::ConflictingEntry`, and content whose journal
+support is missing is refused as `PlanRefusal::JournalEntryUnavailable`,
+a refusal of the planned transition rather than a drop diagnostic. A slot
+past the accepted frontier's successor is a gap, `Diagnostic::GapDetected`,
+with the fetch riding the same transition.
 
 Within a role, then, nothing outside the admitted alphabet can move the
 tracked state: a foreign sender never reaches a handler, a lower ballot

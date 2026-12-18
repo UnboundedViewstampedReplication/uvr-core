@@ -81,7 +81,7 @@ fn run_case(sender: Sender, boot: Boot, r: Rel) {
     let responder = n(0);
     let before = h.snapshot(responder).expect("the responder is live");
     let frontier = before.accepted;
-    let header_view = Ballot { era: Era(before.era), view: View(before.view) };
+    let header_view = Ballot::from_parts(Era::new(before.era), View::new(before.view));
     let base = Slot(rel(r, frontier));
     let from = match sender {
         Sender::Member => n(1),

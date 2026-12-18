@@ -587,14 +587,11 @@ pub fn check_cluster_safety(nodes: &[NodeEvidence]) -> Result<(), SafetyViolatio
         if Status::from_word(node.snapshot.status) != Some(Status::Normal) {
             continue;
         }
-        let view = Ballot {
-            era: Era(node.snapshot.era),
-            view: View(node.snapshot.view),
-        };
+        let view = Ballot::from_parts(Era::new(node.snapshot.era), View::new(node.snapshot.view));
         let primary = node
             .config
-            .record(view.era)
-            .and_then(|record| record.config.primary(view.view));
+            .record(view.era())
+            .and_then(|record| record.config.primary(view.view()));
         if primary == Some(node.id) {
             for (claimed, other) in &claims {
                 if *claimed == view {
@@ -967,7 +964,9 @@ impl Harness {
             id,
             format!(
                 "n={} admin force-view e{}v{}",
-                id.0, target.era.0, target.view.0
+                id.0,
+                target.era().get(),
+                target.view().get()
             ),
             Input::AdminForceView { target },
         )
@@ -1003,7 +1002,7 @@ impl Harness {
     /// at enqueue: crossing datagrams are held, the rest are queued.
     pub fn send(&mut self, from: NodeId, to: NodeId, message: Message) {
         let tag = message.header.tag;
-        let era = message.header.view.era;
+        let era = message.header.view.era();
         let held = self.network.route(Envelope {
             from,
             to,
@@ -1094,7 +1093,10 @@ impl Harness {
     fn deliver_envelope(&mut self, envelope: Envelope) -> DeliveryOutcome {
         let summary = format!(
             "net deliver n{}->n{} {:?} e{}",
-            envelope.from.0, envelope.to.0, envelope.message.header.tag, envelope.era.0
+            envelope.from.0,
+            envelope.to.0,
+            envelope.message.header.tag,
+            envelope.era.get()
         );
         let from = envelope.from;
         let to = envelope.to;
@@ -1831,10 +1833,7 @@ impl Harness {
         journal
             .install_suffix(VOID_SLOT, &genesis)
             .map_err(LifecycleRefusal::Journal)?;
-        let view = Ballot {
-            era,
-            view: View::INITIAL,
-        };
+        let view = Ballot::from_parts(era, View::INITIAL);
         let config = Arc::new(table);
         let entry = Progress::reconstitute(
             view,

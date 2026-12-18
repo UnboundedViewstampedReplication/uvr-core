@@ -34,7 +34,7 @@ use uvr::wire::{Header, Tag};
 /// rule with no learner present. A configuration with a weight-0 member
 /// asserts its primary from the overlap table instead (§8.4).
 fn primary_of(view: Ballot) -> NodeId {
-    n((view.view.0 % 3) as usize)
+    n((view.view().get() % 3) as usize)
 }
 
 /// The member weights of the node's current configuration, in order,
@@ -60,8 +60,8 @@ fn drive_view_change(h: &mut Harness, live: &[NodeId], target: Ballot) {
     let prime = h
         .overlap_table(live[0])
         .expect("the driver is live")
-        .record(target.era)
-        .and_then(|record| record.config.primary(target.view))
+        .record(target.era())
+        .and_then(|record| record.config.primary(target.view()))
         .expect("the target's era is established and its primary is named");
     tick_into_view_change(h, prime, target);
     h.deliver_all();
@@ -86,7 +86,7 @@ fn genesis_is_law() {
         assert_eq!(void.era, Era::INITIAL);
         assert_eq!(void.payload, Payload::System(SystemOperation::Void));
         let init = h.journal_entry(id, INIT_SLOT).expect("genesis entry");
-        assert_eq!(init.era, Era(1));
+        assert_eq!(init.era, Era::new(1));
         assert_eq!(
             init.payload,
             Payload::System(SystemOperation::Init {
@@ -103,7 +103,7 @@ fn genesis_is_law() {
         // founding order as given, every weight 1 (§8.7.1).
         let table = h.overlap_table(id).expect("the node is live");
         let current = table.current();
-        assert_eq!(current.era, Era(1));
+        assert_eq!(current.era, Era::new(1));
         assert_eq!(current.established_by, INIT_SLOT);
         assert_eq!(current.config.len(), 3);
         for (position, member) in current.config.order().iter().enumerate() {
@@ -152,12 +152,12 @@ fn stop_the_world_reconfigure_advances_the_era() {
     let Effect::Send { era, message, .. } = &effects[0] else {
         panic!("the first effect is the Prepare send, not {effects:?}");
     };
-    assert_eq!(*era, Era(1));
+    assert_eq!(*era, Era::new(1));
     let Body::Prepare { entry, .. } = &message.body else {
         panic!("the message is a Prepare, not {message:?}");
     };
     assert_eq!(entry.slot, Slot(3));
-    assert_eq!(entry.era, Era(1));
+    assert_eq!(entry.era, Era::new(1));
     assert_eq!(
         entry.payload,
         Payload::System(SystemOperation::Increment(n(2)))
@@ -166,22 +166,26 @@ fn stop_the_world_reconfigure_advances_the_era() {
     let own = h
         .journal_entry(n(0), Slot(3))
         .expect("the proposal is logged");
-    assert_eq!(own.era, Era(1));
+    assert_eq!(own.era, Era::new(1));
 
     // One PrepareOk completes the era-1 commit quorum (QII_1 = 2 of
     // weight 3): the COMMIT of slot 3 establishes era 2 (§8.7.1), and
     // not one step earlier.
-    assert_eq!(current_era(&h, n(0)), Era(1), "accepted is not established");
+    assert_eq!(
+        current_era(&h, n(0)),
+        Era::new(1),
+        "accepted is not established"
+    );
     h.deliver_all();
     assert_eq!(snap(&h, n(0)).committed, 3);
-    assert_eq!(current_era(&h, n(0)), Era(2));
+    assert_eq!(current_era(&h, n(0)), Era::new(2));
     let table = h.overlap_table(n(0)).expect("the node is live");
     assert_eq!(table.current().established_by, Slot(3));
     assert_eq!(table.current().config.weight_of(n(2)), Some(Weight(2)));
     // The era-1 record still names the genesis slot (§8.7.8).
     assert_eq!(
         table
-            .record(Era(1))
+            .record(Era::new(1))
             .expect("era 1 is recorded")
             .established_by,
         INIT_SLOT
@@ -189,8 +193,8 @@ fn stop_the_world_reconfigure_advances_the_era() {
 
     // The backups fold on the Commit announcement (§13.3): the same
     // overlap table, everywhere.
-    assert_eq!(current_era(&h, n(1)), Era(2));
-    assert_eq!(current_era(&h, n(2)), Era(2));
+    assert_eq!(current_era(&h, n(1)), Era::new(2));
+    assert_eq!(current_era(&h, n(2)), Era::new(2));
     assert_eq!(current_weights(&h, n(0)), vec![1, 1, 2]);
     assert_eq!(current_weights(&h, n(1)), vec![1, 1, 2]);
     assert_eq!(current_weights(&h, n(2)), vec![1, 1, 2]);
@@ -208,11 +212,11 @@ fn stop_the_world_reconfigure_advances_the_era() {
     let Body::Prepare { entry, .. } = &message.body else {
         panic!("the message is a Prepare, not {message:?}");
     };
-    assert_eq!(entry.era, Era(2), "the slot is authorized by era 2");
+    assert_eq!(entry.era, Era::new(2), "the slot is authorized by era 2");
     h.deliver_all();
     assert_eq!(snap(&h, n(0)).committed, 4);
     let accepted = h.journal_entry(n(1), Slot(4)).expect("the backup accepted");
-    assert_eq!(accepted.era, Era(2));
+    assert_eq!(accepted.era, Era::new(2));
     // The era-2 quorum is the weighted one (QII_2 = 3 of weight 4): the
     // operation committed under the configuration its own era names.
     h.assert_safety();
@@ -251,9 +255,9 @@ fn stop_the_world_join_completes_under_a_continuous_stream() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     assert_eq!(snap(&h, n(0)).committed, 4);
-    assert_eq!(current_era(&h, n(0)), Era(2));
-    assert_eq!(current_era(&h, n(1)), Era(2));
-    assert_eq!(current_era(&h, n(2)), Era(2));
+    assert_eq!(current_era(&h, n(0)), Era::new(2));
+    assert_eq!(current_era(&h, n(1)), Era::new(2));
+    assert_eq!(current_era(&h, n(2)), Era::new(2));
     assert_eq!(
         current_view(&h, n(0)),
         view(0),
@@ -291,7 +295,7 @@ fn stop_the_world_join_completes_under_a_continuous_stream() {
     for id in [n(0), n(1), n(2)] {
         assert_eq!(status_of(&h, id), Status::Normal, "{id:?} installs");
         assert_eq!(current_view(&h, id), era2_view(1), "{id:?} is in era 2");
-        assert_eq!(current_era(&h, id), Era(2));
+        assert_eq!(current_era(&h, id), Era::new(2));
         assert_eq!(current_weights(&h, id), vec![1, 1, 1, 0], "{id:?} agrees");
     }
     h.assert_safety();
@@ -328,7 +332,7 @@ fn era_slot_relation_is_enforced_at_accept() {
             body: Body::Prepare {
                 entry: LogEntry {
                     slot: Slot(3),
-                    era: Era(forged_era),
+                    era: Era::new(forged_era),
                     payload: Payload::Operation {
                         id: op_id(90 + u64::from(forged_era)),
                         payload: Box::from(&b"forged"[..]),
@@ -341,7 +345,7 @@ fn era_slot_relation_is_enforced_at_accept() {
         assert_eq!(
             h.diagnostic(n(1)),
             Some(Diagnostic::EraDiscipline {
-                entry: Era(forged_era),
+                entry: Era::new(forged_era),
                 view: view(0),
             }),
             "era {forged_era} is refused by name"
@@ -359,11 +363,11 @@ fn era_slot_relation_is_enforced_at_accept() {
     let outcome = h.reconfigure(n(0), SystemOperation::Increment(n(2)), None);
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(1)), Era(2));
+    assert_eq!(current_era(&h, n(1)), Era::new(2));
     h.propose(n(0), op_id(1), b"after");
     h.deliver_all();
     let entry = h.journal_entry(n(1), Slot(4)).expect("the backup accepted");
-    assert_eq!(entry.era, Era(2));
+    assert_eq!(entry.era, Era::new(2));
     h.assert_safety();
 }
 
@@ -390,7 +394,7 @@ fn committed_configuration_survives_reclamation() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     assert_eq!(snap(&h, n(0)).committed, 3);
-    assert_eq!(current_era(&h, n(0)), Era(2));
+    assert_eq!(current_era(&h, n(0)), Era::new(2));
     let outcome = h.checkpoint(n(0), Slot(3));
     assert!(matches!(outcome, StepOutcome::Published { .. }));
 
@@ -409,7 +413,7 @@ fn committed_configuration_survives_reclamation() {
     // The overlap table is checkpoint-stable: era 2 is still established by
     // the slot the journal no longer holds (§4, §8.7.1).
     let table = h.overlap_table(n(0)).expect("the node is live");
-    assert_eq!(table.current().era, Era(2));
+    assert_eq!(table.current().era, Era::new(2));
     assert_eq!(table.current().established_by, Slot(3));
     h.deliver_all();
     assert_eq!(snap(&h, n(0)).committed, 4);
@@ -428,7 +432,7 @@ fn committed_configuration_survives_reclamation() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     for id in [n(0), n(1), n(2)] {
-        assert_eq!(current_era(&h, id), Era(3), "{id:?} folded era 3");
+        assert_eq!(current_era(&h, id), Era::new(3), "{id:?} folded era 3");
         assert_eq!(current_weights(&h, id), vec![2, 1, 2], "{id:?} agrees");
     }
     h.assert_safety();
@@ -459,10 +463,10 @@ fn primary_crash_mid_reconfiguration_never_half_installs() {
     assert_eq!(snap(&h, n(1)).committed, 2, "but is not committed");
     assert_eq!(
         current_era(&h, n(1)),
-        Era(1),
+        Era::new(1),
         "an uncommitted operation establishes nothing"
     );
-    assert_eq!(current_era(&h, n(2)), Era(1));
+    assert_eq!(current_era(&h, n(2)), Era::new(1));
 
     // ...until the new primary's next proposal gathers the quorum that
     // re-commits slot 3, and the era advances exactly there (§8.7.1).
@@ -470,7 +474,7 @@ fn primary_crash_mid_reconfiguration_never_half_installs() {
     h.deliver_all();
     assert_eq!(snap(&h, n(1)).committed, 4);
     for id in [n(1), n(2)] {
-        assert_eq!(current_era(&h, id), Era(2), "{id:?} folded on commit");
+        assert_eq!(current_era(&h, id), Era::new(2), "{id:?} folded on commit");
         assert_eq!(current_weights(&h, id), vec![1, 2, 1], "{id:?} agrees");
     }
     h.assert_safety();
@@ -498,7 +502,11 @@ fn primary_crash_mid_reconfiguration_never_half_installs() {
         "slot 3 holds the replacement, not the lost reconfiguration"
     );
     for id in [n(1), n(2)] {
-        assert_eq!(current_era(&h, id), Era(1), "{id:?} never half-installed");
+        assert_eq!(
+            current_era(&h, id),
+            Era::new(1),
+            "{id:?} never half-installed"
+        );
         assert_eq!(current_weights(&h, id), vec![1, 1, 1], "{id:?} agrees");
     }
     h.assert_safety();
@@ -616,7 +624,7 @@ fn unsafe_transition_is_refused_pre_proposal_with_its_witness() {
     );
     assert_eq!(replica.journal().view().accepted(), Some(INIT_SLOT));
     // The overlap table is untouched too.
-    assert_eq!(replica.progress().config().current().era, Era(1));
+    assert_eq!(replica.progress().config().current().era, Era::new(1));
 }
 
 // ---------------------------------------------------------------------
@@ -646,15 +654,15 @@ fn precondition_refusals_are_named_and_leave_the_log_untouched() {
     let outcome = h.reconfigure(n(0), SystemOperation::Decrement(n(1)), None);
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(2));
+    assert_eq!(current_era(&h, n(0)), Era::new(2));
     // ...the ordinary view change carries the cluster into era 2, and
     // the voter-only succession (§8.4) makes n2, the second VOTER, the
     // primary of view 1: a weight-0 member is never the primary (§8.7.8).
     drive_view_change(&mut h, &[n(0), n(1), n(2)], era2_view(1));
     let era2 = h.overlap_table(n(0)).expect("the node is live");
     assert_eq!(
-        era2.record(Era(2))
-            .and_then(|record| record.config.primary(View(1))),
+        era2.record(Era::new(2))
+            .and_then(|record| record.config.primary(View::new(1))),
         Some(n(2))
     );
 
@@ -708,7 +716,7 @@ fn precondition_refusals_are_named_and_leave_the_log_untouched() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     for id in [n(0), n(1), n(2)] {
-        assert_eq!(current_era(&h, id), Era(3), "{id:?} folded era 3");
+        assert_eq!(current_era(&h, id), Era::new(3), "{id:?} folded era 3");
         assert_eq!(current_weights(&h, id), vec![1, 0, 1, 0], "{id:?} agrees");
     }
     h.assert_safety();
@@ -756,7 +764,7 @@ fn void_and_init_outside_genesis_are_refused() {
         body: Body::Prepare {
             entry: LogEntry {
                 slot: Slot(3),
-                era: Era(1),
+                era: Era::new(1),
                 payload: Payload::System(SystemOperation::Void),
             },
             committed: Slot(2),
@@ -783,7 +791,7 @@ fn void_and_init_outside_genesis_are_refused() {
         body: Body::Prepare {
             entry: LogEntry {
                 slot: Slot(3),
-                era: Era(1),
+                era: Era::new(1),
                 payload: Payload::System(SystemOperation::Init { order: genesis }),
             },
             committed: Slot(2),
@@ -853,7 +861,7 @@ fn five_node_replacement_completes_all_six_eras_after_leader_crash() {
             // is armed. Monotone progress is the assertion: the member's
             // config is the chain row for its own era, never behind the
             // row this cycle establishes.
-            let row = u64::from(table.current().config.era().0) as usize - 1;
+            let row = u64::from(table.current().config.era().get()) as usize - 1;
             assert!(
                 row >= index,
                 "{id:?} fell behind row {} (at row {row})",
@@ -875,15 +883,15 @@ fn five_node_replacement_completes_all_six_eras_after_leader_crash() {
         // Keep the live n1 as primary using the public administrative input;
         // the ordinary fence/evidence/install exchange still runs in full.
         let current = current_view(&h, n(1));
-        let target = Ballot {
-            era: expected.era(),
-            view: uvr::ids::next_view_selecting(
-                current.view,
+        let target = Ballot::from_parts(
+            expected.era(),
+            uvr::ids::next_view_selecting(
+                current.view(),
                 1,
                 expected.order().iter().filter(|m| m.weight.0 > 0).count() as u32,
             )
             .unwrap(),
-        };
+        );
         assert!(matches!(
             h.force_view(n(1), target),
             StepOutcome::Published { .. }
@@ -900,7 +908,7 @@ fn five_node_replacement_completes_all_six_eras_after_leader_crash() {
         assert_eq!(snap(&h, n(1)).committed, before + 1);
         h.assert_safety();
     }
-    assert_eq!(current_era(&h, n(1)), Era(7));
+    assert_eq!(current_era(&h, n(1)), Era::new(7));
     assert_eq!(
         h.overlap_table(n(1))
             .unwrap()
@@ -982,15 +990,15 @@ fn solver_reincarnation_all_six_leaders_and_failed_hosts() {
                     .filter(|m| m.weight.0 > 0)
                     .map(|m| m.node)
                     .collect();
-                let target = Ballot {
-                    era: step_config.era(),
-                    view: uvr::ids::next_view_selecting(
-                        current_view(&h, n(leader)).view,
+                let target = Ballot::from_parts(
+                    step_config.era(),
+                    uvr::ids::next_view_selecting(
+                        current_view(&h, n(leader)).view(),
                         voters.iter().position(|&id| id == n(leader)).unwrap() as u32,
                         voters.len() as u32,
                     )
                     .unwrap(),
-                };
+                );
                 h.force_view(n(leader), target);
                 h.deliver_all();
                 // Complete the retained StartView after its state fetch before

@@ -73,19 +73,19 @@ fn layout_matches_primitive() {
 /// system must not offer the operation that produces them.
 #[test]
 fn successors_do_not_wrap() {
-    assert_eq!(View(u32::MAX).next(), None);
-    assert_eq!(Era(u32::MAX).next(), None);
+    assert_eq!(View::new(u32::MAX).next(), None);
+    assert_eq!(Era::new(u32::MAX).next(), None);
     assert_eq!(Slot(u64::MAX).next(), None);
     assert_eq!(Slot(0).prev(), None);
 
     // The non-edge cases, so a `None`-always implementation cannot pass this test.
-    assert_eq!(View(0).next(), Some(View(1)));
-    assert_eq!(Era(7).next(), Some(Era(8)));
+    assert_eq!(View::new(0).next(), Some(View::new(1)));
+    assert_eq!(Era::new(7).next(), Some(Era::new(8)));
     assert_eq!(Slot(0).next(), Some(Slot(1)));
     assert_eq!(Slot(1).prev(), Some(Slot(0)));
 
-    assert_eq!(View::INITIAL, View(0));
-    assert_eq!(Era::INITIAL, Era(0));
+    assert_eq!(View::INITIAL, View::new(0));
+    assert_eq!(Era::INITIAL, Era::new(0));
     assert_eq!(Slot::NONE, Slot(0));
 }
 
@@ -94,43 +94,25 @@ fn successors_do_not_wrap() {
 /// change in the other.
 #[test]
 fn ballot_successors_do_not_wrap() {
-    let at_view_max = Ballot {
-        era: Era(3),
-        view: View(u32::MAX),
-    };
+    let at_view_max = Ballot::from_parts(Era::new(3), View::new(u32::MAX));
     assert_eq!(at_view_max.next_in_era(), None);
     assert_eq!(at_view_max.next_in_next_era(), None);
 
-    let at_era_max = Ballot {
-        era: Era(u32::MAX),
-        view: View(9),
-    };
+    let at_era_max = Ballot::from_parts(Era::new(u32::MAX), View::new(9));
     assert_eq!(
         at_era_max.next_in_era(),
-        Some(Ballot {
-            era: Era(u32::MAX),
-            view: View(10)
-        })
+        Some(Ballot::from_parts(Era::new(u32::MAX), View::new(10)))
     );
     assert_eq!(at_era_max.next_in_next_era(), None);
 
-    let ordinary = Ballot {
-        era: Era(4),
-        view: View(11),
-    };
+    let ordinary = Ballot::from_parts(Era::new(4), View::new(11));
     assert_eq!(
         ordinary.next_in_era(),
-        Some(Ballot {
-            era: Era(4),
-            view: View(12)
-        })
+        Some(Ballot::from_parts(Era::new(4), View::new(12)))
     );
     assert_eq!(
         ordinary.next_in_next_era(),
-        Some(Ballot {
-            era: Era(5),
-            view: View(12)
-        })
+        Some(Ballot::from_parts(Era::new(5), View::new(12)))
     );
 }
 
@@ -146,17 +128,14 @@ fn ballot_successors_do_not_wrap() {
 fn legal_successor_truth_table() {
     const DELTAS: [i64; 4] = [-1, 0, 1, 2];
     // Base chosen so every delta stays in range and neither field is zero.
-    let base = Ballot {
-        era: Era(10),
-        view: View(20),
-    };
+    let base = Ballot::from_parts(Era::new(10), View::new(20));
 
     for era_delta in DELTAS {
         for view_delta in DELTAS {
-            let next = Ballot {
-                era: Era(apply(10, era_delta)),
-                view: View(apply(20, view_delta)),
-            };
+            let next = Ballot::from_parts(
+                Era::new(apply(10, era_delta)),
+                View::new(apply(20, view_delta)),
+            );
             let expected = view_delta > 0 && (era_delta == 0 || era_delta == 1);
             assert_eq!(
                 base.is_legal_successor(next),
@@ -178,27 +157,12 @@ fn apply(base: u32, delta: i64) -> u32 {
 /// independent and this is the diagonal that matters most in review.
 #[test]
 fn legal_successor_rejects_identity_and_regression() {
-    let v = Ballot {
-        era: Era(2),
-        view: View(2),
-    };
+    let v = Ballot::from_parts(Era::new(2), View::new(2));
     assert!(!v.is_legal_successor(v));
-    assert!(v.is_legal_successor(Ballot {
-        era: Era(2),
-        view: View(3)
-    }));
-    assert!(v.is_legal_successor(Ballot {
-        era: Era(3),
-        view: View(3)
-    }));
-    assert!(!v.is_legal_successor(Ballot {
-        era: Era(1),
-        view: View(3)
-    }));
-    assert!(!v.is_legal_successor(Ballot {
-        era: Era(4),
-        view: View(3)
-    }));
+    assert!(v.is_legal_successor(Ballot::from_parts(Era::new(2), View::new(3))));
+    assert!(v.is_legal_successor(Ballot::from_parts(Era::new(3), View::new(3))));
+    assert!(!v.is_legal_successor(Ballot::from_parts(Era::new(1), View::new(3))));
+    assert!(!v.is_legal_successor(Ballot::from_parts(Era::new(4), View::new(3))));
 }
 
 /// The successor constructors must produce values the legality rule accepts. If these
@@ -207,10 +171,7 @@ fn legal_successor_rejects_identity_and_regression() {
 fn constructors_agree_with_legality() {
     for era in 0u32..8 {
         for view in 0u32..8 {
-            let v = Ballot {
-                era: Era(era),
-                view: View(view),
-            };
+            let v = Ballot::from_parts(Era::new(era), View::new(view));
             let in_era = v.next_in_era().expect("no overflow in this domain");
             let next_era = v.next_in_next_era().expect("no overflow in this domain");
             assert!(v.is_legal_successor(in_era));
@@ -225,33 +186,18 @@ fn constructors_agree_with_legality() {
 /// era would make `config(e)` ambiguous, and it had no direct test.
 #[test]
 fn legal_successor_at_era_exhaustion() {
-    let base = Ballot {
-        era: Era(u32::MAX),
-        view: View(7),
-    };
+    let base = Ballot::from_parts(Era::new(u32::MAX), View::new(7));
     // The one remaining legal successor: same era, higher view.
-    assert!(base.is_legal_successor(Ballot {
-        era: Era(u32::MAX),
-        view: View(8)
-    }));
+    assert!(base.is_legal_successor(Ballot::from_parts(Era::new(u32::MAX), View::new(8))));
     // Identity, regression, and era regression are still refused.
     assert!(!base.is_legal_successor(base));
-    assert!(!base.is_legal_successor(Ballot {
-        era: Era(u32::MAX),
-        view: View(6)
-    }));
-    assert!(!base.is_legal_successor(Ballot {
-        era: Era(u32::MAX - 1),
-        view: View(8)
-    }));
+    assert!(!base.is_legal_successor(Ballot::from_parts(Era::new(u32::MAX), View::new(6))));
+    assert!(!base.is_legal_successor(Ballot::from_parts(Era::new(u32::MAX - 1), View::new(8))));
     // The constructors agree: the era is spent, the view is not.
     assert_eq!(base.next_in_next_era(), None);
     assert_eq!(
         base.next_in_era(),
-        Some(Ballot {
-            era: Era(u32::MAX),
-            view: View(8)
-        })
+        Some(Ballot::from_parts(Era::new(u32::MAX), View::new(8)))
     );
 }
 
@@ -267,17 +213,11 @@ fn legal_history() -> impl Strategy<Value = Vec<Ballot>> {
     prop::collection::vec((1u32..=3, 0u32..=1), 1..24).prop_map(|steps| {
         let mut era = 0u32;
         let mut view = 0u32;
-        let mut out = vec![Ballot {
-            era: Era(era),
-            view: View(view),
-        }];
+        let mut out = vec![Ballot::from_parts(Era::new(era), View::new(view))];
         for (view_step, era_step) in steps {
             view += view_step;
             era += era_step;
-            out.push(Ballot {
-                era: Era(era),
-                view: View(view),
-            });
+            out.push(Ballot::from_parts(Era::new(era), View::new(view)));
         }
         out
     })
@@ -286,7 +226,7 @@ fn legal_history() -> impl Strategy<Value = Vec<Ballot>> {
 proptest! {
     /// The load-bearing subtlety of W1: on any legal pair the orderings `(era, view)`
     /// and `(view, era)` coincide, because era advances only as views advance. The
-    /// derived `Ord` on `Ballot { era, view }` is therefore usable for the §10
+    /// derived `Ord` on the packed `Ballot` word is therefore usable for the §10
     /// higher-view rule without consulting configuration state. Pairs on which the two
     /// disagree are illegal and are rejected upstream, not silently ordered, which is
     /// why this is a test over legal histories and not over arbitrary pairs.
@@ -295,7 +235,7 @@ proptest! {
         for a in &history {
             for b in &history {
                 let by_era_then_view: Ordering = a.cmp(b);
-                let by_view_then_era = (a.view, a.era).cmp(&(b.view, b.era));
+                let by_view_then_era = (a.view(), a.era()).cmp(&(b.view(), b.era()));
                 prop_assert_eq!(
                     by_era_then_view,
                     by_view_then_era,
@@ -332,11 +272,11 @@ fn next_view_selecting_is_least_and_correct() {
     for members in 1u32..=8 {
         for index in 0..members {
             for current in 0u32..64 {
-                let got = next_view_selecting(View(current), index, members)
+                let got = next_view_selecting(View::new(current), index, members)
                     .expect("no overflow in this domain");
-                assert!(got.0 > current, "{got:?} must exceed {current}");
-                assert_eq!(got.0 % members, index, "{got:?} must select {index}");
-                for skipped in (current + 1)..got.0 {
+                assert!(got.get() > current, "{got:?} must exceed {current}");
+                assert_eq!(got.get() % members, index, "{got:?} must select {index}");
+                for skipped in (current + 1)..got.get() {
                     assert_ne!(
                         skipped % members,
                         index,
@@ -353,37 +293,40 @@ fn next_view_selecting_is_least_and_correct() {
 /// argument it can reject.
 #[test]
 fn next_view_selecting_rejects_degenerate_arguments() {
-    assert_eq!(next_view_selecting(View(0), 0, 0), None);
-    assert_eq!(next_view_selecting(View(7), 3, 0), None);
+    assert_eq!(next_view_selecting(View::new(0), 0, 0), None);
+    assert_eq!(next_view_selecting(View::new(7), 3, 0), None);
     for members in 1u32..=8 {
-        assert_eq!(next_view_selecting(View(5), members, members), None);
-        assert_eq!(next_view_selecting(View(5), members + 1, members), None);
-        assert_eq!(next_view_selecting(View(5), u32::MAX, members), None);
+        assert_eq!(next_view_selecting(View::new(5), members, members), None);
+        assert_eq!(
+            next_view_selecting(View::new(5), members + 1, members),
+            None
+        );
+        assert_eq!(next_view_selecting(View::new(5), u32::MAX, members), None);
     }
 }
 
-/// Near `View(u32::MAX)` the answer may not exist. It is `None`, never a wrapped view.
+/// Near `View::new(u32::MAX)` the answer may not exist. It is `None`, never a wrapped view.
 #[test]
 fn next_view_selecting_does_not_wrap() {
     // The last representable view is `u32::MAX`. With three members it selects
     // `u32::MAX % 3 == 0`, so index 0 is reachable from `u32::MAX - 3` and no index is
     // reachable from `u32::MAX` itself.
-    assert_eq!(next_view_selecting(View(u32::MAX), 0, 3), None);
-    assert_eq!(next_view_selecting(View(u32::MAX), 1, 3), None);
-    assert_eq!(next_view_selecting(View(u32::MAX), 2, 3), None);
+    assert_eq!(next_view_selecting(View::new(u32::MAX), 0, 3), None);
+    assert_eq!(next_view_selecting(View::new(u32::MAX), 1, 3), None);
+    assert_eq!(next_view_selecting(View::new(u32::MAX), 2, 3), None);
 
     assert_eq!(
-        next_view_selecting(View(u32::MAX - 3), 0, 3),
-        Some(View(u32::MAX))
+        next_view_selecting(View::new(u32::MAX - 3), 0, 3),
+        Some(View::new(u32::MAX))
     );
     // Index 1 would require `u32::MAX + 1`.
-    assert_eq!(next_view_selecting(View(u32::MAX - 1), 1, 3), None);
+    assert_eq!(next_view_selecting(View::new(u32::MAX - 1), 1, 3), None);
 
     // Single-member configurations still terminate at the edge.
-    assert_eq!(next_view_selecting(View(u32::MAX), 0, 1), None);
+    assert_eq!(next_view_selecting(View::new(u32::MAX), 0, 1), None);
     assert_eq!(
-        next_view_selecting(View(u32::MAX - 1), 0, 1),
-        Some(View(u32::MAX))
+        next_view_selecting(View::new(u32::MAX - 1), 0, 1),
+        Some(View::new(u32::MAX))
     );
 }
 
@@ -396,23 +339,23 @@ fn next_view_selecting_survives_huge_membership() {
     let members = u32::MAX;
     let index = u32::MAX - 2;
     assert_eq!(
-        next_view_selecting(View(2), index, members),
-        Some(View(index))
+        next_view_selecting(View::new(2), index, members),
+        Some(View::new(index))
     );
     // From the selecting view itself the next one would need a full `members` stride,
     // which is not representable.
-    assert_eq!(next_view_selecting(View(index), index, members), None);
+    assert_eq!(next_view_selecting(View::new(index), index, members), None);
 
     // The other branch of the residue split, also at the extreme: `floor = 1` has
     // residue 1 under `members = u32::MAX`, so index 0 is `members - 1` views away and
     // lands exactly on the last representable view, whose residue is indeed 0.
     assert_eq!(
-        next_view_selecting(View(0), 0, u32::MAX),
-        Some(View(u32::MAX))
+        next_view_selecting(View::new(0), 0, u32::MAX),
+        Some(View::new(u32::MAX))
     );
     assert_eq!(u32::MAX % u32::MAX, 0);
     // Index 1 from there would need `u32::MAX + 1`.
-    assert_eq!(next_view_selecting(View(u32::MAX), 0, u32::MAX), None);
+    assert_eq!(next_view_selecting(View::new(u32::MAX), 0, u32::MAX), None);
 }
 
 // ---------------------------------------------------------------------------

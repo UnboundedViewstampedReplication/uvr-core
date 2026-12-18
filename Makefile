@@ -58,22 +58,31 @@ build:
 
 test:
 	# The Maelstrom adapter binary is feature-gated; the lane must build it.
-	# The tee copy is the evidence: the verdict line is parsed from the
+	# The log copy is the evidence: the verdict line is parsed from the
 	# failed/passed fields of every `test result:` summary, so a single
 	# ignored-or-filtered count can never read as a failure, and any real
-	# failure ends the lane with the failing binaries named. No ambiguous
-	# greps: the lane is green or it is not, and the log names why.
+	# failure ends the lane with the failing binaries named. A compile
+	# failure emits no `test result:` line at all, so the verdict also
+	# reads cargo's own exit status and names every `error` line the log
+	# holds: a lane that cannot fail on a broken build is not a lane.
+	# No ambiguous greps: the lane is green or it is not, and the log
+	# names why. The log is redirected rather than piped through tee so
+	# the exit status is cargo's, not tee's: the output still reaches
+	# the terminal through the cat, and the evidence file is the same.
 	@set +e; \
-	cargo test --features maelstrom 2>&1 | tee .tmp/clobber-test-suite.txt; \
+	cargo test --features maelstrom > .tmp/clobber-test-suite.txt 2>&1; cargo_status=$$?; \
+	cat .tmp/clobber-test-suite.txt; \
 	sed 's/\x1b\[[0-9;]*m//g' .tmp/clobber-test-suite.txt > .tmp/clobber-test-plain.txt; \
 	failures=$$(awk '/^test result:/ { for (i=1;i<=NF;i++) if ($$i == "failed;") { if ($$(i-1)+0 > max) max = $$(i-1)+0 } } /^failures:/ { for (i=1;i<=NF;i++) if ($$(i-1) == "failures:") n = $$i+0 } END { print max+n+0 }' .tmp/clobber-test-plain.txt); \
 	failed_bins=$$(grep -c '^test result: FAILED' .tmp/clobber-test-plain.txt || true); \
-	if [ "$$failures" -ne 0 ] || [ "$$failed_bins" -ne 0 ]; then \
-		printf '\nSEV1: %s test failure(s) in %s binary/binaries. Verdict: RED.\n' "$$failures" "$$failed_bins" >&2; \
+	compile_errors=$$(grep -c '^error' .tmp/clobber-test-plain.txt || true); \
+	if [ "$$failures" -ne 0 ] || [ "$$failed_bins" -ne 0 ] || [ "$$compile_errors" -ne 0 ] || [ "$$cargo_status" -ne 0 ]; then \
+		printf '\nSEV1: %s test failure(s) in %s binary/binaries, %s compile error line(s), cargo exit %s. Verdict: RED.\n' "$$failures" "$$failed_bins" "$$compile_errors" "$$cargo_status" >&2; \
 		grep '^test result: FAILED' .tmp/clobber-test-plain.txt >&2 || true; \
+		grep '^error' .tmp/clobber-test-plain.txt >&2 || true; \
 		exit 1; \
 	fi; \
-	printf '\nVerdict: GREEN. Every `test result:` line ok, zero failed, log at .tmp/clobber-test-suite.txt\n'
+	printf '\nVerdict: GREEN. Every `test result:` line ok, zero failed, zero compile errors, cargo exit 0, log at .tmp/clobber-test-suite.txt\n'
 
 # The exporter for the generated compliance corpus, a committed file that
 # is generated: a reference change that moves a byte of it requires a

@@ -95,10 +95,7 @@ fn genesis_table() -> Arc<OverlapTable> {
 }
 
 fn view(era: u32, view: u32) -> Ballot {
-    Ballot {
-        era: Era(era),
-        view: View(view),
-    }
+    Ballot::from_parts(Era::new(era), View::new(view))
 }
 
 /// A [`uvr::progress::Status::Normal`]-status progress with `current == retained`, valid by construction in

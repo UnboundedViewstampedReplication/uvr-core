@@ -29,7 +29,7 @@ use uvr::wire::{Header, Pack, Tag};
 fn operation_entry(slot: u64, lsb: u64, payload: &[u8]) -> uvr::journal::LogEntry {
     uvr::journal::LogEntry {
         slot: Slot(slot),
-        era: Era(1),
+        era: Era::new(1),
         payload: uvr::journal::Payload::Operation {
             id: op_id(lsb),
             payload: payload.to_vec().into_boxed_slice(),
@@ -105,7 +105,11 @@ fn a_restarted_node_adopts_completions_while_the_cluster_churns() {
     serve(&mut h, &ALL, &mut ops);
     let cluster_view = current_view(&h, n(1));
     let cluster_committed = snap(&h, n(1)).committed;
-    assert_eq!(cluster_view.view, View(2), "the cluster is two views on");
+    assert_eq!(
+        cluster_view.view(),
+        View::new(2),
+        "the cluster is two views on"
+    );
 
     // The restart: the boot rule fences the node `Rejoining` at its
     // stale persisted view.
@@ -232,10 +236,7 @@ fn a_forced_view_poll_on_the_restarted_node_still_converges() {
         let current = current_view(&h, n(0));
         h.force_view(
             n(0),
-            Ballot {
-                era: current.era,
-                view: View(current.view.0 + 1),
-            },
+            Ballot::from_parts(current.era(), View::new(current.view().get() + 1)),
         );
         if round % 9 == 8 {
             serve(&mut h, &ALL, &mut ops);
@@ -435,7 +436,7 @@ fn a_start_view_landing_on_the_fencing_node_adopts() {
     // between themselves. The StartView aimed at the primary is held.
     h.partition(vec![n(0)], vec![n(1), n(2)]);
     let target = drive_view_change(&mut h, &[n(1), n(2)]);
-    assert_eq!(target.view, View(1));
+    assert_eq!(target.view(), View::new(1));
     assert_eq!(primary_of(&h, n(1), target), Some(n(1)));
 
     // The partitioned primary is fenced into that same view by a scripted

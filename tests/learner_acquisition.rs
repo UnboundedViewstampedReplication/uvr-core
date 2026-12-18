@@ -130,12 +130,12 @@ fn joined_and_caught_up(h: &mut Harness) -> Ballot {
     );
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(h, n(0)), Era(2), "the join committed");
+    assert_eq!(current_era(h, n(0)), Era::new(2), "the join committed");
     assert_eq!(current_order(h, n(0)), vec![n(0), n(1), n(2), n(3)]);
     assert_eq!(current_weights(h, n(0)), vec![1, 1, 1, 0]);
     assert_eq!(
         current_era(h, n(3)),
-        Era(1),
+        Era::new(1),
         "the learner's table still holds only the genesis fold"
     );
 
@@ -144,10 +144,10 @@ fn joined_and_caught_up(h: &mut Harness) -> Ballot {
     // boot table: retained, fetched under the boot view, served, folded,
     // and installed on the next ordinary tick.
     let (target, _) = drive_view_change(h, &[n(0), n(1), n(2)]);
-    assert_eq!(target.era, Era(2));
+    assert_eq!(target.era(), Era::new(2));
     assert_eq!(
         current_era(h, n(3)),
-        Era(2),
+        Era::new(2),
         "the learner folded the era that admitted it"
     );
     assert_eq!(
@@ -237,9 +237,9 @@ fn a_joiner_admitted_several_eras_past_its_boot_table_when_promoted_keeps_the_cl
 
     // The second and third joiners admit across successive eras.
     let second = admit_joiner(&mut h, n(4), 4);
-    assert_eq!(second.era, Era(3), "the second join committed");
+    assert_eq!(second.era(), Era::new(3), "the second join committed");
     let third = admit_joiner(&mut h, n(5), 5);
-    assert_eq!(third.era, Era(4), "the third join committed");
+    assert_eq!(third.era(), Era::new(4), "the third join committed");
     // The promoted joiner's own catch-up keeps pace era by era: its era-4
     // offer was retained while the third joiner admitted.
     catch_up(&mut h, n(4));
@@ -252,12 +252,16 @@ fn a_joiner_admitted_several_eras_past_its_boot_table_when_promoted_keeps_the_cl
     let outcome = h.reconfigure(promote_primary, SystemOperation::Increment(n(4)), None);
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(5), "the promotion committed");
+    assert_eq!(
+        current_era(&h, n(0)),
+        Era::new(5),
+        "the promotion committed"
+    );
     assert_eq!(current_weights(&h, n(0)), vec![1, 1, 1, 0, 1, 0]);
 
     // The ordinary view change into the promotion era.
     let (era5, _) = drive_view_change(&mut h, &[n(0), n(1), n(2), n(3)]);
-    assert_eq!(era5.era, Era(5));
+    assert_eq!(era5.era(), Era::new(5));
     catch_up(&mut h, n(4));
 
     // The promoted joiner caught up: Normal, at the live view, holding
@@ -273,14 +277,11 @@ fn a_joiner_admitted_several_eras_past_its_boot_table_when_promoted_keeps_the_cl
 
     // Electable: the voter-only succession walks to the promoted joiner,
     // view 7 of era 5 selects the fourth voter.
-    for expected in [View(5), View(6), View(7)] {
+    for expected in [View::new(5), View::new(6), View::new(7)] {
         let (target, _) = drive_view_change(&mut h, &[n(0), n(1), n(2), n(3)]);
-        assert_eq!(target.view, expected, "the succession advances");
+        assert_eq!(target.view(), expected, "the succession advances");
     }
-    let last = Ballot {
-        era: Era(5),
-        view: View(7),
-    };
+    let last = Ballot::from_parts(Era::new(5), View::new(7));
     assert_eq!(
         primary_of(&h, n(0), last),
         Some(n(4)),
@@ -378,18 +379,22 @@ fn learner_cannot_influence_until_its_committed_increment_then_participates() {
     );
     // The voting members commit the promotion alone; era 3 folds.
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(3), "the Increment committed");
+    assert_eq!(
+        current_era(&h, n(0)),
+        Era::new(3),
+        "the Increment committed"
+    );
     assert_eq!(current_weights(&h, n(0)), vec![1, 1, 1, 1]);
     assert_eq!(
         current_era(&h, n(3)),
-        Era(3),
+        Era::new(3),
         "the promoted member folded the era that granted its weight"
     );
 
     // The ordinary view change into the era the promotion established:
     // the next view selects position 2, n(2).
     let (era3_target, _) = drive_view_change(&mut h, &[n(0), n(1), n(2), n(3)]);
-    assert_eq!(era3_target.era, Era(3));
+    assert_eq!(era3_target.era(), Era::new(3));
     assert_eq!(primary_of(&h, n(0), era3_target), Some(n(2)));
 
     // One voting member is partitioned. The era-3 arithmetic is total 4,
@@ -486,8 +491,8 @@ fn the_acquisition_completes_when_the_responder_runs_ahead_of_the_offer() {
     );
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(2), "the join committed");
-    assert_eq!(current_era(&h, n(3)), Era(1), "the learner is fenced");
+    assert_eq!(current_era(&h, n(0)), Era::new(2), "the join committed");
+    assert_eq!(current_era(&h, n(3)), Era::new(1), "the learner is fenced");
 
     // The fence into era 2, driven and delivered among the incumbents
     // only, so the era-2 `StartView` sits queued at the learner, unused.
@@ -531,7 +536,7 @@ fn the_acquisition_completes_when_the_responder_runs_ahead_of_the_offer() {
     // installs on the next ordinary tick.
     assert_eq!(
         current_era(&h, n(3)),
-        Era(2),
+        Era::new(2),
         "the learner folded the era that admitted it"
     );
     h.tick(n(3));
@@ -583,10 +588,10 @@ fn the_serving_gate_answers_a_fetch_from_a_past_window_era() {
     let outcome = h.reconfigure(n(1), SystemOperation::Double, None);
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(3), "era 3 folded");
+    assert_eq!(current_era(&h, n(0)), Era::new(3), "era 3 folded");
     assert_eq!(
         current_era(&h, n(3)),
-        Era(3),
+        Era::new(3),
         "the learner folded along with the incumbents"
     );
 
@@ -596,10 +601,7 @@ fn the_serving_gate_answers_a_fetch_from_a_past_window_era() {
     let request = Message {
         header: Header {
             tag: Tag::GetState,
-            view: Ballot {
-                era: Era(1),
-                view: View(0),
-            },
+            view: Ballot::from_parts(Era::new(1), View::new(0)),
             slot: uvr::ids::Slot(2),
         },
         body: Body::GetState {
@@ -658,11 +660,11 @@ fn a_far_future_offer_that_names_nobody_is_dropped_at_the_boot_fence() {
     );
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(2), "the join committed");
+    assert_eq!(current_era(&h, n(0)), Era::new(2), "the join committed");
     fence_among(&mut h, &[n(0), n(1), n(2)]);
     assert_eq!(
         current_era(&h, n(3)),
-        Era(1),
+        Era::new(1),
         "the learner never saw the era-2 announcement"
     );
     h.drop_queued(n(3));
@@ -671,9 +673,9 @@ fn a_far_future_offer_that_names_nobody_is_dropped_at_the_boot_fence() {
     let outcome = h.reconfigure(n(1), SystemOperation::Double, None);
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(3));
+    assert_eq!(current_era(&h, n(0)), Era::new(3));
     let target = fence_among(&mut h, &[n(0), n(1), n(2)]);
-    assert_eq!(target.era, Era(3));
+    assert_eq!(target.era(), Era::new(3));
 
     // The learner's first sight of its admitting era: a far-future offer
     // that names nobody. Dropped by name; no stalled offer is retained and
@@ -681,7 +683,7 @@ fn a_far_future_offer_that_names_nobody_is_dropped_at_the_boot_fence() {
     h.deliver_tag(n(3), Tag::StartView);
     assert_eq!(
         h.diagnostic(n(3)),
-        Some(Diagnostic::UnevaluableEra { era: Era(3) }),
+        Some(Diagnostic::UnevaluableEra { era: Era::new(3) }),
         "an unnamed node's far-future offer is refused by name"
     );
     assert!(
@@ -706,14 +708,14 @@ fn a_far_future_offer_that_names_nobody_is_dropped_at_the_boot_fence() {
     assert_eq!(status_of(&h, n(3)), Status::Rejoining, "still fenced");
     assert_eq!(
         current_era(&h, n(3)),
-        Era(1),
+        Era::new(1),
         "no era folded at the learner"
     );
     assert_eq!(current_view(&h, n(3)), boot_view);
     assert_eq!(snap(&h, n(3)).committed, boot_committed);
     assert_eq!(
         current_era(&h, n(0)),
-        Era(3),
+        Era::new(3),
         "the cluster runs on without the unnamed learner"
     );
     h.assert_safety();
@@ -746,7 +748,7 @@ fn a_far_future_offer_naming_the_boot_fenced_member_through_its_increment_is_ret
     );
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(2), "the join committed");
+    assert_eq!(current_era(&h, n(0)), Era::new(2), "the join committed");
     fence_among(&mut h, &[n(0), n(1), n(2)]);
     h.drop_queued(n(3));
 
@@ -755,23 +757,21 @@ fn a_far_future_offer_naming_the_boot_fenced_member_through_its_increment_is_ret
     let outcome = h.reconfigure(n(1), SystemOperation::Increment(n(3)), None);
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(3), "the promotion committed");
+    assert_eq!(
+        current_era(&h, n(0)),
+        Era::new(3),
+        "the promotion committed"
+    );
     assert_eq!(current_weights(&h, n(0)), vec![1, 1, 1, 1]);
     let target = fence_among(&mut h, &[n(0), n(1), n(2)]);
-    assert_eq!(
-        target,
-        Ballot {
-            era: Era(3),
-            view: View(2)
-        }
-    );
+    assert_eq!(target, Ballot::from_parts(Era::new(3), View::new(2)));
 
     // The offer names the learner through its `Increment`: retained, with
     // a fetch opened under the boot view.
     h.deliver_tag(n(3), Tag::StartView);
     assert_eq!(
         h.diagnostic(n(3)),
-        Some(Diagnostic::UnevaluableEra { era: Era(3) }),
+        Some(Diagnostic::UnevaluableEra { era: Era::new(3) }),
         "the offer is unevaluable at the boot fence, and retained"
     );
     assert!(
@@ -821,7 +821,7 @@ fn a_far_future_offer_naming_the_boot_fenced_member_through_a_batch_is_retained(
     );
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(2), "the join committed");
+    assert_eq!(current_era(&h, n(0)), Era::new(2), "the join committed");
     fence_among(&mut h, &[n(0), n(1), n(2)]);
     h.drop_queued(n(3));
 
@@ -841,23 +841,17 @@ fn a_far_future_offer_naming_the_boot_fenced_member_through_a_batch_is_retained(
     );
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(3), "the batch committed");
+    assert_eq!(current_era(&h, n(0)), Era::new(3), "the batch committed");
     assert_eq!(current_order(&h, n(0)), vec![n(0), n(1), n(2), n(3), n(4)]);
     assert_eq!(current_weights(&h, n(0)), vec![1, 1, 1, 1, 0]);
     let target = fence_among(&mut h, &[n(0), n(1), n(2)]);
-    assert_eq!(
-        target,
-        Ballot {
-            era: Era(3),
-            view: View(2)
-        }
-    );
+    assert_eq!(target, Ballot::from_parts(Era::new(3), View::new(2)));
 
     // The offer names the learner through the batch: retained, fetched.
     h.deliver_tag(n(3), Tag::StartView);
     assert_eq!(
         h.diagnostic(n(3)),
-        Some(Diagnostic::UnevaluableEra { era: Era(3) }),
+        Some(Diagnostic::UnevaluableEra { era: Era::new(3) }),
         "the offer is unevaluable at the boot fence, and retained"
     );
     assert!(
@@ -912,7 +906,7 @@ fn the_walked_fetch_rides_the_walked_view_across_two_era_windows() {
     );
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(2), "the join committed");
+    assert_eq!(current_era(&h, n(0)), Era::new(2), "the join committed");
     assert_eq!(current_order(&h, n(0)), vec![n(3), n(0), n(1), n(2)]);
     fence_among(&mut h, &[n(0), n(1), n(2)]);
     h.drop_queued(n(3));
@@ -922,21 +916,19 @@ fn the_walked_fetch_rides_the_walked_view_across_two_era_windows() {
     let outcome = h.reconfigure(n(1), SystemOperation::Double, None);
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(3));
+    assert_eq!(current_era(&h, n(0)), Era::new(3));
     fence_among(&mut h, &[n(0), n(1), n(2)]);
     h.drop_queued(n(3));
     let outcome = h.reconfigure(n(2), SystemOperation::Increment(n(3)), None);
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
-    assert_eq!(current_era(&h, n(0)), Era(4), "the promotion committed");
-    let target = fence_among(&mut h, &[n(0), n(1), n(2)]);
     assert_eq!(
-        target,
-        Ballot {
-            era: Era(4),
-            view: View(3)
-        }
+        current_era(&h, n(0)),
+        Era::new(4),
+        "the promotion committed"
     );
+    let target = fence_among(&mut h, &[n(0), n(1), n(2)]);
+    assert_eq!(target, Ballot::from_parts(Era::new(4), View::new(3)));
 
     // The era-4 offer names the learner through its `Increment`: retained
     // with a fetch under the boot view.

@@ -28,7 +28,7 @@ use uvr::wire::{Header, Pack, Tag};
 
 /// The primary of a view in era 1 under the genesis order (§1.2).
 fn primary_of(view: Ballot) -> NodeId {
-    n(view.view.0 % 3)
+    n(view.view().get() % 3)
 }
 
 /// Executes every pending [`uvr::effects::Effect::Apply`] at the given nodes (one harness step per
@@ -385,7 +385,7 @@ fn the_fence_is_real() {
         body: Body::Prepare {
             entry: LogEntry {
                 slot: Slot(4),
-                era: Era(1),
+                era: Era::new(1),
                 payload: Payload::Operation {
                     id: op_id(7),
                     payload: b"late".to_vec().into_boxed_slice(),
@@ -601,7 +601,7 @@ fn start_view_conflicting_at_a_committed_slot_faults() {
         body: Body::StartView {
             suffix: vec![LogEntry {
                 slot: Slot(3),
-                era: Era(1),
+                era: Era::new(1),
                 payload: Payload::Operation {
                     id: op_id(1),
                     payload: b"forged".to_vec().into_boxed_slice(),
@@ -935,7 +935,7 @@ fn a_same_view_message_at_a_fencing_node_names_the_status_gate() {
         body: Body::Prepare {
             entry: LogEntry {
                 slot: Slot(4),
-                era: Era(1),
+                era: Era::new(1),
                 payload: Payload::Operation {
                     id: op_id(8),
                     payload: b"mid".to_vec().into_boxed_slice(),
@@ -958,7 +958,12 @@ fn a_same_view_message_at_a_fencing_node_names_the_status_gate() {
         })
     );
 
-    // The Commit handler carries the same gate and names it the same way.
+    // The Commit at the committed frontier never reaches the handler's
+    // gate: the ingress ruling is slot-drop-first, so the carried frontier
+    // at the committed frontier is a named stale drop before the ballot
+    // is read, whatever the status would have refused. (The Commit
+    // handler carries the same status gate as the Prepare above; a
+    // frontier above the committed frontier reaches it.)
     let commit = Message {
         header: Header {
             tag: Tag::Commit,
@@ -971,10 +976,9 @@ fn a_same_view_message_at_a_fencing_node_names_the_status_gate() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     assert_eq!(
         h.diagnostic(n(0)),
-        Some(Diagnostic::StatusGate {
-            got: view(1),
-            current: view(1),
-            status: Status::ViewChange,
+        Some(Diagnostic::StaleSlot {
+            slot: Slot(3),
+            committed: Slot(3)
         })
     );
     h.assert_safety();

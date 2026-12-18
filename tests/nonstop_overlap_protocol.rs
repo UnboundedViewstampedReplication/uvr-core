@@ -103,19 +103,19 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
     let sent = sends(&outcome);
     assert_eq!(sent.len(), 1, "the pivot routes the Prepare: {sent:?}");
     assert_eq!(sent[0].0, n(1), "qII − {{L}} is exactly n1");
-    assert_eq!(sent[0].1, Era(1), "the route era is the entry's era");
+    assert_eq!(sent[0].1, Era::new(1), "the route era is the entry's era");
     let Body::Prepare { entry, .. } = &sent[0].2.body else {
         panic!("the send is the establishing Prepare");
     };
     assert_eq!(entry.slot, Slot(3));
-    assert_eq!(entry.era, Era(1));
+    assert_eq!(entry.era, Era::new(1));
     assert!(
         h.peek_queued(n(2), Tag::Prepare).is_none(),
         "never qII-outsiders"
     );
     assert_eq!(
         current_era(&h, n(0)),
-        Era(1),
+        Era::new(1),
         "acceptance establishes nothing"
     );
 
@@ -132,7 +132,11 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
         .collect();
     assert_eq!(solicitations.len(), 1, "exactly one solicitation: {sent:?}");
     assert_eq!(solicitations[0].0, n(2), "qI − {{L}} is exactly n2");
-    assert_eq!(solicitations[0].1, Era(1), "routed under the current era");
+    assert_eq!(
+        solicitations[0].1,
+        Era::new(1),
+        "routed under the current era"
+    );
     assert_eq!(solicitations[0].2.header.view, transition_view());
     assert!(
         sent.iter()
@@ -142,7 +146,7 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
     let record = h
         .overlap_table(n(0))
         .expect("the leader is live")
-        .record(Era(2))
+        .record(Era::new(2))
         .expect("the fold recorded era 2")
         .clone();
     assert_eq!(record.established_by, Slot(3));
@@ -167,7 +171,7 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
         .find(|(_, _, message)| message.header.tag == Tag::DoViewChange)
         .expect("the planned answer went out");
     assert_eq!(evidence.0, n(0));
-    assert_eq!(evidence.1, Era(1), "routed under the retained era");
+    assert_eq!(evidence.1, Era::new(1), "routed under the retained era");
     assert_eq!(evidence.2.header.view, transition_view());
     assert_eq!(evidence.2.header.slot, Slot(2), "the responder's frontier");
     let Body::DoViewChange { evidence: kind, .. } = &evidence.2.body else {
@@ -179,7 +183,11 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
         .find(|(_, _, message)| message.header.tag == Tag::GetState)
         .expect("the suffix fallback fetch opened");
     assert_eq!(fetch.0, n(0));
-    assert_eq!(fetch.1, Era(1), "the fetch runs under the current view");
+    assert_eq!(
+        fetch.1,
+        Era::new(1),
+        "the fetch runs under the current view"
+    );
     assert_eq!(
         status_of(&h, n(2)),
         Status::Normal,
@@ -202,11 +210,11 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
     };
     assert_eq!(
         entry.era,
-        Era(2),
+        Era::new(2),
         "stamped with the era that authorizes the slot"
     );
     assert!(
-        sent.iter().all(|(_, era, _)| *era == Era(2)),
+        sent.iter().all(|(_, era, _)| *era == Era::new(2)),
         "routed under the entry's era"
     );
     deliver(&mut h, n(1), Tag::Prepare);
@@ -228,7 +236,7 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
     deliver(&mut h, n(2), Tag::NewState);
     assert_eq!(
         current_era(&h, n(2)),
-        Era(2),
+        Era::new(2),
         "the fetched commit folded the era"
     );
     assert_eq!(snap(&h, n(2)).committed, 4);
@@ -254,9 +262,9 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
         "every member of config(e+1): {sent:?}"
     );
     assert!(
-        announcements
-            .iter()
-            .all(|(_, era, message)| *era == Era(2) && message.header.view == transition_view())
+        announcements.iter().all(
+            |(_, era, message)| *era == Era::new(2) && message.header.view == transition_view()
+        )
     );
     // The recipients are compared as a set: identities are opaque and carry
     // no order, so an announcement list is never sorted by identity.
@@ -264,7 +272,7 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
     recipients.sort_by_key(|id| {
         h.overlap_table(n(0))
             .expect("the leader is live")
-            .record(Era(2))
+            .record(Era::new(2))
             .expect("the establishing era is resident")
             .config
             .index_of(*id)
@@ -338,7 +346,7 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
         h.journal_entries(n(2)),
         "the qI member's history is the leader's"
     );
-    assert_eq!(current_era(&h, n(2)), Era(2));
+    assert_eq!(current_era(&h, n(2)), Era::new(2));
 }
 
 #[test]
@@ -420,7 +428,7 @@ fn reordered_start_view_is_retained_and_installed_by_the_tick_redrive() {
     // node installs the transition view.
     deliver(&mut h, n(0), Tag::GetState);
     deliver(&mut h, n(2), Tag::NewState);
-    assert_eq!(current_era(&h, n(2)), Era(2));
+    assert_eq!(current_era(&h, n(2)), Era::new(2));
     h.tick(n(2));
     assert_eq!(
         current_view(&h, n(2)),
@@ -453,11 +461,15 @@ fn leader_serves_the_fetch_across_its_own_switch() {
         .iter()
         .find(|(_, _, message)| message.header.tag == Tag::NewState)
         .expect("the leader served the fetch after its switch");
-    assert_eq!(chunk.1, Era(1), "served under the requested era's record");
+    assert_eq!(
+        chunk.1,
+        Era::new(1),
+        "served under the requested era's record"
+    );
     assert_eq!(chunk.2.header.view, view(0), "echoing the request's view");
 
     deliver(&mut h, n(2), Tag::NewState);
-    assert_eq!(current_era(&h, n(2)), Era(2));
+    assert_eq!(current_era(&h, n(2)), Era::new(2));
     deliver(&mut h, n(2), Tag::StartView);
     assert_eq!(current_view(&h, n(2)), transition_view());
 
@@ -484,9 +496,9 @@ fn transition_view_exhaustion_refuses_the_proposal_before_the_log() {
     deliver(&mut h, n(0), Tag::PrepareOk);
     deliver_matching(&mut h, n(1), Tag::Commit, Slot(3));
     deliver_matching(&mut h, n(2), Tag::Commit, Slot(3));
-    assert_eq!(current_era(&h, n(0)), Era(2));
-    assert_eq!(current_era(&h, n(1)), Era(2));
-    assert_eq!(current_era(&h, n(2)), Era(2));
+    assert_eq!(current_era(&h, n(0)), Era::new(2));
+    assert_eq!(current_era(&h, n(1)), Era::new(2));
+    assert_eq!(current_era(&h, n(2)), Era::new(2));
     // The forced change's primary under the era-2 order is n2; the fence
     // and evidence quorums (threshold 3 under weights [2, 1, 1]) each
     // need n0's weight, so the completion waits on n0's evidence.

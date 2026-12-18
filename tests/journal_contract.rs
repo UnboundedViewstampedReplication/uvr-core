@@ -866,7 +866,7 @@ fn entry_cases() -> Vec<LogEntry> {
         client(Slot(3)),
         LogEntry {
             slot: Slot(u64::MAX),
-            era: Era(u32::MAX),
+            era: Era::new(u32::MAX),
             payload: Payload::Operation {
                 id: OperationId { msb: 0, lsb: 6 },
                 payload: vec![0xCD; 300].into_boxed_slice(),
@@ -874,13 +874,13 @@ fn entry_cases() -> Vec<LogEntry> {
         },
         LogEntry {
             slot: Slot(9),
-            era: Era(1),
+            era: Era::new(1),
             payload: Payload::System(SystemOperation::Increment(NodeId(7))),
         },
         genesis(),
         LogEntry {
             slot: Slot(2),
-            era: Era(1),
+            era: Era::new(1),
             payload: Payload::System(SystemOperation::Init {
                 order: vec![
                     uvr::configuration::Member {
@@ -903,7 +903,7 @@ fn entry_cases() -> Vec<LogEntry> {
         },
         LogEntry {
             slot: Slot(4),
-            era: Era(2),
+            era: Era::new(2),
             payload: Payload::System(SystemOperation::Join {
                 system: uvr::ids::HostId::new(10).expect("non-zero"),
                 node: NodeId(9),
@@ -1012,7 +1012,7 @@ proptest! {
                 payload: operation_payload.into_boxed_slice(),
             }
         };
-        let entry = LogEntry { slot: Slot(slot), era: Era(era), payload };
+        let entry = LogEntry { slot: Slot(slot), era: Era::new(era), payload };
         let mut buf = vec![0u8; entry.packed_len()];
         let written = entry.pack_into(&mut buf).expect("exact buffer");
         prop_assert_eq!(written, entry.packed_len());

@@ -119,10 +119,7 @@ fn reincarnation_round_trips_system_and_optional_old_identity() {
         let message = Message {
             header: Header {
                 tag: Tag::Reincarnation,
-                view: uvr::ids::Ballot {
-                    era: uvr::ids::Era(1),
-                    view: uvr::ids::View(0),
-                },
+                view: uvr::ids::Ballot::from_parts(uvr::ids::Era::new(1), uvr::ids::View::new(0)),
                 slot: uvr::ids::Slot::NONE,
             },
             body: Body::Reincarnation {

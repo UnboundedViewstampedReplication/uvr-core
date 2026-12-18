@@ -46,7 +46,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         };
         let effect = Effect::Send {
             to,
-            era: view.era,
+            era: view.era(),
             message,
         };
         let fetch = TransferVolatile {
@@ -139,7 +139,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         let served = self
             .progress
             .config()
-            .record(header.view.era)
+            .record(header.view.era())
             .is_some_and(|record| record.config.weight_of(from).is_some())
             || self
                 .progress
@@ -220,7 +220,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         };
         let effects = vec![Effect::Send {
             to: from,
-            era: header.view.era,
+            era: header.view.era(),
             message: response,
         }];
         let candidate = self.identity_candidate()?;
@@ -257,29 +257,29 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         trace!(
             "NEW_STATE from={:?} view=({:?},{:?}) through={:?} committed={:?} more={} entries={} | self: current=({:?},{:?}) retained=({:?},{:?}) accepted={:?} committed={:?} status={:?} table_current_era={:?}",
             from,
-            header.view.era,
-            header.view.view,
+            header.view.era(),
+            header.view.view(),
             through,
             committed,
             more,
             entries.len(),
-            self.progress.current().era,
-            self.progress.current().view,
-            self.progress.retained().era,
-            self.progress.retained().view,
+            self.progress.current().era(),
+            self.progress.current().view(),
+            self.progress.retained().era(),
+            self.progress.retained().view(),
             self.progress.accepted(),
             self.progress.committed(),
             self.progress.status(),
             self.progress.config().current().era
         );
-        let Some(record) = self.progress.config().record(header.view.era) else {
+        let Some(record) = self.progress.config().record(header.view.era()) else {
             trace!(
                 "NEW_STATE drop: UnevaluableEra era={:?} (table holds no record)",
-                header.view.era
+                header.view.era()
             );
             return self.drop_plan(
                 Diagnostic::UnevaluableEra {
-                    era: header.view.era,
+                    era: header.view.era(),
                 },
                 kind,
             );
@@ -326,8 +326,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             qualified,
             boot_fence,
             self.transfer.map(|f| f.view),
-            header.view.era,
-            header.view.view
+            header.view.era(),
+            header.view.view()
         );
         if !qualified {
             return self.drop_plan(
@@ -597,12 +597,12 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         } else {
             Vec::new()
         };
-        let walked = boot_acquisition && window_stopped && config.current().era > current.era;
+        let walked = boot_acquisition && window_stopped && config.current().era > current.era();
         trace!(
             "NEW_STATE walked={} (table_era={:?} current_era={:?})",
             walked,
             config.current().era,
-            current.era
+            current.era()
         );
         // The walk's target, when the fold walked the view into the era
         // the folded table established. The acquisition's next round
@@ -690,10 +690,10 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         };
         trace!(
             "NEW_STATE candidate: current=({:?},{:?}) retained=({:?},{:?}) accepted={:?} committed={:?} status={:?} table_era={:?}",
-            candidate.current().era,
-            candidate.current().view,
-            candidate.retained().era,
-            candidate.retained().view,
+            candidate.current().era(),
+            candidate.current().view(),
+            candidate.retained().era(),
+            candidate.retained().view(),
             candidate.accepted(),
             candidate.committed(),
             candidate.status(),

@@ -283,7 +283,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// [`plan_reconfigure`]: super::Replica::plan_reconfigure
     fn plan_step_plannable(&self, journal: &J::View, op: &SystemOperation) -> bool {
         let current = self.progress.current();
-        if self.progress.config().current().era != current.era {
+        if self.progress.config().current().era != current.era() {
             return false;
         }
         let mut tail = self.progress.committed();

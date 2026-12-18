@@ -59,7 +59,7 @@ fn prepare(slot: u64) -> Message {
         body: Body::Prepare {
             entry: LogEntry {
                 slot: Slot(slot),
-                era: Era(1),
+                era: Era::new(1),
                 payload: Payload::Operation {
                     id: OperationId { msb: 0, lsb: slot },
                     payload: Box::new([0xAB]),
@@ -111,7 +111,7 @@ fn genesis_log(order: &[u32]) -> Vec<LogEntry> {
         },
         LogEntry {
             slot: INIT_SLOT,
-            era: Era(1),
+            era: Era::new(1),
             payload: Payload::System(SystemOperation::Init {
                 order: order
                     .iter()
@@ -246,7 +246,7 @@ fn inject_reaches_the_node_exactly_as_a_queued_delivery() {
         revision: 1,
         effects: vec![Effect::Send {
             to: n(0),
-            era: Era(1),
+            era: Era::new(1),
             message: prepare_ok(3),
         }],
     };
@@ -274,10 +274,7 @@ fn inject_reaches_the_node_exactly_as_a_queued_delivery() {
     assert_eq!(
         refusal,
         StepOutcome::PlanRefused(PlanRefusal::NotPrimary {
-            view: Ballot {
-                era: Era(1),
-                view: View(0),
-            },
+            view: Ballot::from_parts(Era::new(1), View::new(0)),
             primary: Some(n(0)),
         })
     );

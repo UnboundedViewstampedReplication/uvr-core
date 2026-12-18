@@ -134,26 +134,20 @@ fn admin_force_view_rejects_non_advancing_uncommitted_era_and_exhausted_targets(
 
     // An era the replica does not hold the establishing operation of as
     // committed: era 2 exists nowhere in this cluster.
-    let uncommitted_era = Ballot {
-        era: Era(2),
-        view: View(1),
-    };
+    let uncommitted_era = Ballot::from_parts(Era::new(2), View::new(1));
     let outcome = h.force_view(n(0), uncommitted_era);
     assert_eq!(
         outcome,
         StepOutcome::PlanRefused(PlanRefusal::AdminEraNotCurrent {
-            current: Era(1),
-            got: Era(2),
+            current: Era::new(1),
+            got: Era::new(2),
         })
     );
 
     // The last representable view: the forced fence could never be
     // superseded, so the target is refused outright (§8.7.3 forbids
     // wraparound).
-    let exhausted = Ballot {
-        era: Era(1),
-        view: View(u32::MAX),
-    };
+    let exhausted = Ballot::from_parts(Era::new(1), View::new(u32::MAX));
     let outcome = h.force_view(n(0), exhausted);
     assert_eq!(
         outcome,
@@ -230,20 +224,17 @@ fn admin_force_view_into_the_established_era() {
     h.deliver_all();
     assert_eq!(snap(&h, n(0)).committed, 3);
     let table = h.overlap_table(n(0)).expect("the node is live");
-    assert_eq!(table.current().era, Era(2), "era 2 is established");
+    assert_eq!(table.current().era, Era::new(2), "era 2 is established");
     assert_eq!(
-        current_view(&h, n(0)).era,
-        Era(1),
+        current_view(&h, n(0)).era(),
+        Era::new(1),
         "the view has not entered era 2"
     );
 
     // The operator forces a view into the established-but-unentered era.
     // The target names era 2, view 1, the first view past the current
     // one, in the new era.
-    let target = Ballot {
-        era: Era(2),
-        view: View(1),
-    };
+    let target = Ballot::from_parts(Era::new(2), View::new(1));
     let outcome = h.force_view(n(0), target);
     assert!(
         matches!(outcome, StepOutcome::Published { .. }),

@@ -619,8 +619,43 @@ impl Unpack for HostId {
     }
 }
 
-impl_newtype!(Era, u32);
-impl_newtype!(View, u32);
+// `Era` and `View` are opaque newtypes, so their codecs are written out through
+// the constructor and the accessor rather than through the `impl_newtype!`
+// macro's private field: the codec is one of the two lawful readers of the
+// number, and the wire bytes are unchanged, era and view each one big-endian
+// `u32` (W4), pinned by the golden vector in `tests/wire_contract.rs`.
+impl Pack for Era {
+    fn packed_len(&self) -> usize {
+        self.get().packed_len()
+    }
+
+    fn pack(&self, w: &mut PackWriter<'_>) {
+        w.u32(self.get());
+    }
+}
+
+impl Unpack for Era {
+    fn unpack(c: &mut UnpackCursor<'_>) -> Result<Self, UnpackError> {
+        c.u32().map(Era::new)
+    }
+}
+
+impl Pack for View {
+    fn packed_len(&self) -> usize {
+        self.get().packed_len()
+    }
+
+    fn pack(&self, w: &mut PackWriter<'_>) {
+        w.u32(self.get());
+    }
+}
+
+impl Unpack for View {
+    fn unpack(c: &mut UnpackCursor<'_>) -> Result<Self, UnpackError> {
+        c.u32().map(View::new)
+    }
+}
+
 impl_newtype!(Slot, u64);
 
 // `OperationId` (§11.1) is two `u64` words, most significant first, each big-endian,
@@ -649,15 +684,18 @@ impl Unpack for OperationId {
 
 impl Pack for Ballot {
     fn packed_len(&self) -> usize {
-        self.era.packed_len() + self.view.packed_len()
+        let (era, view) = self.resolve();
+        era.packed_len() + view.packed_len()
     }
 
     fn pack(&self, w: &mut PackWriter<'_>) {
         // Era before view, matching the W1 header layout, so a `Ballot` nested in a body
         // is byte-identical to the pair in the header and a host has one field order to
-        // learn rather than two.
-        self.era.pack(w);
-        self.view.pack(w);
+        // learn rather than two. The codec reads the parts through `resolve`, the one
+        // accessor that hands them out, so the wire keeps the whole-value discipline.
+        let (era, view) = self.resolve();
+        era.pack(w);
+        view.pack(w);
     }
 }
 
@@ -665,7 +703,7 @@ impl Unpack for Ballot {
     fn unpack(c: &mut UnpackCursor<'_>) -> Result<Self, UnpackError> {
         let era = Era::unpack(c)?;
         let view = View::unpack(c)?;
-        Ok(Ballot { era, view })
+        Ok(Ballot::from_parts(era, view))
     }
 }
 

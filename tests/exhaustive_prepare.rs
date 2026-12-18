@@ -49,20 +49,39 @@ const BOOT_ALL: [Boot; 2] = [Boot::Normal, Boot::Rejoining];
 
 /// What the handler does with the case, named by an exhaustive match.
 #[rustfmt::skip]
-enum Route { Mismatch, Retransmit, Accept, PiggyRefused, Gap, Fence }
+enum Route { Mismatch, StaleSlot, Retransmit, Accept, PiggyRefused, Gap, Fence }
 
+/// The route per the ingress ruling, slot-drop-first, with the boot
+/// fence's carve-out: a serving backup drops an at-or-below-committed
+/// offer before its ballot is read (this fixture holds `accepted ==
+/// committed`, so the held slot is exactly the committed frontier), while
+/// a boot-fenced member keeps the fence's own ingress, the
+/// retransmission re-acknowledgement at the committed frontier included.
 #[rustfmt::skip]
 fn route(boot: Boot, v: Rel, s: Rel, p: Rel) -> Route {
-    match (v, s, p) {
-        (Rel::Less, _, _) => Route::Mismatch,
-        (Rel::Greater, _, _) => match boot {
-            Boot::Normal => Route::Fence,
-            Boot::Rejoining => Route::Mismatch,
+    match boot {
+        Boot::Normal => match s {
+            Rel::Less => Route::StaleSlot,
+            _ => match (v, s, p) {
+                (Rel::Less, _, _) => Route::Mismatch,
+                (Rel::Greater, _, _) => Route::Fence,
+                // Unreachable: the held slot was dropped by the slot law
+                // above. Stated so the match stays total without a
+                // catch-all.
+                (Rel::Equal, Rel::Less, _) => Route::StaleSlot,
+                (Rel::Equal, Rel::Equal, Rel::Greater) => Route::PiggyRefused,
+                (Rel::Equal, Rel::Equal, _) => Route::Accept,
+                (Rel::Equal, Rel::Greater, _) => Route::Gap,
+            },
         },
-        (Rel::Equal, Rel::Less, _) => Route::Retransmit,
-        (Rel::Equal, Rel::Equal, Rel::Greater) => Route::PiggyRefused,
-        (Rel::Equal, Rel::Equal, _) => Route::Accept,
-        (Rel::Equal, Rel::Greater, _) => Route::Gap,
+        Boot::Rejoining => match (v, s, p) {
+            (Rel::Less, _, _) => Route::Mismatch,
+            (Rel::Greater, _, _) => Route::Mismatch,
+            (Rel::Equal, Rel::Less, _) => Route::Retransmit,
+            (Rel::Equal, Rel::Equal, Rel::Greater) => Route::PiggyRefused,
+            (Rel::Equal, Rel::Equal, _) => Route::Accept,
+            (Rel::Equal, Rel::Greater, _) => Route::Gap,
+        },
     }
 }
 
@@ -90,13 +109,14 @@ fn run_case(seq: u64, boot: Boot, v: Rel, s: Rel, p: Rel) {
     }
     let before = h.snapshot(receiver).expect("the receiver is live");
     let (accepted, committed) = (before.accepted, before.committed);
+    let committed_before = committed;
     let header_view = view(rel(v, u64::from(before.view)) as u32);
     let sender = n(rel(v, 1) as u32);
     let entry_slot = Slot(rel(s, accepted + 1));
     let piggyback = Slot(rel(p, committed));
     let entry = match s {
         Rel::Less => h.journal_entry(receiver, entry_slot).expect("the slot is held"),
-        _ => op_entry(entry_slot, header_view.era, op),
+        _ => op_entry(entry_slot, header_view.era(), op),
     };
     let outcome = h.inject(sender, receiver, prepare(header_view, entry_slot, entry, piggyback));
     let diagnostic = h.diagnostic(receiver);
@@ -130,6 +150,17 @@ fn run_case(seq: u64, boot: Boot, v: Rel, s: Rel, p: Rel) {
                 assert_eq!(*id, op, "the minted identity is carried opaque");
                 assert_eq!(payload.as_ref(), PAYLOAD);
             }
+        }
+        Route::StaleSlot => {
+            // The ingress ruling's first law: the offered entry sits at or
+            // below the committed frontier, so the message drops whole
+            // before its ballot is read and nothing moves.
+            assert!(published && sent.is_empty(), "{sent:?} {diagnostic:?}");
+            assert!(matches!(diagnostic, Some(Diagnostic::StaleSlot { slot, committed })
+                if slot == entry_slot && committed == Slot(committed_before)),
+                "{diagnostic:?}");
+            assert_eq!(after.accepted, accepted, "a drop moves no frontier");
+            assert_eq!(after.committed, committed, "a drop moves no frontier");
         }
         Route::PiggyRefused => {
             let refused = matches!(outcome, StepOutcome::PlanRefused(

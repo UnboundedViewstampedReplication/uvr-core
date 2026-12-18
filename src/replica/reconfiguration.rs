@@ -127,14 +127,11 @@ fn run_nominations(running: Option<Ballot>, ops: &[SystemOperation], era: Era) -
             let Some(view) = running else {
                 continue;
             };
-            if view.view != *from {
+            if view.view() != *from {
                 continue;
             }
-            if let Some(number) = from.0.checked_add(*offset) {
-                running = Some(Ballot {
-                    era,
-                    view: View(number),
-                });
+            if let Some(number) = from.get().checked_add(*offset) {
+                running = Some(Ballot::from_parts(era, View::new(number)));
             }
         }
     }
@@ -291,7 +288,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                     // window folds only when its nomination redeems the
                     // advance, the bump landing the serving view at the
                     // run's own era.
-                    let carry = running.map_or(current.era, |ballot| ballot.era);
+                    let carry = running.map_or(current.era(), |ballot| ballot.era());
                     let past = match carry.next() {
                         Some(cap) => established > cap,
                         None => true,
@@ -350,9 +347,9 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // only state in which a new operation may be gated.
         let current = self.progress.current();
         let established = self.progress.config().current().era;
-        if established != current.era {
+        if established != current.era() {
             return Err(PlanRefusal::EraTransitionOutstanding {
-                view: current.era,
+                view: current.era(),
                 established,
             });
         }
@@ -432,11 +429,11 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // Gate 2: the proposer is the view's primary, the same ruling as
         // an ordinary proposal's.
         let is_primary = self.progress.status() == Status::Normal
-            && record.config.primary(current.view) == Some(self.own);
+            && record.config.primary(current.view()) == Some(self.own);
         if !is_primary {
             return Err(PlanRefusal::NotPrimary {
                 view: current,
-                primary: record.config.primary(current.view),
+                primary: record.config.primary(current.view()),
             });
         }
         let slot = self
@@ -490,12 +487,9 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 .expect("the pivot validation puts the leader in both configurations");
             let index =
                 u32::try_from(index).expect("the membership order fits the view arithmetic");
-            let view = next_view_selecting(current.view, index, members)
+            let view = next_view_selecting(current.view(), index, members)
                 .ok_or(PlanRefusal::ReconfigureViewExhausted { current })?;
-            let target = Ballot {
-                era: next_record.era,
-                view,
-            };
+            let target = Ballot::from_parts(next_record.era, view);
             recipients = pivot
                 .q_ii
                 .iter()
@@ -515,7 +509,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // (gate 3), so the stamp is the current view's era.
         let entry = LogEntry {
             slot,
-            era: current.era,
+            era: current.era(),
             payload: Payload::System(op.clone()),
         };
         let candidate = self.candidate_with(
@@ -541,7 +535,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .into_iter()
             .map(|to| Effect::Send {
                 to,
-                era: current.era,
+                era: current.era(),
                 message: prepare.clone(),
             })
             .collect();
@@ -611,11 +605,11 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // Gate 2: the proposer is the view's primary, the same ruling as
         // an ordinary proposal's.
         let is_primary = self.progress.status() == Status::Normal
-            && record.config.primary(current.view) == Some(self.own);
+            && record.config.primary(current.view()) == Some(self.own);
         if !is_primary {
             return Err(PlanRefusal::NotPrimary {
                 view: current,
-                primary: record.config.primary(current.view),
+                primary: record.config.primary(current.view()),
             });
         }
         let first_slot = self
@@ -674,7 +668,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .into_iter()
             .map(|to| Effect::Send {
                 to,
-                era: current.era,
+                era: current.era(),
                 message: fuse.clone(),
             })
             .collect();
@@ -748,7 +742,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         let header = message.header;
         // The era must be evaluable: outside the retention window the
         // configuration that would judge the message is gone.
-        if self.progress.config().record(header.view.era).is_none() {
+        if self.progress.config().record(header.view.era()).is_none() {
             return self.drop_plan(Diagnostic::FuseRefusal, kind);
         }
         // The sender must be the primary of the message's view under that
@@ -793,7 +787,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         let member_of_view = self
             .progress
             .config()
-            .record(header.view.era)
+            .record(header.view.era())
             .is_some_and(|record| record.config.weight_of(self.own).is_some());
         let status = if matches!(self.progress.status(), Status::Rejoining | Status::Joining)
             && member_of_view
@@ -859,7 +853,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         };
         let effects = vec![Effect::Send {
             to: from,
-            era: header.view.era,
+            era: header.view.era(),
             message: fuse_ok,
         }];
         let candidate = self.candidate_with(
@@ -936,7 +930,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .filter(|node| *node != self.own)
             .map(|to| Effect::Send {
                 to,
-                era: current.era,
+                era: current.era(),
                 message: message.clone(),
             })
             .collect();
@@ -983,11 +977,11 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // stale, the transition is done (a duplicate past the install)
         // or superseded, or unevaluable, when the era is further out
         // than one past the current.
-        if Some(header.view.era) != current.era.next() {
-            if self.progress.config().record(header.view.era).is_none() {
+        if Some(header.view.era()) != current.era().next() {
+            if self.progress.config().record(header.view.era()).is_none() {
                 return self.drop_plan(
                     Diagnostic::UnevaluableEra {
-                        era: header.view.era,
+                        era: header.view.era(),
                     },
                     kind,
                 );
@@ -1034,12 +1028,12 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 committed: self.progress.committed(),
                 suffix: self.bounded_suffix(journal, accepted, &[]),
                 evidence: EvidenceKind::Planned,
-                era_proof: self.era_proof(journal, current.era)?,
+                era_proof: self.era_proof(journal, current.era())?,
             },
         };
         let effects = vec![Effect::Send {
             to: from,
-            era: current.era,
+            era: current.era(),
             message: answer,
         }];
         let candidate = self.identity_candidate()?;
@@ -1047,7 +1041,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // The suffix fallback opens only when the successor era is not
         // yet recorded: the establishing operation is exactly what the
         // fetched range must supply.
-        if self.progress.config().record(header.view.era).is_none()
+        if self.progress.config().record(header.view.era()).is_none()
             && let Some(next) = accepted.next()
         {
             let (effect, fetch) = self.fetch(current, from, next);
@@ -1186,7 +1180,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 suffix: self.bounded_suffix(journal, own_accepted, &[]),
                 accepted: own_accepted,
                 committed: own_committed,
-                era_proof: self.era_proof(journal, planned.target.era)?,
+                era_proof: self.era_proof(journal, planned.target.era())?,
             },
         };
         let effects = self
@@ -1200,7 +1194,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .filter(|node| *node != self.own)
             .map(|to| Effect::Send {
                 to,
-                era: planned.target.era,
+                era: planned.target.era(),
                 message: announcement.clone(),
             })
             .collect();

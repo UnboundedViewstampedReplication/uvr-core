@@ -196,7 +196,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                     if let Some(message) = establishing {
                         plan.effects.push(Effect::Send {
                             to: new,
-                            era: announced_view.era,
+                            era: announced_view.era(),
                             message,
                         });
                     }
@@ -274,7 +274,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         };
         Some(Effect::Send {
             to,
-            era: view.era,
+            era: view.era(),
             message,
         })
     }
@@ -387,7 +387,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         }
         .with_effect(Effect::Send {
             to: from,
-            era: current.era,
+            era: current.era(),
             message: commit,
         }))
     }
@@ -449,7 +449,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// establishing operation at a time; the fold's own preconditions).
     fn forced_step_plannable(&self, journal: &J::View, op: &SystemOperation) -> bool {
         let current = self.progress.current();
-        if self.progress.config().current().era != current.era {
+        if self.progress.config().current().era != current.era() {
             return false;
         }
         let mut tail = self.progress.committed();
@@ -546,7 +546,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .into_iter()
             .map(|to| Effect::Send {
                 to,
-                era: current.era,
+                era: current.era(),
                 message: Message {
                     header: Header {
                         tag: Tag::Reincarnation,

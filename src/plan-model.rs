@@ -348,7 +348,7 @@ mod jsonl {
                 node: None,
                 system: None,
                 position: None,
-                from: Some(from.0),
+                from: Some(from.get()),
                 offset: Some(*offset),
             },
             SystemOperation::Void | SystemOperation::Init { .. } | SystemOperation::Batch(_) => {
@@ -390,7 +390,7 @@ mod jsonl {
             },
             "nominate" => match (json.from, json.offset) {
                 (Some(from), Some(offset)) => Ok(SystemOperation::Nominate {
-                    from: View(from),
+                    from: View::new(from),
                     offset,
                 }),
                 _ => Err("nominate names exactly one view and one offset"),
@@ -402,7 +402,11 @@ mod jsonl {
 
 #[cfg(feature = "serde")]
 fn inflate_members(order: Vec<crate::configuration::Member>) -> Result<Configuration, ConfigError> {
-    Snapshot { era: Era(1), order }.inflate()
+    Snapshot {
+        era: Era::new(1),
+        order,
+    }
+    .inflate()
 }
 
 #[cfg(feature = "serde")]

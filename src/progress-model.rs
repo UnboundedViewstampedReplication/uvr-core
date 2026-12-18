@@ -257,7 +257,7 @@ fn era_of_slot(table: &OverlapTable, slot: Slot) -> Option<Era> {
     if current.established_by <= slot {
         return Some(current.era);
     }
-    let previous = Era(current.era.0.checked_sub(1)?);
+    let previous = Era::new(current.era.get().checked_sub(1)?);
     let record = table.record(previous)?;
     if record.established_by <= slot {
         Some(record.era)
@@ -405,7 +405,7 @@ impl Progress {
         let era_accepted =
             era_of_slot(&self.config, self.accepted).ok_or(ProgressError::EraSlotDiscipline)?;
         let in_window =
-            era_accepted == self.current.era || self.current.era.next() == Some(era_accepted);
+            era_accepted == self.current.era() || self.current.era().next() == Some(era_accepted);
         if in_window {
             Ok(())
         } else {
@@ -477,10 +477,10 @@ impl Progress {
     #[must_use]
     pub fn to_snapshot(&self) -> ProgressSnapshot {
         ProgressSnapshot {
-            era: self.current.era.0,
-            view: self.current.view.0,
-            retained_era: self.retained.era.0,
-            retained_view: self.retained.view.0,
+            era: self.current.era().get(),
+            view: self.current.view().get(),
+            retained_era: self.retained.era().get(),
+            retained_view: self.retained.view().get(),
             status: self.status.to_word(),
             faulted: self.fault.is_some(),
             accepted: self.accepted.0,

@@ -79,6 +79,12 @@ pub mod tbio_lifecycle;
 pub mod effects;
 #[path = "ids-model.rs"]
 pub mod ids;
+// The ingress ruling: the slot and ballot discipline every content message
+// passes, and the [`crate::ingress::Admitted`] capability its handlers
+// require (`-policy`: the decision table is pure arithmetic over the
+// frontiers and the ballots).
+#[path = "ingress-policy.rs"]
+pub mod ingress;
 #[path = "invariant-check.rs"]
 pub mod invariant;
 #[path = "journal-seam.rs"]

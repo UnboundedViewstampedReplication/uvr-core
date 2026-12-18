@@ -106,7 +106,7 @@ fn run_case(kind: Kind, sender: Sender, v: Rel, a: Rel) {
     let from = match sender { Sender::Member => n(1), Sender::Foreign => mint_id() };
     let accepted = Slot(rel(a, 2));
     let tail = LogEntry {
-        slot: Slot(3), era: Era(1),
+        slot: Slot(3), era: Era::new(1),
         payload: Payload::Operation { id: op, payload: PAYLOAD.into() },
     };
     let (reported, suffix) = match a {

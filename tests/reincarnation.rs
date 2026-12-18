@@ -125,7 +125,7 @@ fn reincarnate_backup(h: &mut Harness, stop: Stop) -> NodeId {
     h.deliver_all();
     assert_eq!(
         current_era(h, n(0)),
-        Era(2),
+        Era::new(2),
         "Batch([Decrement, Join]) committed: {outcome:?}\n{}",
         h.trace_dump()
     );
@@ -141,7 +141,7 @@ fn reincarnate_backup(h: &mut Harness, stop: Stop) -> NodeId {
     // exactly the second era of the weight-1 row: `[Increment(new),
     // Leave(old)]` (rules §6).
     let (target, _) = drive_view_change(h, &[n(0), n(1)]);
-    assert_eq!(target.era, Era(2));
+    assert_eq!(target.era(), Era::new(2));
     // Leadership rotated; the bumped node re-announces to the stable
     // leader (§8), which proposes the next step directly.
     let outcome = h.reincarnate(bumped, n(2));
@@ -149,7 +149,7 @@ fn reincarnate_backup(h: &mut Harness, stop: Stop) -> NodeId {
     h.deliver_all();
     assert_eq!(
         current_era(h, n(0)),
-        Era(3),
+        Era::new(3),
         "Batch([Increment, Leave]) committed"
     );
     assert_eq!(current_order(h, n(0)), vec![n(0), n(1), bumped]);
@@ -371,7 +371,7 @@ fn a_unit_ladder_commits_through_the_replica_path() {
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
     assert_eq!(current_weights(&h, n(1)), vec![1, 1, 1, 1]);
-    assert_eq!(current_era(&h, n(1)), Era(3));
+    assert_eq!(current_era(&h, n(1)), Era::new(3));
     h.assert_safety();
 }
 
@@ -517,7 +517,7 @@ fn b_leader_crash_mid_sequence_memo_dies_and_resumes() {
         h.drop_queued(id);
     }
     h.assert_safety();
-    assert_eq!(current_era(&h, n(1)), Era(1));
+    assert_eq!(current_era(&h, n(1)), Era::new(1));
     assert_eq!(
         snap(&h, bumped).committed,
         3,
@@ -533,8 +533,8 @@ fn b_leader_crash_mid_sequence_memo_dies_and_resumes() {
     for id in [n(1), n(2), n(3)] {
         assert_eq!(status_of(&h, id), Status::Normal, "{id:?} installs");
         assert_eq!(
-            current_view(&h, id).view,
-            View(1),
+            current_view(&h, id).view(),
+            View::new(1),
             "{id:?} is in the target"
         );
     }
@@ -928,7 +928,7 @@ fn e_membership_discard() {
             body: Body::Prepare {
                 entry: uvr::journal::LogEntry {
                     slot: Slot(4),
-                    era: current_view(&h, n(0)).era,
+                    era: current_view(&h, n(0)).era(),
                     payload: uvr::journal::Payload::Operation {
                         id: op_id(9),
                         payload: Box::from(b"foreign".as_slice()),
@@ -978,7 +978,11 @@ fn f_standby_streams_current_without_fetch_and_cannot_influence() {
         snap(&h, n(0)).committed,
         "the standby synced to the leader's committed frontier"
     );
-    assert_eq!(current_era(&h, bumped), Era(2), "the admitting era folded");
+    assert_eq!(
+        current_era(&h, bumped),
+        Era::new(2),
+        "the admitting era folded"
+    );
     assert_eq!(
         status_of(&h, bumped),
         Status::Rejoining,
@@ -1002,7 +1006,7 @@ fn f_standby_streams_current_without_fetch_and_cannot_influence() {
         Status::Normal,
         "the standby is caught up"
     );
-    assert_eq!(current_era(&h, bumped), Era(2));
+    assert_eq!(current_era(&h, bumped), Era::new(2));
 
     // Its vote is discarded, named, before counting, the weight is still
     // 0, so no quorum ever counts it.
@@ -1072,7 +1076,11 @@ fn f_boot_fetch_route_acquires_the_admitting_era() {
     h.deliver_all();
     h.drop_queued(bumped);
     h.assert_safety();
-    assert_eq!(current_era(&h, n(0)), Era(2), "the forced step committed");
+    assert_eq!(
+        current_era(&h, n(0)),
+        Era::new(2),
+        "the forced step committed"
+    );
     assert_eq!(snap(&h, bumped).committed, 3, "the standby heard nothing");
 
     // The first forced era awaits the ordinary view change (§8.7.4); the
@@ -1086,7 +1094,7 @@ fn f_boot_fetch_route_acquires_the_admitting_era() {
     let _ = drive_view_change(&mut h, &[n(0), n(1)]);
     assert_eq!(
         current_era(&h, bumped),
-        Era(2),
+        Era::new(2),
         "the standby folded the era that admitted it through the §10 acquisition"
     );
     assert_eq!(
@@ -1117,7 +1125,7 @@ fn f_boot_fetch_route_acquires_the_admitting_era() {
         Status::Normal,
         "the standby is caught up"
     );
-    assert_eq!(current_era(&h, bumped), Era(2));
+    assert_eq!(current_era(&h, bumped), Era::new(2));
 
     // Its vote is discarded, named, before counting, the weight is still
     // 0, so no quorum ever counts it.
@@ -1170,7 +1178,7 @@ fn b_ack_pushes_missed_range_and_proposes_first_step_in_one_transition() {
     h.deliver_to(n(0));
     h.deliver_to(n(1));
     h.assert_safety();
-    assert_eq!(current_era(&h, n(0)), Era(1));
+    assert_eq!(current_era(&h, n(0)), Era::new(1));
     assert_eq!(snap(&h, n(0)).committed, 4);
 
     let bumped = mint_pair().1;
@@ -1297,10 +1305,7 @@ fn g_mutation_negative_controls() {
     let message = Message {
         header: Header {
             tag: Tag::Reincarnation,
-            view: Ballot {
-                era: Era(1),
-                view: View(0),
-            },
+            view: Ballot::from_parts(Era::new(1), View::new(0)),
             slot: Slot::NONE,
         },
         body: Body::Reincarnation {
@@ -1411,10 +1416,7 @@ fn g_reincarnation_round_trip() {
     let message = Message {
         header: Header {
             tag: Tag::Reincarnation,
-            view: Ballot {
-                era: Era(5),
-                view: View(2),
-            },
+            view: Ballot::from_parts(Era::new(5), View::new(2)),
             slot: Slot::NONE,
         },
         body: Body::Reincarnation {
@@ -1651,7 +1653,7 @@ fn h_the_announcement_must_be_attributed_to_the_new_identity() {
     );
     assert_eq!(
         current_era(&h, n(0)),
-        Era(1),
+        Era::new(1),
         "no fused batch commits off a mis-attributed announcement"
     );
 
@@ -1664,7 +1666,7 @@ fn h_the_announcement_must_be_attributed_to_the_new_identity() {
     h.deliver_all();
     assert_eq!(
         current_era(&h, n(0)),
-        Era(2),
+        Era::new(2),
         "the compliant announcement commits Batch([Decrement, Join])"
     );
     assert_eq!(current_order(&h, n(0)), vec![n(0), n(1), bumped, n(2)]);
@@ -1708,7 +1710,11 @@ fn g_reincarnation_into_a_live_member_is_refused() {
         "a live identity cannot be reincarnated again"
     );
     assert_eq!(h.queued_len(), queued, "the refusal arms no forced step");
-    assert_eq!(current_era(&h, n(0)), Era(1), "no reconfiguration commits");
+    assert_eq!(
+        current_era(&h, n(0)),
+        Era::new(1),
+        "no reconfiguration commits"
+    );
     assert_eq!(current_order(&h, n(0)), vec![n(0), n(1), n(2)]);
     assert_eq!(current_weights(&h, n(0)), vec![1, 1, 1]);
     assert_eq!(

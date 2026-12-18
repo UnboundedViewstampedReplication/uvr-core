@@ -105,10 +105,7 @@ fn bootstrap(h: &mut Harness) {
 /// live node installs it (the `tests/reincarnation.rs` idiom).
 fn drive_view_change(h: &mut Harness, live: &[NodeId]) -> Ballot {
     let current = current_view(h, live[0]);
-    let target = Ballot {
-        era: current_era(h, live[0]),
-        view: View(current.view.0 + 1),
-    };
+    let target = Ballot::from_parts(current_era(h, live[0]), View::new(current.view().get() + 1));
     let driver = live
         .iter()
         .copied()
@@ -204,15 +201,19 @@ fn post_genesis_history(h: &mut Harness) -> Ballot {
         "the DOUBLE publishes: {outcome:?}"
     );
     h.deliver_all();
-    assert_eq!(current_era(h, n(0)), Era(2), "the reconfiguration folded");
+    assert_eq!(
+        current_era(h, n(0)),
+        Era::new(2),
+        "the reconfiguration folded"
+    );
     assert_eq!(
         current_era(h, n(1)),
-        Era(2),
+        Era::new(2),
         "the commit announcement folded the era at the backup"
     );
 
     let folded = drive_view_change(h, &[n(0), n(1)]);
-    assert_eq!(folded.era, Era(2));
+    assert_eq!(folded.era(), Era::new(2));
     commit_quiet(h, n(1), 3, b"three");
 
     for id in [n(0), n(1)] {
@@ -253,10 +254,7 @@ fn staggered_genesis_start_completes() {
     assert_eq!(status_of(&h, n(0)), Status::ViewChange, "the fence fired");
     assert_eq!(
         current_view(&h, n(0)),
-        Ballot {
-            era: Era(1),
-            view: View(1)
-        },
+        Ballot::from_parts(Era::new(1), View::new(1)),
         "the fence targeted the succession view"
     );
     assert_eq!(primary_of(&h, n(0), current_view(&h, n(0))), Some(n(1)));
@@ -285,10 +283,7 @@ fn staggered_genesis_start_completes() {
     // primary serves.
     assert_eq!(
         elected,
-        Ballot {
-            era: Era(1),
-            view: View(1)
-        },
+        Ballot::from_parts(Era::new(1), View::new(1)),
         "the succession view whose primary is the late starter"
     );
     for id in [n(0), n(1)] {
@@ -339,10 +334,7 @@ fn staggered_genesis_start_completes() {
 fn post_genesis_cold_restart_completes_through_the_machine() {
     let mut h = cluster();
     let folded = post_genesis_history(&mut h);
-    let target = Ballot {
-        era: folded.era,
-        view: View(folded.view.0 + 1),
-    };
+    let target = Ballot::from_parts(folded.era(), View::new(folded.view().get() + 1));
     assert_eq!(
         primary_of(&h, n(0), target),
         Some(n(0)),
@@ -373,7 +365,11 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
         Status::Rejoining,
         "a controlled shutdown restarts as Rejoining"
     );
-    assert_eq!(current_era(&h, n(0)), Era(2), "the folded era persisted");
+    assert_eq!(
+        current_era(&h, n(0)),
+        Era::new(2),
+        "the folded era persisted"
+    );
 
     // The solo phase: n(0) ticks ALONE through several timeout windows,
     // and it ticks the FULL protocol now: its first timeout fires the
@@ -433,7 +429,8 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
     // A leader is elected at/beyond the folded era, and it serves.
     assert_eq!(elected, target, "the staggered restart's fence won");
     assert_eq!(
-        elected.era, folded.era,
+        elected.era(),
+        folded.era(),
         "the election sits in the folded era"
     );
     for id in [n(0), n(1)] {
@@ -569,10 +566,10 @@ fn crash_shape_bumps_and_joins_without_membership() {
         Message {
             header: Header {
                 tag: Tag::StartViewChange,
-                view: Ballot {
-                    era: current_era(&h, n(0)),
-                    view: View(current_view(&h, n(0)).view.0 + 1),
-                },
+                view: Ballot::from_parts(
+                    current_era(&h, n(0)),
+                    View::new(current_view(&h, n(0)).view().get() + 1),
+                ),
                 slot: Slot::NONE,
             },
             body: Body::StartViewChange {},
