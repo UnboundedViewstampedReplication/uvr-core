@@ -380,7 +380,10 @@ continuity of a host.
 
 The record uses replicated, checksummed superblock copies and
 majority interpretation rather than trusting one flag. It follows
-TigerBeetle's spaced-write and double-write patterns. These writes concern
+TigerBeetle's spaced-write and double-write patterns. The record is the
+\emph{lifecycle superblock}: the accompanying code includes a Zig
+implementation of it for the boot fence, over the TigerBeetle direct
+block device I/O stack~\cite{tbio-license}. These writes concern
 clean-stop classification, not the agreement path.
 Real storage can lose acknowledged writes or return a successful flush for
 data that never reached durable media~\cite{par,norris2024}; production
