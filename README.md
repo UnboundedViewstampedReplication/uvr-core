@@ -33,9 +33,11 @@ Sans-io means the whole protocol is a state machine: you hand a replica an input
 No sockets, no threads, no async runtime, no callbacks. 
 The host owns transport, timers, and durability.
 
-This library also supplies the boot-fence example behind the `tbio-lifecycle` feature (`src/lifecycle/`): the `BootFence` contract with its `FenceWord`, and the least implementation of both — one plain file over a `Disk` seam — for the redundant superblock writes that safely persist and read back the boot fence marker. An industrial host mounts the sibling `tbio-core` library behind the same trait; `tbio-core` is a derivation of 
-Tigerbeetle's IO subsystem, which is written in Zig, with a UVR customised wrapper to expose the "did we do a clean shutdown?" 
-redundant writes with quorum reads logic. 
+This library also supplies the boot-fence example behind the `tbio-lifecycle` feature (`src/lifecycle/`).
+This has the `BootFence` contract with its `FenceWord`, and the implementation 
+as a redundant superblock writes that safely persist and read back the boot fence marker. 
+The sibling `tbio-core` library Is a derivation of 
+Tigerbeetle's IO subsystem, written in Zig, with a UVR customised wrapper.  
 
 ```rust
 use uvr::configuration::{Member, Weight};
@@ -88,8 +90,8 @@ To build and test without running the crash testing and network partitioning sim
 cargo test
 ```
 
-The testing regime — the three test styles, the role matrix, and how the
-exhaustive guard-proofs license the property generators' prunes — is stated
+The testing regime of three test styles, the role matrix, and the
+exhaustive guard-proofs license are stated
 in [docs/testing.md](docs/testing.md).
 
 The Maelstrom demo binary in this repo implements a trivial key-value store protocol. 
@@ -97,7 +99,13 @@ This allows the Maelstrom test harness to simulate network partitions and crashe
 
 ## Why this exists
 
-Why not? Do we need a reason to strive for excellence? 
+Why write yet another strong consistency algorithm? 
+UVR is not really a really new algorithm; it is dynamic cluster recondiguration for Viewstamped Replication. 
+Yet we change the ballot from being the VR `{epoch, view}’ to be `{era, view}` where `era` is 
+the UPaxos era. 
+We also change how we define identity. 
+
+Anyhow, so we need a reason to strive for excellence? 
 
 The concept of an external strong-consistency service (Zookeeper and others) has very sharp edges. 
 It splits responsibility for quality, legitimacy, and performance across teams. 
