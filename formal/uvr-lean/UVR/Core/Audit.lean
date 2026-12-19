@@ -1,4 +1,5 @@
 import UVR.Core
+import UVR.Adapter
 #print axioms UVR.Synod.theorem8
 #print axioms UVR.Topology.overlap
 #print axioms UVR.Paxos.agreement
@@ -52,3 +53,6 @@ import UVR.Core
 #print axioms UVR.Reachability.merged_agreement
 #print axioms UVR.Leader.view_advances_to_any_leader
 #print axioms UVR.Leader.leader_stable_while_unchanged
+#print axioms toCorePaxos
+#print axioms old_inv_core
+#print axioms theorem10_bridge

@@ -26,3 +26,4 @@ import UVR.ViewJump
 import UVR.BallotEncoding
 import UVR.CommitTelescoping
 import UVR.Core
+import UVR.Adapter
