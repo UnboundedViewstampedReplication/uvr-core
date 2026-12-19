@@ -508,7 +508,14 @@ theorem preachable_agreement {S : StaticProtocol A B V} {k : Nat} (hmono : EraMo
 the entry assertion, each body step is one packed operation through the
 ordinary accept path, and the finite operation count gives the tail. The slab
 cannot be interrupted mid-fold, so the telescoping collapses the permutation
-space: the induction is over the slab, not over interleavings. -/
+space: the induction is over the slab, not over interleavings.
+
+This is Hoare's Rule of Iteration (hoare1969): {P} at entry, {P and B} S {P}
+per body step, {P and not B} at exit, with termination from the finite slab
+length rather than a loop guard. Paper: paper.tex section "Reconfiguration as a
+Repetitive Construct" (label sec:solver, line 602; Rule of Iteration at line
+619), with Turner's paxos-reconf.tex section 3.4 (label fully-concurrent),
+2nd paragraph, for the covering promise. -/
 inductive PFused (S : StaticProtocol A B V) :
     Pipeline A B V → Pipeline A B V → Prop where
   | nil (H : Pipeline A B V) : PFused S H H
@@ -518,7 +525,13 @@ inductive PFused (S : StaticProtocol A B V) :
 /-- Accept the first, accept them all: a fused slab applied to an
 invariant-satisfying, aligned pipeline ends invariant-satisfying and aligned.
 No era-monotonicity premise is needed; the per-slot preservation and the
-finite slab length carry the induction. -/
+finite slab length carry the induction.
+
+Telescoping: if the first slot of the slab is accepted, every later slot is
+accepted too (the promise at the head ballot covers them all), so a packed
+batch commits in a single round trip instead of stepping through each slot.
+Paper: paper.tex section sec:solver ("One Message Step per Iteration") and
+Turner, paxos-reconf.tex section 3.4, 2nd paragraph. -/
 theorem fused_inv {S : StaticProtocol A B V}
     {H H' : Pipeline A B V} (hf : PFused S H H') (h : H.Inv)
     (halt : H.core.lt = S.order.lt ∧ H.core.topology = S.topology ∧

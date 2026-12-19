@@ -2,7 +2,10 @@ import UVR.Core.Topology
 
 namespace UVR
 
-/-- A history of one pipelined Paxos execution, with no bound on instances. -/
+/-- A history of one pipelined Paxos execution, with no bound on instances.
+Turner, paxos-reconf.tex section 3 "The Paxos algorithm" (label paxos-text)
+for the instance/era/ballot machinery, and the appendix "Consistency of the
+Paxos algorithm" (label paxos-invariants) for invariants P1-P7. -/
 structure Paxos (A : Type) (B V : Type) where
   lt : B → B → Prop
   topology : Topology A
