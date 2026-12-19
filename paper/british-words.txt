@@ -48,6 +48,7 @@ datagram
 datagrams
 DBA
 DCR
+DCS
 decile
 deduplicate
 deduplicates
@@ -65,6 +66,7 @@ DSR
 Duan
 Dusseau
 EBS
+Edsger
 embeddable
 emptive
 emptively
@@ -105,8 +107,8 @@ JetStream
 jitter
 journaling
 JPaxos
-json
 JSON
+json
 Junqueira
 KiB
 Kingsbury
@@ -117,8 +119,8 @@ latencies
 lcccc
 LeaderEarned
 LeaderIsVoter
-leanstral
 Leanstral
+leanstral
 lexicographically
 libuv
 lifecycle
@@ -150,6 +152,7 @@ Moura
 Mroot
 MSFRD
 Mstdx
+MTU
 NATS
 NewState
 nodewise
@@ -158,8 +161,8 @@ nonemptiness
 nonleader
 nonnegative
 nonreuse
-nopaxos
 NOPaxos
+nopaxos
 NormalLog
 NoStandbyVote
 notational
@@ -195,8 +198,8 @@ README
 realtime
 RebornAfterFence
 recomposition
-reconfigurable
 Reconfigurable
+reconfigurable
 reconfigurations
 Reconfiguring
 reconfiguring
@@ -255,8 +258,8 @@ TigerBeetle
 TigerBeetle's
 TigerBeetleDB
 TigerBeetleDB's
-tla
 TLA
+tla
 tlc
 todo
 toolchain
@@ -309,6 +312,6 @@ xxxx
 Zab
 Zhang
 Zhou
-zig
 Zig
+zig
 ZooKeeper
