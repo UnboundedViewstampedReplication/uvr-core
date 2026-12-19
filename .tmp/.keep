@@ -1,0 +1,1 @@
+Do not delete: keeps a .tmp/ scratch directory in clean checkouts so scratch scripts never fall back to /tmp.
