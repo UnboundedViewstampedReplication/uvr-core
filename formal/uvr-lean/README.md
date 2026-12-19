@@ -52,7 +52,6 @@ draft, rather than a proved theorem. The current ladder is:
 | 8 | Historical Leanstral draft | Reproducible compiler failure; no proved target theorem |
 | 9 | `WeightedGeneral.lean` | General finite-support scaled majority intersection; distance-two sharpness witness |
 | 10 | `Acceptor.lean` | Reachable single-era promise/acceptance invariants and a guard-bypass counterexample |
-| 11 | `MultiPromise.lean` | Derives `EraLe` from suffix/point promise bounds, monotone instance eras and nonempty phase-I quorums |
 | 12 | `NegativeControls.lean` | Independent value-selection, promise-fencing and empty-decision witnesses; temporary source mutations |
 | 13 | `ViewSelection.lean` | Executable latest-normal-view/length selection and quorum-based prefix preservation under explicit induction premises |
 | 14 | `NormalLog.lean` | Fixed-view message induction derives report comparability and replica prefix retention; out-of-order delivery fault control |
