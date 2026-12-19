@@ -34,9 +34,7 @@ paths and commands.
 
 \section{Validation artefacts}
 The Lean sources under \path{formal/uvr-lean/UVR/} contain the theorem
-statements and kernel-checked proofs. The rung transcripts under
-\path{formal/uvr-lean/ladder/} record the corresponding modules, controls and
-observed checks. The TLA+ models under \path{formal/} state bounded safety
+statements and kernel-checked proofs. The TLA+ models under \path{formal/} state bounded safety
 models and their expected-failure controls. The Rust public-path suites
 exercise the implementation's transition guards and reconfiguration paths.
 The independent arithmetic checker is
@@ -62,9 +60,7 @@ python3 study/weighted-reachability/check.py\\
 python3 study/weighted-reachability/check\_fuse.py\\[4pt]
 cd formal/uvr-lean \&\& lake build\\
 \hspace*{2em}\&\& python3 check\_axioms.py\\
-python3 check\_mutations.py\\
-for f in ladder/[0-9][0-9]-*.md; do\\
-\hspace*{2em}showboat verify "\$f" || exit; done\\[4pt]
+python3 check\_mutations.py\\[4pt]
 make tla \ \ \# era model, Docker\\
 make tla-mutations\\
 make tla-local TLA2TOOLS\_JAR=<tla2tools.jar>\\
