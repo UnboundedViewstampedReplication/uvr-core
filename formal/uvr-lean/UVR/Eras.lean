@@ -6,18 +6,12 @@
   QI_{e(b)}; phase II for instance i uses QII_{e(i)}.
 
   P1 (the UPaxos safety equation)      QII_e ⌢ QI_e ⌢ QII_{e+1}   for every e
-  is the ONLY assumption about configurations. This module now carries the
-  specification surface only: the history structure and its premise language
-  P1–P7, EraMono, EraLe, and Inv. The agreement proof lives once, on the Core
+  is the ONLY assumption about configurations. This module is the
+  specification surface: the history structure and its premise language
+  P1–P7, EraMono, EraLe, and Inv. The agreement proof lives on the Core
   spine — `UVR/Adapter.lean` embeds a history here as a Core history
   (`toCorePaxos`) and discharges the Core invariant from these premises
-  (`old_inv_core`, `theorem10_bridge`); every consumer reaches agreement
-  through that bridge. The old per-instance Synod projection (lemma 9,
-  `toSynod`, `theorem10`) has been deleted with it, as has the lex special
-  case `theorem10_lex` (the lex and encoded consumers build the order laws
-  from `UVR.ballotOrder` themselves). `eraMono_lex` remains: the lex-ballot
-  instances get `EraMono` for free from it, and `UVR.Frown.symm` remains for
-  the adapter's topology fields.
+  (`old_inv_core`, `theorem10_bridge`).
 
   Honest scope: the paper derives "proposed_i(b) ⇒ e(b) ≤ e(i)" from the
   multi-promise machinery (P2–P5, i_max, e nondecreasing). We take that

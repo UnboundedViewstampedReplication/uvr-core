@@ -12,7 +12,7 @@ The optional marker transition machine (`docs/uvr-durability-model.md` §5.1)
 classifies a clean stop by a 2-of-4 `Stopped` quorum, allowing the same
 identity to resume with complete state; a missing stopped quorum enters
 `Joining` under a fresh identity, not a voting member. This module's
-`Mark`/`dirtyStartup` definitions encode the older all-`flushed`/any-`unflushed`
+`Mark`/`dirtyStartup` definitions encode the all-`flushed`/any-`unflushed`
 classification as a simplified twin of the machine's closed 4-copy domain;
 their re-statement over the marker machine is the release-gate regeneration,
 not a claim made here. The leader drives the forced sequence of the Paxos

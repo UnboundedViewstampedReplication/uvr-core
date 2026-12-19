@@ -13,8 +13,7 @@ E2 once the sequence has completed. P1 (`QII_e ⌢ QI_e ⌢ QII_{e+1}` for every
 `forced_sequence_era_safe` across the two boundaries. The Core agreement
 bridge (`theorem10_bridge`) then gives
 per-instance agreement for EVERY history that satisfies the protocol invariants
-P2–P7 plus the promised-ballot era bound `EraLe'` (an explicit premise; the
-old conditional `Paxos.theorem10` did not require it) — every view change, within an era or across the boundaries, the
+P2–P7 plus the promised-ballot era bound `EraLe'` — every view change, within an era or across the boundaries, the
 leader-overlap schedule of rung 6 included: the casting vote chooses who is
 sent `prepare` and when the leader promises, and relaxes none of P1–P7.
 
@@ -85,10 +84,9 @@ history whose quorum families are the sequence's majorities and which
 satisfies the protocol invariants P2–P7, any two chosen ballots of one
 instance carry the same value — under every view schedule. Agreement runs
 through the Core bridge (`theorem10_bridge`); its promised-ballot era bound
-`EraLe'` is taken as an explicit premise (statement change: the old
-conditional `Paxos.theorem10` did not require it, and it is not derivable
-from P1–P7 — the old model admits future-era promises at past-era
-instances), and phase-I nonemptiness comes from the majority family. -/
+`EraLe'` is taken as an explicit premise (it is not derivable
+from P1–P7: a future-era promise at a past-era instance is admissible),
+and phase-I nonemptiness comes from the majority family. -/
 theorem sequence_agreement {A B V : Type} [DecidableEq A] {old new : A}
     (hne : old ≠ new) (nodes : List A) (w : Reincarnation.Config A)
     (hold : 1 ≤ w old) (hnew : w new = 0) (hnodup : nodes.Nodup)
@@ -136,7 +134,7 @@ theorem five_p1 :
 
 /-- Agreement at five nodes: the two-round evict/join of the reincarnated
 identity is agreement-safe under every view schedule. The `EraLe'` premise
-is the Core bridge's promised-ballot era bound (statement change, see
+is the Core bridge's promised-ballot era bound (see
 `sequence_agreement`). -/
 theorem five_agreement {B V : Type} (P : Paxos Nat B V)
     (hQI : P.QI = family5) (hQII : P.QII = family5)

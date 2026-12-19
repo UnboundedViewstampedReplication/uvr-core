@@ -48,8 +48,7 @@ invariants P1–P7 and a `Rule` for the jump from `b` to `b'`, a choice at the
 jumped-to ballot `b'` agrees with every other choice at the instance. The
 proof discharges agreement via the Core bridge (`theorem10_bridge`); its
 phase-I nonemptiness and promised-ballot era bound `EraLe'` are explicit
-premises (statement change: the old `Paxos.theorem10_lex` required neither,
-and neither is derivable from P1–P7 over an arbitrary history). The rule's
+premises (neither is derivable from P1–P7 over an arbitrary history). The rule's
 disciplines name the legal jump but are not hypotheses of the agreement
 argument, which never quantifies over intermediate ballots —
 successor-by-one is unrepresentable as a safety requirement. -/

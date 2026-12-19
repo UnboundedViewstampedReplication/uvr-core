@@ -10,9 +10,8 @@ namespace ReincarnationSafety
 
 /-- Turner history obligations other than quorum overlap. Overlap is proved
 from the concrete two-era replacement, not assumed in this contract. The
-`eraLe'` field is the Core agreement bridge's promised-ballot era bound
-(statement change: the agreement route `ReincarnationAgreement.five_agreement`
-now goes through `theorem10_bridge`, which requires it). -/
+`eraLe'` field is the Core agreement bridge's promised-ballot era bound,
+which `ReincarnationAgreement.five_agreement` requires. -/
 structure Contract {B V : Type} (P : Paxos Nat B V) : Prop where
   qi : P.QI = ReincarnationAgreement.family5
   qii : P.QII = ReincarnationAgreement.family5

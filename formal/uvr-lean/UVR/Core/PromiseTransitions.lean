@@ -6,8 +6,9 @@ namespace Reachability
 
 variable {A B V : Type}
 
-/-- The old core's clauses restated in the protocol's static form: the
-alignment equalities are applied once here, not once per transition. -/
+/-- `CoreInv` in the protocol's static form: `core_S` restates the invariant
+clauses with the alignment equalities applied once here, not once per
+transition. -/
 private theorem core_S {S : StaticProtocol A B V} {P : Paxos A B V}
     (hc : P.CoreInv)
     (aligned : P.lt = S.order.lt ∧ P.topology = S.topology ∧ P.epochs = S.epochs) :

@@ -4,30 +4,24 @@ import UVR.Core.Paxos
 /-!
 # The Eras-to-Core adapter
 
-The old era-indexed history (`Paxos` from `UVR/Eras.lean`, with its premise
+The era-indexed history (`Paxos` from `UVR/Eras.lean`, with its premise
 language P1-P7, `EraMono`, `EraLe`) is a specification surface; the Core
-spine carries the algorithm once. `toCorePaxos` embeds an old history as a
-Core history, and `old_inv_core` discharges the Core invariant from the old
-premises. `theorem10_bridge` is the resulting agreement bridge through
-`UVR.Paxos.agreement`.
+spine carries the algorithm once. `toCorePaxos` embeds an era-indexed
+history as a Core history, and `old_inv_core` discharges the Core invariant
+from its premises. `theorem10_bridge` is the resulting agreement bridge
+through `UVR.Paxos.agreement`.
 
-Two Core obligations are NOT consequences of the old premise set and are
+Two Core obligations are NOT consequences of the premise set and are
 taken as explicit premises (see `old_inv_core`):
 
-- Core's `CoreInv` requires BOTH quorum nonemptinesses; the old theorem 10
-  hypothesizes only phase-II nonemptiness.
+- Core's `CoreInv` requires BOTH quorum nonemptinesses; the era-indexed
+  premise set carries no phase-I nonemptiness.
 - Core's `Paxos.Inv.promisedTopology` bounds the era of every PROMISED
-  ballot by the instance's era. The old `EraLe` bounds only PROPOSED
-  ballots, and no P-clause constrains a promise's own ballot era (the old
-  conditional model admits a promise for a future-era ballot at a
-  past-era instance), so the promise-version `EraLe'` is genuinely
+  ballot by the instance's era. `EraLe` bounds only PROPOSED
+  ballots, and no P-clause constrains a promise's own ballot era (a
+  promise for a future-era ballot at a past-era instance is admissible),
+  so the promise-version `EraLe'` is genuinely
   stronger than `EraLe`.
-
-The old conditional `theorem10` statement therefore could not route through
-`UVR.Paxos.agreement` without those extra premises; it has been deleted
-together with its Synod projection (`lemma9`, `toSynod`, `toSynod_inv`), and
-every consumer now reaches agreement through `theorem10_bridge` with the Core
-premise set (`EraLe'`, phase-I nonemptiness) made explicit.
 -/
 
 universe u v w
@@ -35,7 +29,7 @@ universe u v w
 section Embed
 variable {A : Type} {B : Type} {V : Type}
 
-/-- The old era-indexed history as a Core history: the quorum families
+/-- The era-indexed history as a Core history: the quorum families
 become the topology (P1 is exactly its overlap laws), the era and
 instance-era functions become the epoch functions, and the message fields
 carry over — `promised` to `promisedFree` and `promisedV` to
@@ -61,9 +55,10 @@ clause requires. -/
 def EraLe' (P : Paxos A B V) : Prop :=
   ∀ i a b, (P.promised i a b ∨ ∃ c, P.promisedV i a b c) → P.era b ≤ P.eInst i
 
-/-- The old premises discharge the Core invariant of the embedded history.
-The promise-era premise `EraLe'` and the phase-I nonemptiness are genuinely
-new obligations (see the module doc); the rest of the discharge map is
+/-- The premises discharge the Core invariant of the embedded history.
+The promise-era premise `EraLe'` and the phase-I nonemptiness are the two
+obligations beyond the premise set (see the module doc); the rest of the
+discharge map is
 definitional: P1 becomes the topology's overlap fields, `EraMono` becomes
 `CoreInv.ballotEraMono`, P23/P4 become `CoreInv.free`/`CoreInv.previous`,
 P5/P6 become `CoreInv.proposal`/`CoreInv.acceptance`, and P7 splits into
