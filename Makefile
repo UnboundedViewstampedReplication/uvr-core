@@ -291,10 +291,10 @@ tla-mutations: tla-build
 
 tla-local:
 	test -n "$(TLA2TOOLS_JAR)"
-	cd formal && java -XX:+UseParallelGC -jar "$(TLA2TOOLS_JAR)" -workers $(TLA_WORKERS) -config VrrCore.cfg VrrCore.tla
-	cd formal && java -XX:+UseParallelGC -jar "$(TLA2TOOLS_JAR)" -workers $(TLA_WORKERS) -config VrrCoreEras.cfg VrrCoreEras.tla
-	cd formal && java -XX:+UseParallelGC -jar "$(TLA2TOOLS_JAR)" -workers $(TLA_WORKERS) -config VrrCoreErasEven.cfg VrrCoreEras.tla
-	@cd formal && \
+	cd formal/uvr-tla && java -XX:+UseParallelGC -jar "$(TLA2TOOLS_JAR)" -workers $(TLA_WORKERS) -config VrrCore.cfg VrrCore.tla
+	cd formal/uvr-tla && java -XX:+UseParallelGC -jar "$(TLA2TOOLS_JAR)" -workers $(TLA_WORKERS) -config VrrCoreEras.cfg VrrCoreEras.tla
+	cd formal/uvr-tla && java -XX:+UseParallelGC -jar "$(TLA2TOOLS_JAR)" -workers $(TLA_WORKERS) -config VrrCoreErasEven.cfg VrrCoreEras.tla
+	@cd formal/uvr-tla && \
 	expect_failure() { \
 		cfg="$$1"; needle="$$2"; output="$$(mktemp -t uvr-tla-local.XXXXXX)"; \
 		if java -XX:+UseParallelGC -jar "$(TLA2TOOLS_JAR)" -workers $(TLA_WORKERS) -config "$$cfg" VrrCoreEras.tla >"$$output" 2>&1; then \

@@ -512,7 +512,7 @@ eviction of the old identity until a stable leader exists to drive it.
 
 - Rung 26 (`ReincarnationSafety.lean`): the final composition, per-slot agreement across the replacement schedule at unit weights, is discharged as `five_safe` over eras 0-2, sealing the ladder's lifecycle premises.
 
-The TLC counterpart is `formal/VrrCoreReincarnation.tla`: the two-era sequence with
+The TLC counterpart is `formal/uvr-tla/VrrCoreReincarnation.tla`: the two-era sequence with
 variable leadership, view changes mid-sequence, crash-stop identities, and per-era
 acknowledgement quorums, checked exhaustively at five nodes with the leader-loss and
 majority-loss configurations.

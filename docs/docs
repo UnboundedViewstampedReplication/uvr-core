@@ -49,7 +49,7 @@ rewrites = {
     # A chapter that lives on the site keeps a relative link into the book.
     "](docs/uvr-protocols.md)": "](uvr-protocols/)",
     # Repository material outside the published set links to GitHub.
-    "](formal/README.md)": f"]({REPO}/blob/main/formal/README.md)",
+    "](formal/README.md)": f"]({REPO}/blob/main/formal/uvr-tla/README.md)",
 }
 
 for page, source in pages.items():

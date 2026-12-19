@@ -17,7 +17,7 @@ RUN test "$(dpkg --print-architecture)" = "${TLA_DEB_ARCH}" \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /model
-COPY formal/ /model/
+COPY formal/uvr-tla/ /model/
 
 ENTRYPOINT ["java", "-XX:+UseParallelGC", "-jar", "/opt/tla2tools.jar"]
 CMD ["-workers", "2", "-config", "VrrCore.cfg", "VrrCore.tla"]
