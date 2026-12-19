@@ -14,9 +14,9 @@ def c0 : Reincarnation.Config Nat :=
 def c1 : Reincarnation.Config Nat := Reincarnation.crossEra 0 3 c0
 def c2 : Reincarnation.Config Nat := Reincarnation.evictEra 3 c1
 
-def qOld : NSet Nat := fun a => a = 0 ∨ a = 1
-def qMiddle : NSet Nat := fun a => a = 1 ∨ a = 2
-def qNew : NSet Nat := fun a => a = 1 ∨ a = 3
+def qOld : UVR.NSet Nat := fun a => a = 0 ∨ a = 1
+def qMiddle : UVR.NSet Nat := fun a => a = 1 ∨ a = 2
+def qNew : UVR.NSet Nat := fun a => a = 1 ∨ a = 3
 
 /-- All three rows, including the intermediate configuration. -/
 theorem stage_weights :
@@ -27,8 +27,8 @@ theorem stage_weights :
 
 /-- Every old majority intersects every new majority at both boundaries. -/
 theorem adjacent_overlap :
-    Frown (WeightedGeneral.majority nodes c0) (WeightedGeneral.majority nodes c1) ∧
-    Frown (WeightedGeneral.majority nodes c1) (WeightedGeneral.majority nodes c2) := by
+    UVR.Frown (WeightedGeneral.majority nodes c0) (WeightedGeneral.majority nodes c1) ∧
+    UVR.Frown (WeightedGeneral.majority nodes c1) (WeightedGeneral.majority nodes c2) := by
   exact Reincarnation.forced_sequence_era_safe (by decide) nodes c0
     (by simp [c0]) (by simp [c0]) (by decide)
 

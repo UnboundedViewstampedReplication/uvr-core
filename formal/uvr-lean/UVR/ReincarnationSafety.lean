@@ -1,4 +1,5 @@
 import UVR.ReincarnationAgreement
+import UVR.Adapter
 
 /-! Final safety composition for five unit-weight voters.
 The existing history invariants are the interface, not new proof obligations here.
@@ -8,12 +9,15 @@ No liveness, timing, or Rust refinement claim is made by this theorem. -/
 namespace ReincarnationSafety
 
 /-- Turner history obligations other than quorum overlap. Overlap is proved
-from the concrete two-era replacement, not assumed in this contract. -/
+from the concrete two-era replacement, not assumed in this contract. The
+`eraLe'` field is the Core agreement bridge's promised-ballot era bound,
+which `ReincarnationAgreement.five_agreement` requires. -/
 structure Contract {B V : Type} (P : Paxos Nat B V) : Prop where
   qi : P.QI = ReincarnationAgreement.family5
   qii : P.QII = ReincarnationAgreement.family5
   mono : P.EraMono
   eraLe : P.EraLe
+  eraLe' : EraLe' P
   p23 : P.P23
   p4 : P.P4
   p5 : P.P5
@@ -48,7 +52,7 @@ theorem five_safe {B V : Type} (P : Paxos Nat B V) (h : Contract P) : Safe P := 
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro i b c hb hc
     exact ReincarnationAgreement.five_agreement P h.qi h.qii h.mono h.eraLe
-      h.p23 h.p4 h.p5 h.p6 h.p7 h.order hb hc
+      h.eraLe' h.p23 h.p4 h.p5 h.p6 h.p7 h.order hb hc
   · exact ⟨ReincarnationFive.c1_membership.1,
       ReincarnationFive.c1_membership.2.1,
       ReincarnationFive.c2_membership.2.2.2.2.2.1,

@@ -12,7 +12,7 @@ The optional marker transition machine (`docs/uvr-durability-model.md` §5.1)
 classifies a clean stop by a 2-of-4 `Stopped` quorum, allowing the same
 identity to resume with complete state; a missing stopped quorum enters
 `Joining` under a fresh identity, not a voting member. This module's
-`Mark`/`dirtyStartup` definitions encode the older all-`flushed`/any-`unflushed`
+`Mark`/`dirtyStartup` definitions encode the all-`flushed`/any-`unflushed`
 classification as a simplified twin of the machine's closed 4-copy domain;
 their re-statement over the marker machine is the release-gate regeneration,
 not a claim made here. The leader drives the forced sequence of the Paxos
@@ -300,13 +300,13 @@ theorem e2_mass :
 majorities overlapping (rung 9's distance-one overlap at the concrete
 configuration). -/
 theorem e0_e1_safe :
-    Frown (WeightedGeneral.majority nodes unit3) (WeightedGeneral.majority nodes e1) := by
+    UVR.Frown (WeightedGeneral.majority nodes unit3) (WeightedGeneral.majority nodes e1) := by
   exact WeightedGeneral.unit_change_overlap nodes unit3 e1 (Nat.le_of_eq e1_mass)
 
 /-- Era safety E1 → E2: the eviction batch keeps consecutive strict
 majorities overlapping. -/
 theorem e1_e2_safe :
-    Frown (WeightedGeneral.majority nodes e1) (WeightedGeneral.majority nodes e2) := by
+    UVR.Frown (WeightedGeneral.majority nodes e1) (WeightedGeneral.majority nodes e2) := by
   have hd :
       WeightedGeneral.total nodes
         (fun a => WeightedGeneral.distance (e1 a) (e2 a)) ≤ 1 := Nat.le_of_eq e2_mass

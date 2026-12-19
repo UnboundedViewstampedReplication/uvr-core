@@ -43,15 +43,15 @@ theorem rows_ok : scheduleOk rows = true := by decide
 
 /-- Consequently every consecutive pair of rows satisfies the UPaxos frowns. -/
 theorem rows_p1 :
-    Frown (ofList (majW [1,1,1,0])) (ofList (majW [2,2,2,0])) ∧
-    Frown (ofList (majW [2,2,2,0])) (ofList (majW [2,2,2,1])) ∧
-    Frown (ofList (majW [2,2,2,1])) (ofList (majW [2,2,1,1])) ∧
-    Frown (ofList (majW [2,2,1,1])) (ofList (majW [2,2,0,1])) ∧
-    Frown (ofList (majW [2,2,0,1])) (ofList (majW [2,2,0,2])) ∧
-    Frown (ofList (majW [2,2,0,2])) (ofList (majW [1,1,0,1])) := by
+    UVR.Frown (ofList (majW [1,1,1,0])) (ofList (majW [2,2,2,0])) ∧
+    UVR.Frown (ofList (majW [2,2,2,0])) (ofList (majW [2,2,2,1])) ∧
+    UVR.Frown (ofList (majW [2,2,2,1])) (ofList (majW [2,2,1,1])) ∧
+    UVR.Frown (ofList (majW [2,2,1,1])) (ofList (majW [2,2,0,1])) ∧
+    UVR.Frown (ofList (majW [2,2,0,1])) (ofList (majW [2,2,0,2])) ∧
+    UVR.Frown (ofList (majW [2,2,0,2])) (ofList (majW [1,1,0,1])) := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (rw [← frownB_iff]; decide)
 
 /-- Negative control: [1,1,1,0] → [3,1,1,0] (one node +2) breaks the frown:
 {X,Y} is a majority under the first, {W} alone under the second. -/
-theorem plus_two_breaks : ¬ Frown (ofList (majW [1,1,1,0])) (ofList (majW [3,1,1,0])) := by
+theorem plus_two_breaks : ¬ UVR.Frown (ofList (majW [1,1,1,0])) (ofList (majW [3,1,1,0])) := by
   rw [← frownB_iff]; decide

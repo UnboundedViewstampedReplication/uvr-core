@@ -92,7 +92,7 @@ theorem weight0_not_voting {A : Type} (w : Reincarnation.Config A) (a : A)
 
 /-- A weight-0 identity's presence never changes a set's mass. -/
 theorem weight0_mass_irrelevant {A : Type} (nodes : List A) (w : A → Nat)
-    (q : NSet A) (a : A) (h : w a = 0) :
+    (q : UVR.NSet A) (a : A) (h : w a = 0) :
     WeightedGeneral.mass nodes w q =
       WeightedGeneral.mass nodes w (fun x => x ≠ a ∧ q x) := by
   classical
@@ -117,7 +117,7 @@ theorem weight0_mass_irrelevant {A : Type} (nodes : List A) (w : A → Nat)
 
 /-- So no majority family changes when a weight-0 identity is removed. -/
 theorem weight0_majority_irrelevant {A : Type} (nodes : List A) (w : A → Nat)
-    (q : NSet A) (a : A) (h : w a = 0) :
+    (q : UVR.NSet A) (a : A) (h : w a = 0) :
     WeightedGeneral.majority nodes w q ↔
       WeightedGeneral.majority nodes w (fun x => x ≠ a ∧ q x) := by
   rw [WeightedGeneral.majority, WeightedGeneral.majority, weight0_mass_irrelevant nodes w q a h]

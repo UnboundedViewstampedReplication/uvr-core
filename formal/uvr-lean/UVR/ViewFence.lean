@@ -143,7 +143,7 @@ All reports target the same new view. A commit-quorum member need only have
 voted a log extending the committed prefix, not exactly that prefix. -/
 theorem voter_history {A V : Type} (states : A → State V)
     (reachable : ∀ a, Reachable (states a)) (reports : List (ViewSelection.Report A V))
-    (target v : Nat) (before : v < target) (commitQ : NSet A) (committedPrefix : List V)
+    (target v : Nat) (before : v < target) (commitQ : UVR.NSet A) (committedPrefix : List V)
     (votes : ∀ a, commitQ a → ∃ log, (v, log) ∈ (states a).votes ∧ committedPrefix <+: log)
     (authentic : ∀ r ∈ reports, (⟨target, r.retained, r.log⟩ : Reply V) ∈ (states r.sender).replies) :
     ∀ r ∈ reports, commitQ r.sender →
@@ -160,8 +160,8 @@ theorem selection_preserves {A V : Type} (states : A → State V)
     (reachable : ∀ a, Reachable (states a))
     (seed : ViewSelection.Report A V) (rest : List (ViewSelection.Report A V))
     (target v : Nat) (before : v < target) (committedPrefix : List V)
-    (commitFamily viewFamily : QSys A) (overlap : Frown commitFamily viewFamily)
-    (commitQ viewQ : NSet A) (hc : commitFamily commitQ) (hq : viewFamily viewQ)
+    (commitFamily viewFamily : UVR.QSys A) (overlap : UVR.Frown commitFamily viewFamily)
+    (commitQ viewQ : UVR.NSet A) (hc : commitFamily commitQ) (hq : viewFamily viewQ)
     (coverage : ∀ a, viewQ a → ∃ r ∈ seed :: rest, r.sender = a)
     (votes : ∀ a, commitQ a → ∃ log, (v, log) ∈ (states a).votes ∧ committedPrefix <+: log)
     (authentic : ∀ r ∈ seed :: rest,
@@ -185,8 +185,8 @@ theorem all_later_views_preserve {A V : Type} (states : A → State V)
     (reachable : ∀ a, Reachable (states a))
     (active : Nat → Prop) (base : Nat → List V) (seed : Nat → ViewSelection.Report A V)
     (rest : Nat → List (ViewSelection.Report A V))
-    (family : QSys A) (overlap : Frown family family)
-    (viewQ : Nat → NSet A) (viewQuorum : ∀ b, active b → family (viewQ b))
+    (family : UVR.QSys A) (overlap : UVR.Frown family family)
+    (viewQ : Nat → UVR.NSet A) (viewQuorum : ∀ b, active b → family (viewQ b))
     (coverage : ∀ b, active b → ∀ a, viewQ b a → ∃ r ∈ seed b :: rest b, r.sender = a)
     (selected : ∀ b, active b → base b = (ViewSelection.select (seed b) (rest b)).log)
     (authentic : ∀ b, active b → ∀ r ∈ seed b :: rest b,
@@ -194,7 +194,7 @@ theorem all_later_views_preserve {A V : Type} (states : A → State V)
     (sameView : ∀ b, active b → ∀ r ∈ seed b :: rest b, ∀ q ∈ seed b :: rest b,
       r.retained = q.retained → r.log <+: q.log ∨ q.log <+: r.log)
     (extendsBase : ∀ b, active b → ∀ r ∈ seed b :: rest b, base r.retained <+: r.log ∧ (0 < r.retained → active r.retained))
-    (v : Nat) (committedPrefix : List V) (commitQ : NSet A) (hc : family commitQ)
+    (v : Nat) (committedPrefix : List V) (commitQ : UVR.NSet A) (hc : family commitQ)
     (votes : ∀ a, commitQ a → ∃ log, (v, log) ∈ (states a).votes ∧ committedPrefix <+: log) :
     ∀ b, active b → v < b → committedPrefix <+: base b := by
   intro b

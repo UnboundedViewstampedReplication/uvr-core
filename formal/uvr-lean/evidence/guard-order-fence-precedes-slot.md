@@ -27,8 +27,8 @@ Baseline: `lake build` green, "Build completed successfully (32 jobs)",
 EXIT=0 (log `.tmp/pivot-latch/lean-baseline.txt`; re-confirmed green with the
 scratch modules present, `.tmp/pivot-latch/lean-baseline2.txt`).
 
-Where the order lives in the proofs: `UVR/Acceptor.lean:25` (the `promise`
-step's guard is `s.floor < b`, ballot alone, no slot notion); the per-instance
+Where the order lives in the proofs: `UVR/Core/Acceptor.lean:14` (the `promise`
+step's guard is `s.maxBal < b`, ballot alone, no slot notion); the per-instance
 model's ratchet is `UVR/MultiPromise.lean` `History.expanded` (lines 24-26)
 and the `p2`/`p3` clauses (lines 43-48), which count a suffix promise at every
 instance `i >= j` with no exemption for chosen instances; `UVR/Eras.lean` P23

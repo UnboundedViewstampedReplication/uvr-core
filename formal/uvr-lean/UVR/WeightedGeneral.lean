@@ -1,4 +1,4 @@
-import UVR.Synod
+import UVR.Core.Synod
 
 /-! Finite-support weighted-majority intersection, UPaxos Appendix A.
 The node list enumerates the finite support. No universe-cardinality bound is
@@ -14,17 +14,17 @@ def total {A : Type} (nodes : List A) (f : A → Nat) : Nat :=
   | [] => 0
   | a :: rest => f a + total rest f
 
-noncomputable def mass {A : Type} (nodes : List A) (w : A → Nat) (q : NSet A) : Nat := by
+noncomputable def mass {A : Type} (nodes : List A) (w : A → Nat) (q : UVR.NSet A) : Nat := by
   classical
   exact total nodes (fun a => if q a then w a else 0)
 
-def majority {A : Type} (nodes : List A) (w : A → Nat) : QSys A :=
+def majority {A : Type} (nodes : List A) (w : A → Nat) : UVR.QSys A :=
   fun q => total nodes w < 2 * mass nodes w q
 
 /-- A disjoint pair cannot collect more than the two total weights plus
 the L1 discrepancy. The integral majority margins give the contradiction. -/
 theorem disjoint_bound {A : Type} (nodes : List A) (w v : A → Nat)
-    (q r : NSet A) (h : ∀ a ∈ nodes, ¬ (q a ∧ r a)) :
+    (q r : UVR.NSet A) (h : ∀ a ∈ nodes, ¬ (q a ∧ r a)) :
     2 * mass nodes w q + 2 * mass nodes v r ≤
     total nodes w + total nodes v + total nodes (fun a => distance (w a) (v a)) := by
   classical
@@ -51,7 +51,7 @@ theorem total_scale {A : Type} (nodes : List A) (w : A → Nat) (k : Nat) :
   | nil => simp [total]
   | cons a rest ih => simp [total, ih, Nat.mul_add]
 
-theorem mass_scale {A : Type} (nodes : List A) (w : A → Nat) (q : NSet A) (k : Nat) :
+theorem mass_scale {A : Type} (nodes : List A) (w : A → Nat) (q : UVR.NSet A) (k : Nat) :
     mass nodes (fun a => k * w a) q = k * mass nodes w q := by
   classical
   unfold mass
@@ -61,7 +61,7 @@ theorem mass_scale {A : Type} (nodes : List A) (w : A → Nat) (q : NSet A) (k :
   rw [he, total_scale]
 
 theorem majority_scale {A : Type} (nodes : List A) (w : A → Nat)
-    (q : NSet A) {k : Nat} (hk : 0 < k) (hq : majority nodes w q) :
+    (q : UVR.NSet A) {k : Nat} (hk : 0 < k) (hq : majority nodes w q) :
     majority nodes (fun a => k * w a) q := by
   unfold majority at *
   rw [total_scale, mass_scale]
@@ -73,7 +73,7 @@ The proof also covers a zero total, whose majority family is empty. -/
 theorem scaled_overlap {A : Type} (nodes : List A) (w v : A → Nat)
     (k l : Nat) (hk : 0 < k) (hl : 0 < l)
     (hd : total nodes (fun a => distance (k * w a) (l * v a)) ≤ 1) :
-    Frown (majority nodes w) (majority nodes v) := by
+    UVR.Frown (majority nodes w) (majority nodes v) := by
   classical
   intro q r hq hr
   apply Classical.byContradiction
@@ -87,12 +87,12 @@ theorem scaled_overlap {A : Type} (nodes : List A) (w v : A → Nat)
 
 theorem unit_change_overlap {A : Type} (nodes : List A) (w v : A → Nat)
     (hd : total nodes (fun a => distance (w a) (v a)) ≤ 1) :
-    Frown (majority nodes w) (majority nodes v) := by
+    UVR.Frown (majority nodes w) (majority nodes v) := by
   apply scaled_overlap nodes w v 1 1 (by decide) (by decide)
   simpa using hd
 
 theorem self_overlap {A : Type} (nodes : List A) (w : A → Nat) :
-    Frown (majority nodes w) (majority nodes w) := by
+    UVR.Frown (majority nodes w) (majority nodes w) := by
   apply unit_change_overlap
   have hz : total nodes (fun a => distance (w a) (w a)) = 0 := by
     induction nodes with
@@ -107,7 +107,7 @@ theorem self_overlap {A : Type} (nodes : List A) (w : A → Nat) :
 theorem scaled_equal_overlap {A : Type} (nodes : List A) (w v : A → Nat)
     (k l : Nat) (hk : 0 < k) (hl : 0 < l)
     (he : ∀ a ∈ nodes, k * w a = l * v a) :
-    Frown (majority nodes w) (majority nodes v) := by
+    UVR.Frown (majority nodes w) (majority nodes v) := by
   apply scaled_overlap nodes w v k l hk hl
   have hz : total nodes (fun a => distance (k * w a) (l * v a)) = 0 := by
     induction nodes with
@@ -126,7 +126,7 @@ def rightWeight (a : Bool) : Nat := if a then 1 else 0
 admit disjoint majorities. This is an existential sharpness statement. -/
 theorem distance_two_counterexample :
     total [false, true] (fun a => distance (leftWeight a) (rightWeight a)) = 2 ∧
-    ¬ Frown (majority [false, true] leftWeight) (majority [false, true] rightWeight) := by
+    ¬ UVR.Frown (majority [false, true] leftWeight) (majority [false, true] rightWeight) := by
   constructor
   · decide
   · intro h

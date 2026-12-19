@@ -1,14 +1,12 @@
-import UVR.Synod
+import UVR.Core.Synod
 import UVR.Eras
-import UVR.LexBallot
+import UVR.Core.Ballot
 import UVR.Counterexample
 import UVR.Structure
 import UVR.CastingVote
 import UVR.Weights
-import UVR.MultiPromise
 import UVR.WeightedGeneral
 import UVR.NegativeControls
-import UVR.Acceptor
 import UVR.ViewSelection
 import UVR.NormalLog
 import UVR.ViewFence
@@ -27,3 +25,5 @@ import UVR.IdentityLaw
 import UVR.ViewJump
 import UVR.BallotEncoding
 import UVR.CommitTelescoping
+import UVR.Core
+import UVR.Adapter

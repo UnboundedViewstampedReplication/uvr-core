@@ -1,9 +1,9 @@
 /-
   Rung 1 — Finite, decidable quorum systems and the 3-zone hot-swap schedule.
 
-  Abstract `Frown` (Synod.lean) is a Prop over predicates. For CONCRETE
+  Abstract `UVR.Frown` (UVR.Synod.lean) is a Prop over predicates. For CONCRETE
   configurations we list quorums explicitly (`List (List Nat)`) and give a
-  boolean checker `frownB` proved equivalent to `Frown` on the induced quorum
+  boolean checker `frownB` proved equivalent to `UVR.Frown` on the induced quorum
   systems. Concrete schedules are then checked by `decide` — kernel-checked,
   no `native_decide`.
 
@@ -16,15 +16,15 @@
 import UVR.Eras
 
 /-- The quorum system induced by an explicit list of quorums. -/
-def ofList (Q : List (List Nat)) : QSys Nat := fun q => ∃ l, l ∈ Q ∧ ∀ a, q a ↔ a ∈ l
+def ofList (Q : List (List Nat)) : UVR.QSys Nat := fun q => ∃ l, l ∈ Q ∧ ∀ a, q a ↔ a ∈ l
 
 /-- Boolean frown check on explicit quorum lists. -/
 def frownB (Q1 Q2 : List (List Nat)) : Bool :=
   Q1.all fun l1 => Q2.all fun l2 => l1.any fun a => decide (a ∈ l2)
 
 theorem frownB_iff (Q1 Q2 : List (List Nat)) :
-    frownB Q1 Q2 = true ↔ Frown (ofList Q1) (ofList Q2) := by
-  unfold frownB Frown ofList
+    frownB Q1 Q2 = true ↔ UVR.Frown (ofList Q1) (ofList Q2) := by
+  unfold frownB UVR.Frown ofList
   simp only [List.all_eq_true, List.any_eq_true, decide_eq_true_eq]
   constructor
   · intro h q1 q2 ⟨l1, hl1, hq1⟩ ⟨l2, hl2, hq2⟩
@@ -43,7 +43,7 @@ structure CfgL where
 def p1B (c c' : CfgL) : Bool := frownB c.QII c.QI && frownB c.QI c'.QII
 
 theorem p1B_sound (c c' : CfgL) (h : p1B c c' = true) :
-    Frown (ofList c.QII) (ofList c.QI) ∧ Frown (ofList c.QI) (ofList c'.QII) := by
+    UVR.Frown (ofList c.QII) (ofList c.QI) ∧ UVR.Frown (ofList c.QI) (ofList c'.QII) := by
   unfold p1B at h
   rw [Bool.and_eq_true] at h
   exact ⟨(frownB_iff _ _).1 h.1, (frownB_iff _ _).1 h.2⟩
@@ -65,8 +65,8 @@ theorem hotswap_ge2 (n : Nat) : hotswap (n+2) = ⟨maj3', maj3'⟩ := rfl
 
 /-- P1 holds at every era boundary of the hot-swap schedule (kernel-checked). -/
 theorem hotswap_p1 : ∀ e,
-    Frown (ofList (hotswap e).QII) (ofList (hotswap e).QI) ∧
-    Frown (ofList (hotswap e).QI) (ofList (hotswap (e+1)).QII) := by
+    UVR.Frown (ofList (hotswap e).QII) (ofList (hotswap e).QI) ∧
+    UVR.Frown (ofList (hotswap e).QI) (ofList (hotswap (e+1)).QII) := by
   intro e
   apply p1B_sound
   match e with
@@ -84,5 +84,5 @@ def wholesale : Nat → CfgL
 theorem wholesale_intra : frownB (wholesale 0).QII (wholesale 0).QI = true ∧
     frownB (wholesale 1).QII (wholesale 1).QI = true := by decide
 
-theorem wholesale_cross_fails : ¬ Frown (ofList (wholesale 0).QI) (ofList (wholesale 1).QII) := by
+theorem wholesale_cross_fails : ¬ UVR.Frown (ofList (wholesale 0).QI) (ofList (wholesale 1).QII) := by
   rw [← frownB_iff]; decide

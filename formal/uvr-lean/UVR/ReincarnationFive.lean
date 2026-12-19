@@ -34,11 +34,11 @@ def c1 : Reincarnation.Config Nat := Reincarnation.crossEra 0 5 unit5
 def c2 : Reincarnation.Config Nat := Reincarnation.evictEra 5 c1
 
 /-- The forming quorum with the victim dead: three of the four survivors. -/
-def forming : NSet Nat := fun a => a = 1 ∨ a = 2 ∨ a = 3
+def forming : UVR.NSet Nat := fun a => a = 1 ∨ a = 2 ∨ a = 3
 
 /-- The new identity's side of the E1/E2 boundary: the pivot quorum through
 `n3` that includes the promoted replacement. -/
-def pivotNew : NSet Nat := fun a => a = 3 ∨ a = 4 ∨ a = 5
+def pivotNew : UVR.NSet Nat := fun a => a = 3 ∨ a = 4 ∨ a = 5
 
 /-- The doubled victim: weight 2 before the crossing era, the scale at which
 one crossing batch no longer evicts. -/
@@ -69,7 +69,7 @@ theorem unit5_pair_not_majority :
 
 /-- With the victim dead, every formable E0 majority contains at least three
 of the four survivors. -/
-theorem e0_dead_majority_survivors {q : NSet Nat}
+theorem e0_dead_majority_survivors {q : UVR.NSet Nat}
     (hm : WeightedGeneral.majority nodes5 unit5 q) (hd : ¬ q 0) :
     (q 1 ∧ q 2 ∧ q 3) ∨ (q 1 ∧ q 2 ∧ q 4) ∨ (q 1 ∧ q 3 ∧ q 4) ∨ (q 2 ∧ q 3 ∧ q 4) := by
   by_cases h1 : q 1 <;> by_cases h2 : q 2 <;> by_cases h3 : q 3 <;> by_cases h4 : q 4 <;>
@@ -78,7 +78,7 @@ theorem e0_dead_majority_survivors {q : NSet Nat}
 
 /-- Every E1 majority contains at least three of the four survivors: the
 crossing era's voting weight is 4, all carried by survivors. -/
-theorem e1_majority_survivors {q : NSet Nat}
+theorem e1_majority_survivors {q : UVR.NSet Nat}
     (hm : WeightedGeneral.majority nodes5 c1 q) :
     (q 1 ∧ q 2 ∧ q 3) ∨ (q 1 ∧ q 2 ∧ q 4) ∨ (q 1 ∧ q 3 ∧ q 4) ∨ (q 2 ∧ q 3 ∧ q 4) := by
   by_cases h1 : q 1 <;> by_cases h2 : q 2 <;> by_cases h3 : q 3 <;> by_cases h4 : q 4 <;>
@@ -104,9 +104,9 @@ theorem forming_majorities :
 22G's general era-safety theorem instantiated at `unit5` — both boundaries by
 rung 9's one-unit overlap, nothing hand-proved. -/
 theorem five_forced_safe :
-    Frown (WeightedGeneral.majority nodes5 unit5)
+    UVR.Frown (WeightedGeneral.majority nodes5 unit5)
         (WeightedGeneral.majority nodes5 c1) ∧
-    Frown (WeightedGeneral.majority nodes5 c1)
+    UVR.Frown (WeightedGeneral.majority nodes5 c1)
         (WeightedGeneral.majority nodes5 c2) := by
   exact Reincarnation.forced_sequence_era_safe (by decide) nodes5 unit5
     (by simp [unit5]) (by simp [unit5]) (by decide)
@@ -123,7 +123,7 @@ theorem five_evicted_never_voting {t : Reincarnation.Phase}
 and ANY E1 majority meet in at least two survivors, so no single node is a
 pivot — no casting vote exists across the E0/E1 boundary, and none is needed
 (the overlap is `five_forced_safe`). -/
-theorem forming_no_casting_vote (ℓ : Nat) {q' : NSet Nat}
+theorem forming_no_casting_vote (ℓ : Nat) {q' : UVR.NSet Nat}
     (hm : WeightedGeneral.majority nodes5 c1 q') :
     ¬ CastingVote.HasCastingVote forming q' ℓ := by
   intro h

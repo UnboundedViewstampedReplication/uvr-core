@@ -12,28 +12,29 @@
   Ballots (0,0) and (0,1) are both era-0 ballots (legal for an era-1 instance
   since e(b) ≤ e(i) ≤ e(b)+1). Each ballot gets its phase-I quorum from node 1
   (who never accepts anything, so reports no last vote and constrains nothing)
-  and its phase-II quorum from node 2 (who never promised anything). Ballot
+  and its phase-II quorum from node 2 (who never promised anything). UVR.Ballot
   (0,0) chooses `false`, ballot (0,1) chooses `true`.
 -/
-import UVR.LexBallot
+import UVR.Core.Ballot
+import UVR.Eras
 
 namespace Counterexample
 
 /-- Node-set {node 1}. -/
-def only1 : QSys Bool := fun q => ∀ a, q a ↔ a = false
+def only1 : UVR.QSys Bool := fun q => ∀ a, q a ↔ a = false
 /-- Node-set {node 2}. -/
-def only2 : QSys Bool := fun q => ∀ a, q a ↔ a = true
+def only2 : UVR.QSys Bool := fun q => ∀ a, q a ↔ a = true
 
-def Q : Nat → QSys Bool
+def Q : Nat → UVR.QSys Bool
   | 0 => only1
   | _ => only2
 
-def isB (b : Ballot) : Prop := b = (0,0) ∨ b = (0,1)
+def isB (b : UVR.Ballot) : Prop := b = (0,0) ∨ b = (0,1)
 
 /-- The bad history. -/
-def bad : Paxos Bool Ballot Bool where
-  lt        := bLt
-  era       := Ballot.era
+def bad : Paxos Bool UVR.Ballot Bool where
+  lt        := UVR.ballotLt
+  era       := UVR.era
   QI        := Q
   QII       := Q
   eInst     := fun _ => 1
@@ -45,7 +46,7 @@ def bad : Paxos Bool Ballot Bool where
   v         := fun _ b => decide (b.2 = 1)
 
 /-- Both intra-era frowns hold in every era. -/
-theorem intra_ok : ∀ e, Frown (bad.QII e) (bad.QI e) := by
+theorem intra_ok : ∀ e, UVR.Frown (bad.QII e) (bad.QI e) := by
   intro e q1 q2 h1 h2
   cases e with
   | zero =>
@@ -54,7 +55,7 @@ theorem intra_ok : ∀ e, Frown (bad.QII e) (bad.QI e) := by
     exact ⟨true, (h1 true).2 rfl, (h2 true).2 rfl⟩
 
 /-- The cross-era frown QI_0 ⌢ QII_1 FAILS. -/
-theorem cross_fails : ¬ Frown (bad.QI 0) (bad.QII 1) := by
+theorem cross_fails : ¬ UVR.Frown (bad.QI 0) (bad.QII 1) := by
   intro h
   obtain ⟨a, ha1, ha2⟩ := h (· = false) (· = true) (fun _ => Iff.rfl) (fun _ => Iff.rfl)
   subst ha1; exact Bool.false_ne_true ha2
@@ -104,7 +105,7 @@ theorem two_chosen : bad.chosen 0 (0,0) ∧ bad.chosen 0 (0,1) ∧ bad.v 0 (0,0)
 /-- Summary: all invariants except the cross-era frown, yet agreement fails.
 Hence the cross-era frown is not merely sufficient (Theorem 10) but necessary. -/
 theorem cross_frown_necessary :
-    (∀ e, Frown (bad.QII e) (bad.QI e)) ∧ bad.EraMono ∧ bad.EraLe ∧ bad.P23 ∧ bad.P4 ∧
+    (∀ e, UVR.Frown (bad.QII e) (bad.QI e)) ∧ bad.EraMono ∧ bad.EraLe ∧ bad.P23 ∧ bad.P4 ∧
     bad.P5 ∧ bad.P6 ∧ bad.P7 ∧ ¬ bad.P1 ∧
     ∃ i b1 b2, bad.chosen i b1 ∧ bad.chosen i b2 ∧ bad.v i b1 ≠ bad.v i b2 :=
   ⟨intra_ok, eraMono, eraLe, p23, p4, p5, p6, p7, not_p1, 0, (0,0), (0,1), two_chosen⟩
