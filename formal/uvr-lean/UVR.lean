@@ -5,7 +5,6 @@ import UVR.Counterexample
 import UVR.Structure
 import UVR.CastingVote
 import UVR.Weights
-import UVR.MultiPromise
 import UVR.WeightedGeneral
 import UVR.NegativeControls
 import UVR.Acceptor
