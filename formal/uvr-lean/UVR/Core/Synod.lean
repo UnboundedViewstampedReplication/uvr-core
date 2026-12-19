@@ -6,6 +6,9 @@ namespace UVR
   This is a faithful adaptation of Turner's Isabelle Synod proof. It takes
   the six message-history invariants as hypotheses, proves agreement for an
   arbitrary well-founded strict-total ballot order, and then supplies the
+
+  Turner, paxos-reconf.tex appendix "Consistency of the Synod algorithm":
+  invariants S1-S6 of fig. 1, lemmas 6-7, theorem 8.
   epoch/quorum interface used by the paper's reconfiguration argument.
   The concrete Lamport acceptor section models `maxBal`, `maxVBal`, and
   `maxVal`, including the phase-two update that was missed in the earlier

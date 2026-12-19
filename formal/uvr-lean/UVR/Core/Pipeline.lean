@@ -3,7 +3,11 @@ import UVR.Core.Paxos
 namespace UVR
 
 /-- The suffix-promise part of Figure 2. One promise made at `start` applies
-at every later instance, which is the mechanism behind unbounded pipelining. -/
+at every later instance, which is the mechanism behind unbounded pipelining.
+Turner, paxos-reconf.tex section 3.4 "Fully concurrent configuration changes"
+(label fully-concurrent), 2nd paragraph: one phase-I quorum of promises
+for ballot b covers all instances i >= i0, so no per-slot phase 1 is needed.
+See `suffix_unbounded`. -/
 structure Pipeline (A B V : Type) where
   core : Paxos A B V
   known : Nat
