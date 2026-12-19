@@ -1,13 +1,14 @@
-import UVR.LexBallot
+import UVR.Core.Ballot
+import UVR.Eras
 
-/-! Rung 32 — Ballot encodings: when a scalar host representation is sound.
+/-! Rung 32 — UVR.Ballot encodings: when a scalar host representation is sound.
 
 The ladder's ballots are `(era, view)` pairs under the lexicographic order
-`bLt` (`LexBallot.lean`). A host is free to carry one scalar instead — a byte
+`UVR.ballotLt` (`LexBallot.lean`). A host is free to carry one scalar instead — a byte
 packing, a scaled integer, an IEEE binary64 — provided the encoding is
 strictly monotone into a well-founded strict total order. This module proves
 the transfer theorem that licenses any such encoding: the pulled-back scalar
-comparison *is* `bLt`, so every order-theoretic side condition of the
+comparison *is* `UVR.ballotLt`, so every order-theoretic side condition of the
 agreement theorem (`Paxos.theorem10`) is inherited unchanged.
 
 The float reading: a binary64 significand is 53 bits, so an integer-valued
@@ -20,8 +21,8 @@ exactly the colliding pair (`collision_not_total`). -/
 namespace BallotEncoding
 
 /-- The relation a host actually decides: comparison of the scalar encodings. -/
-def encodedLt {α : Type} (encode : Ballot → α) (lt : α → α → Prop) :
-    Ballot → Ballot → Prop :=
+def encodedLt {α : Type} (encode : UVR.Ballot → α) (lt : α → α → Prop) :
+    UVR.Ballot → UVR.Ballot → Prop :=
   fun a b => lt (encode a) (encode b)
 
 /-- The requirements on the scalar side: a well-founded strict total order. -/
@@ -36,60 +37,60 @@ lexicographic ballot order. The converse direction is where monotonicity is
 load-bearing: were two distinct ballots to share one scalar, neither
 trichotomy branch could be recovered. -/
 theorem encodedLt_iff_bLt {α : Type} {lt : α → α → Prop}
-    (ho : StrictTotalOrderSpec lt) {encode : Ballot → α}
-    (hmono : ∀ a b, bLt a b → lt (encode a) (encode b)) :
-    ∀ a b, encodedLt encode lt a b ↔ bLt a b := by
+    (ho : StrictTotalOrderSpec lt) {encode : UVR.Ballot → α}
+    (hmono : ∀ a b, UVR.ballotLt a b → lt (encode a) (encode b)) :
+    ∀ a b, encodedLt encode lt a b ↔ UVR.ballotLt a b := by
   intro a b
   constructor
   · intro h
-    rcases bLt_total a b with hab | hab | hab
+    rcases UVR.ballotOrder.total a b with hab | hab | hab
     · exact hab
     · subst hab; exact absurd h (ho.irrefl _)
     · exact absurd (ho.trans _ _ _ h (hmono _ _ hab)) (ho.irrefl _)
   · exact hmono a b
 
-/-- The pulled-back relation and `bLt` are the same relation. -/
+/-- The pulled-back relation and `UVR.ballotLt` are the same relation. -/
 theorem encodedLt_eq_bLt {α : Type} {lt : α → α → Prop}
-    (ho : StrictTotalOrderSpec lt) {encode : Ballot → α}
-    (hmono : ∀ a b, bLt a b → lt (encode a) (encode b)) :
-    encodedLt encode lt = bLt := by
+    (ho : StrictTotalOrderSpec lt) {encode : UVR.Ballot → α}
+    (hmono : ∀ a b, UVR.ballotLt a b → lt (encode a) (encode b)) :
+    encodedLt encode lt = UVR.ballotLt := by
   funext a b
   exact propext (encodedLt_iff_bLt ho hmono a b)
 
-/-- Any Synod history whose ballot order is the pulled-back scalar comparison
+/-- Any UVR.Synod history whose ballot order is the pulled-back scalar comparison
 satisfies the order side conditions outright. -/
-theorem Synod.order_encoded {A V : Type} (S : Synod A Ballot V)
+theorem UVR.Synod.order_encoded {A V : Type} (S : UVR.Synod A UVR.Ballot V)
     {α : Type} {lt : α → α → Prop} (ho : StrictTotalOrderSpec lt)
-    {encode : Ballot → α} (hmono : ∀ a b, bLt a b → lt (encode a) (encode b))
+    {encode : UVR.Ballot → α} (hmono : ∀ a b, UVR.ballotLt a b → lt (encode a) (encode b))
     (hlt : S.lt = encodedLt encode lt) : S.Order := by
-  have hb : S.lt = bLt := by rw [hlt, encodedLt_eq_bLt ho hmono]
+  have hb : S.lt = UVR.ballotLt := by rw [hlt, encodedLt_eq_bLt ho hmono]
   refine ⟨?_, ?_, ?_, ?_⟩ <;> rw [hb]
-  · exact bLt_wf
-  · exact bLt_trans
-  · exact bLt_irrefl
-  · exact bLt_total
+  · exact UVR.ballotOrder.wf
+  · exact UVR.ballotOrder.trans
+  · exact UVR.ballotOrder.irrefl
+  · exact UVR.ballotOrder.total
 
 /-- Theorem 10 specialised to scalar-encoded ballots: agreement is inherited
 through any sound encoding, exactly as for the literal lexicographic pair. -/
-theorem Paxos.theorem10_encoded {A V : Type} (P : Paxos A Ballot V)
+theorem Paxos.theorem10_encoded {A V : Type} (P : Paxos A UVR.Ballot V)
     {α : Type} {lt : α → α → Prop} (ho : StrictTotalOrderSpec lt)
-    {encode : Ballot → α} (hmono : ∀ a b, bLt a b → lt (encode a) (encode b))
-    (hlt : P.lt = encodedLt encode lt) (_hera : P.era = Ballot.era)
+    {encode : UVR.Ballot → α} (hmono : ∀ a b, UVR.ballotLt a b → lt (encode a) (encode b))
+    (hlt : P.lt = encodedLt encode lt) (_hera : P.era = UVR.era)
     (hI : P.Inv) (hne : ∀ e q, P.QII e q → ∃ a, q a)
-    {i : Nat} {b1 b2 : Ballot} (h1 : P.chosen i b1) (h2 : P.chosen i b2) :
+    {i : Nat} {b1 b2 : UVR.Ballot} (h1 : P.chosen i b1) (h2 : P.chosen i b2) :
     P.v i b1 = P.v i b2 := by
   apply Paxos.theorem10 hI _ hne h1 h2
   rw [hlt, encodedLt_eq_bLt ho hmono]
-  exact ⟨bLt_wf, bLt_trans, bLt_irrefl, bLt_total⟩
+  exact ⟨UVR.ballotOrder.wf, UVR.ballotOrder.trans, UVR.ballotOrder.irrefl, UVR.ballotOrder.total⟩
 
 /-- The scaled packing: era in the high position, view below the modulus. -/
-def pack (m : Nat) (b : Ballot) : Nat := b.1 * m + b.2
+def pack (m : Nat) (b : UVR.Ballot) : Nat := b.1 * m + b.2
 
-/-- The scaled packing is strictly monotone in `bLt` on its domain (views
+/-- The scaled packing is strictly monotone in `UVR.ballotLt` on its domain (views
 below the modulus): era dominates because a full view cycle is one era step. -/
-theorem pack_strictMono {m : Nat} {a b : Ballot} (ha : a.2 < m) (_hb : b.2 < m)
-    (h : bLt a b) : pack m a < pack m b := by
-  rw [bLt_iff] at h
+theorem pack_strictMono {m : Nat} {a b : UVR.Ballot} (ha : a.2 < m) (_hb : b.2 < m)
+    (h : UVR.ballotLt a b) : pack m a < pack m b := by
+  rw [UVR.ballotLt_iff] at h
   obtain ⟨a1, a2⟩ := a
   obtain ⟨b1, b2⟩ := b
   rcases h with h | ⟨he, hv⟩
@@ -127,15 +128,15 @@ theorem pack_u32_below_f64_horizon {e v : Nat}
   exact Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_trans h1 h2)
 
 /-- The u64 wire instance: inside the domain (both views below the modulus),
-the scalar comparison of the packings decides `bLt` in both directions. The
+the scalar comparison of the packings decides `UVR.ballotLt` in both directions. The
 strict monotonicity of the packing holds only on the domain, so the ruling is
 stated per compared pair — which is what a host's comparison site discharges. -/
-theorem pack32_decides_bLt {a b : Ballot}
+theorem pack32_decides_bLt {a b : UVR.Ballot}
     (ha : a.2 < 4294967296) (hb : b.2 < 4294967296) :
-    encodedLt (pack 4294967296) (· < ·) a b ↔ bLt a b := by
+    encodedLt (pack 4294967296) (· < ·) a b ↔ UVR.ballotLt a b := by
   constructor
   · intro h
-    rcases bLt_total a b with hab | hab | hab
+    rcases UVR.ballotOrder.total a b with hab | hab | hab
     · exact hab
     · subst hab; exact absurd h (Nat.lt_irrefl _)
     · exact absurd (Nat.lt_trans h (pack_strictMono hb ha hab)) (Nat.lt_irrefl _)
@@ -143,7 +144,7 @@ theorem pack32_decides_bLt {a b : Ballot}
     exact pack_strictMono ha hb h
 
 /-- The colliding encoding: the scalar retains the view only. -/
-def viewOnly (b : Ballot) : Nat := b.2
+def viewOnly (b : UVR.Ballot) : Nat := b.2
 
 /-- Negative control: two ballots of different eras share one scalar, and the
 pulled-back relation cannot decide them — totality fails at exactly the

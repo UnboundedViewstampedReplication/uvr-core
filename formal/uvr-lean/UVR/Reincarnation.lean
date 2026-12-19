@@ -300,13 +300,13 @@ theorem e2_mass :
 majorities overlapping (rung 9's distance-one overlap at the concrete
 configuration). -/
 theorem e0_e1_safe :
-    Frown (WeightedGeneral.majority nodes unit3) (WeightedGeneral.majority nodes e1) := by
+    UVR.Frown (WeightedGeneral.majority nodes unit3) (WeightedGeneral.majority nodes e1) := by
   exact WeightedGeneral.unit_change_overlap nodes unit3 e1 (Nat.le_of_eq e1_mass)
 
 /-- Era safety E1 → E2: the eviction batch keeps consecutive strict
 majorities overlapping. -/
 theorem e1_e2_safe :
-    Frown (WeightedGeneral.majority nodes e1) (WeightedGeneral.majority nodes e2) := by
+    UVR.Frown (WeightedGeneral.majority nodes e1) (WeightedGeneral.majority nodes e2) := by
   have hd :
       WeightedGeneral.total nodes
         (fun a => WeightedGeneral.distance (e1 a) (e2 a)) ≤ 1 := Nat.le_of_eq e2_mass

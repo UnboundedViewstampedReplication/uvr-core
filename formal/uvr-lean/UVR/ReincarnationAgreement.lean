@@ -37,11 +37,11 @@ def sequenceConfig {A : Type} [DecidableEq A] (old new : A)
 configuration over the finite support `nodes`. It serves as both `QI_e` and
 `QII_e`. -/
 def family {A : Type} [DecidableEq A] (nodes : List A) (old new : A)
-    (w : Reincarnation.Config A) : Nat → QSys A :=
+    (w : Reincarnation.Config A) : Nat → UVR.QSys A :=
   fun e => WeightedGeneral.majority nodes (sequenceConfig old new w e)
 
 theorem mass_eq_zero_of_none {A : Type} (nodes : List A) (w : A → Nat)
-    (q : NSet A) (h : ∀ a, ¬ q a) : WeightedGeneral.mass nodes w q = 0 := by
+    (q : UVR.NSet A) (h : ∀ a, ¬ q a) : WeightedGeneral.mass nodes w q = 0 := by
   classical
   unfold WeightedGeneral.mass
   induction nodes with
@@ -52,7 +52,7 @@ theorem mass_eq_zero_of_none {A : Type} (nodes : List A) (w : A → Nat)
 /-- A strict majority is nonempty: the phase-II nonemptiness Theorem 10
 requires. -/
 theorem majority_nonempty {A : Type} (nodes : List A) (w : A → Nat)
-    {q : NSet A} (h : WeightedGeneral.majority nodes w q) : ∃ a, q a := by
+    {q : UVR.NSet A} (h : WeightedGeneral.majority nodes w q) : ∃ a, q a := by
   apply Classical.byContradiction
   intro hn
   have hz : WeightedGeneral.mass nodes w q = 0 :=
@@ -67,8 +67,8 @@ configuration is constant. -/
 theorem sequence_p1 {A : Type} [DecidableEq A] {old new : A} (hne : old ≠ new)
     (nodes : List A) (w : Reincarnation.Config A) (hold : 1 ≤ w old)
     (hnew : w new = 0) (hnodup : nodes.Nodup) :
-    ∀ e, Frown (family nodes old new w e) (family nodes old new w e) ∧
-      Frown (family nodes old new w e) (family nodes old new w (e + 1)) := by
+    ∀ e, UVR.Frown (family nodes old new w e) (family nodes old new w e) ∧
+      UVR.Frown (family nodes old new w e) (family nodes old new w (e + 1)) := by
   intro e
   have hsafe := Reincarnation.forced_sequence_era_safe hne nodes w hold hnew hnodup
   refine ⟨WeightedGeneral.self_overlap nodes _, ?_⟩
@@ -106,7 +106,7 @@ theorem sequence_agreement {A B V : Type} [DecidableEq A] {old new : A}
 
 /-- The five-node sequence's families: rung 24's `unit5`, victim `0`, reborn
 identity `5`. -/
-def family5 : Nat → QSys Nat :=
+def family5 : Nat → UVR.QSys Nat :=
   family ReincarnationFive.nodes5 0 5 ReincarnationFive.unit5
 
 theorem family5_eras :
@@ -117,7 +117,7 @@ theorem family5_eras :
 
 /-- P1 at five nodes. -/
 theorem five_p1 :
-    ∀ e, Frown (family5 e) (family5 e) ∧ Frown (family5 e) (family5 (e + 1)) :=
+    ∀ e, UVR.Frown (family5 e) (family5 e) ∧ UVR.Frown (family5 e) (family5 (e + 1)) :=
   sequence_p1 (by decide) ReincarnationFive.nodes5 ReincarnationFive.unit5
     (by simp [ReincarnationFive.unit5]) (by simp [ReincarnationFive.unit5]) (by decide)
 
@@ -140,7 +140,7 @@ casting vote at `n3` (rung 24's pivot) and the boundary frowns — the
 non-stop schedule of rung 6 is available and covered by `five_agreement`. -/
 theorem five_leader_overlap :
     CastingVote.HasCastingVote ReincarnationFive.forming ReincarnationFive.pivotNew 3 ∧
-    Frown (family5 1) (family5 2) :=
+    UVR.Frown (family5 1) (family5 2) :=
   ⟨ReincarnationFive.e1_e2_pivot.2.2, (five_p1 1).2⟩
 
 /-- The majority boundary: with the victim dead, three survivors form one

@@ -2,14 +2,16 @@ import UVR.Core.Synod
 
 namespace UVR
 
-/-- A concrete ballot for the paper’s liveness ballot-existence requirement:
-configuration era first, then a round within that era. -/
+/-- A concrete ballot: the pair (era, view), under the era-first
+lexicographic order — the configuration era first, then the view within
+that era. -/
 abbrev Ballot := Nat × Nat
 
-/-- Era-first lexicographic order. -/
+/-- Era-first lexicographic order on (era, view) pairs. -/
 def ballotLt (a b : Ballot) : Prop := Prod.Lex (· < ·) (· < ·) a b
 
-/-- A ballot’s configuration era. -/
+/-- A ballot’s configuration era: the first component of the (era, view)
+pair. -/
 def era (b : Ballot) : Nat := b.1
 
 /-- The order needed by the Synod proof. -/
@@ -47,6 +49,21 @@ theorem ballotOrder : Order where
       · exact Or.inr (Or.inl (by rw [equal]))
       · exact Or.inr (Or.inr (Prod.Lex.right _ higher))
     · exact Or.inr (Or.inr (Prod.Lex.left _ _ higher))
+
+/-- The lexicographic order unfolded: era first, then the view. -/
+theorem ballotLt_iff (a b : Ballot) :
+    ballotLt a b ↔ a.1 < b.1 ∨ (a.1 = b.1 ∧ a.2 < b.2) := by
+  constructor
+  · intro h
+    cases h with
+    | left _ _ h => exact Or.inl h
+    | right _ h => exact Or.inr ⟨rfl, h⟩
+  · intro h
+    obtain ⟨a1, a2⟩ := a
+    obtain ⟨b1, b2⟩ := b
+    rcases h with h | ⟨h1, h2⟩
+    · exact Prod.Lex.left _ _ h
+    · simp only at h1; subst h1; exact Prod.Lex.right _ h2
 
 /-- A later ballot never belongs to an earlier configuration era. -/
 theorem era_mono {b c : Ballot} (later : ballotLt c b) : era c ≤ era b := by

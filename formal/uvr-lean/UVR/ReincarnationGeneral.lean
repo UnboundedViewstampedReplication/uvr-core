@@ -147,9 +147,9 @@ one-unit overlap. -/
 theorem forced_sequence_era_safe {A : Type} [DecidableEq A] {old new : A}
     (_hne : old ≠ new) (nodes : List A) (w : Config A) (_hold : 1 ≤ w old)
     (hnew : w new = 0) (hnodup : nodes.Nodup) :
-    Frown (WeightedGeneral.majority nodes w)
+    UVR.Frown (WeightedGeneral.majority nodes w)
         (WeightedGeneral.majority nodes (crossEra old new w)) ∧
-    Frown (WeightedGeneral.majority nodes (crossEra old new w))
+    UVR.Frown (WeightedGeneral.majority nodes (crossEra old new w))
         (WeightedGeneral.majority nodes (evictEra new (crossEra old new w))) := by
   constructor
   · exact WeightedGeneral.unit_change_overlap nodes w (crossEra old new w)

@@ -1,4 +1,5 @@
-import UVR.LexBallot
+import UVR.Core.Ballot
+import UVR.Eras
 import UVR.ViewFence
 
 /-! The view-jump safety lemma: a view (ballot round) may jump by more than
@@ -18,7 +19,7 @@ exhaustion of the view space, bounded code-side by the CAS delta.
 
 Negative controls: an era skip of two violates era adjacency, and P1 supplies
 no two-era cross frown (concrete majority-family witness); a jump without
-strict increase is refused by `bLt_irrefl`, and a non-increasing view-change
+strict increase is refused by `UVR.ballotOrder.irrefl`, and a non-increasing view-change
 target is unrepresentable in the view-fence step relation. -/
 namespace ViewJump
 
@@ -48,22 +49,22 @@ proof discharges agreement via Theorem 10; the rule's disciplines name the
 legal jump but are not hypotheses of the agreement argument, which never
 quantifies over intermediate ballots — successor-by-one is unrepresentable as
 a safety requirement. -/
-theorem view_jump_safe {A : Type} {V : Type} (P : Paxos A Ballot V)
-    (hlt : P.lt = bLt) (hera : P.era = Ballot.era)
+theorem view_jump_safe {A : Type} {V : Type} (P : Paxos A UVR.Ballot V)
+    (hlt : P.lt = UVR.ballotLt) (hera : P.era = UVR.era)
     (hI : P.Inv) (hne : ∀ e q, P.QII e q → ∃ a, q a)
-    {i : Nat} {b b' : Ballot} (_rule : Rule P b b')
-    (hjump : P.chosen i b') {c : Ballot} (hother : P.chosen i c) :
+    {i : Nat} {b b' : UVR.Ballot} (_rule : Rule P b b')
+    (hjump : P.chosen i b') {c : UVR.Ballot} (hother : P.chosen i c) :
     P.v i b' = P.v i c :=
   Paxos.theorem10_lex P hlt hera hI hne hjump hother
 
 /-- Uniformity: the identical conclusion follows for a successor jump and for
 a gap jump from the same rule instance. Both conjuncts discard the gap-shape
 hypothesis — the safety argument never inspects the size of the jump. -/
-theorem successor_not_required {A : Type} {V : Type} (P : Paxos A Ballot V)
-    (hlt : P.lt = bLt) (hera : P.era = Ballot.era)
+theorem successor_not_required {A : Type} {V : Type} (P : Paxos A UVR.Ballot V)
+    (hlt : P.lt = UVR.ballotLt) (hera : P.era = UVR.era)
     (hI : P.Inv) (hne : ∀ e q, P.QII e q → ∃ a, q a)
-    {i : Nat} {b b' : Ballot} (r : Rule P b b')
-    (hjump : P.chosen i b') {c : Ballot} (hother : P.chosen i c) :
+    {i : Nat} {b b' : UVR.Ballot} (r : Rule P b b')
+    (hjump : P.chosen i b') {c : UVR.Ballot} (hother : P.chosen i c) :
     (b' = (b.1, b.2 + 1) → P.v i b' = P.v i c) ∧
     (b.2 + 2 ≤ b'.2 → P.v i b' = P.v i c) :=
   ⟨fun _ => view_jump_safe P hlt hera hI hne r hjump hother,
@@ -72,14 +73,14 @@ theorem successor_not_required {A : Type} {V : Type} (P : Paxos A Ballot V)
 /-- The era-only move is a strict ballot increase: under the lex order, bumping
 the era with the round standing is already a jump. Nothing in the order forces
 the round component to move when the era does. -/
-theorem era_only_strict (e v : Nat) : bLt (e, v) (e + 1, v) :=
+theorem era_only_strict (e v : Nat) : UVR.ballotLt (e, v) (e + 1, v) :=
   Prod.Lex.left v v (Nat.lt_succ_self e)
 
 /-- The era-only jump satisfies the rule: its era disciplines hold by
 reflexivity, and its freshness and entitlement are the same history hypotheses
 any jump carries. The rule admits the era ascending with the round standing. -/
-theorem era_only_rule {A : Type} {V : Type} (P : Paxos A Ballot V)
-    (hlt : P.lt = bLt) (hera : P.era = Ballot.era) {e v : Nat}
+theorem era_only_rule {A : Type} {V : Type} (P : Paxos A UVR.Ballot V)
+    (hlt : P.lt = UVR.ballotLt) (hera : P.era = UVR.era) {e v : Nat}
     (hno : (∀ i a, ¬ P.promised i a (e + 1, v)) ∧
       (∀ i a b'', ¬ P.promisedV i a (e + 1, v) b'') ∧ (∀ i a, ¬ P.accepted i a (e + 1, v)))
     (hent : ∃ i bc, P.chosen i bc ∧ P.lt bc (e + 1, v)) :
@@ -99,11 +100,11 @@ with the leader computation unchanged and the accompanying view bump is the
 mechanism's simplicity, never a safety requirement — nothing is depleted. A
 fused schedule telescopes its acknowledgements and its commit lands one new
 ballot, so the intermediate steps of a plan have zero impact on it. -/
-theorem era_only_safe {A : Type} {V : Type} (P : Paxos A Ballot V)
-    (hlt : P.lt = bLt) (hera : P.era = Ballot.era)
+theorem era_only_safe {A : Type} {V : Type} (P : Paxos A UVR.Ballot V)
+    (hlt : P.lt = UVR.ballotLt) (hera : P.era = UVR.era)
     (hI : P.Inv) (hne : ∀ e q, P.QII e q → ∃ a, q a)
     {i : Nat} {e v : Nat} (r : Rule P (e, v) (e + 1, v))
-    (hjump : P.chosen i (e + 1, v)) {c : Ballot} (hother : P.chosen i c) :
+    (hjump : P.chosen i (e + 1, v)) {c : UVR.Ballot} (hother : P.chosen i c) :
     P.v i (e + 1, v) = P.v i c :=
   view_jump_safe P hlt hera hI hne r hjump hother
 
@@ -119,27 +120,27 @@ theorem era_skip_not_rule {A : Type u} {B : Type v} {V : Type w} (P : Paxos A B 
 from era e+2: the era-e configuration is {0,1,2} and the era-(e+2)
 configuration is {2,3,4}; each family is the strict majorities of its
 configuration. P1 constrains adjacent eras only. -/
-def eraEMajorities : QSys (Fin 5) := fun q => (q 0 ∧ q 1) ∨ (q 0 ∧ q 2) ∨ (q 1 ∧ q 2)
+def eraEMajorities : UVR.QSys (Fin 5) := fun q => (q 0 ∧ q 1) ∨ (q 0 ∧ q 2) ∨ (q 1 ∧ q 2)
 
 /-- The strict majorities of the era-(e+2) configuration {2,3,4}. -/
-def eraE2Majorities : QSys (Fin 5) := fun q => (q 2 ∧ q 3) ∨ (q 2 ∧ q 4) ∨ (q 3 ∧ q 4)
+def eraE2Majorities : UVR.QSys (Fin 5) := fun q => (q 2 ∧ q 3) ∨ (q 2 ∧ q 4) ∨ (q 3 ∧ q 4)
 
 /-- The two-era cross frown fails: the era-e majority {0,1} and the era-(e+2)
 majority {3,4} are disjoint, so P1 supplies no `QI_e ⌢ QII_{e+2}` overlap. -/
-theorem two_era_cross_frown_fails : ¬ Frown eraEMajorities eraE2Majorities := by
+theorem two_era_cross_frown_fails : ¬ UVR.Frown eraEMajorities eraE2Majorities := by
   intro h
   obtain ⟨a, ha1, ha2⟩ := h (fun a => a = 0 ∨ a = 1) (fun a => a = 3 ∨ a = 4)
     (Or.inl ⟨Or.inl rfl, Or.inr rfl⟩) (Or.inr (Or.inr ⟨Or.inl rfl, Or.inr rfl⟩))
   rcases ha1 with rfl | rfl <;> rcases ha2 with h' | h' <;> exact absurd h' (by decide)
 
 /-- Reuse refused, ballot side: a "jump" without strict increase is not a
-jump — on lex ballots the identity jump contradicts `bLt_irrefl`. -/
-theorem self_jump_not_rule {A : Type} {V : Type} (P : Paxos A Ballot V)
-    (hlt : P.lt = bLt) {b : Ballot} : ¬ Rule P b b := by
+jump — on lex ballots the identity jump contradicts `UVR.ballotOrder.irrefl`. -/
+theorem self_jump_not_rule {A : Type} {V : Type} (P : Paxos A UVR.Ballot V)
+    (hlt : P.lt = UVR.ballotLt) {b : UVR.Ballot} : ¬ Rule P b b := by
   intro r
   have h1 : P.lt b b := r.strictIncrease
   rw [hlt] at h1
-  exact bLt_irrefl b h1
+  exact UVR.ballotOrder.irrefl b h1
 
 /-- Reuse refused, fence side: the `ViewFence.Step.enter` guard demands
 `s.floor < target`, so a non-increasing target is unrepresentable as a step

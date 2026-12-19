@@ -52,7 +52,7 @@ theorem c2_membership : c2 0 = 1 ∧ c2 2 = 1 ∧ ¬ Reincarnation.voting c2 1 :
 
 /-- Every E0 majority contains both cluster members: the old era's phase-II
 quorum obligation is exactly the pair `{0, 1}`. -/
-theorem unit2_majority_both {q : NSet Nat}
+theorem unit2_majority_both {q : UVR.NSet Nat}
     (hm : WeightedGeneral.majority nodes2 unit2 q) : q 0 ∧ q 1 := by
   by_cases h0 : q 0 <;>
     by_cases h1 : q 1 <;>
@@ -61,7 +61,7 @@ theorem unit2_majority_both {q : NSet Nat}
 
 /-- Every E1 majority contains the leader: with total weight 1, the leader's
 unit is the majority. -/
-theorem c1_majority_leader {q : NSet Nat}
+theorem c1_majority_leader {q : UVR.NSet Nat}
     (hm : WeightedGeneral.majority nodes2 c1 q) : q 0 := by
   by_cases h0 : q 0 <;>
     simp [WeightedGeneral.majority, WeightedGeneral.mass, WeightedGeneral.total, nodes2,
@@ -90,9 +90,9 @@ theorem two_casting_vote :
 /-- General shape: if every quorum of both families contains `ℓ`, then the two
 families frown and every quorum pair meets at `ℓ` — the leader's vote is
 decisive on both sides of the boundary. -/
-theorem meets_at_leader {A : Type} {Q0 Q1 : QSys A} {ℓ : A}
+theorem meets_at_leader {A : Type} {Q0 Q1 : UVR.QSys A} {ℓ : A}
     (h0 : ∀ q, Q0 q → q ℓ) (h1 : ∀ q, Q1 q → q ℓ) :
-    Frown Q0 Q1 ∧ ∀ q q', Q0 q → Q1 q' → q ℓ ∧ q' ℓ := by
+    UVR.Frown Q0 Q1 ∧ ∀ q q', Q0 q → Q1 q' → q ℓ ∧ q' ℓ := by
   refine ⟨?_, ?_⟩
   · intro q1 q2 hq1 hq2
     refine ⟨ℓ, h0 q1 hq1, h1 q2 hq2⟩
@@ -101,7 +101,7 @@ theorem meets_at_leader {A : Type} {Q0 Q1 : QSys A} {ℓ : A}
 
 /-- General shape: when the new era's phase-I quorum is the leader alone, the
 casting vote reduces to the leader's membership in the old quorum. -/
-theorem casting_vote_singleton {A : Type} {q : NSet A} {ℓ : A} (h : q ℓ) :
+theorem casting_vote_singleton {A : Type} {q : UVR.NSet A} {ℓ : A} (h : q ℓ) :
     CastingVote.HasCastingVote q (fun a => a = ℓ) ℓ := by
   intro a
   constructor
@@ -115,7 +115,7 @@ theorem casting_vote_singleton {A : Type} {q : NSet A} {ℓ : A} (h : q ℓ) :
 because every quorum pair meets at the leader — the casting-vote structure
 is what carries the boundary. -/
 theorem two_e0_e1_safe :
-    Frown (WeightedGeneral.majority nodes2 unit2) (WeightedGeneral.majority nodes2 c1) := by
+    UVR.Frown (WeightedGeneral.majority nodes2 unit2) (WeightedGeneral.majority nodes2 c1) := by
   intro q1 q2 hq1 hq2
   have hq1' := unit2_majority_both hq1
   have hq0 := hq1'.1
@@ -129,11 +129,11 @@ theorem two_e0_e1_safe :
 
 /-- The degenerate forming quorum: the surviving pair `{0, 1}` (`2` is dead
 and reincarnates as `3`). This is rung 22's three-node scenario, reused. -/
-def forming : NSet Nat := fun a => a = 0 ∨ a = 1
+def forming : UVR.NSet Nat := fun a => a = 0 ∨ a = 1
 
 /-- In the crossing era the total voting weight is 2 carried by `{0, 1}`: the
 only majorities that form contain the pair. -/
-theorem e1_majority_pair {q : NSet Nat}
+theorem e1_majority_pair {q : UVR.NSet Nat}
     (hm : WeightedGeneral.majority Reincarnation.nodes Reincarnation.e1 q) :
     q 0 ∧ q 1 := by
   by_cases h0 : q 0 <;>

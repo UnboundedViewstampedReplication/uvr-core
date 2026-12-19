@@ -559,11 +559,11 @@ theorem OneUp.distance {xs ys : List Nat} (h : OneUp xs ys) :
 
 def vector (s : Profile) : List Nat := s.leader :: (s.available ++ s.unavailable)
 
-def quorums (s : Profile) : QSys Nat :=
+def quorums (s : Profile) : UVR.QSys Nat :=
   WeightedGeneral.majority (List.range (vector s).length) (fun i => (vector s).getD i 0)
 
 theorem OneUp.overlap {xs ys : List Nat} (h : OneUp xs ys) :
-    Frown (WeightedGeneral.majority (List.range xs.length) (fun i => xs.getD i 0))
+    UVR.Frown (WeightedGeneral.majority (List.range xs.length) (fun i => xs.getD i 0))
       (WeightedGeneral.majority (List.range ys.length) (fun i => ys.getD i 0)) := by
   rw [← h.length]
   apply WeightedGeneral.unit_change_overlap
@@ -572,7 +572,7 @@ theorem OneUp.overlap {xs ys : List Nat} (h : OneUp xs ys) :
 /-- Every legal coordinate edge satisfies cross-configuration weighted quorum
 intersection, connecting the reachability model directly to `WeightedGeneral`. -/
 theorem UnitStep.overlap {s t : Profile} (h : UnitStep s t) :
-    Frown (quorums s) (quorums t) := by
+    UVR.Frown (quorums s) (quorums t) := by
   induction h with
   | leader l a d => exact (OneUp.head l (a ++ d)).overlap
   | available l d h => exact (OneUp.tail l (h.append_right d)).overlap

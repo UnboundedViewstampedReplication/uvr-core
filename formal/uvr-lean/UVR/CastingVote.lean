@@ -29,7 +29,7 @@ namespace CastingVote
 variable {A : Type u}
 
 /-- ℓ is the unique common member of q and q'. -/
-def HasCastingVote (q q' : NSet A) (ℓ : A) : Prop := ∀ a, (q a ∧ q' a) ↔ a = ℓ
+def HasCastingVote (q q' : UVR.NSet A) (ℓ : A) : Prop := ∀ a, (q a ∧ q' a) ↔ a = ℓ
 
 /-- Acceptance guard at node a for ballot b: no promise above b. -/
 def Acceptable {B : Type} (lt : B → B → Prop) (promised : A → B → Prop) (a : A) (b : B) : Prop :=
@@ -37,7 +37,7 @@ def Acceptable {B : Type} (lt : B → B → Prop) (promised : A → B → Prop) 
 
 /-- Non-interference: if prepare(b') was sent only to q' \ {ℓ} (so only those
 nodes can have promised b'), then no node of q other than ℓ promised b'. -/
-theorem noninterference {q q' : NSet A} {ℓ : A} (hcv : HasCastingVote q q' ℓ)
+theorem noninterference {q q' : UVR.NSet A} {ℓ : A} (hcv : HasCastingVote q q' ℓ)
     (promisedNew : A → Prop) (hsent : ∀ a, promisedNew a → q' a ∧ a ≠ ℓ) :
     ∀ a, q a → a ≠ ℓ → ¬ promisedNew a := by
   intro a hq hne hp
@@ -46,7 +46,7 @@ theorem noninterference {q q' : NSet A} {ℓ : A} (hcv : HasCastingVote q q' ℓ
 
 /-- Hence the acceptance guard for the old ballot b is preserved at every node
 of q \ {ℓ}: the new promises (all for b', all outside q \ {ℓ}) add no constraint. -/
-theorem guard_preserved {B : Type} (lt : B → B → Prop) {q q' : NSet A} {ℓ : A}
+theorem guard_preserved {B : Type} (lt : B → B → Prop) {q q' : UVR.NSet A} {ℓ : A}
     (hcv : HasCastingVote q q' ℓ) (promisedOld : A → B → Prop) (b' : B)
     (promisedNew : A → Prop) (hsent : ∀ a, promisedNew a → q' a ∧ a ≠ ℓ)
     (b : B) (a : A) (hq : q a) (hne : a ≠ ℓ)
@@ -59,7 +59,7 @@ theorem guard_preserved {B : Type} (lt : B → B → Prop) {q q' : NSet A} {ℓ 
 
 /-- Completion: once every node of q' \ {ℓ} has promised and ℓ promises itself,
 all of q' has promised — the phase-I quorum obligation for b' is met. -/
-theorem completes_phase1 {q' : NSet A} {ℓ : A} (promised : A → Prop)
+theorem completes_phase1 {q' : UVR.NSet A} {ℓ : A} (promised : A → Prop)
     (hothers : ∀ a, q' a → a ≠ ℓ → promised a) (hself : promised ℓ) :
     ∀ a, q' a → promised a := by
   intro a ha

@@ -15,7 +15,7 @@ authorises a backup to commit every intervening slot without probing them.
 Stated for a fixed configuration: one quorum family across the range, which
 is the stable-leader setting — no view change and no era change inside the
 range, so `Q` is constant and rung 27's preservation step is the identity.
-Per-slot value uniqueness is the per-slot Synod agreement of rung 3 applied
+Per-slot value uniqueness is the per-slot UVR.Synod agreement of rung 3 applied
 at the shared ballot; this rung is the quorum-evidence kernel. -/
 
 namespace CommitTelescoping
@@ -28,7 +28,7 @@ def AcceptsInOrder {A : Type} (accepted : Nat → A → Prop) : Prop :=
 
 /-- Acceptance of the last slot by a response set, under in-order acceptance,
 is atomic acceptance of the whole range. -/
-theorem atomic_of_last {A : Type} {accepted : Nat → A → Prop} {R : NSet A}
+theorem atomic_of_last {A : Type} {accepted : Nat → A → Prop} {R : UVR.NSet A}
     {n : Nat} (hord : AcceptsInOrder accepted)
     (hlast : ∀ a, R a → accepted n a) :
     Fuse.AtomicAcceptance accepted R n :=
@@ -37,7 +37,7 @@ theorem atomic_of_last {A : Type} {accepted : Nat → A → Prop} {R : NSet A}
 /-- Fast-forward commit, evidence form: with a fixed quorum family across the
 range, in-order acceptance, and the last slot accepted by a quorum, every
 slot of the range holds quorum-backed chosen evidence. -/
-theorem last_acceptance_decides_all {A : Type} {Q : QSys A} {R : NSet A}
+theorem last_acceptance_decides_all {A : Type} {Q : UVR.QSys A} {R : UVR.NSet A}
     {accepted : Nat → A → Prop} {n : Nat}
     (hQ : Q R) (hord : AcceptsInOrder accepted)
     (hlast : ∀ a, R a → accepted n a) :
@@ -48,7 +48,7 @@ theorem last_acceptance_decides_all {A : Type} {Q : QSys A} {R : NSet A}
 /-- Fast-forward commit, decision form: a decision rule consuming that
 evidence may mark every slot of the range — the backup that learns the last
 slot's commit commits the intervening slots and finds no gap. -/
-theorem commit_telescopes {A : Type} {Q : QSys A} {R : NSet A}
+theorem commit_telescopes {A : Type} {Q : UVR.QSys A} {R : UVR.NSet A}
     {accepted : Nat → A → Prop} {chosen : Nat → Prop} {n : Nat}
     (hQ : Q R) (hord : AcceptsInOrder accepted)
     (hlast : ∀ a, R a → accepted n a)

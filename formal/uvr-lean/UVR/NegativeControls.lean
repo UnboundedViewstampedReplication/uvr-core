@@ -6,9 +6,9 @@ executions of a correct protocol. They show why an invariant must be discharged
 by an implementation; they do not claim every possible algorithm needs it. -/
 namespace NegativeControls
 
-def singleton : QSys Unit := fun q => q ()
+def singleton : UVR.QSys Unit := fun q => q ()
 
-def wrongValue : Synod Unit Nat Bool where
+def wrongValue : UVR.Synod Unit Nat Bool where
   lt := (· < ·)
   QI := fun _ => singleton
   QII := fun _ => singleton
@@ -57,7 +57,7 @@ theorem wrongValue_disagrees : wrongValue.chosen 0 ∧ wrongValue.chosen 1 ∧
 
 /-- Mutation: a node reports a free promise after already accepting below it.
 The proposal rule is now unconstrained; only the promise-fencing invariant fails. -/
-def forgottenVote : Synod Unit Nat Bool :=
+def forgottenVote : UVR.Synod Unit Nat Bool :=
   { wrongValue with promised := fun _ b => b ≤ 1, promisedV := fun _ _ _ => False }
 
 theorem forgottenVote_other_invariants : forgottenVote.S1 ∧ forgottenVote.S3 ∧
@@ -78,7 +78,7 @@ theorem forgottenVote_disagrees : forgottenVote.chosen 0 ∧ forgottenVote.chose
     forgottenVote.v 0 ≠ forgottenVote.v 1 := by simp [wrongValue, forgottenVote]
 
 /-- Mutation: an empty decision quorum permits choice with no proposal. -/
-def emptyDecision : Synod Unit Nat Bool :=
+def emptyDecision : UVR.Synod Unit Nat Bool :=
   { wrongValue with
     QII := fun _ q => ∀ a, ¬ q a
     promised := fun _ _ => False

@@ -112,10 +112,10 @@ def initial {A V : Type} : State A V :=
 
 /-- A view activation is justified by actual local reports from a quorum,
 with the executable maximum-rank selector determining its base. -/
-def Certified {A V : Type} (family : QSys A) (nodes : A → ViewFence.State V)
+def Certified {A V : Type} (family : UVR.QSys A) (nodes : A → ViewFence.State V)
     (v : Nat) (base : List V) : Prop :=
   ∃ seed : ViewSelection.Report A V, ∃ rest : List (ViewSelection.Report A V),
-    ∃ q : NSet A, family q ∧
+    ∃ q : UVR.NSet A, family q ∧
     (∀ a, q a → ∃ r ∈ seed :: rest, r.sender = a) ∧
     (∀ r ∈ seed :: rest, (⟨v, r.retained, r.log⟩ : ViewFence.Reply V) ∈ (nodes r.sender).replies) ∧
     base = (ViewSelection.select seed rest).log
@@ -123,7 +123,7 @@ def Certified {A V : Type} (family : QSys A) (nodes : A → ViewFence.State V)
 def RepliesGrow {A V : Type} (s t : A → ViewFence.State V) : Prop :=
   ∀ a r, r ∈ (s a).replies → r ∈ (t a).replies
 
-theorem certified_grows {A V : Type} {family : QSys A} {s t : A → ViewFence.State V}
+theorem certified_grows {A V : Type} {family : UVR.QSys A} {s t : A → ViewFence.State V}
     (hg : RepliesGrow s t) {v : Nat} {base : List V} (hc : Certified family s v base) :
     Certified family t v base := by
   obtain ⟨seed, rest, q, hq, cov, auth, he⟩ := hc
@@ -145,7 +145,7 @@ theorem put_replies_grow {A V : Type} (nodes : A → ViewFence.State V) (a : A)
   · subst b; simpa using local_replies_grow st r hr
   · simpa [NormalLog.put_other _ a b _ he] using hr
 
-inductive Step {A V : Type} (family : QSys A) : State A V → State A V → Prop
+inductive Step {A V : Type} (family : UVR.QSys A) : State A V → State A V → Prop
   | create (s : State A V) (v : Nat) (base : List V) (fresh : s.sources v = none) (certified : Certified family s.nodes v base) :
       Step family s {s with sources := NormalLog.put s.sources v (some (base, base))}
   | propose (s : State A V) (v : Nat) (base tail : List V) (x : V)
@@ -167,17 +167,17 @@ inductive Step {A V : Type} (family : QSys A) : State A V → State A V → Prop
   | report (s : State A V) (a : A) (changing : (s.nodes a).retained < (s.nodes a).floor) :
       Step family s {s with nodes := NormalLog.put s.nodes a (ViewFence.reply (s.nodes a))}
 
-inductive Reachable {A V : Type} (family : QSys A) : State A V → Prop
+inductive Reachable {A V : Type} (family : UVR.QSys A) : State A V → Prop
   | init : Reachable family initial
   | step {s t} : Reachable family s → Step family s t → Reachable family t
 
-structure Inv {A V : Type} (family : QSys A) (s : State A V) : Prop where
+structure Inv {A V : Type} (family : UVR.QSys A) (s : State A V) : Prop where
   well : ∀ v base tail, s.sources v = some (base, tail) → base <+: tail
   nodes : ∀ a, NodeOK s.sources (s.nodes a)
   messages : ∀ m ∈ s.messages, Origin s.sources m.view (m.before ++ [m.entry])
   certified : ∀ v base tail, 0 < v → s.sources v = some (base, tail) → Certified family s.nodes v base
 
-theorem initial_inv {A V : Type} (family : QSys A) : Inv family (initial (A := A) (V := V)) := by
+theorem initial_inv {A V : Type} (family : UVR.QSys A) : Inv family (initial (A := A) (V := V)) := by
   have ho : Origin (initial (A := A) (V := V)).sources 0 [] :=
     ⟨[], [], by simp [initial], List.prefix_rfl, List.prefix_rfl⟩
   constructor
@@ -202,7 +202,7 @@ theorem put_nodes {A V : Type} {sources : Sources V} {nodes : A → ViewFence.St
 
 /-- Wire next-slot equality plus authenticated send history proves content
 agreement; the handler does not inspect the ghost pre-send log's contents. -/
-theorem receive_origin {A V : Type} {family : QSys A} {s : State A V} (h : Inv family s)
+theorem receive_origin {A V : Type} {family : UVR.QSys A} {s : State A V} (h : Inv family s)
     (a : A) (m : Prepare V) (sent : m ∈ s.messages)
     (view : m.view = (s.nodes a).retained)
     (next : m.before.length = (s.nodes a).log.length) :
@@ -216,7 +216,7 @@ theorem receive_origin {A V : Type} {family : QSys A} {s : State A V} (h : Inv f
     (List.prefix_of_prefix_length_le hl hp (by omega)).eq_of_length_le (by omega)
   exact ⟨base, tail, hs, List.prefix_append_of_prefix hb, by simpa [he] using hm⟩
 
-theorem step_inv {A V : Type} {family : QSys A} {s t : State A V}
+theorem step_inv {A V : Type} {family : UVR.QSys A} {s t : State A V}
     (h : Inv family s) (st : Step family s t) : Inv family t := by
   cases st with
   | create v base fresh cert =>
@@ -278,13 +278,13 @@ theorem step_inv {A V : Type} {family : QSys A} {s t : State A V}
       fun b old last hb hs => certified_grows (put_replies_grow s.nodes a _
         (.reply _ changing)) (h.certified b old last hb hs)⟩
 
-theorem reachable_inv {A V : Type} {family : QSys A} {s : State A V}
+theorem reachable_inv {A V : Type} {family : UVR.QSys A} {s : State A V}
     (h : Reachable family s) : Inv family s := by
   induction h with
   | init => exact initial_inv family
   | step _ st ih => exact step_inv ih st
 
-theorem reports_comparable {A V : Type} {family : QSys A} {s : State A V}
+theorem reports_comparable {A V : Type} {family : UVR.QSys A} {s : State A V}
     (h : Reachable family s)
     (a b : A) (r q : ViewFence.Reply V) (hr : r ∈ (s.nodes a).replies)
     (hq : q ∈ (s.nodes b).replies) (same : r.retained = q.retained) :
@@ -298,9 +298,9 @@ theorem reports_comparable {A V : Type} {family : QSys A} {s : State A V}
 /-- Strong view induction with every provenance premise discharged by the
 shared transition invariant. This fixes the configuration but bounds neither
 view numbers nor log length nor the number of activations. -/
-theorem later_base_preserves {A V : Type} {family : QSys A} {s : State A V}
-    (run : Reachable family s) (overlap : Frown family family)
-    (v : Nat) (committedPrefix : List V) (commitQ : NSet A) (hc : family commitQ)
+theorem later_base_preserves {A V : Type} {family : UVR.QSys A} {s : State A V}
+    (run : Reachable family s) (overlap : UVR.Frown family family)
+    (v : Nat) (committedPrefix : List V) (commitQ : UVR.NSet A) (hc : family commitQ)
     (votes : ∀ a, commitQ a → ∃ log, (v, log) ∈ (s.nodes a).votes ∧ committedPrefix <+: log) :
     ∀ b base tail, v < b → s.sources b = some (base, tail) → committedPrefix <+: base := by
   have inv := reachable_inv run
@@ -322,14 +322,14 @@ theorem later_base_preserves {A V : Type} {family : QSys A} {s : State A V}
       obtain ⟨oldBase, oldTail, hs, hb, _⟩ := (inv.nodes r.sender).replies _ (auth r hr)
       exact (ih r.retained rb oldBase oldTail hvr hs).trans hb
 
-def Committed {A V : Type} (family : QSys A) (s : State A V) (v : Nat) (log : List V) : Prop :=
-  ∃ q : NSet A, family q ∧ ∀ a, q a → ∃ voted, (v, voted) ∈ (s.nodes a).votes ∧ log <+: voted
+def Committed {A V : Type} (family : UVR.QSys A) (s : State A V) (v : Nat) (log : List V) : Prop :=
+  ∃ q : UVR.NSet A, family q ∧ ∀ a, q a → ∃ voted, (v, voted) ∈ (s.nodes a).votes ∧ log <+: voted
 
 /-- Committed whole logs are compatible in every reachable shared-model state.
 Quorums, messages and replica identities are unbounded abstract domains;
 nonemptiness follows from the assumed self-overlap of the quorum family. -/
-theorem committed_comparable {A V : Type} {family : QSys A} {s : State A V}
-    (run : Reachable family s) (overlap : Frown family family)
+theorem committed_comparable {A V : Type} {family : UVR.QSys A} {s : State A V}
+    (run : Reachable family s) (overlap : UVR.Frown family family)
     (v w : Nat) (p q : List V) (hp : Committed family s v p) (hq : Committed family s w q) :
     p <+: q ∨ q <+: p := by
   obtain ⟨qp, hqp, vp⟩ := hp
@@ -352,8 +352,8 @@ theorem committed_comparable {A V : Type} {family : QSys A} {s : State A V}
     exact List.prefix_or_prefix_of_prefix hpp (hbase.trans hbp)
 
 /-- Equal-length committed prefixes are equal, the log form of agreement. -/
-theorem committed_equal {A V : Type} {family : QSys A} {s : State A V}
-    (run : Reachable family s) (overlap : Frown family family)
+theorem committed_equal {A V : Type} {family : UVR.QSys A} {s : State A V}
+    (run : Reachable family s) (overlap : UVR.Frown family family)
     (v w : Nat) (p q : List V) (hp : Committed family s v p) (hq : Committed family s w q)
     (length : p.length = q.length) : p = q := by
   rcases committed_comparable run overlap v w p q hp hq with h | h
@@ -362,7 +362,7 @@ theorem committed_equal {A V : Type} {family : QSys A} {s : State A V}
 
 namespace Example
 
-def family : QSys Unit := fun q => q ()
+def family : UVR.QSys Unit := fun q => q ()
 noncomputable def sent : State Unit Bool :=
   {initial with sources := NormalLog.put (initial (A := Unit)).sources 0 (some ([], [true])),
                 messages := [⟨0, [], true⟩]}

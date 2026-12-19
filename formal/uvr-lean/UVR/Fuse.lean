@@ -10,7 +10,7 @@ explicitly; no converse of the Paxos P7 invariant is assumed.
 namespace Fuse
 
 /-- One response set remains a quorum through a finite configuration sequence. -/
-theorem eligible_through {A : Type} (Q : Nat → QSys A) (R : NSet A) (n : Nat)
+theorem eligible_through {A : Type} (Q : Nat → UVR.QSys A) (R : UVR.NSet A) (n : Nat)
     (hfirst : Q 0 R)
     (hstep : ∀ i, i < n → Q i R → Q (i + 1) R) :
     ∀ i, i ≤ n → Q i R := by
@@ -21,16 +21,16 @@ theorem eligible_through {A : Type} (Q : Nat → QSys A) (R : NSet A) (n : Nat)
 
 /-- Each responding node certifies acceptance of every slot in the fused range. -/
 def AtomicAcceptance {A : Type} (accepted : Nat → A → Prop)
-    (R : NSet A) (n : Nat) : Prop :=
+    (R : UVR.NSet A) (n : Nat) : Prop :=
   ∀ a, R a → ∀ i, i ≤ n → accepted i a
 
 /-- Chosen evidence consists of a legal quorum accepting the slot. -/
-def ChosenEvidence {A : Type} (Q : Nat → QSys A)
+def ChosenEvidence {A : Type} (Q : Nat → UVR.QSys A)
     (accepted : Nat → A → Prop) (i : Nat) : Prop :=
   ∃ q, Q i q ∧ ∀ a, q a → accepted i a
 
 /-- Finite eligibility preservation and atomic acknowledgements certify all slots. -/
-theorem chosen_all {A : Type} (Q : Nat → QSys A) (R : NSet A) (n : Nat)
+theorem chosen_all {A : Type} (Q : Nat → UVR.QSys A) (R : UVR.NSet A) (n : Nat)
     (accepted : Nat → A → Prop) (hfirst : Q 0 R)
     (hstep : ∀ i, i < n → Q i R → Q (i + 1) R)
     (hatomic : AtomicAcceptance accepted R n) :
@@ -40,7 +40,7 @@ theorem chosen_all {A : Type} (Q : Nat → QSys A) (R : NSet A) (n : Nat)
     fun a ha => hatomic a ha i hi⟩
 
 /-- A protocol whose decision rule consumes chosen evidence may mark every slot. -/
-theorem decide_all {A : Type} (Q : Nat → QSys A) (R : NSet A) (n : Nat)
+theorem decide_all {A : Type} (Q : Nat → UVR.QSys A) (R : UVR.NSet A) (n : Nat)
     (accepted : Nat → A → Prop) (chosen : Nat → Prop) (hfirst : Q 0 R)
     (hstep : ∀ i, i < n → Q i R → Q (i + 1) R)
     (hatomic : AtomicAcceptance accepted R n)
@@ -57,9 +57,9 @@ def threeRows : Nat → List Nat
   | 1 => [0, 0, 1, 1]
   | _ => [0, 1, 1, 1]
 
-def threeQuorums (i : Nat) : QSys Nat :=
+def threeQuorums (i : Nat) : UVR.QSys Nat :=
   WeightedGeneral.majority [0, 1, 2, 3] (profile (threeRows i))
-def threeResponses : NSet Nat := fun a => a = 2 ∨ a = 3
+def threeResponses : UVR.NSet Nat := fun a => a = 2 ∨ a = 3
 
 /-- The two survivors form a quorum at all three rows of the two-step schedule. -/
 theorem three_eligible : ∀ i, i ≤ 2 → threeQuorums i threeResponses := by
@@ -78,9 +78,9 @@ def fiveRows : Nat → List Nat
   | 5 => [0, 2, 2, 2, 2, 2]
   | _ => [0, 1, 1, 1, 1, 1]
 
-def fiveQuorums (i : Nat) : QSys Nat :=
+def fiveQuorums (i : Nat) : UVR.QSys Nat :=
   WeightedGeneral.majority [0, 1, 2, 3, 4, 5] (profile (fiveRows i))
-def fiveResponses : NSet Nat := fun a => a = 2 ∨ a = 3 ∨ a = 4
+def fiveResponses : UVR.NSet Nat := fun a => a = 2 ∨ a = 3 ∨ a = 4
 
 /-- Three survivors qualify throughout doubling, replacement, and halving. -/
 theorem five_eligible : ∀ i, i ≤ 6 → fiveQuorums i fiveResponses := by
@@ -124,7 +124,7 @@ theorem five_survivor_margin (k : Nat) (hk : 3 ≤ k) :
     simp [fiveRows, profile, WeightedGeneral.total] <;> omega
 
 /-- Any response set carrying these lower bounds qualifies at the selected row. -/
-theorem five_quorum_of_survivor_mass (q : NSet Nat) (k i : Nat)
+theorem five_quorum_of_survivor_mass (q : UVR.NSet Nat) (k i : Nat)
     (hk : 3 ≤ k) (hi : i ≤ 6)
     (hmass : (if i = 0 ∨ i = 6 then k else 2 * k) ≤
       WeightedGeneral.mass [0, 1, 2, 3, 4, 5] (profile (fiveRows i)) q) :
@@ -154,7 +154,7 @@ namespace Telescope
 /-- The schedule's quorum families: the weighted strict majority of each
 transition's era configuration over the finite node list. -/
 def ScheduleFamily {A : Type} (nodes : List A) (eraWeight : Nat → A → Nat) :
-    Nat → QSys A :=
+    Nat → UVR.QSys A :=
   fun e => WeightedGeneral.majority nodes (eraWeight e)
 
 /-- The Telescoping Theorem. One datagram carries the whole batch, so one
@@ -177,7 +177,7 @@ every slot of the fused range, including the second transition's slots at
 `E1 → E2`, provided the schedule's quorum family is preserved at both
 boundaries. -/
 theorem telescope_pass {A : Type} (nodes : List A) (eraWeight : Nat → A → Nat)
-    (R : NSet A)
+    (R : UVR.NSet A)
     (hbase : ScheduleFamily nodes eraWeight 0 R)
     (hstep : ∀ i, ScheduleFamily nodes eraWeight i R →
       ScheduleFamily nodes eraWeight (i + 1) R) :
@@ -196,7 +196,7 @@ def swapWeights (i : Nat) : Nat → Nat := fun a =>
   else if a = 2 then (if i = swapRow then 1 else 2)
   else (if i = swapRow then 2 else 1)
 
-def swapQuorums (i : Nat) : QSys Nat :=
+def swapQuorums (i : Nat) : UVR.QSys Nat :=
   WeightedGeneral.majority [0, 1, 2, 3] (swapWeights i)
 
 theorem swap_control :

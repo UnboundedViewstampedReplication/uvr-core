@@ -1,4 +1,4 @@
-import UVR.Synod
+import UVR.Core.Synod
 
 /-! VRR-2012 Section 4.2: executable selection by last-normal view, then
 log length. The preservation theorem is the view-induction step. It explicitly
@@ -135,9 +135,9 @@ Coverage is by sender identity, so duplicated reports cannot manufacture a
 quorum member. Voter-history and later-view premises are temporal obligations,
 not assumptions inserted into the executable selector. -/
 theorem quorum_preserves {A V : Type} (seed : Report A V) (rest : List (Report A V))
-    (committedPrefix : List V) (v : Nat) (commitFamily viewFamily : QSys A)
-    (overlap : Frown commitFamily viewFamily)
-    (commitQ viewQ : NSet A) (hc : commitFamily commitQ) (hq : viewFamily viewQ)
+    (committedPrefix : List V) (v : Nat) (commitFamily viewFamily : UVR.QSys A)
+    (overlap : UVR.Frown commitFamily viewFamily)
+    (commitQ viewQ : UVR.NSet A) (hc : commitFamily commitQ) (hq : viewFamily viewQ)
     (coverage : ∀ a, viewQ a → ∃ r ∈ seed :: rest, r.sender = a)
     (voterHistory : ∀ r ∈ seed :: rest, commitQ r.sender →
       v ≤ r.retained ∧ (r.retained = v → committedPrefix <+: r.log))
