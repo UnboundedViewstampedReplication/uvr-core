@@ -1,5 +1,24 @@
 # uvr-lean, Lean 4 proofs for UVR cluster reconfiguration safety
 
+## The UVR.Core spine
+
+`UVR/Core/` carries the full proof spine recast from the paxos-membership
+development: Synod agreement by well-founded ballot induction, the era-based
+quorum topology, the per-instance reduction, pipeline suffix promises, the
+local acceptor register and report invariants, and the reachability layer:
+every guarded message transition preserves the invariant, the fused envelope
+telescopes (a finite slab of guarded steps: head guard, per-slot body,
+finite-count tail), global executions are existential schedules over guarded
+steps, and multi-acceptor traces merge with leader events into one execution
+whose composed history is reachable, giving end-to-end per-instance agreement.
+Ballots are the `(era, view)` pair under era-first lexicographic order.
+`UVR/Core/Leader.lean` adds the view arithmetic: the leader at view `v` is
+the voter at `v` modulo the voter sequence, any leader position is reachable
+by advancing the view, and the leader moves only when the voter sequence
+moves. `UVR/Core/Audit.lean` prints the axiom use of every theorem; there is
+no `sorry` and no `native_decide`. The module map and layer commentary live in
+the source repository's `lean/README.md` and `REACHABILITY.md`.
+
 ## Crash-stop eviction (reincarnation)
 
 UVR forbids the classic crash-recover class: a node whose durable superblocks
