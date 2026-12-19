@@ -1,5 +1,6 @@
 import UVR.Core.Ballot
 import UVR.Eras
+import UVR.Adapter
 
 /-! Rung 32 — UVR.Ballot encodings: when a scalar host representation is sound.
 
@@ -8,8 +9,9 @@ The ladder's ballots are `(era, view)` pairs under the lexicographic order
 packing, a scaled integer, an IEEE binary64 — provided the encoding is
 strictly monotone into a well-founded strict total order. This module proves
 the transfer theorem that licenses any such encoding: the pulled-back scalar
-comparison *is* `UVR.ballotLt`, so every order-theoretic side condition of the
-agreement theorem (`Paxos.theorem10`) is inherited unchanged.
+comparison *is* `UVR.ballotLt`, so every order-theoretic side condition of
+the agreement route (the Core bridge `theorem10_bridge`) is inherited
+unchanged.
 
 The float reading: a binary64 significand is 53 bits, so an integer-valued
 scalar is exact below `2^53`. With 32 view bits the era horizon is `2^21`;
@@ -71,17 +73,24 @@ theorem UVR.Synod.order_encoded {A V : Type} (S : UVR.Synod A UVR.Ballot V)
   · exact UVR.ballotOrder.total
 
 /-- Theorem 10 specialised to scalar-encoded ballots: agreement is inherited
-through any sound encoding, exactly as for the literal lexicographic pair. -/
+through any sound encoding, exactly as for the literal lexicographic pair.
+The route is the Core bridge (`theorem10_bridge`); its phase-I nonemptiness
+and promised-ballot era bound `EraLe'` are explicit premises (statement
+change: the old route through `Paxos.theorem10` required neither). -/
 theorem Paxos.theorem10_encoded {A V : Type} (P : Paxos A UVR.Ballot V)
     {α : Type} {lt : α → α → Prop} (ho : StrictTotalOrderSpec lt)
     {encode : UVR.Ballot → α} (hmono : ∀ a b, UVR.ballotLt a b → lt (encode a) (encode b))
     (hlt : P.lt = encodedLt encode lt) (_hera : P.era = UVR.era)
-    (hI : P.Inv) (hne : ∀ e q, P.QII e q → ∃ a, q a)
+    (hI : P.Inv) (hneI : ∀ e q, P.QI e q → ∃ a, q a)
+    (hne : ∀ e q, P.QII e q → ∃ a, q a) (heraP : EraLe' P)
     {i : Nat} {b1 b2 : UVR.Ballot} (h1 : P.chosen i b1) (h2 : P.chosen i b2) :
     P.v i b1 = P.v i b2 := by
-  apply Paxos.theorem10 hI _ hne h1 h2
-  rw [hlt, encodedLt_eq_bLt ho hmono]
-  exact ⟨UVR.ballotOrder.wf, UVR.ballotOrder.trans, UVR.ballotOrder.irrefl, UVR.ballotOrder.total⟩
+  have hoP : WellFounded P.lt ∧ (∀ a b c, P.lt a b → P.lt b c → P.lt a c) ∧
+      (∀ a, ¬ P.lt a a) ∧ (∀ a b, P.lt a b ∨ a = b ∨ P.lt b a) := by
+    rw [hlt, encodedLt_eq_bLt ho hmono]
+    exact ⟨UVR.ballotOrder.wf, UVR.ballotOrder.trans, UVR.ballotOrder.irrefl,
+      UVR.ballotOrder.total⟩
+  exact theorem10_bridge hI hoP hneI hne heraP h1 h2
 
 /-- The scaled packing: era in the high position, view below the modulus. -/
 def pack (m : Nat) (b : UVR.Ballot) : Nat := b.1 * m + b.2

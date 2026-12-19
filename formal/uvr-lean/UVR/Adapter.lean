@@ -23,12 +23,11 @@ taken as explicit premises (see `old_inv_core`):
   past-era instance), so the promise-version `EraLe'` is genuinely
   stronger than `EraLe`.
 
-The old `theorem10` statement therefore cannot route through
-`UVR.Paxos.agreement` without those extra premises (and this module imports
-`UVR/Eras.lean`, so the old statement cannot delegate here either); it
-keeps its existing proof, which already routes through Core's own
-`UVR.Synod.theorem8`. `theorem10_bridge` is the route keepers use once they
-can supply the Core premise set.
+The old conditional `theorem10` statement therefore could not route through
+`UVR.Paxos.agreement` without those extra premises; it has been deleted
+together with its Synod projection (`lemma9`, `toSynod`, `toSynod_inv`), and
+every consumer now reaches agreement through `theorem10_bridge` with the Core
+premise set (`EraLe'`, phase-I nonemptiness) made explicit.
 -/
 
 universe u v w

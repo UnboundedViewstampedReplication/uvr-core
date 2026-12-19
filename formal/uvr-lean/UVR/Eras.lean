@@ -6,9 +6,18 @@
   QI_{e(b)}; phase II for instance i uses QII_{e(i)}.
 
   P1 (the UPaxos safety equation)      QII_e ⌢ QI_e ⌢ QII_{e+1}   for every e
-  is the ONLY assumption about configurations. We prove Lemma 9
-  (QI_{e(b1)} ⌢ QII_{e(i)} whenever proposed_i(b1), chosen_i(b2), b2 ≺ b1) and
-  Theorem 10 (per-instance agreement) by instantiating the UVR.Synod result.
+  is the ONLY assumption about configurations. This module now carries the
+  specification surface only: the history structure and its premise language
+  P1–P7, EraMono, EraLe, and Inv. The agreement proof lives once, on the Core
+  spine — `UVR/Adapter.lean` embeds a history here as a Core history
+  (`toCorePaxos`) and discharges the Core invariant from these premises
+  (`old_inv_core`, `theorem10_bridge`); every consumer reaches agreement
+  through that bridge. The old per-instance Synod projection (lemma 9,
+  `toSynod`, `theorem10`) has been deleted with it, as has the lex special
+  case `theorem10_lex` (the lex and encoded consumers build the order laws
+  from `UVR.ballotOrder` themselves). `eraMono_lex` remains: the lex-ballot
+  instances get `EraMono` for free from it, and `UVR.Frown.symm` remains for
+  the adapter's topology fields.
 
   Honest scope: the paper derives "proposed_i(b) ⇒ e(b) ≤ e(i)" from the
   multi-promise machinery (P2–P5, i_max, e nondecreasing). We take that
@@ -77,67 +86,6 @@ structure Inv : Prop where
   p5    : P.P5
   p6    : P.P6
   p7    : P.P7
-
-variable {P}
-
-/-- Lemma 9: proposed_i(b1), chosen_i(b2), b2 ≺ b1 ⇒ QI_{e(b1)} ⌢ QII_{e(i)}. -/
-theorem lemma9 (hI : P.Inv) {i : Nat} {b1 b2 : B}
-    (hpr : P.proposed i b1) (hch : P.chosen i b2) (hlt : P.lt b2 b1) :
-    UVR.Frown (P.QI (P.era b1)) (P.QII (P.eInst i)) := by
-  have h1 : P.era b1 ≤ P.eInst i := hI.eraLe i b1 hpr
-  have h2 : P.eInst i ≤ P.era b2 + 1 := (hI.p7 i b2 hch).1
-  have h3 : P.era b2 ≤ P.era b1 := hI.mono b1 b2 hlt
-  -- e(i) ∈ {e(b1), e(b1)+1}
-  rcases Nat.eq_or_lt_of_le h1 with h | h
-  · rw [← h]; exact (hI.p1 (P.era b1)).1.symm
-  · have : P.eInst i = P.era b1 + 1 := by omega
-    rw [this]; exact (hI.p1 (P.era b1)).2
-
-/-- The UVR.Synod history seen by a single instance `i`. -/
-def toSynod (i : Nat) : UVR.Synod A B V where
-  lt        := P.lt
-  QI        := fun b => P.QI (P.era b)
-  QII       := fun _ => P.QII (P.eInst i)
-  promised  := P.promised i
-  promisedV := P.promisedV i
-  proposed  := P.proposed i
-  accepted  := P.accepted i
-  chosen    := P.chosen i
-  v         := P.v i
-
-/-- The Paxos invariants imply the UVR.Synod invariants for every instance. -/
-theorem toSynod_inv (hI : P.Inv) (i : Nat) : (P.toSynod i).Inv where
-  s1 := fun _ _ hpr hch hlt => lemma9 hI hpr hch hlt
-  s2 := fun a b b' hp hlt => hI.p23 i a b b' hp hlt
-  s3 := fun a b b' h => hI.p4 i a b b' h
-  s4 := fun b h => hI.p5 i b h
-  s5 := fun a b h => hI.p6 i a b h
-  s6 := fun b h => (hI.p7 i b h).2
-
-/-- Theorem 10 (per-instance agreement under reconfiguration):
-chosen_i(b1) and chosen_i(b2) ⇒ v_i(b1) = v_i(b2). -/
-theorem theorem10 (hI : P.Inv)
-    (ho : WellFounded P.lt ∧ (∀ a b c, P.lt a b → P.lt b c → P.lt a c) ∧
-          (∀ a, ¬ P.lt a a) ∧ (∀ a b, P.lt a b ∨ a = b ∨ P.lt b a))
-    (hne : ∀ e q, P.QII e q → ∃ a, q a)
-    {i : Nat} {b1 b2 : B} (h1 : P.chosen i b1) (h2 : P.chosen i b2) :
-    P.v i b1 = P.v i b2 :=
-  UVR.Synod.theorem8 (S := P.toSynod i) ⟨ho.1, ho.2.1, ho.2.2.1, ho.2.2.2⟩ (toSynod_inv hI i)
-    (fun _ q hq => hne _ q hq) h1 h2
-
-/-- Theorem 10 specialised to concrete (era, view) ballots: the order-theoretic
-side conditions are discharged, only the protocol invariants remain.
-(Moved verbatim from the deleted `UVR/LexBallot.lean`; the order laws now
-come from `UVR.ballotOrder`.) -/
-theorem theorem10_lex {A : Type} {V : Type} (P : Paxos A UVR.Ballot V)
-    (hlt : P.lt = UVR.ballotLt) (_hera : P.era = UVR.era)
-    (hI : P.Inv) (hne : ∀ e q, P.QII e q → ∃ a, q a)
-    {i : Nat} {b1 b2 : UVR.Ballot} (h1 : P.chosen i b1) (h2 : P.chosen i b2) :
-    P.v i b1 = P.v i b2 := by
-  apply Paxos.theorem10 hI _ hne h1 h2
-  rw [hlt]
-  exact ⟨UVR.ballotOrder.wf, UVR.ballotOrder.trans, UVR.ballotOrder.irrefl,
-    UVR.ballotOrder.total⟩
 
 /-- For lex ballots the `EraMono` invariant is free. -/
 theorem eraMono_lex {A : Type} {V : Type} (P : Paxos A UVR.Ballot V)

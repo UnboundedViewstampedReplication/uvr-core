@@ -1,5 +1,6 @@
 import UVR.Core.Ballot
 import UVR.Eras
+import UVR.Adapter
 import UVR.ViewFence
 
 /-! The view-jump safety lemma: a view (ballot round) may jump by more than
@@ -45,30 +46,40 @@ structure Rule {A : Type u} {B : Type v} {V : Type w} (P : Paxos A B V) (b b' : 
 /-- The view-jump safety lemma. Over concrete lex ballots, given the history
 invariants P1–P7 and a `Rule` for the jump from `b` to `b'`, a choice at the
 jumped-to ballot `b'` agrees with every other choice at the instance. The
-proof discharges agreement via Theorem 10; the rule's disciplines name the
-legal jump but are not hypotheses of the agreement argument, which never
-quantifies over intermediate ballots — successor-by-one is unrepresentable as
-a safety requirement. -/
+proof discharges agreement via the Core bridge (`theorem10_bridge`); its
+phase-I nonemptiness and promised-ballot era bound `EraLe'` are explicit
+premises (statement change: the old `Paxos.theorem10_lex` required neither,
+and neither is derivable from P1–P7 over an arbitrary history). The rule's
+disciplines name the legal jump but are not hypotheses of the agreement
+argument, which never quantifies over intermediate ballots —
+successor-by-one is unrepresentable as a safety requirement. -/
 theorem view_jump_safe {A : Type} {V : Type} (P : Paxos A UVR.Ballot V)
-    (hlt : P.lt = UVR.ballotLt) (hera : P.era = UVR.era)
-    (hI : P.Inv) (hne : ∀ e q, P.QII e q → ∃ a, q a)
+    (hlt : P.lt = UVR.ballotLt) (_hera : P.era = UVR.era)
+    (hI : P.Inv) (hneI : ∀ e q, P.QI e q → ∃ a, q a)
+    (hne : ∀ e q, P.QII e q → ∃ a, q a) (heraP : EraLe' P)
     {i : Nat} {b b' : UVR.Ballot} (_rule : Rule P b b')
     (hjump : P.chosen i b') {c : UVR.Ballot} (hother : P.chosen i c) :
-    P.v i b' = P.v i c :=
-  Paxos.theorem10_lex P hlt hera hI hne hjump hother
+    P.v i b' = P.v i c := by
+  have ho : WellFounded P.lt ∧ (∀ a b c, P.lt a b → P.lt b c → P.lt a c) ∧
+      (∀ a, ¬ P.lt a a) ∧ (∀ a b, P.lt a b ∨ a = b ∨ P.lt b a) := by
+    rw [hlt]
+    exact ⟨UVR.ballotOrder.wf, UVR.ballotOrder.trans, UVR.ballotOrder.irrefl,
+      UVR.ballotOrder.total⟩
+  exact theorem10_bridge hI ho hneI hne heraP hjump hother
 
 /-- Uniformity: the identical conclusion follows for a successor jump and for
 a gap jump from the same rule instance. Both conjuncts discard the gap-shape
 hypothesis — the safety argument never inspects the size of the jump. -/
 theorem successor_not_required {A : Type} {V : Type} (P : Paxos A UVR.Ballot V)
-    (hlt : P.lt = UVR.ballotLt) (hera : P.era = UVR.era)
-    (hI : P.Inv) (hne : ∀ e q, P.QII e q → ∃ a, q a)
+    (hlt : P.lt = UVR.ballotLt) (_hera : P.era = UVR.era)
+    (hI : P.Inv) (hneI : ∀ e q, P.QI e q → ∃ a, q a)
+    (hne : ∀ e q, P.QII e q → ∃ a, q a) (heraP : EraLe' P)
     {i : Nat} {b b' : UVR.Ballot} (r : Rule P b b')
     (hjump : P.chosen i b') {c : UVR.Ballot} (hother : P.chosen i c) :
     (b' = (b.1, b.2 + 1) → P.v i b' = P.v i c) ∧
     (b.2 + 2 ≤ b'.2 → P.v i b' = P.v i c) :=
-  ⟨fun _ => view_jump_safe P hlt hera hI hne r hjump hother,
-   fun _ => view_jump_safe P hlt hera hI hne r hjump hother⟩
+  ⟨fun _ => view_jump_safe P hlt _hera hI hneI hne heraP r hjump hother,
+   fun _ => view_jump_safe P hlt _hera hI hneI hne heraP r hjump hother⟩
 
 /-- The era-only move is a strict ballot increase: under the lex order, bumping
 the era with the round standing is already a jump. Nothing in the order forces
@@ -101,12 +112,13 @@ mechanism's simplicity, never a safety requirement — nothing is depleted. A
 fused schedule telescopes its acknowledgements and its commit lands one new
 ballot, so the intermediate steps of a plan have zero impact on it. -/
 theorem era_only_safe {A : Type} {V : Type} (P : Paxos A UVR.Ballot V)
-    (hlt : P.lt = UVR.ballotLt) (hera : P.era = UVR.era)
-    (hI : P.Inv) (hne : ∀ e q, P.QII e q → ∃ a, q a)
+    (hlt : P.lt = UVR.ballotLt) (_hera : P.era = UVR.era)
+    (hI : P.Inv) (hneI : ∀ e q, P.QI e q → ∃ a, q a)
+    (hne : ∀ e q, P.QII e q → ∃ a, q a) (heraP : EraLe' P)
     {i : Nat} {e v : Nat} (r : Rule P (e, v) (e + 1, v))
     (hjump : P.chosen i (e + 1, v)) {c : UVR.Ballot} (hother : P.chosen i c) :
     P.v i (e + 1, v) = P.v i c :=
-  view_jump_safe P hlt hera hI hne r hjump hother
+  view_jump_safe P hlt _hera hI hneI hne heraP r hjump hother
 
 /-- Era skip refused, rule side: a jump of two eras violates era adjacency, so
 no rule spans it. -/
