@@ -77,8 +77,8 @@ Michael \emph{et al.}\ presented Diskless Crash-Recovery (DCR)
 that extends replication protocols with crash vectors to eliminate synchronous disk flushes~\cite{diskless-tr}.
 They demonstrate that diskless VR phase-one and phase-two quorums may not intersect under correlated failures.
 Flushing phase-one promises across VR crash recovery restores VR safety at the expense of synchronous flushes. This can be acceptable for high performance databases that can amortise 
-the costs of disk flushes. In such use cases it is the expense of VR cluster reconfiguration that makes 
-restoring replica capacity a challenge under peak client load.   
+the costs of disk flushes. In such use cases it is the stop-the-world expense of VR cluster reconfiguration that makes 
+restoring replica capacity a challenge under peak client load.
 In the DCS solution crash vectors are used to track the incarnation number of all replica at each node.
 Vectors containing the observed highest incarnation of all replicas are gossiped and merged.
 The vectors can be added as riders on all pre-existing VR protocol messages. 
