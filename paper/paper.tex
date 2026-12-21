@@ -111,7 +111,7 @@ Unbounded Paxos (UPaxos) solves for non-stop cluster reconfiguration using crash
 Lamport~\cite{pms} describes the core of Paxos as a two-phase process consisting of a 
 phase-one \textsc{Prepare} message and a phase-two \textsc{Accept} message.
 Turner associates phase-one quorums with a ballot era $e(b)$ and phase-two quorums with an instance era $e(i)$.
-During reconfiguration the algorithm moves through a sequence of chained reconfiguration eras.
+During UVR reconfiguration the algorithm moves through a sequence of chained reconfiguration eras.
 These chained eras realise the crash-consistent quorums described in~\cite{diskless-tr}
 In the context of Viewstamped Replication, the phase-one message is \textsc{StartViewChange} and the phase-two message is \textsc{Prepare}.
 Note the nomenclature is superficially confusing as the term \textsc{Prepare} is used in both protocol,
