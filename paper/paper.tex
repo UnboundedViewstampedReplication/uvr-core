@@ -130,9 +130,9 @@ prediction of phase-one latency is required.
 
 We generalise UPaxos by adding the VR view into the ballot
 $b = (\mathit{era}, \mathit{view})$. VR uses the pair $\{\mathit{epoch}, \mathit{view}\}$.
-The bridge between UVR and the original VR is to substitute the epoch number, which is the stop-the-world
-epoch mechanism, for the era number of UPaxos, which is a Raft-like
-non-stop reconfiguration.
+The bridge between UVR and the original VR is to substitute the
+VR epoch number with the era number of UPaxos. This replaces the stop-the-world epoch mechanism, with the Raft-like non-stop
+reconfiguration mechanisms of UPaxos.
 
 UVR's contribution is to construct and validate schedules of these
 transitions for all cluster reconfigurations. We then simply follow
