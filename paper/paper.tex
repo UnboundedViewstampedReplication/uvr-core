@@ -76,7 +76,7 @@ The VR reconfiguration protocol suspends client processing while epoch messages 
 and state is synchronised across the cluster. The leader changes during this process. 
 
 Michael \emph{et al.}\ presented Diskless Crash-Recovery (DCR)
-that extends replication protocols with crash vectors to eliminate synchronous disk flushes~\cite{diskless,diskless-tr}. 
+that extends replication protocols with crash vectors to eliminate synchronous disk flushes~\cite{diskless-tr}.
 They demonstrate that diskless VR phase-one and phase-two quorums may not intersect under correlated failures.
 Flushing phase-one promises across VR crash recovery restores VR safety at the expense of synchronous flushes 
 on the critical path. This is perfectly acceptable for high performance databases that can amortise 
@@ -86,7 +86,7 @@ In the DCS solution crash vectors are used to track the incarnation number of al
 Vectors containing the observed highest incarnation of all replicas are gossiped and merged.
 The vectors can be added as riders on all pre-existing VR protocol messages. 
 The leader then uses the resultant quorum read of crash vectors to compute crash-consistent quorums. 
-Section three ~\cite[Dynamic Systems]{diskless} discusses Crash-Stop-Reincarnation (CSR) 
+Section three ~\cite[Dynamic Systems]{diskless-tr} discusses Crash-Stop-Reincarnation (CSR) 
 as an alternative approach; simply admit a crashed replica as a new member and then evict its 
 previous incarnation. We can trivially use a random number as the incarnation number. 
 Yet the reconfiguration of VR is consider both a blunt instrument and costly. 
@@ -116,7 +116,7 @@ Lamport~\cite{pms} describes the core of Paxos as a two-phase process consisting
 phase-one \textsc{Prepare} message and a phase-two \textsc{Accept} message.
 Turner associates phase-one quorums with a ballot era $e(b)$ and phase-two quorums with an instance era $e(i)$.
 During reconfiguration the algorithm moves through a sequence of chained reconfiguration eras.
-These chained eras realise the crash-consistent quorums described in~\cite{diskless}
+These chained eras realise the crash-consistent quorums described in~\cite{diskless-tr}
 In the context of Viewstamped Replication, the phase-one message is \textsc{StartViewChange} and the phase-two message is \textsc{Prepare}.
 Note the nomenclature is superficially confusing as the term \textsc{Prepare} is used in both protocol,
 but it refers to the first phase in Paxos and the second phase in VR.
@@ -276,7 +276,7 @@ As the cluster contracts the VR view is again advanced to wrap around to retain 
 Crash-consistent quorums are retained throughout.
 
 The solver bumps the view between chained eras so the same replica is instantly re-elected for consecutive terms.
-Only if the leader crashes does the standard VR view-change protocol run: phase 1 is used to increment the view to
+Only if the leader crashes does the standard VR view-change protocol run: phase-one is used to increment the view to
 elect a new VR leader. As the view may be advanced instantaneously in an orderly reconfiguration
 all replicas in a cluster can be security patched and rebooted in rotation without taking the cluster offline.
 
@@ -353,7 +353,7 @@ must therefore prevent an old identity from producing new protocol actions
 after its replacement has started, which is the nonreuse obligation that
 Paxos places on proposal numbers, applied to process identity~\cite{pms}.
 Michael \emph{et al.} require a fresh incarnation identifier and permit
-randomness or the local processor clock to supply it~\cite{diskless,diskless-tr}.
+randomness or the local processor clock to supply it~\cite{diskless-tr}.
 
 Three names are kept apart, and no two of them are interchangeable. The
 \emph{cluster number} selects the environment: it is mandatory configuration,
@@ -453,7 +453,11 @@ conditions are the within-era and adjacent-era intersections
 lower acceptances, reports retain the greatest earlier acceptance, proposals
 are backed by phase-one quorums and select the greatest reported value,
 acceptances refer to proposals, and choices carry phase-two evidence at the
-slot's era. Era order is monotone, a proposal's ballot era does not exceed its
+slot's era. The promise fence holds by accepting as much as by promising:
+Lamport has stated operationally that an acceptor executing the phase-two
+action ``does not have to have executed the phase 1b action for that ballot
+number'', the act of accepting itself raising the floor~\cite{lamport2019-turing}.
+Era order is monotone, a proposal's ballot era does not exceed its
 slot's era, and a choice's slot era does not exceed its ballot's era plus one.
 
 \begin{theorem}[Era-indexed agreement]
@@ -775,7 +779,7 @@ always sends to all nodes it knows.
 Every node that hears a join request records the sender on an operator-visible witness list; the leader alone acts on the list. It replays the
 contiguous suffix of its journal from the advertised frontier, in order,
 each entry through the ordinary accept path (there is no
-witness-specific accept path), and then streams every subsequent phase-2
+witness-specific accept path), and then streams every subsequent phase-two
 and commit to the witness. The witness never votes: quorum membership is
 decided by the configuration alone. The witness list is volatile, so a
 successor leader needs a fresh announcement; the joiner's own retransmission
@@ -785,24 +789,37 @@ witness in the window between the commit and the removal is covered by
 deduplication and merely wastes I/O.
 
 \paragraph{Why the Stream Is Safe}
-The stream telescopes a promise: per Lamport, a promise at ballot $b$
-covers every lower ballot, so a phase-2 accepted at view $v$ raises the
-witness's promise floor to $v$ exactly as if a prepare at $v$ had arrived
-first. The witness forfeits nothing by raising the floor, its promises
-are counted in no quorum, and the leader's right to send at $v$ was
-earned from members by the ordinary phase one. The extended version states this
-as five construction rules, H1--H5, and proves the consequence in Lean:
-the adopted era never exceeds the committed era; once the leader answers,
-it equals it; a journal extended by the in-order contiguous suffix
-reconstructs the leader's prefix; the promoted witness's committed
-prefix is indistinguishable from a member that caught up by ordinary state
-transfer; and the telescoped promise is itself an equivalence over the
-witness's accept history: promised at the induced floor, the witness
-forbids every later acceptance below it, carries the promise state of a
-member that processed the phase-1 at that view, and promotes with its
-floor equal to the leader's view. A node that joins through this path arrives at its first fence
-at the cluster's current era, having seen a commit, which makes the
-one-era window gate unreachable by construction rather than widened.
+The stream telescopes a promise. A promise at ballot $b$ covers every
+lower ballot. A phase-two accepted at view $v$ raises the witness's
+promise floor to $v$, exactly as if a prepare at $v$ had arrived first.
+This is per Lamport's clarification that in the TLA+ specification of
+Paxos, a minority replica may miss the phase-one message of a new
+leadership. It will accept the phase-two messages if it has not
+accepted at any higher ballot. It will ratchet its promise in the
+accepting~\cite{lamport2019-turing}. That fact is ambiguous in his
+earlier papers~\cite{pms}. The witness forfeits nothing by raising the
+floor. Its promises are counted in no quorum. The leader's right to
+send at $v$ was earned from a quorum response from the majority members
+by the ordinary phase one. The extended version states this path as
+five construction rules, H1--H5, and proves the consequence in Lean.
+The processing of a fused slab of accept messages where the ballot
+$(\mathit{era}, \mathit{view})$ increments has the consequence that
+once the leader commits, all replicas have promised to the new ballot.
+They are instantaneously in the new configuration era with matching
+view numbers. The adopted era never exceeds the committed era. Once
+the leader answers, it equals it. A log extended by the in-order
+contiguous suffix reconstructs the leader's prefix. This includes the in-order application of the
+cluster membership reconfiguration operations chosen by the leader. The set of members and
+their flexible Paxos voting weights are identical. Upon reincarnation and rejoining, the promoted
+witness's committed prefix is indistinguishable from a member that
+caught up by ordinary state transfer. The telescoped promise is an
+equivalence over the witness's accept history. Promised at the induced
+floor, the witness forbids every later acceptance below it. It carries
+the promise state of a member that processed the phase-one at that view.
+It promotes with its floor equal to the leader's view. A node that
+joins through this path arrives at its first fence at the cluster's
+current era, having seen a commit. That makes the one-era window gate
+unreachable by construction rather than widened.
 
 \section{Evidence}\label{sec:evidence}
 The implementation is the primary artefact. Configuration operations are pure
@@ -857,7 +874,7 @@ it~\cite{par}.
 Michael \emph{et al.} reached the same conclusion from the protocol side:
 ``because disk failures are common and because having a disk on a
 protocol's critical path is often [a] performance concern, diskless
-recovery protocols are needed''~\cite{diskless}. This design therefore keeps
+recovery protocols are needed''~\cite{diskless-tr}. This design therefore keeps
 the agreement path free of local persistence entirely; its only durable
 write is the clean stop's record, quad-written and checksummed, off the
 critical path (\S\ref{sec:lifecycle}). TigerBeetleDB is a financial
@@ -1049,7 +1066,7 @@ views and a primary~\cite{vr}; VRR revisited that organisation and separated
 normal operation, view change, recovery and reconfiguration~\cite{vrr}.
 Michael \emph{et al.} formalised the diskless setting and identified the
 unstable quorum at its centre: a majority can acknowledge an operation whose
-knowledge is subsequently lost through crash and recovery~\cite{diskless}.
+knowledge is subsequently lost through crash and recovery~\cite{diskless-tr}.
 Their construction emulates stable storage with crash vectors and
 crash-consistent quorums. UVR instead makes the crash final for the old
 identity and admits the replacement through committed reconfiguration. The
@@ -1084,12 +1101,12 @@ reader to compare each stated invariant with executable behaviour.
 \bibitem{vr} B. M. Oki and B. H. Liskov, ``Viewstamped replication: A new primary copy method to support highly-available distributed systems,'' in \emph{ACM PODC}, 1988, pp. 8--17.
 \bibitem{vrr} B. Liskov and J. Cowling, ``Viewstamped replication revisited,'' MIT CSAIL, Tech. Rep. MIT-CSAIL-TR-2012-021, 2012. [Online]. Available: \url{https://hdl.handle.net/1721.1/71763}
 \bibitem{vanrenesse2015} R. van Renesse, A. Schiper, and F. B. Schneider, ``Vive la Diff{\'e}rence: Paxos vs. Viewstamped Replication vs. Zab,'' 2015. [Online]. Available: \url{https://www.cs.cornell.edu/fbs/publications/vivaLaDifference.pdf}
-\bibitem{diskless} E. Michael, D. R. K. Ports, N. Kr. Sharma, and A. Szekeres, ``Recovering shared objects without stable storage,'' in \emph{Int. Symp. on Distributed Computing (DISC)}, 2017. [Online]. Available: \url{https://doi.org/10.4230/LIPIcs.DISC.2017.36}
 \bibitem{diskless-tr} E. Michael, D. R. K. Ports, N. Kr. Sharma, and A. Szekeres, ``Recovering shared objects without stable storage [extended version],'' University of Washington, Tech. Rep. UW-CSE-17-08-01, Aug. 2017. [Online]. Available: \url{https://syslab.cs.washington.edu/papers/recovering-tr17.pdf}
 \bibitem{par} R. Alagappan, A. Ganesan, E. Lee, A. Albarghouthi, V. Chidambaram, A. C. Arpaci-Dusseau, and R. H. Arpaci-Dusseau, ``Protocol-aware recovery for consensus-based storage,'' in \emph{USENIX FAST}, 2018. [Online]. Available: \url{https://www.usenix.org/system/files/conference/fast18/fast18-alagappan.pdf}
 \bibitem{pms} L. Lamport, ``Paxos made simple,'' \emph{ACM SIGACT News}, vol. 32, no. 4, pp. 51--58, 2001.
 \bibitem{ongaro2014} D. Ongaro and J. Ousterhout, ``In search of an understandable consensus algorithm,'' in \emph{Proc. 2014 USENIX Annual Technical Conference (ATC)}, 2014, pp. 305--319.
 \bibitem{ongaro2014-extended} D. Ongaro and J. Ousterhout, ``In search of an understandable consensus algorithm (extended version),'' 2014. [Online]. Available: \url{https://raft.github.io/}
+\bibitem{lamport2019-turing} L. Lamport, ``The Paxos algorithm or how to win a Turing Award,'' Part 2, lecture, 2019. [Online]. Available: \url{https://youtu.be/8-Bc5Lqgx_c}
 \bibitem{howard2016} H. Howard, D. Malkhi, and A. Spiegelman, ``Flexible Paxos: Quorum intersection revisited,'' arXiv:1608.06696, 2016.
 \bibitem{howard2019-distributed-consensus-revised} H. Howard, ``Distributed Consensus Revised,'' PhD thesis, University of Cambridge, 2019.
 \bibitem{howard2020} H. Howard and R. Mortier, ``Paxos vs Raft: Have we reached consensus on distributed consensus?'' in \emph{Proc. 7th Workshop on Principles and Practice of Consistency for Distributed Data}, 2020, pp. 1--9, doi: \href{https://doi.org/10.1145/3380787.3393681}{10.1145/3380787.3393681}.
