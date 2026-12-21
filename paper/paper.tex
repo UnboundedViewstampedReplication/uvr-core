@@ -67,10 +67,9 @@ primary-copy replication around a primary and a view~\cite{vr}.
 Liskov and Cowling's Viewstamped Replication Revisited (VR) updated the
 protocol with a simpler primary and view-change protocol,
 diskless running, state transfer, batching, client message deduplication and more~\cite{vrr}.
-Typically the VR leadership is rotated in a predictable manner by advancing the view number. 
 The leader is selected by sorting the nodes into an array such as sorting by IP address.
 The view number modulo the cluster size selects the leader. 
-VR phase-one messages advance the view by one when replicas timeout on the leader.
+VR phase-one messages advance the view by one when replicas timeout on the leader; so typically the VR leadership is rotated in a predictable manner by advancing the view number by one.
 Steady state VR replication proceeds using phase-two messages without synchronous local disk writes. 
 The VR reconfiguration protocol suspends client processing while epoch messages are exchanged 
 and state is synchronised across the cluster. The leader changes during this process. 
