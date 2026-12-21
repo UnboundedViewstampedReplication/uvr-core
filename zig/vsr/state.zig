@@ -25,7 +25,6 @@ pub const VSRState = extern struct {
     /// Globally unique identifier of the replica, must be non-zero and
     /// identical across every copyset of one data file.
     replica_id: u128,
-    /// The highest operation up to which we may commit.
     commit_max: u64,
     /// The last view in which the replica's status was normal.
     log_view: u32,

@@ -16,19 +16,16 @@ upstream `src/` for the authoritative change list.
 ## Modified for UVR (non-exhaustive)
 
 - `constants.zig` — sizes for the UVR data file
-- `vsr/superblock.zig` — the lifecycle superblock record: node section,
-  members table, checksum-masked marker
-- `vsr/superblock_quorums.zig` — parent-link chain removed
-- `trace/event.zig`, `trace.zig`, `queue.zig`, `time.zig` — imports of the
-  unvendored state machine closure removed
+- `vsr/superblock.zig` — the lifecycle superblock record
+- `vsr/superblock_quorums.zig`
+- `trace/event.zig`, `trace.zig`, `queue.zig`, `time.zig`
 
 ## Added
 
 - `vsr.zig`, `stdx.zig` — import shims
 - `vsr/state.zig` — the VSR state's monotonicity
 - `uvr/membership.zig` — membership ops WAL and checkpoint block
-- `uvr/store.zig` — synchronous driver: format, open (the boot read and
-  decision), begin_stop / finish_stop
+- `uvr/store.zig` — synchronous driver
 - `uvr/capi.zig` — the C-ABI exports
 - `root.zig` — compilation root
 

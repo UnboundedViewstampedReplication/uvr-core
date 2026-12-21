@@ -686,7 +686,7 @@ fn stamp_members(header: *SuperBlockHeader, state: *const membership.State) void
 const testing = std.testing;
 
 const test_file_name: [:0]const u8 = "uvr-store-test.bin";
-/// Obviously-demo host coordinate pair (never version numbers): the
+/// Demo host coordinate pair (never version numbers): the
 /// record's guard, both seats at full u128 width.
 const test_cluster: u128 = 0xDEADBEEF_DEADBEEF_DEADBEEF_DEADBEEF;
 const test_system: u128 = 0x0DD1_C0DE_0DD1_C0DE_0DD1_C0DE_0DD1_C0DE;
@@ -708,7 +708,7 @@ fn is_uuidv7(identity: u128) bool {
 
 test "the closed 4-copy domain is exhaustive: 2-of-4 stopped is the clean stop, every other assignment mints" {
     // Every assignment of the four marker states to four copies — 4⁴ =
-    // 256, all cheap, no IO. For each assignment: the verdict is `stopped`
+    // 256, no IO. For each assignment: the verdict is `stopped`
     // ⟺ ≥2 copies hold `stopped`; the resolved identity is the
     // single written identity; a clean verdict continues under it and
     // writes `resuming` 4x; every non-clean assignment mints — a crash,

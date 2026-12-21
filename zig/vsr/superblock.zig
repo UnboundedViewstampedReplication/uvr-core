@@ -120,7 +120,6 @@ pub const SuperBlockHeader = extern struct {
     /// A monotonically increasing counter to locate the latest superblock.
     sequence: u64 = 0,
 
-    /// The highest operation up to which we may commit.
     commit_max: u64 = 0,
 
     /// The number of member identities the members table carries.

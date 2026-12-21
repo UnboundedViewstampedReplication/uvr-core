@@ -108,17 +108,18 @@ forced to stable storage; the second round writes `FLUSHED`. The deferred
 application-state write follows, and the process exits. The shutdown monitor
 watches the marker, not the process.
 
-**Clean start, no round.** Read the copies. A `FLUSHED` quorum vouches for
+**Clean start, one round.** Read the copies. A `FLUSHED` quorum vouches for
 the state beneath it, so the process resumes the identity, the era and the
-view the record holds, and runs. It writes nothing: the record it read is
-already the evidence that this identity may speak again, and a boot that
-rewrote it would pay for a guarantee it already holds.
+view the record holds, and runs. It then writes the round that clears the
+`FLUSHED` markers, marking the record dirty: without that round a crash
+after a clean resume would read clean and loop amnesiac.
 
-**Dirty start, no round.** The read shows no `FLUSHED` quorum: the previous
+**Dirty start, one round.** The read shows no `FLUSHED` quorum: the previous
 process never reached its drain point and the identity in the record, if any,
 is crashed. The boot mints a fresh uuid, never derived from a counter
 and never derived from the host identifier, and announces it (§5).
-It writes nothing. Two dirty boots of one box
+It writes the round that marks the record dirty, clearing the previous
+identity's markers. Two dirty boots of one box
 therefore mint two unrelated identities, and the announcement carries the
 host identifier so that the leader can resolve which committed identity
 on that box is being replaced (`docs/uvr-protocols.md`, the reincarnation
@@ -255,7 +256,7 @@ clean one, error-on-crashed is the contract
   edges that write nothing.
 - [Figure 2, the three boot classifications](diagrams/uvr-boot-gate-sequence.svg):
   clean start, controlled halt and start, and the dirty fast start, which
-  mints a fresh identity and writes nothing.
+  mints a fresh identity and writes its dirty marker.
 
 ## UVR termination obligations: what every host owes an embedded replica
 
@@ -307,7 +308,8 @@ name the two rounds of the one durable write the protocol requires, and
 vouches for the WAL under it.
 
 ```
-startup:  marker unchanged                (the boot reads; it does not write)
+startup:  marker := dirty                (the boot reads, then writes the
+                                          round that clears the clean marker)
 stop:     marker := stopped               (termination begins; wire closed)
 drained:  WAL write, marker := flushed    (at the drain point)
 ```
@@ -349,7 +351,7 @@ mistaken for a clean stop, so only a completed record answers yes.
   a message.
 
 The classification applies to every start, the reincarnated one included. A
-dirty boot writes nothing, so it claims no checkpoint: the identity it mints
+dirty boot writes only its dirty marker, so it claims no checkpoint: the identity it mints
 has no state beneath it to vouch for, and a crash before the reincarnation
 completes reads no clean record and mints again. The lifecycle makes same-identity re-entry
 after volatile-state loss unrepresentable **by construction**, not by

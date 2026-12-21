@@ -32,15 +32,14 @@
 //!   * membership ops (add_one/remove_one/double/halve) through the ops
 //!     WAL, checkpointed into one 4 KiB block, replayed on reopen.
 //!
-//! The cluster/system/incarnation constants below are obviously-demo magic
-//! values — a real deployment takes them from its environment; here they
-//! only need to be unmistakably not a version number. Every u128 magic
+//! The cluster/system/incarnation constants below are demo magic
+//! values — a real deployment takes them from its environment. Every u128 magic
 //! value crosses the C ABI at full 128-bit width inside the extern structs
 //! (`HostCoordinates`, `Identity`) — the ABI carries the same sixteen bytes
 //! the record seats, with no lo/hi split anywhere.
 //!
-//! The cluster demonstrated is SIX NODES — 2 nodes × 3 datacentres, the
-//! cost-effective width: each node its own data file and lifecycle, its
+//! The cluster demonstrated is SIX NODES — 2 nodes × 3 datacentres:
+//! each node its own data file and lifecycle, its
 //! identity a distinct full-width u128 from the flip-detector pattern
 //! families, and every node carrying the same six-member cluster
 //! configuration (mixed voting weights, learners in the tail) through
@@ -118,7 +117,7 @@ mod demo {
     const MARKER_RESUMING: c_int = 2;
     const MARKER_JOINING: c_int = 3;
 
-    /// Obviously-demo magic values — never version numbers. The host
+    /// Demo magic values — never version numbers. The host
     /// coordinate pair is (cluster u128, system u128), both seats at FULL
     /// 128-bit ABI width; each node's incarnation is its full-width
     /// identity from `NODE_IDENTITIES` below — uuid-shaped for the mints.
@@ -136,14 +135,13 @@ mod demo {
         Identity { value }
     }
 
-    /// SIX NODES — 2 nodes × 3 datacentres, the cluster's cost-effective
-    /// width. Each node's identity is a distinct full-width u128 drawn
+    /// SIX NODES — 2 nodes × 3 datacentres. Each node's identity is a distinct full-width u128 drawn
     /// from the flip-detector pattern families — the alternating
     /// complement pair (DC 0), the sign-extension pair (DC 1), and two
     /// full-byte sweeps (DC 2) — so every byte of every node identity is
     /// load-bearing: a truncation, byte swap, or bit flip on any seat
     /// maps one node's identity toward another's and fails the bit-exact
-    /// assertions. Six small integers could not tell.
+    /// assertions.
     const NODE_IDENTITIES: [[u128; 2]; 3] = [
         [
             0xAAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA,
@@ -455,7 +453,7 @@ mod demo {
     mod tests {
         use super::*;
 
-        /// Obviously-demo magic host coordinate pair — never version
+        /// Demo magic host coordinate pair — never version
         /// numbers; both seats at full 128-bit ABI width.
         const TEST_CLUSTER: u128 = 0xDEADBEEF_DEADBEEF_DEADBEEF_DEADBEEF;
         const TEST_SYSTEM: u128 = 0x0DD1_C0DE_0DD1_C0DE_0DD1_C0DE_0DD1_C0DE;
@@ -533,7 +531,7 @@ mod demo {
             }
 
             fn crash(&self) {
-                // The crash: no stop, the handle simply dies with the process.
+                // The crash: no stop, the handle dies with the process.
                 unsafe { uvr_close() };
             }
         }
