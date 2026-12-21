@@ -39,17 +39,19 @@ Recommendation: merge instances. The protocol section states the idea five times
 
 ### 2. The durable write / boot fence (C25, with C91 the diskless claim)
 
-Occurrences:
+Table 2: The durable write / boot fence (C25, with C91 the diskless claim)
 
-- Abstract, line 52: "UVR is diskless as it only requires boot fence writes to stable storage during a clean shutdown or when a crashed replica resumes." Standalone, exempt from the repetition census, but see the defect below.
-- Introduction, line 101: "As UVR is diskless as the operations are applied to a replicated in-memory copy of the cluster membership at every replica." (a). Keep.
-- Protocol section, line 240: "It then writes a boot fence marker into stable storage that is only unset during a clean-stop shutdown." See the defect below.
-- Protocol section, lines 281 to 283: "that record is the one durable write the protocol requires." (a). Keep as the protocol-section anchor of the phrase.
-- Processes, State and Identity, lines 352 to 353: "That record is the one durable write the protocol requires, and it is required because the state beneath it is the state the identity resumes." (c) at phrase level, (b) in content. Keep the reason. Compress the phrase to a cross-reference to line 283.
-- The Reincarnation Budget, ≈732 to 733: "No forced flush occurs on either path. The boot may persist identity and state for the operational reasons of Section 3.4, but no such write is a synchronous agreement, announcement or reconfiguration barrier." (a). Keep. This is the definitional scoping of C91.
-- Discussion, ≈851 to 858: "its only durable write is the clean stop's record, quad-written and checksummed, off the critical path." (c). The hardening details were given at lines 235 to 237 and 375 to 380. Cut the re-sale, keep the Michael et al. quotation that precedes it.
-- The Host's Obligations, ≈925 to 931: the quorum-of-copies justification. (b). Keep.
-- Demonstration Components, ≈966 to 969: "the protocol's one required durable write is the identity, era and view recorded at a clean stop, which the demonstration extends by flushing its own lock table alongside it. Every boot reads that record and writes nothing." (c) at phrase level. Keep the lock-table clause, which is load-bearing. Compress the phrase.
+| # | Recommendation | Description | Comments |
+|---|---|---|---|
+| 1 | Keep | Abstract, paper.tex line 52: "UVR is diskless as it only requires boot fence writes to stable storage during a clean shutdown or when a crashed replica resumes." | Standalone, exempt from the repetition census. See the defect below. |
+| 2 | Keep | Introduction, paper.tex line 101: "As UVR is diskless as the operations are applied to a replicated in-memory copy of the cluster membership at every replica." | (a). |
+| 3 | Keep | Protocol section, paper.tex line 240: "It then writes a boot fence marker into stable storage that is only unset during a clean-stop shutdown." | See the defect below. Repair, not compression, pending the author's ruling. |
+| 4 | Keep | Protocol section, paper.tex lines 281 to 283: "that record is the one durable write the protocol requires." | (a). The protocol-section anchor of the phrase. |
+| 5 | Compress | Processes, State and Identity, paper.tex lines 352 to 353: "That record is the one durable write the protocol requires, and it is required because the state beneath it is the state the identity resumes." | (c) at phrase level, (b) in content. Keep the reason. Compress the phrase to a cross-reference to the anchor at lines 281 to 283. |
+| 6 | Keep | The Reincarnation Budget, paper.tex lines ≈732 to 733: "No forced flush occurs on either path. The boot may persist identity and state for the operational reasons of Section 3.4, but no such write is a synchronous agreement, announcement or reconfiguration barrier." | (a). The definitional scoping of C91. |
+| 7 | Cut | Discussion, paper.tex lines ≈851 to 858: "its only durable write is the clean stop's record, quad-written and checksummed, off the critical path." | (c). The hardening details were given at lines 235 to 237 and 375 to 380. Cut the re-sale, keep the Michael et al. quotation that precedes it. |
+| 8 | Keep | The Host's Obligations, paper.tex lines ≈925 to 931: the quorum-of-copies justification. | (b). |
+| 9 | Compress | Demonstration Components, paper.tex lines ≈966 to 969: "the protocol's one required durable write is the identity, era and view recorded at a clean stop, which the demonstration extends by flushing its own lock table alongside it. Every boot reads that record and writes nothing." | (c) at phrase level. Keep the lock-table clause, which is load-bearing. Compress the phrase. |
 
 Recommendation: compress to citation, three times. The phrase "the one durable write the protocol requires" should appear exactly once in the body, at lines 281 to 283, with the lifecycle, discussion and demonstration instances pointing at it. The hammering of the diskless claim itself (C91, seven occurrences, mostly (a)) is justified. It is the paper's defining restriction. Do not thin it.
 
