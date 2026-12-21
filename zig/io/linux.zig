@@ -1446,7 +1446,7 @@ pub const IO = struct {
                         // create a file we try that instead of failing here.
                         break :blk .file;
                     } else {
-                        @panic("Path does not exist.");
+                        return error.FileNotFound;
                     }
                 },
                 else => |err_| return err_,

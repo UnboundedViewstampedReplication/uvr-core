@@ -6,7 +6,7 @@ upstream `src/` for the authoritative change list.
 
 ## Vendored logic
 
-- `io.zig`, `io/{linux,darwin,windows,common}.zig` — direct block IO
+- `io.zig`, `io/{darwin,windows,common}.zig` — direct block IO
 - `queue.zig`, `time.zig`, `trace.zig`, `trace/*.zig`, `stdx/`
 - `testing/{time,exhaustigen}.zig`
 - `vsr/checksum.zig` — AEGIS-128L
@@ -15,6 +15,8 @@ upstream `src/` for the authoritative change list.
 
 ## Modified for UVR (non-exhaustive)
 
+- `io/linux.zig` — a missing data file returns `error.FileNotFound` instead
+  of panicking (the C ABI refuses)
 - `constants.zig` — sizes for the UVR data file
 - `vsr/superblock.zig` — the lifecycle superblock record
 - `vsr/superblock_quorums.zig`
