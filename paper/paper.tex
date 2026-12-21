@@ -105,8 +105,7 @@ This considerable operational simplification comes at the expense of a relativel
 mathematical formalism. Fortunately, Turner supplies the proofs of safety and liveliness for Unbounded Paxos.
 UVR simply adds 
 one additional reconfiguration operation to the UPaxos protocol to advance the VR 
-view at the era boundary. It does this through constructing the ballot $b = (\mathit{era}, \mathit{view})$ as the pair of era and view. The addition of Edsger W. Dijkstra 
-repetitive construct that telescopes an era sequence into single phase-two message. 
+view at the era boundary. It does this through constructing the ballot $b = (\mathit{era}, \mathit{view})$ as the pair of era and view. UVR then telescopes the ballot in a fused slab of phase-two messages through the addition of Edsger W. Dijkstra's repetitive construct.
 
 Unbounded Paxos (UPaxos) solves for non-stop cluster reconfiguration using crash-consistent quorums and a leader casting vote.
 Lamport~\cite{pms} describes the core of Paxos as a two-phase process consisting of a 
