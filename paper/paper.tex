@@ -71,8 +71,7 @@ The leader is selected by sorting the nodes into an array such as sorting by IP 
 The view number modulo the cluster size selects the leader. 
 VR phase-one messages advance the view by one when replicas timeout on the leader; so typically the VR leadership is rotated in a predictable manner by advancing the view number by one.
 Steady state VR replication proceeds using phase-two messages without synchronous local disk writes. 
-The VR reconfiguration protocol suspends client processing while epoch messages are exchanged 
-and state is synchronised across the cluster. The leader changes during this process. 
+The VR reconfiguration protocol uses epochs and suspends client processing while epoch-change messages synchronise state across the cluster. UVR removes this suspension by replacing the epoch with the UPaxos era.
 
 Michael \emph{et al.}\ presented Diskless Crash-Recovery (DCR)
 that extends replication protocols with crash vectors to eliminate synchronous disk flushes~\cite{diskless-tr}.
