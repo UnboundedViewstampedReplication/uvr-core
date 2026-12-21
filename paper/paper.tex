@@ -121,38 +121,42 @@ In the context of Viewstamped Replication, the phase-one message is \textsc{Star
 Note the nomenclature is superficially confusing as the term \textsc{Prepare} is used in both protocol,
 but it refers to the first phase in Paxos and the second phase in VR.
 
-values under its existing
-phase-one ballot. It can
-using the new era's phase-two quorums, because the old era's phase-one
-quorums intersect them. It concurrently obtains promises for a new ballot in
-era $e+1$. A leader with a casting vote is the sole common member of an old
-phase-two quorum and a new phase-one quorum: it solicits promises from the
-other members of the latter while withholding its own promise, allowing an
-old-era quorum to continue accepting client operations. Once those promises
-arrive, it adds its own and resumes normal operation under the new ballot.
-No pipeline bound or prediction of phase-one latency is required. Turner
+Turner's pivot lets decisions continue across the era boundary. The
+leader keeps deciding values under its existing phase-one ballot
+$b = (\mathit{era}, \mathit{view})$. The old era's phase-one quorums
+intersect the new era's phase-two quorums. The new era can therefore
+complete what the old era began. The leader concurrently obtains
+promises for a new ballot in era $e+1$. The leader with the casting
+vote is the sole common member of an old phase-two quorum and a new
+phase-one quorum. It solicits the new promises while withholding its
+own. Old-era decisions continue until the new ballot is ready. Once
+the promises arrive, the leader adds its own promise. It resumes
+normal operation under the new ballot. No pipeline bound or
+prediction of phase-one latency is required. Turner
 also shows how integer-weighted majorities and successive intersecting
-configurations support safe membership changes. UVR's contribution is to
-construct and validate schedules of these transitions for fresh-identity
-crash replacement, including when a leader fails during the schedule.
+configurations support safe membership changes.
 
-xxx,
-reconfiguration to reduce the old identity's weight and admit
-the new one. Once the replacement has voting authority, the old identity is
-excluded. The operation is therefore the same as adding any other new member,
-followed by removing an old one. The crash changes which identity may vote;
-it does not create a special recovery path inside the agreement protocol.
+We generalise UPaxos by adding the VR view into the ballot
+$b = (\mathit{era}, \mathit{view})$. VR uses the pair $\{\mathit{epoch}, \mathit{view}\}$.
+The bridge between UVR and the original VR is to substitute the epoch number, which is the stop-the-world
+epoch mechanism, for the era number of UPaxos, which is a Raft-like
+non-stop reconfiguration.
 
-This simplification leaves a hard problem. The replacement may require several
-configuration changes, client traffic must continue throughout them, and a
-leader may fail at any boundary. Every committed intermediate configuration
-must therefore preserve the quorum relationships needed by the agreement
-protocol. UVR obtains those relationships from Turner's era-based quorum
-construction and leader casting vote~\cite{turner}. During a non-stop
-transition the leader belongs to the overlap of the old decision quorum and
-the prospective phase-one quorum. It solicits the new promises while
-withholding its own, so ordinary decisions can continue under the old ballot
-until the new ballot is ready.
+UVR's contribution is to construct and validate schedules of these
+transitions for all cluster reconfigurations. We then simply follow
+the suggestion of Michael \emph{et al.} to have a safe diskless crash
+protocol of generating a fresh identity upon crash resumption. As the
+cluster reconfiguration operations run through the normal VR algorithm
+the construction is safe in the case where a leader fails during
+reconfiguration. Crash replacement creates no special recovery path
+inside the agreement protocol. The crash changes only which identity
+may vote after the cluster has been reconfigured by admitting the new
+replica identity and then evicting the old replica identity. The harder
+coding challenge in UPaxos is that a replacement needs several
+configuration changes through changed eras. The contribution of UVR is
+to extend UPaxos to fuse the reconfiguration schedule that spans many
+slots and which is accepted and committed atomically at all replicas in
+a single message round-trip.
 
 The first contribution is the CSR lifecycle: crash recovery becomes committed
 replacement through dynamic membership, with no crash-vector exchange and no
