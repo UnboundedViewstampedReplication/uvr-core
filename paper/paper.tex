@@ -154,8 +154,8 @@ Given a committed configuration and a target, it emits a sequence of joins,
 leaves, unit weight changes and exact scaling operations. Each sequence is
 validated before it is proposed. Its operations form a machine-verifiable
 certificate: every intermediate era is legal, adjacent quorum families
-intersect, and the nomination rider preserves the intended leader where the
-schedule requires it. An interrupted schedule leaves only configurations that
+intersect, and an new nominate reconfiguration message advances the view to preserve the stable leader.
+An interrupted schedule leaves only configurations that
 passed those checks.
 
 The third contribution is Fuse, a wire envelope that packs the per-slot
