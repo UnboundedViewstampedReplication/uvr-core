@@ -126,9 +126,7 @@ of an old phase-two quorum and a new phase-one quorum. It solicits the new promi
 own. Old-era decisions continue until the new ballot is ready. Once
 the promises arrive, the leader makes its own promise to the ballot of the new era. It resumes
 normal operation under the new ballot. No pipeline bound or
-prediction of phase-one latency is required. Turner
-also shows how integer-weighted majorities and successive intersecting
-configurations support safe membership changes.
+prediction of phase-one latency is required.
 
 We generalise UPaxos by adding the VR view into the ballot
 $b = (\mathit{era}, \mathit{view})$. VR uses the pair $\{\mathit{epoch}, \mathit{view}\}$.
