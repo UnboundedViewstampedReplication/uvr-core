@@ -229,12 +229,12 @@ membership reconfiguration admits its new UUID with positive voting weight.
 
 An era $e$ indexes the configuration history. Each configuration transition
 advances the era by one. A view $v$ identifies a leadership term and may
-advance by more than one. UVR represents a ballot as $b = (e, v)$, ordered
+advance by more than one. UVR represents a ballot as $b = (\mathit{era}, \mathit{view})$, ordered
 lexicographically with the era first. Within an era, the view selects the
 leader by indexing the ordered positive-weight membership modulo its size. To
 retain leadership across an era boundary, the leader selects the ballot
-$b' = (e + 1, v + \Delta v)$. The view bump $\Delta v$ is the least positive
-integer for which $v + \Delta v$, taken modulo the number of positive-weight
+$b' = (\mathit{era} + 1, \mathit{view} + \Delta v)$. The view bump $\Delta v$ is the least positive
+integer for which $\mathit{view} + \Delta v$, taken modulo the number of positive-weight
 members in the new configuration, indexes the same leader in their new order.
 
 \section{The UVR Protocol}\label{sec:protocol}
@@ -473,8 +473,8 @@ sharp. The theorem applies where the Rust transition path preserves these
 history conditions and the host preserves the identity and crash boundaries.
 
 \section{Three-Node Crash-Stop-Reincarnation}\label{sec:csr}
-Suppose a leader $\ell$ serves at ballot $b=(e,v)$ with an active decision quorum $q$. 
-To prepare ballot $b'=(e+1,v')$ for the next era, it chooses a prospective phase-one quorum $q'$ with
+Suppose a leader $\ell$ serves at ballot $b=(\mathit{era},\mathit{view})$ with an active decision quorum $q$.
+To prepare ballot $b'=(\mathit{era}+1,\mathit{view}')$ for the next era, it chooses a prospective phase-one quorum $q'$ with
 \begin{equation}
 q\in\QII_e,\qquad q'\in\QI_{e+1},\qquad q\cap q'=\{\ell\}.
 \end{equation}
@@ -716,7 +716,7 @@ whose transitions passed these checks, from which another leader can compute
 the remaining path.
 
 \subsection{Holding the Leader: The View Increment}
-A ballot is the pair $(\mathit{era}, \mathit{view})$ under the lexicographic order; a host may carry it as one scalar wherever the encoding is strictly monotone into a well-founded strict total order, and the agreement proof does not know which representation the wire carried~\cite{artifact}. Under the view's era configuration the leader is a ballot outcome, not a function of membership:
+A ballot is the pair $b = (\mathit{era}, \mathit{view})$ under the lexicographic order; a host may carry it as one scalar wherever the encoding is strictly monotone into a well-founded strict total order, and the agreement proof does not know which representation the wire carried~\cite{artifact}. Under the view's era configuration the leader is a ballot outcome, not a function of membership:
 \begin{equation*}
 \ell(v) = \mathit{voters}[\,v \bmod |\mathit{voters}|\,],
 \end{equation*}
@@ -801,9 +801,10 @@ floor. Its promises are counted in no quorum. The leader's right to
 send at $v$ was earned from a quorum response from the majority members
 by the ordinary phase one. The extended version states this path as
 five construction rules, H1--H5, and proves the consequence in Lean.
-The processing of a fused slab of accept messages where the ballot
-$(\mathit{era}, \mathit{view})$ increments has the consequence that
-once the leader commits, all replicas have promised to the new ballot.
+The processing of a fused slab of accept messages where
+the ballot $b = (\mathit{era}, \mathit{view})$ increments has the consequence that
+once the leader commits, all replicas have promised to the new
+ballot.
 They are instantaneously in the new configuration era with matching
 view numbers. The adopted era never exceeds the committed era. Once
 the leader answers, it equals it. A log extended by the in-order
