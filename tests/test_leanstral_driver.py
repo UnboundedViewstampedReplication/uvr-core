@@ -1,4 +1,6 @@
-"""Public CLI regressions with a deterministic mock API; no network or credits."""
+"""Public CLI regressions for the Mistral Leanstral 1.5 driver
+(https://huggingface.co/mistralai/Leanstral-1.5-119B-A6B) with a deterministic
+mock API; no network or credits."""
 import os
 from pathlib import Path
 import subprocess

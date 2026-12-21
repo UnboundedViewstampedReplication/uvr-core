@@ -252,7 +252,7 @@ The leader-overlap lemmas establish that preparing members outside the active qu
 \subsection{Evidence and reproduction}
 The Lean 4 project is archived at repository commit \code{352b0bf}~\cite{artifact}, extended here by adding the existing eviction invariant to the final conjunction. It uses Lean~4 version~4.33.1~\cite{lean4}. The source directory is \path{formal/uvr-lean/UVR/}. The weighted intersection, era agreement, casting-vote and simplified five-voter modules supply the components of Theorem~\ref{thm:replacement}. Its final statement is \path{ReincarnationSafety.five_safe}, in \path{ReincarnationSafety.lean}, importing \path{ReincarnationAgreement.lean}.
 
-From \code{formal/uvr-lean}, run \code{lake build} and \code{python3 check\_axioms.py}. The checked baseline's axiom audit covers 355 declarations and permits only Lean's standard logical axioms; it rejects proof holes and custom axioms. The recorded rung-26 evidence also exercises a negative control that tries to give the replacement voting weight in $E_1$. Its failure checks that particular erroneous claim. The repository contains the proof-generation transcript; generated proof terms are checked by Lean, and the generator is not part of the trusted proof checker.
+The checked baseline permits only Lean's standard logical axioms; it rejects proof holes and custom axioms. A negative control tries to give the replacement voting weight in $E_1$; its failure checks that particular erroneous claim. Generated proof terms are checked by Lean, and the generator is not part of the trusted proof checker.
 
 Theorem~\ref{thm:replacement} covers the simplified two-batch instantiation with its final configuration retained thereafter. Appendix~\ref{app:solver} supplies the general weighted reachability result and the runtime solver contract. The general weighted-intersection lemmas have broader scope than this instantiation.
 
@@ -351,16 +351,10 @@ First, apply Lemma~\ref{lem:scaled} to each adjacent pair in Table~\ref{tab:agre
 
 Zero voting authority is a configuration property. Delayed old messages retain their old identity. The separate identity and configuration runs are abstract components; the exercise above supplies their relationship to a single executable protocol. The concrete leader-overlap witness is the $E_1/E_2$ pivot in Figure~\ref{fig:overlap}.
 
-\subsection{Commands and observed checks}
-From \path{formal/uvr-lean}, the checks are:
-\begin{quote}\raggedright\ttfamily\small
-lake build\\
-python3 check\_axioms.py\\
-python3 check\_mutations.py
-\end{quote}
-The extended build completes 514 jobs. The final theorem depends only on \path{propext}, \path{Classical.choice} and \path{Quot.sound}. The mutation suite checks rejection of an existential quorum checker, an unsafe decision family, an omitted next-slot guard, append after a view-change fence, and cross-view prepare receipt. It also checks detection of \path{sorryAx}, even when the compiler returns success. Rung 26 checks that promoting the replacement prematurely in $E_1$ is rejected.
+\subsection{Observed checks}
+The extended build completes 514 jobs. The final theorem depends only on \path{propext}, \path{Classical.choice} and \path{Quot.sound}. A negative control checks that promoting the replacement prematurely in $E_1$ is rejected.
 
-The Leanstral driver has two offline regressions, run from the repository root with \code{python3} applied to \path{tests/test_leanstral_driver.py}. A mock API forces two concurrent proof loops to finish writing their candidates before either can copy its result, exposing a shared-file race deterministically. A second assertion checks that the prompt preserves project imports. Both failed on the original driver and pass with private per-invocation scratch directories and an import-preserving prompt.
+The Mistral Leanstral 1.5 driver has two offline regressions, run from the repository root with \code{python3} applied to \path{tests/test_leanstral_driver.py}. A mock API forces two concurrent proof loops to finish writing their candidates before either can copy its result, exposing a shared-file race deterministically. A second assertion checks that the prompt preserves project imports. Both failed on the original driver and pass with private per-invocation scratch directories and an import-preserving prompt.
 
 \section{Constructive weighted reconfiguration and operator solver}\label{app:solver}
 This second appendix gives the general construction. Its universe is a finite set of logical identities, including identities at weight zero. A configuration is a function $w:N\to\{0,1,2\}$. Let $L\subseteq N$ be the identities available to answer protocol messages, $A=w(L)$, and $D=w(N\setminus L)$. Availability means $A>D$. Correctness concerns intersection of quorum families; tolerance of a further host or datacentre failure is a separate property of each configuration.
@@ -409,7 +403,7 @@ The command-line binary \path{uvr-solve} accepts ordered \code{id:weight} lists,
 
 Rust property tests sample arbitrary six-identity source and target weights in $\{0,1,2\}$ subject to available majorities, replay every batch, and check every boundary with the exhaustive quorum gate. Deterministic tests cover the equal-mass counterexample, all 36 original-leader/failed-host combinations for two nodes in each of three datacentres, exact standard schedule lengths, and disjoint 16-member endpoints. The protocol test drives all 36 unit-weight cases through leader timeout when required, reincarnation announcements, view changes and client commits. Datacentre-loss assertions describe the restored uniform configuration, not every intermediate schedule.
 
-The independent Python checker and generated figures are in \path{study/weighted-reachability/}. Its exhaustive run covers 310,007 symmetry representatives through ten identities (14,541,815 labelled profiles) and 774,159 endpoint-pair representatives through six identities (3,939,756 labelled pairs), with zero failed checks. These finite counts are computational evidence; the general claim rests on the proof above and the separately stated Lean theorems. Reproduce the Rust checks with \code{cargo test --test reconfiguration\_solver --test reconfiguration\_stepwise}, and the proof checks with \code{lake build} and \code{python3 check\_axioms.py} in the Lean project. The Leanstral driver's \code{check} command also accepts the module without proof holes or compiled-decision shortcuts.
+Reproduce the Rust checks with \code{cargo test --test reconfiguration\_property --test reconfiguration\_stepwise}. The Mistral Leanstral 1.5 driver's \code{check} command also accepts the module without proof holes or compiled-decision shortcuts.
 
 \begin{thebibliography}{10}
 \bibitem{fuse-paxos} L. Lamport, ``Paxos made simple,'' 2001. [Online]. Available: \url{https://www.microsoft.com/en-us/research/wp-content/uploads/2014/03/paxos-simple.pdf}

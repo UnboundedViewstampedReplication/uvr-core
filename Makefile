@@ -92,6 +92,9 @@ test:
 corpus-export:
 	cargo test --features serde --test compliance -- --ignored export_corpus
 
+lean:
+	cd formal/uvr-lean && lake build && lake env lean UVR/Core/Audit.lean
+
 check:
 	cargo fmt -- --check
 	cargo clippy --all-targets -- -D warnings

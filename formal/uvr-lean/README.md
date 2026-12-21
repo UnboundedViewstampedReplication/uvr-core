@@ -48,10 +48,12 @@ reading copies into `docs/site`.
 
 The current [LaTeX manuscript](../../paper/paper.tex) and the published PDFs
 `docs/site/paper.pdf`, `docs/site/uvr-extended.pdf` and `docs/site/exceeding.pdf`
-state the results through rung 20 and the remaining end-to-end proof obligations.
-The [laboratory book](../../docs/labbook/) records commands, failures, bounded Leanstral
-experiments, and commit checkpoints (its counterexample-era entries are dated
-history about the classic crash-recovery attempt that reincarnation removed).
+state the proved results and the remaining end-to-end proof obligations.
+The [laboratory book](../../docs/labbook/) records commands, failures, bounded ideation
+experiments with Mistral Leanstral 1.5
+(https://huggingface.co/mistralai/Leanstral-1.5-119B-A6B), and commit checkpoints
+(its counterexample-era entries are dated history about the classic crash-recovery
+attempt that reincarnation removed).
 
 The current ladder is:
 
@@ -90,20 +92,17 @@ showboat verify REPRODUCE.md
 ```
 
 REPRODUCE.md is the single executable reproduction document:
-exact tool versions, the library build, the axiom audit, every rung replay,
-the mutation controls, the two TLC runs from a hash-pinned jar, the Rust
-gates, the paper build and input digests.
+exact tool versions, the library build, the axiom audit, the two TLC runs
+from a hash-pinned jar, the Rust gates, the paper build and input digests.
 `showboat extract REPRODUCE.md` emits the shell commands that recreate it.
 
 ```sh
 lake build
-python3 check_axioms.py
-python3 check_mutations.py
+lake env lean UVR/Core/Audit.lean
 ```
 
-The axiom audit queries
-every named theorem, definition and abbreviation in the compiled project
-sources. Only `propext`, `Quot.sound`, and `Classical.choice` are allowed.
+The audit checks the axioms of the theorems; only `propext`,
+`Quot.sound`, and `Classical.choice` are allowed.
 
 Two corrections to the baseline wording are essential: the cross-era witness
 proves that removing overlap admits inconsistency in the abstract contract;

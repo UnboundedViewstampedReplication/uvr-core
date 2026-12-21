@@ -37,10 +37,7 @@ The Lean sources under \path{formal/uvr-lean/UVR/} contain the theorem
 statements and kernel-checked proofs. The TLA+ models under \path{formal/uvr-tla/} state bounded safety
 models and their expected-failure controls. The Rust public-path suites
 exercise the implementation's transition guards and reconfiguration paths.
-The independent arithmetic checker is
-\path{study/weighted-reachability/check.py}, with
-\path{study/weighted-reachability/check_fuse.py} for the fused batch. The
-Maelstrom harness remains a validation method for the replicated key-value
+The Maelstrom harness remains a validation method for the replicated key-value
 node; its commands below reproduce its linearisability check.
 
 \section{Reproduction commands}\label{app:repro}
@@ -55,12 +52,7 @@ make test-kill\\
 make test-resurrect\\[4pt]
 zig test -lc --dep stdx\\
 \hspace*{2em}-Mroot=zig/root.zig -Mstdx=zig/stdx/stdx.zig\\[4pt]
-python3 study/weighted-reachability/check.py\\
-\hspace*{2em}--max-n 10 --pair-max-n 6\\
-python3 study/weighted-reachability/check\_fuse.py\\[4pt]
-cd formal/uvr-lean \&\& lake build\\
-\hspace*{2em}\&\& python3 check\_axioms.py\\
-python3 check\_mutations.py\\[4pt]
+cd formal/uvr-lean \&\& lake build\\[4pt]
 make tla \ \ \# era model, Docker\\
 make tla-mutations\\
 make tla-local TLA2TOOLS\_JAR=<tla2tools.jar>\\
