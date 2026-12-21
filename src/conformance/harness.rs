@@ -188,7 +188,7 @@ fn gate_marker_name(marker: Marker) -> &'static str {
     match marker {
         Marker::Stopping => "Stopping",
         Marker::Stopped => "Stopped",
-        Marker::Restarting => "Restarting",
+        Marker::Resuming => "Resuming",
         Marker::Joining => "Joining",
     }
 }
@@ -260,7 +260,7 @@ impl TmpGate {
         let marker = match marker_line {
             "Stopping" => Marker::Stopping,
             "Stopped" => Marker::Stopped,
-            "Restarting" => Marker::Restarting,
+            "Resuming" => Marker::Resuming,
             "Joining" => Marker::Joining,
             // Blank: nothing vouched, `Stopping` with identity 0 never
             // reads as a stop and never wins a working cohort.
@@ -1645,7 +1645,7 @@ impl Harness {
         let index = self.index_of(id);
         assert!(
             self.nodes[index].is_none(),
-            "n={} is up; halt or crash it before restarting it",
+            "n={} is up; halt or crash it before resuming it",
             id.0
         );
         let dir = self.gates[index]

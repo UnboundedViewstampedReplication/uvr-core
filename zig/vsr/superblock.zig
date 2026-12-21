@@ -43,7 +43,7 @@
 //!   * sizes/shapes for the tiny UVR data file: no TB WAL ring buffers, no
 //!     512KiB LSM grid, no client-replies zone, no view-headers suffix.
 //!   * `uvr_incarnation` (u128) and `uvr_marker` (u32, the four-state
-//!     reincarnation marker `stopping`/`stopped`/`restarting`/`joining` of
+//!     reincarnation marker `stopping`/`stopped`/`resuming`/`joining` of
 //!     `docs/uvr-durability-model.md` §5.1) as declared fields; the marker
 //!     is masked out of the checksum like `copy` (torn marker writes must
 //!     not fork the checksum; see calculate_checksum).
@@ -114,7 +114,7 @@ pub const SuperBlockHeader = extern struct {
 
     /// PATCH: the reincarnation identity, uuid-shaped (128 bits, never a
     /// counter). A boot that reads no stopped quorum MINTS a fresh random
-    /// UUIDv7 — never a "+1" bump, never derived from the dead identity.
+    /// UUIDv7.
     uvr_incarnation: u128 = 0,
 
     /// The node's own replica id (TB vsr_state.replica_id seat): the quorum
@@ -133,7 +133,7 @@ pub const SuperBlockHeader = extern struct {
     /// PATCH: the reincarnation marker (§5.1 of
     /// `docs/uvr-durability-model.md`; the Rust twin
     /// `src/lifecycle-seam.rs`), widened u8 -> u32: one of the four
-    /// ordered states `stopping`, `stopped`, `restarting`, `joining`. The
+    /// ordered states `stopping`, `stopped`, `resuming`, `joining`. The
     /// marker is per-copy durability state like `copy` — masked out of the
     /// checksum so the four copies of one copyset share one checksum even
     /// when a torn marker write leaves them holding different states.
@@ -307,7 +307,7 @@ comptime {
 /// copyset — sequence advanced, the deleted `parent` chain with it —
 /// written to all four copies. `begin_stop` writes `stopping`, the host
 /// drains strictly between, `finish_stop` writes `stopped`; the boot reads
-/// the working quorum and writes `restarting` (a 2-of-4 `stopped` quorum
+/// the working quorum and writes `resuming` (a 2-of-4 `stopped` quorum
 /// continues under the same identity) or `joining` (anything else MINTS a
 /// fresh UUIDv7 identity — never a bump, never derived).
 pub fn copy_offset(copy_index: u32) u64 {

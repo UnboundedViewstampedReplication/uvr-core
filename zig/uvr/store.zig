@@ -1,4 +1,4 @@
-//! NEW  — zig/uvr/store.zig
+//! zig/uvr/store.zig
 //!
 //! Synchronous driver over the VENDORED TB IO subsystem (zig/io/*.zig — the
 //! real per-OS direct block-IO layer: io_uring on linux, kqueue+F_NOCACHE on
@@ -20,7 +20,7 @@
 //! completed for it to exist —
 //!
 //! ```text
-//! Running ──stop──> Stopping ──drain──> Stopped ──boot, 2-of-4──> Restarting
+//! Running ──stop──> Stopping ──drain──> Stopped ──boot, 2-of-4──> Resuming
 //!                   (4x write)  flush     (4x write)              (4x write)
 //!                               WALs + grids
 //! Running ──crash──> (markers unchanged) ──boot, no 2-of-4 Stopped──> Joining
@@ -30,20 +30,17 @@
 //! T1 — the stop command (`begin_stop`) writes `stopping` 4x; the drain —
 //! the HOST flushes WALs and grids — sits STRICTLY between the two marker
 //! writes; `finish_stop` writes `stopped` 4x. The marker order IS the
-//! drain's proof: a `stopped` copy vouches for the WAL under it. No
-//! `started` state is written: no safety logic looks for `started`, it
-//! looks for `stopped` — the extra superblock write buys no safety and is
-//! elided. T2 — the boot (`open`) reads the working quorum at the open
-//! threshold (2-of-4) and its winning cohort's verdict: ≥2 `stopped` is
-//! the clean stop, so the node continues under the same identity and
-//! writes `restarting` 4x. T3 — anything else — a crash, a torn marker
-//! set, or death mid-join — means the identity is dead: the boot MINTS a
-//! fresh random UUIDv7 identity (`mint`, never derived from the dead one,
-//! never a "+1" bump) and writes `joining` 4x. The word is reincarnation.
-//! Marker writes are startup/shutdown-only, durable-on-write through the
-//! IO layer's sync path, and are the only disk traffic outside the stop
-//! path; the boot's uniform 4x write is also the repair (every
-//! disagreeing copy rewritten).
+//! drain's proof: a `stopped` copy vouches for the state under it. T2 — the
+//! boot (`open`) reads the working quorum at the open threshold (2-of-4)
+//! and its winning cohort's verdict: ≥2 `stopped` is the clean stop, so
+//! the node continues under the same identity and writes `resuming` 4x.
+//! T3 — anything else — a crash, a torn marker set, or death mid-join —
+//! means the identity is dead: the boot MINTS a fresh random UUIDv7
+//! identity (`mint`) and writes `joining` 4x. Marker writes are
+//! startup/shutdown-only, durable-on-write through the IO layer's sync
+//! path, and are the only disk traffic outside the stop path; the boot's
+//! uniform 4x write is also the repair (every disagreeing copy
+//! rewritten).
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -99,13 +96,9 @@ pub fn mint() u128 {
 /// state names the transition that must have completed for it to exist:
 ///
 /// ```text
-/// Running ──stop──> Stopping ──drain──> Stopped ──boot, 2-of-4──> Restarting
+/// Running ──stop──> Stopping ──drain──> Stopped ──boot, 2-of-4──> Resuming
 /// Running ──crash──> (markers unchanged) ──boot, no 2-of-4 Stopped──> Joining
 /// ```
-///
-/// No `started` state is written: no safety logic looks for `started`, it
-/// looks for `stopped` — the extra superblock write buys no safety and is
-/// elided.
 ///
 /// The unnamed values (`_`) are READ-PATH ONLY, never written: the marker
 /// seat sits under the checksum mask (a torn marker write must not fork the
@@ -121,14 +114,14 @@ pub const Marker = enum(u32) {
     stopping = 0,
     /// T1's second half: the `stopping ──drain──> stopped` transition
     /// completed (4x). The drain happened strictly between the `stopping`
-    /// write and this one, so this state vouches for the WAL under it:
+    /// write and this one, so this marker vouches for the state under it:
     /// there is no amnesiac risk under a `stopped` marker.
     stopped = 1,
-    /// T2: the `stopped ──boot, 2-of-4──> restarting` transition completed
+    /// T2: the `stopped ──boot, 2-of-4──> resuming` transition completed
     /// (4x). The node restarted a CONTROLLED shutdown under the same
     /// identity: a member with complete state, no amnesia, ticking the
     /// full protocol — suspecting a silent primary like any backup.
-    restarting = 2,
+    resuming = 2,
     /// T3: the `crash ──boot, no 2-of-4 stopped──> joining` transition
     /// completed (fresh mint, 4x). The identity was reincarnated under a
     /// freshly minted UUIDv7 incarnation: NOT a member — it neither votes
@@ -169,7 +162,7 @@ pub const RestartClass = enum {
 /// identity is a newly minted UUIDv7, never derived from the dead one.
 pub const RestartDecision = union(enum) {
     /// A stopped quorum: continue under the same identity — a member with
-    /// complete state, no amnesia — and write `restarting` to all four
+    /// complete state, no amnesia — and write `resuming` to all four
     /// copies (the boot of a controlled shutdown).
     continued: u128,
     /// No stopped quorum: the identity is dead. Mint a fresh UUIDv7 —
@@ -200,7 +193,7 @@ pub const Verdict = struct {
 /// disk (§5.1's decision table).
 pub const Restart = struct {
     decision: RestartDecision,
-    /// The uniform 4x write: `(identity, restarting)` for a stopped quorum,
+    /// The uniform 4x write: `(identity, resuming)` for a stopped quorum,
     /// `(fresh, joining)` for a mint. This IS the repair — every copy that
     /// disagreed with the working quorum is rewritten from the decision,
     /// 4-of-4, satisfying the repair-to-≥3-of-4 behaviour.
@@ -263,7 +256,7 @@ pub fn classify(view: CohortView) ?Verdict {
 /// `restart`).
 ///
 /// * Stopped quorum → `.continued`: continue under the same identity — a
-///   member with complete state — and write `(identity, restarting)` 4x.
+///   member with complete state — and write `(identity, resuming)` 4x.
 /// * No stopped quorum → `.minted`: the identity is dead; seat the freshly
 ///   minted UUIDv7 `fresh` (the caller's `mint()` — the mint is never
 ///   derived from the dead identity, and the identity law pins
@@ -275,7 +268,7 @@ pub fn restart(view: CohortView, fresh: u128) RestartRefusal!Restart {
     switch (verdict.class) {
         .stopped => return .{
             .decision = .{ .continued = verdict.identity },
-            .written = @splat(.{ .identity = verdict.identity, .marker = .restarting }),
+            .written = @splat(.{ .identity = verdict.identity, .marker = .resuming }),
         },
         .not_stopped => {
             // The identity law: the mint is never the dead identity.
@@ -296,7 +289,7 @@ pub const Info = struct {
     /// The identity the node now runs under: `identity` (T2) or the fresh
     /// mint (T3).
     incarnation: u128,
-    /// The boot's marker write: `.restarting` (T2) or `.joining` (T3).
+    /// The boot's marker write: `.resuming` (T2) or `.joining` (T3).
     marker: Marker,
     /// The replayed membership state.
     member_count: u32,
@@ -393,7 +386,7 @@ pub const Store = struct {
     /// the deleted parent chain's work is done by checksum validity, the
     /// coordinate guard, the identity cohort, and the marker machine), read
     /// the verdict off the winning cohort's markers (2-of-4 `stopped` ⟺ the
-    /// clean stop), then write the decision 4x: `.restarting` under the
+    /// clean stop), then write the decision 4x: `.resuming` under the
     /// same identity (T2) or `.joining` under a freshly minted UUIDv7 (T3).
     /// The uniform 4x write is the repair — every copy that disagreed with
     /// the working quorum is rewritten, 4-of-4, satisfying the
@@ -460,7 +453,7 @@ pub const Store = struct {
             .minted => |pair| pair.old,
         };
         const boot_marker: Marker = switch (outcome.decision) {
-            .continued => .restarting,
+            .continued => .resuming,
             .minted => .joining,
         };
 
@@ -507,7 +500,7 @@ pub const Store = struct {
     /// callable only AFTER the host drain completed. The marker order IS
     /// the drain's proof: the drain happened strictly between the
     /// `stopping` write and this one, so a `stopped` copy vouches for the
-    /// WAL under it, and 2-of-4 `stopped` at the next boot proves the
+    /// state under it, and 2-of-4 `stopped` at the next boot proves the
     /// clean stop with no amnesiac risk. A stop that dies partway still
     /// reads clean on the surviving quorum, correctly: the flush had
     /// already completed before the first `stopped` write.
@@ -739,7 +732,7 @@ fn copiesOf(marks: [superblock_copies]Marker, identity: u128) CohortView {
 }
 
 /// The four written marker states, in tag order (the closed domain).
-const marker_states = [_]Marker{ .stopping, .stopped, .restarting, .joining };
+const marker_states = [_]Marker{ .stopping, .stopped, .resuming, .joining };
 
 /// A UUIDv7 shape check over the big-endian 16-byte image: the version
 /// nibble (byte 6's high nibble) is 7 and the variant bits (byte 8's top
@@ -753,7 +746,7 @@ test "the closed 4-copy domain is exhaustive: 2-of-4 stopped is the clean stop, 
     // 256, all cheap, no IO. For each assignment: the verdict is `stopped`
     // ⟺ ≥2 copies hold `stopped`; the quorum-resolved identity is the
     // single written identity; a stopped quorum continues under it and
-    // writes `restarting` 4x; every non-clean assignment mints — a crash,
+    // writes `resuming` 4x; every non-clean assignment mints — a crash,
     // a torn marker set, and death mid-join all reincarnate — and writes
     // `joining` 4x under the FRESH identity, never the dead one.
     for (0..256) |bits| {
@@ -779,7 +772,7 @@ test "the closed 4-copy domain is exhaustive: 2-of-4 stopped is the clean stop, 
                 try testing.expect(clean);
                 for (outcome.written) |copy| {
                     try testing.expectEqual(@as(u128, 7), copy.identity);
-                    try testing.expectEqual(Marker.restarting, copy.marker);
+                    try testing.expectEqual(Marker.resuming, copy.marker);
                 }
             },
             .minted => |pair| {
@@ -879,10 +872,8 @@ test "no cohort reaching the open threshold is quorum lost" {
 
 test "the mint is a fresh UUIDv7, never the dead identity" {
     // The identity law: the mint is random UUIDv7 — version and variant
-    // bits pinned, never zero, never a "+1" of anything — so two mints
-    // differ and neither is derived from a counter or the host
-    // identifier. The deleted bump's exhaustion refusal is gone with it:
-    // a crash at the very top of the identity space still mints.
+    // bits pinned, never zero — so two mints differ and neither is
+    // derived from a counter or the host identifier.
     const one = mint();
     const two = mint();
     try testing.expect(is_uuidv7(one));
@@ -897,7 +888,7 @@ test "the mint is a fresh UUIDv7, never the dead identity" {
     try testing.expectEqual(dead, outcome.decision.minted.old);
     try testing.expectEqual(one, outcome.decision.minted.fresh);
     // A clean stop at the top of the space still continues — no mint.
-    const clean = copiesOf(.{ .stopped, .stopped, .restarting, .joining }, dead);
+    const clean = copiesOf(.{ .stopped, .stopped, .resuming, .joining }, dead);
     const outcome_clean = try restart(clean, one);
     try testing.expectEqual(dead, outcome_clean.decision.continued);
 }
@@ -905,7 +896,7 @@ test "the mint is a fresh UUIDv7, never the dead identity" {
 test "continuation commitment: the identity only moves forward" {
     // No stopped quorum: mint; mint again — the identity never regresses
     // and the dead bands never return.
-    const marks = [superblock_copies]Marker{ .restarting, .restarting, .restarting, .stopping };
+    const marks = [superblock_copies]Marker{ .resuming, .resuming, .resuming, .stopping };
     const fresh_one: u128 = 0x7000_0000_0000_0000_0000_0000_0000_1001;
     const fresh_two: u128 = 0x7000_0000_0000_0000_0000_0000_0000_1002;
     const first = try restart(copiesOf(marks, 7), fresh_one);
@@ -918,7 +909,7 @@ test "continuation commitment: the identity only moves forward" {
     const stopped = copiesOf(.{ .stopped, .stopped, .stopped, .stopped }, fresh_two);
     const third = try restart(stopped, 0);
     try testing.expectEqual(fresh_two, third.decision.continued);
-    for (third.written) |copy| try testing.expectEqual(Marker.restarting, copy.marker);
+    for (third.written) |copy| try testing.expectEqual(Marker.resuming, copy.marker);
 }
 
 /// A store over a fresh testing directory, with the data file formatted at
@@ -983,21 +974,21 @@ fn formattedStoreAt(cluster: u128, system: u128, incarnation: u128) !TestStore {
     };
 }
 
-test "the boot continues a stopped store under the same identity and writes restarting" {
+test "the boot continues a stopped store under the same identity and writes resuming" {
     // T2 on disk: the pristine `stopped` copyset (and the stopped copyset
     // T1 leaves) reads clean at 2-of-4, so the node continues under the
-    // same identity and writes `restarting` 4x.
+    // same identity and writes `resuming` 4x.
     var ts = try formattedStore(1);
     defer ts.deinit();
 
     const info = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u128, 1), info.identity);
     try testing.expectEqual(@as(u128, 1), info.incarnation);
-    try testing.expectEqual(Marker.restarting, info.marker);
+    try testing.expectEqual(Marker.resuming, info.marker);
     for (0..superblock_copies) |i| {
         const copy = try ts.store.read_copy(@intCast(i));
         try testing.expect(copy.valid_checksum());
-        try testing.expectEqual(@intFromEnum(Marker.restarting), copy.uvr_marker);
+        try testing.expectEqual(@intFromEnum(Marker.resuming), copy.uvr_marker);
         try testing.expectEqual(@as(u128, 1), copy.uvr_incarnation);
     }
 
@@ -1025,18 +1016,18 @@ test "the boot continues a stopped store under the same identity and writes rest
     const again = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u128, 1), again.identity);
     try testing.expectEqual(@as(u128, 1), again.incarnation);
-    try testing.expectEqual(Marker.restarting, again.marker);
+    try testing.expectEqual(Marker.resuming, again.marker);
 }
 
 test "a crash while running mints a fresh identity and writes joining" {
-    // T3 on disk: a node whose markers hold `restarting` (the running
+    // T3 on disk: a node whose markers hold `resuming` (the running
     // state's boot write) proves no controlled shutdown, so the identity
     // is dead — MINT a fresh UUIDv7, `joining` 4x — and death mid-join
     // reincarnates again, always under a fresh mint.
     var ts = try formattedStore(1);
     defer ts.deinit();
 
-    _ = try ts.store.open(test_cluster, test_system); // the running state's boot write: restarting 4x
+    _ = try ts.store.open(test_cluster, test_system); // the running state's boot write: resuming 4x
     ts.store = try ts.reopen(); // the crash: no stop, markers unchanged
     const first = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u128, 1), first.identity);
@@ -1066,7 +1057,7 @@ test "a crash while running mints a fresh identity and writes joining" {
     const clean = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(second.incarnation, clean.identity);
     try testing.expectEqual(second.incarnation, clean.incarnation);
-    try testing.expectEqual(Marker.restarting, clean.marker);
+    try testing.expectEqual(Marker.resuming, clean.marker);
 }
 
 test "a torn stop reads clean on the surviving quorum" {
@@ -1089,11 +1080,11 @@ test "a torn stop reads clean on the surviving quorum" {
     const info = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u128, 1), info.identity);
     try testing.expectEqual(@as(u128, 1), info.incarnation);
-    try testing.expectEqual(Marker.restarting, info.marker);
+    try testing.expectEqual(Marker.resuming, info.marker);
     // The boot's uniform 4x write repaired the torn pair.
     for (0..superblock_copies) |i| {
         const copy = try ts.store.read_copy(@intCast(i));
-        try testing.expectEqual(@intFromEnum(Marker.restarting), copy.uvr_marker);
+        try testing.expectEqual(@intFromEnum(Marker.resuming), copy.uvr_marker);
     }
 }
 
@@ -1130,7 +1121,7 @@ test "a marker set torn beyond the open threshold refuses with quorum lost" {
 }
 
 test "membership replays across the boot" {
-    // The WAL under a `stopped` marker is vouchsafed (T1's drain proof):
+    // The state under a `stopped` marker is vouchsafed (T1's drain proof):
     // the ops replay after the controlled restart, and after a mint the
     // past-life state still replays — the announcement carries it.
     var ts = try formattedStore(1);
@@ -1176,7 +1167,7 @@ test "a misdirected open refuses on the host coordinate pair, not a version" {
     // the correct coordinates still boot clean.
     const clean = try ts.store.open(test_cluster, test_system);
     try testing.expectEqual(@as(u128, 1), clean.incarnation);
-    try testing.expectEqual(Marker.restarting, clean.marker);
+    try testing.expectEqual(Marker.resuming, clean.marker);
 }
 
 test "a full-width 128-bit identity survives the stop and the crash bit-exact" {
@@ -1328,7 +1319,7 @@ test "the alternating-bit pair 0xAAAA.../0x5555... crosses the boot bit-exact" {
         const clean = try ts.store.open(case.cluster, case.system);
         try testing.expectEqual(case.incarnation, clean.identity);
         try testing.expectEqual(case.incarnation, clean.incarnation);
-        try testing.expectEqual(Marker.restarting, clean.marker);
+        try testing.expectEqual(Marker.resuming, clean.marker);
         for (0..superblock_copies) |i| {
             const copy = try ts.store.read_copy(@intCast(i));
             try testing.expect(copy.valid_checksum());
@@ -1355,7 +1346,7 @@ test "the alternating-bit pair 0xAAAA.../0x5555... crosses the boot bit-exact" {
         ts.store = try ts.reopen();
         const again = try ts.store.open(case.cluster, case.system);
         try testing.expectEqual(case.incarnation, again.incarnation);
-        try testing.expectEqual(Marker.restarting, again.marker);
+        try testing.expectEqual(Marker.resuming, again.marker);
 
         ts.store = try ts.reopen(); // the crash: no stop
         const minted = try ts.store.open(case.cluster, case.system);
@@ -1395,7 +1386,7 @@ test "the sign-extension pair 0x8000...00/0x8000...01 crosses the record bit-exa
     const clean = try ts.store.open(high0, test_system);
     try testing.expectEqual(high1, clean.identity);
     try testing.expectEqual(high1, clean.incarnation);
-    try testing.expectEqual(Marker.restarting, clean.marker);
+    try testing.expectEqual(Marker.resuming, clean.marker);
     for (0..superblock_copies) |i| {
         const copy = try ts.store.read_copy(@intCast(i));
         try testing.expect(copy.valid_checksum());
@@ -1429,7 +1420,7 @@ test "the sign-extension pair 0x8000...00/0x8000...01 crosses the record bit-exa
     const stopped = try ts.store.open(high0, test_system);
     try testing.expectEqual(high1, stopped.identity);
     try testing.expectEqual(high1, stopped.incarnation);
-    try testing.expectEqual(Marker.restarting, stopped.marker);
+    try testing.expectEqual(Marker.resuming, stopped.marker);
     try testing.expectEqual(@as(u32, 2), stopped.member_count);
 
     // The crash-reopen: the mint replaces the dead identity (fresh

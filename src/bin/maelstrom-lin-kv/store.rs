@@ -93,7 +93,7 @@ const FORMAT: u32 = 5;
 /// [`uvr::lifecycle::Marker`]'s declaration order.
 const MARKER_STOPPING: u8 = 0;
 const MARKER_STOPPED: u8 = 1;
-const MARKER_RESTARTING: u8 = 2;
+const MARKER_RESUMING: u8 = 2;
 const MARKER_JOINING: u8 = 3;
 
 /// Fault-word table, same discipline. `0` is "no fault"; the variants
@@ -605,7 +605,7 @@ impl SlotBytes {
             buf[AT_COPIES + index * 17 + 16] = match copy.marker {
                 Marker::Stopping => MARKER_STOPPING,
                 Marker::Stopped => MARKER_STOPPED,
-                Marker::Restarting => MARKER_RESTARTING,
+                Marker::Resuming => MARKER_RESUMING,
                 Marker::Joining => MARKER_JOINING,
             };
         }
@@ -655,7 +655,7 @@ impl SlotBytes {
             let marker = match buf[AT_COPIES + index * 17 + 16] {
                 MARKER_STOPPING => Marker::Stopping,
                 MARKER_STOPPED => Marker::Stopped,
-                MARKER_RESTARTING => Marker::Restarting,
+                MARKER_RESUMING => Marker::Resuming,
                 MARKER_JOINING => Marker::Joining,
                 _ => return None,
             };

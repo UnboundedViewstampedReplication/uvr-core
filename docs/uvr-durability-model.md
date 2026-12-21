@@ -643,7 +643,7 @@ replica R enters view v+1
     -> R sends DoViewChange(v+1, R's logical state)
 ```
 
-After restarting, `R` cannot participate in any lower view. Therefore the `StartViewChange` exchange may be omitted. The new primary still requires a `DoViewChange` quorum and must still select state safely.
+After resuming, `R` cannot participate in any lower view. Therefore the `StartViewChange` exchange may be omitted. The new primary still requires a `DoViewChange` quorum and must still select state safely.
 
 “Persist the view” means that each sender records its own monotonic view fence on its own stable storage before its report is released. It does not mean distributing the view record or permitting the new primary to start without a quorum.
 
