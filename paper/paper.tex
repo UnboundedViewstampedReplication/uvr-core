@@ -812,8 +812,9 @@ contiguous suffix reconstructs the leader's prefix. This includes the in-order a
 cluster membership reconfiguration operations chosen by the leader. The set of members and
 their flexible Paxos voting weights are identical. Upon reincarnation and rejoining, the promoted
 witness's committed prefix is indistinguishable from a member that
-caught up by ordinary state transfer. The telescoped promise is an
-equivalence over the witness's accept history. Promised at the induced
+caught up by ordinary state transfer. The streamed acceptances and the induced promise floor leave
+the witness's accept history equivalent to that of a member that
+processed the phase-one at that view. Promised at the induced
 floor, the witness forbids every later acceptance below it. It carries
 the promise state of a member that processed the phase-one at that view.
 It promotes with its floor equal to the leader's view. A node that
