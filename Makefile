@@ -161,7 +161,7 @@ OUTDIR ?= docs/site
 
 paper:
 	@set +e; \
-	paper/build.sh "$(OUTDIR)"; build_status=$$?; \
+	OUTDIR="$(OUTDIR)" paper/build.sh; build_status=$$?; \
 	printf '\nISSUES\n'; \
 	paper/gates.sh; gate_status=$$?; \
 	if [ $$build_status -ne 0 ]; then \

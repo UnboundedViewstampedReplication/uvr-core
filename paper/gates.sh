@@ -15,7 +15,7 @@ status=0
 
 # British-English spelling, through the checker the sources are held to.
 failures=''
-for source in paper.tex paper_extended.tex paper_exceeding.tex; do
+for source in paper.tex paper_extended.tex paper_exceeding.tex upaxos_quorum_overlaps.tex; do
     [ -r "$source" ] || continue
     if ! ./spellcheck.sh "$source" >/dev/null 2>&1; then
         failures="$failures $source"
@@ -41,7 +41,7 @@ fi
 if [ -z "$grammar_bin" ]; then
     printf 'grammar (harper-cli, en_GB): skipped, not on PATH\n'
 else
-    for source in paper.tex paper_extended.tex paper_exceeding.tex; do
+    for source in paper.tex paper_extended.tex paper_exceeding.tex upaxos_quorum_overlaps.tex; do
         [ -r "$source" ] || continue
         report=$("$grammar_bin" lint -d gb --no-color "$source" 2>&1 |
             grep -m1 'lints before overlap removal')

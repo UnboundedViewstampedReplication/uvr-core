@@ -44,3 +44,7 @@ docs/site/*
 !docs/site/exceeding.html
 !docs/site/upaxos-quorum-overlaps.pdf
 !docs/site/upaxos-quorum-overlaps.html
+
+# Tectonic build artefacts in paper/
+paper/*.log
+paper/upaxos_quorum_overlaps.pdf

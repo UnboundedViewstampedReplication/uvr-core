@@ -19,6 +19,7 @@ them, so a site build cannot wipe them.
 
 from discovery import publish_reading_formats
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -70,6 +71,7 @@ subprocess.run(["zensical", "build"], cwd=doc_dir, check=True)
 # Zensical has just written docs/site, so the paper is generated into it
 # afterwards: one code path makes the six artefacts, and the site build
 # cannot wipe what an earlier step produced.
-subprocess.run([str(doc_dir.parent / "paper" / "build.sh"), "docs/site"], check=True)
+env = dict(os.environ, OUTDIR=str(doc_dir.parent / "docs" / "site"))
+subprocess.run([str(doc_dir.parent / "paper" / "build.sh")], env=env, check=True)
 
 publish_reading_formats(doc_dir)
