@@ -89,7 +89,7 @@ previous incarnation. We can trivially use a random number as the incarnation nu
 Yet the stop-the-world reconfiguration of VR is considered both a blunt instrument and too costly to be used for demanding client workloads.
 
 Unbounded Viewstamped Replication (UVR) optimises Crash-Stop-Reincarnation (CSR)
-using Turner's non-stop cluster reconfiguration using leader overlap voting~\cite{turner}.
+using Turner's era-based, non-stop, Raft-like cluster reconfiguration with leader overlap voting~\cite{turner}.
 A crashed host resumes with a fresh identity that is not a voting member of the
 cluster. It immediately receives replicated state from the VR leader as a standby.
 The leader then computes a crash-consistent reconfiguration solution that maintains a
