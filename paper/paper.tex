@@ -149,9 +149,7 @@ to extend UPaxos to fuse the reconfiguration schedule that spans many
 slots and which is accepted and committed atomically at all replicas in
 a single message round-trip.
 
-The first contribution is the CSR lifecycle: crash recovery becomes committed
-replacement through dynamic membership, with no crash-vector exchange and no
-agreement-path flush. The second is a constructive reconfiguration solver.
+The UVR runtime solver creates crash-consistent quorums through construction.
 Given a committed configuration and a target, it emits a sequence of joins,
 leaves, unit weight changes and exact scaling operations. Each sequence is
 validated before it is proposed. Its operations form a machine-verifiable
