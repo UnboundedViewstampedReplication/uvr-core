@@ -117,8 +117,7 @@ In the context of Viewstamped Replication, the phase-one message is \textsc{Star
 Note the nomenclature is superficially confusing as the term \textsc{Prepare} is used in both protocol,
 but it refers to the first phase in Paxos and the second phase in VR.
 
-Turner's pivot lets decisions continue across the era boundary. The
-leader keeps deciding values under its existing phase-one ballot
+Turner's pivot lets decisions continue across the era boundary. The UVR leader keeps deciding values under its existing phase-one ballot
 $b = (\mathit{era}, \mathit{view})$. The old era's phase-one quorums
 intersect the new era's phase-two quorums. The new era can therefore
 complete what the old era began. The leader concurrently obtains
