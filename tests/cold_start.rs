@@ -171,7 +171,7 @@ fn copies(marker: Marker, identity: u128) -> SuperblockCopies {
 /// boot's quorum read: 2-of-4 [`uvr::lifecycle::Marker::Stopped`] is the clean
 /// stop, the identity continues, and the boot writes nothing.
 fn host_stop(identity: u128) -> (RestartClass, SuperblockCopies) {
-    let stopping = copies(Marker::Restarting, identity).begin_stop();
+    let stopping = copies(Marker::Resuming, identity).begin_stop();
     assert!(
         stopping
             .copies
@@ -513,7 +513,7 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
 /// The crash-shape Joining pin (the boot-gate chapter §2's anything-else
 /// classification).
 ///
-/// A running node's markers hold the [`uvr::lifecycle::Marker::Restarting`] 4x
+/// A running node's markers hold the [`uvr::lifecycle::Marker::Resuming`] 4x
 /// left by its controlled stop, so a later crash leaves no 2-of-4
 /// [`uvr::lifecycle::Marker::Stopped`]. The boot's quorum read classifies the
 /// identity as dead and the host supplies a fresh identity without a
@@ -533,7 +533,7 @@ fn crash_shape_bumps_and_joins_without_membership() {
     h.crash(n(1));
     let (_, life) = harness::mint_pair();
     assert_eq!(
-        copies(Marker::Restarting, life.0).classify(),
+        copies(Marker::Resuming, life.0).classify(),
         Some((RestartClass::NotStopped, life)),
         "no stopped quorum kills the identity"
     );

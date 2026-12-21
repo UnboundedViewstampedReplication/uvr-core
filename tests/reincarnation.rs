@@ -657,7 +657,7 @@ fn d_marker_domain_exhaustive() {
     let states = [
         Marker::Stopping,
         Marker::Stopped,
-        Marker::Restarting,
+        Marker::Resuming,
         Marker::Joining,
     ];
     for bits in 0..256usize {
@@ -747,7 +747,7 @@ fn d_marker_domain_exhaustive() {
 #[test]
 fn d_stop_path_marks_the_drain() {
     let (_, life) = mint_pair();
-    let running = copies([Marker::Restarting; 4], life.0);
+    let running = copies([Marker::Resuming; 4], life.0);
     let stopping = running.begin_stop();
     assert!(
         stopping
@@ -832,7 +832,7 @@ fn d_continuation_commitment() {
     let (_, life) = mint_pair();
     let (_, replacement) = mint_pair();
     let (_, second_replacement) = mint_pair();
-    let mut marks = [Marker::Restarting; 4];
+    let mut marks = [Marker::Resuming; 4];
     marks[3] = Marker::Stopping;
     let stored = copies(marks, life.0);
     let (decision, unchanged) = stored
