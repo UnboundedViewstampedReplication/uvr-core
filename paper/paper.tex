@@ -86,7 +86,7 @@ The leader then uses the resultant quorum read of crash vectors to compute crash
 Section three ~\cite[Dynamic Systems]{diskless-tr} discusses Crash-Stop-Reincarnation (CSR) 
 as an alternative approach; simply admit a crashed replica as a new member and then evict its 
 previous incarnation. We can trivially use a random number as the incarnation number. 
-Yet the reconfiguration of VR is consider both a blunt instrument and costly. 
+Yet the stop-the-world reconfiguration of VR is considered both a blunt instrument and too costly to be used for demanding client workloads.
 
 Unbounded Viewstamped Replication (UVR) optimises Crash-Stop-Reincarnation (CSR)
 using Turner's non-stop cluster reconfiguration using leader overlap voting~\cite{turner}.
