@@ -96,7 +96,7 @@ The leader then computes a crash-consistent reconfiguration solution that mainta
 stable leadership. The reconfiguration plan is a chained sequence of phase-two operations
 that are run through the standard VR protocol beside normal client traffic. 
 The membership operations adjust Flexible Paxos~\cite{howard2016} voting weight, join or evict members, 
-and advance the view. A fused slab of phase-two operation containing a full reincarnation 
+and advance the view. A fused slab of phase-two operations containing a full reincarnation
 reconfiguration plan can be replicated in a single round-trip. The fused reconfiguration 
 message is small and so fits into a single MTU frame. As UVR is diskless the operations 
 are simply applied to a replicated in-memory copy of the cluster membership at each 
