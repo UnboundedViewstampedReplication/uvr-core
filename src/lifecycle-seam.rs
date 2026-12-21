@@ -9,13 +9,21 @@
 //! schedule is fixed by the types: a transition called out of order has
 //! no type to be called on. Every boot only reads and classifies the
 //! marker record, and the classification's verdict is carried in proof
-//! tokens no host can construct. The marker writes are two, and both are
-//! mandatory: one on the start path, to mark the record dirty (the host
-//! writes `Resuming` or `Joining` 4x, clearing any `Stopped` marker), and
-//! one on the stop path, post flush, to mark the record clean (`Stopped`
-//! 4x). Without the start-path write a crash after a clean resume would
-//! read clean and loop amnesiac; without the stop-path write there is no
-//! clean stop to read.
+//! tokens no host can construct.
+//!
+//! Mandated versus advisory. The only read that makes a decision is the
+//! quorum read of `Stopped`: a 2-of-4 `Stopped` verdict is the clean
+//! stop, so no identifier is minted and the node follows the standard
+//! VR data sync path as a voting member of the cluster. Any other
+//! verdict mints. The mandatory writes are two: the post-flush
+//! `Stopped` write on the stop path, which marks the record clean, and
+//! the boot write on the start path, which clears the `Stopped`
+//! markers so a crash after a clean resume cannot read clean. Without
+//! that start-path write the node loops amnesiac. Every other marker
+//! (`Stopping`, and which of `Resuming` or `Joining` the boot write
+//! carries) is advisory: it is there for direct read-only tooling to
+//! improve the observability of the protocol state, and it is not
+//! required for safety.
 //!
 //! A crash is the absence of transitions, no write, no state, nothing
 //! (`docs/uvr-protocols.md`, the reincarnation chapter §1: a crash is final for the protocol
@@ -37,20 +45,32 @@ use crate::ids::NodeId;
 ///
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Marker {
-    /// The stop command was received (`Running ──stop──> Stopping`, 4x).
-    /// The node has stopped sending; the drain, the host flushes WALs and
-    /// grids, has not yet been proven, so this state vouches for nothing.
+    /// Advisory, not required for safety. The stop command was received
+    /// (`Running ──stop──> Stopping`, 4x): the node has stopped sending
+    /// and the drain has not yet been proven, so this marker vouches for
+    /// nothing. It exists for read-only tooling: it shows that the stop
+    /// began and how far the shutdown got.
     Stopping,
-    /// The `Stopping ──drain──> Stopped` transition completed (4x). The
-    /// drain happened strictly between the [`Marker::Stopping`] write and this one,
-    /// so this marker vouches for the state under it: there is no amnesiac risk
-    /// under a [`Marker::Stopped`] marker (the boot-gate chapter §3).
+    /// The mandated clean marker. The drain happened strictly between
+    /// the [`Marker::Stopping`] write and this one, so this marker
+    /// vouches for the state under it. The only read that makes a
+    /// decision is the quorum read of this marker: a 2-of-4
+    /// [`Marker::Stopped`] verdict is the clean stop, so no identifier
+    /// is minted and the node follows the standard VR data sync path as
+    /// a voting member of the cluster. Any other verdict mints (the
+    /// boot-gate chapter §3).
     Stopped,
-    /// A restart marker: a controlled shutdown under the saved
-    /// identity. A later life keeps that identity.
+    /// Advisory, not required for safety. The mandatory content of the
+    /// boot write is the clearing of the [`Marker::Stopped`] markers.
+    /// Which advisory value the write carries is observability for
+    /// read-only tooling: `Resuming` says this life continues the saved
+    /// identity of a controlled shutdown.
     Resuming,
-    /// A joining marker: the saved identity is dead and its
-    /// replacement must be supplied by the host.
+    /// Advisory, not required for safety. The mandatory content of the
+    /// boot write is the clearing of the [`Marker::Stopped`] markers.
+    /// Which advisory value the write carries is observability for
+    /// read-only tooling: `Joining` says the saved identity is dead and
+    /// the host supplied a fresh replacement.
     Joining,
 }
 
@@ -97,15 +117,17 @@ pub enum RestartRefusal {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RestartDecision {
     /// A stopped quorum: continue under the saved identity. The model
-    /// writes nothing; the host owes the resuming dirty write that
-    /// clears the stopped marker.
+    /// writes nothing. The host owes the mandatory boot write that
+    /// clears the stopped markers; the `Resuming` value it carries is
+    /// advisory observability.
     Continue {
         /// The identity the node continues under.
         identity: NodeId,
     },
     /// No stopped quorum: the saved identity is dead. The host supplies
-    /// a fresh identity and owes the joining dirty write; the model
-    /// itself writes nothing.
+    /// a fresh identity and owes the mandatory boot write that clears
+    /// the stopped markers; the `Joining` value it carries is advisory
+    /// observability.
     Bump {
         /// The superseded identity.
         old: NodeId,
