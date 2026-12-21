@@ -751,10 +751,9 @@ The replacement schedules of Sections~\ref{sec:csr}
 and~\ref{sec:five-node-reincarnation} return a failed member to voting
 weight through committed batches. They presume the replacement can reach a
 fence: it must know an era the cluster has committed before its engine sees
-a message. A node whose durable state is lost returns blank; a node that
-reincarnates under a fresh identity holds no roster entry at all. Neither
-can guess an era, and the one-era window drops what it cannot
-span. The join path closes this with startup announcements outside the
+a message. With Crash-Stop-Reincarnation the replica resumes without any
+state. It requires a static configuration of how to broadcast to replicas
+to locate the current leader. The join path closes this with startup announcements outside the
 voting protocol; the extended version~\cite{artifact} gives its full construction, its
 worked scenarios and the kernel-checked safety conditions. Three properties
 carry the design, none of which touches a quorum rule.
@@ -816,8 +815,12 @@ caught up by ordinary state transfer. The streamed acceptances and the induced p
 the witness's accept history equivalent to the leader's.
 It promotes with its floor equal to the leader's view. A node that
 joins through this path arrives at its first fence at the cluster's
-current era, having seen a commit. That makes the one-era window gate
-unreachable by construction rather than widened.
+current era, having seen a commit. A replica that has reincarnated,
+rejoined and performed data synchronisation has performed the full
+consensus algorithm by construction. The duration of the process is
+bounded by the data synchronisation, the cost of which can be reduced
+using the standard techniques of background snapshots of the log to
+stable storage.
 
 \section{Evidence}\label{sec:evidence}
 The implementation is the primary artefact. Configuration operations are pure
