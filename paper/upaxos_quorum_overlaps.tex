@@ -1,18 +1,29 @@
 \documentclass[10pt,journal,letterpaper]{IEEEtran}
 \usepackage{amsmath,amssymb,amsthm}
+\newtheorem{remark}{Remark}
 \usepackage[hidelinks]{hyperref}
-\title{One More Frown Please? (UPaxos Quorum Overlaps)}
+\usepackage{fontspec}
+\usepackage{xeCJK}
+\setCJKmainfont{Songti SC}
+\title{One More Frown Please? (Revisited)\\[0.4em]{\large Quorum Overlaps in Unbounded Pipelining in Dynamically Reconfigurable Paxos Clusters}}
 \author{Simon J. Massey}
 \begin{document}
 \maketitle
+This article is a reboot of a blog post ``One More Frown Please?'' almost a decade after the original was first written. The reason to revisit is the imminent publication of Unbounded Viewstamped Replication that uses the same leader pivot techniques as Unbounded Paxos.
 
-There was some discussion around UPaxos safety on a gist where Dave Turner
-was kind enough to clarify a confusion of mine. I had said that we needed an
+There was some discussion around UPaxos safety on a public GitHub gist I wrote where Dave Turner
+was kind enough to clarify a confusion of mine. I had written that we needed an
 overlap between prepare quorums to avoid a split-brain. This was incorrect
 and I am grateful to Dave for correcting my misunderstanding. Yet there was
-something about not having that overlap that was bugging me\ldots{} This
-morning I had an ``Aha!'' moment: if it exists then Trex will perform an
-optimisation. Yet in Trex this overlap is not enforced.
+something about not having that overlap that was bugging me\ldots{}
+
+\begin{remark}
+With Paxos all replicas must ratchet their promises to match any phase-two message that is higher than any historic phase-one and phase-two messages that it has acknowledged. In a video Lesley Lamport clearly states that his TLA spec for Paxos has this requirement; yet his 2001 paper ``Paxos Made Simple'' was ambiguous on this point.
+\end{remark}
+
+This morning I had an ``Aha!'' moment: if there exists a phase-one overlaps between eras then Trex will perform an optimisation.
+Yet Trex does not mandate it.
+The overlaps under discussion here are:
 
 \begin{equation*}
 Q^{\mathrm{II}}_e \frown Q^{\mathrm{I}}_e \frown
@@ -23,11 +34,10 @@ Let us break that down by first discussing the ``frown operator'':
 \begin{equation*}
 Q_x \frown Q_y
 \end{equation*}
-Each $Q$ is a quorum family, a set of sets of quorums. The $\frown$ symbol is stating an
-invariant that a safe combination of quorums taken from the two available
-sets of quorums must overlap. An actual instance of a quorum set is written
-$q \in Q$. That states that $q_x$ is a quorum that is a member of the set of
-legal quorums $Q_x$. When we are talking about overlaps of $q$ we are talking
+Each $Q$ is a quorum family, a set of sets of quorums.
+The $\frown$ symbol is stating an invariant that a safe combination of quorums taken from the two available sets of quorums must overlap.
+An actual instance of a quorum set is written $q \in Q$.
+That states that $q_x$ is a quorum that is a member of the set of legal quorums $Q_x$. When we are talking about overlaps of $q$ we are talking
 about regular set intersections $q_x \cap q_y$, which you might compute in
 Scala with \texttt{x.intersect(y)}. When we are talking about majority
 overlaps in a three-node cluster there are permutations of sets that would
@@ -46,17 +56,20 @@ generalising over $q_x \cap q_y$ to assert an invariant that the
 intersection of all legal combinations of $q_x \in Q_x$ and $q_y \in Q_y$
 are not empty.
 
-A real leader will act as soon as it sees some actual set of votes that
-convinces it that it is now safe to self promise to the new era and send out
-the next message to all nodes using the new ballot. In practice
-the actual $q$'s used to make decisions at the leader will depend on the
-arrival order of response messages at the leader. Additional messages may
-arrive after a leader is satisfied that it is safe to move forward. Trex
-simply ignores any late messages.
+A UPaxos leader performing a leader casting vote is awaiting two different pieces of information
+\begin{itemize}
+\item It needs to see any majority for every slot where it is using two ballots to commit that slot,
+\item It needs to see an acknowledgement for every replica where it is using the higher ballot across all slots to self-promise to the new ballot.
+\end{itemize}
+Additional messages may arrive after a leader is satisfied that it is safe to move forward.
+Trex simply ignores any late messages.
+It does this as it has guards that drop messages for slots that are blow the slot
+that it commits.
 
-We write $Q^{\mathrm{I}}$ to mean the set of valid ``phase one'' quorums
-that are seen in response to prepare messages. $Q^{\mathrm{II}}$ is the set
-of valid ``phase two'' quorums seen in response to accept messages.
+We write $Q^{\mathrm{I}}$ to mean the set of valid ``phase-one'' quorums
+that are seen in response to prepare messages.
+We write $Q^{\mathrm{II}}$ to mean the set
+of valid ``phase-two'' quorums seen in response to accept messages.
 $Q^{\mathrm{I}} \frown Q^{\mathrm{II}}$ is basically saying that a leader
 must wait until it sees enough messages that confirm
 $q_{\mathrm{I}} \cap q_{\mathrm{II}} \ne \varnothing$.
@@ -67,14 +80,18 @@ leader collaborates with the old leader by choosing the same value. That can
 only happen if the accept quorum of the dead leader overlaps the prepare
 quorum of the new leader. The new leader will then see the value chosen by
 the dead leader and finish the work. This is what makes Paxos such a
-beautifully simple algorithm. Once you understand that it is a simple
-collaboration algorithm it is very easy to implement. An implementation of a
-concurrent list in the core Java libraries has an analogous trick of racing
-threads ``choosing to collaborate'' and completing each other's work. With a
-concurrent distributed algorithm such as Paxos the state space is far more
-complex. This makes writing a bug-free implementation more challenging. That is
-because distributed systems are inherently more complex, and not because
-Paxos is in any way mechanically complicated.
+beautifully simple algorithm. Once you understand that it is simply
+collaboration of the algorithm that makes it safe you see the 無為 of Paxos.
+
+The concurrent list code in the core Java libraries has an analogous trick of racing
+threads ``choosing to collaborate'' and completing each other's work.
+With a concurrent distributed algorithm such as Paxos the state space is far more
+complex than a concurrent list.
+This makes writing a bug-free implementation more challenging.
+It is my assertion, take it or leave it, that the greater challenging to implimenting Paxos is not because Paxos is mechanically complicated.
+Rather, it is because distributed systems have a larger state space to reason over.
+The 無為 of Paxos is to that successive leaders collaborate to finish each others work by never clobber the prior leaders values that they encounter.
+Choosing the highest ballot at any slot is the tie breaker that respects the ratcheting of the ballot.
 
 Now that we understand the frown operator we can unpick the UPaxos safety
 equation. Here it is again:
@@ -98,6 +115,10 @@ The third one is:
 Q^{\mathrm{I}}_e \frown Q^{\mathrm{II}}_{e+1}
 \end{equation*}
 That one asserts that Flexible Paxos rules apply across the reconfiguration.
+
+\begin{remark}
+As noted in the first remark all Paxos replicas must ratchet their promises and flush to disk any higher ballot phase-two message that they acknowledge. Intuitively, we may think of the leader putting a tiny phase-one message fused to the front of any phase-two message to pre-emptively forward-fix any dropped phase-one messages.
+\end{remark}
 
 Where I made a mistake on the gist was in asserting that we needed one more
 frown to avoid a split-brain:
