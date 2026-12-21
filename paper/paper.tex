@@ -231,7 +231,7 @@ It also retains compatibility with the VRR client protocol without requiring it.
 UVR uses leader casting-votes to move through chained configuration eras of crash-consistent quorums.
 It does this while retaining a stable leader by advancing the view at the era boundary.
 
-As the boot fence writes are off any time-critical consensus path they may use redundant writes with quorum reads to defend against disk corruption.
+As the boot fence writes are off any time-critical consensus path they may use redundant writes with a resilient read returning 2-of-4, which allows for two failed writes, to defend against disk corruption.
 The accompanying code includes an example using open-source TigerBeetle's redundant superblock writes~\cite{tigerbeetle,tbio-license}.
 The superblock has been expanded to include the current membership, era, view and boot fence marker.
 This allows an operator to clean-stop all replicas to take the whole cluster down for a major software upgrade to the host application.
@@ -370,7 +370,7 @@ that association. Authority follows the committed configuration, not physical
 continuity of a host.
 
 The record uses replicated, checksummed superblock copies and
-majority interpretation rather than trusting one flag. It follows
+a resilient read allowing for half the writes to fail rather than trusting one flag. It follows
 TigerBeetle's spaced-write and double-write patterns. The record is the
 \emph{lifecycle superblock}: the accompanying code includes a Zig
 implementation of it for the boot fence, over the TigerBeetle direct
@@ -922,7 +922,7 @@ wrote; a boot that finds no completed record mints an identity instead, and
 writes only the joining marker while it does so. The record is a quorum of copies because a
 single flushed flag is unreliable on
 real file systems~\cite{allfs,optimistic-crash}; the spaced-write and
-quorum-read-back scheme it follows is TigerBeetleDB's~\cite{tigerbeetle}.
+resilient read-back scheme it follows is TigerBeetleDB's~\cite{tigerbeetle}.
 
 \subsection{Scope}
 \paragraph{Implementation Correspondence}
@@ -978,7 +978,7 @@ feed, and a console are observability only: the journal never participates in
 replication or recovery, and a journal error disables journaling without
 affecting the service path. The demonstration also reuses parts of the
 TigerBeetleDB Zig I/O subsystem under its open-source
-licence~\cite{tbio-license}: its spaced-write and quorum-read-back scheme
+licence~\cite{tbio-license}: its spaced-write and resilient read-back scheme
 backs the boot-fence marker, and its asynchronous I/O support serves the
 service's event loop. The reused code is vendored under the project's
 \code{tbio-core} repository, whose LICENSE-TigerBeetle file reproduces the

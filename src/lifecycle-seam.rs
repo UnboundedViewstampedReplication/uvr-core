@@ -12,18 +12,18 @@
 //! tokens no host can construct.
 //!
 //! Mandated versus advisory. The only read that makes a decision is the
-//! quorum read of `Stopped`: a 2-of-4 `Stopped` verdict is the clean
-//! stop, so no identifier is minted and the node follows the standard
-//! VR data sync path as a voting member of the cluster. Any other
-//! verdict mints. The mandatory writes are two: the post-flush
-//! `Stopped` write on the stop path, which marks the record clean, and
-//! the boot write on the start path, which clears the `Stopped`
-//! markers so a crash after a clean resume cannot read clean. Without
-//! that start-path write the node loops amnesiac. Every other marker
-//! (`Stopping`, and which of `Resuming` or `Joining` the boot write
-//! carries) is advisory: it is there for direct read-only tooling to
-//! improve the observability of the protocol state, and it is not
-//! required for safety.
+//! boot's resilient read returning 2-of-4, which allows for two failed
+//! writes: copies agreeing on one identity form a cohort, the cohort
+//! reaching the read threshold is the working cohort, and the winner
+//! cohort holding at least 2 `Stopped` copies is the clean stop, so no
+//! identifier is minted and the node follows the standard VR data sync
+//! path as a voting member of the cluster. Any other verdict mints.
+//! The mandatory writes are two: the post-flush `Stopped` write on the
+//! stop path, which marks the record clean, and the boot write on the
+//! start path, which clears the `Stopped` markers so a crash after a
+//! clean resume cannot read clean. Every other marker (`Stopping`, and
+//! which of `Resuming` or `Joining` the boot write carries) is advisory:
+//! direct read-only tooling observability, not required for safety.
 //!
 //! A crash is the absence of transitions, no write, no state, nothing
 //! (`docs/uvr-protocols.md`, the reincarnation chapter §1: a crash is final for the protocol
@@ -53,12 +53,10 @@ pub enum Marker {
     Stopping,
     /// The mandated clean marker. The drain happened strictly between
     /// the [`Marker::Stopping`] write and this one, so this marker
-    /// vouches for the state under it. The only read that makes a
-    /// decision is the quorum read of this marker: a 2-of-4
-    /// [`Marker::Stopped`] verdict is the clean stop, so no identifier
-    /// is minted and the node follows the standard VR data sync path as
-    /// a voting member of the cluster. Any other verdict mints (the
-    /// boot-gate chapter §3).
+    /// vouches for the state under it. The boot's resilient read
+    /// decides: at least 2 [`Marker::Stopped`] copies in the winner
+    /// cohort is the clean stop; any other verdict mints (the boot-gate
+    /// chapter §3).
     Stopped,
     /// Advisory, not required for safety. The mandatory content of the
     /// boot write is the clearing of the [`Marker::Stopped`] markers.
@@ -91,7 +89,7 @@ pub struct SuperblockCopies {
     pub copies: [CopyState; 4],
 }
 
-/// The quorum read's verdict (`docs/uvr-io-obligations.md`, the boot-gate chapter §2): did the Stopping→Stopped transition
+/// The resilient read's verdict (`docs/uvr-io-obligations.md`, the boot-gate chapter §2): did the Stopping→Stopped transition
 /// complete?
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RestartClass {
@@ -107,7 +105,7 @@ pub enum RestartClass {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RestartRefusal {
     /// No identity cohort reaches the open threshold, 2 of 4: the marker
-    /// set is torn beyond the quorum read (`QuorumLost` in the twin).
+    /// set is torn beyond the resilient read (`QuorumLost` in the twin).
     QuorumLost,
     /// The replacement identity is zero or repeats the superseded identity.
     InvalidReplacement(NodeId),
@@ -137,7 +135,7 @@ pub enum RestartDecision {
 }
 
 impl SuperblockCopies {
-    /// The quorum read (`docs/uvr-io-obligations.md`, the boot-gate chapter §2; the Zig twin's `open`, `zig/uvr/store.zig`
+    /// The resilient read (`docs/uvr-io-obligations.md`, the boot-gate chapter §2; the Zig twin's `open`, `zig/uvr/store.zig`
     /// lines 116–147). The boot question is *did the transition complete?*,
     /// answered by 2-of-4 copies holding the state to the right of the
     /// transition, the twin's open threshold.
@@ -312,7 +310,7 @@ pub trait LifecycleStore {
     /// The store's failure type.
     type Error;
 
-    /// The quorum read: the working set of copies as the store observed
+    /// The resilient read: the working set of copies as the store observed
     /// them (`docs/uvr-io-obligations.md`, the boot-gate chapter §2). `None` when no marker has ever
     /// been written, the first life, which has no durable identity yet.
     ///
@@ -338,7 +336,7 @@ pub trait LifecycleStore {
 // The proof tokens
 // ---------------------------------------------------------------------------
 
-/// Proof that a quorum read vouched the previous process's drain.
+/// Proof that a resilient read vouched the previous process's drain.
 ///
 /// The stopped quorum itself is the proof. Constructing a session writes
 /// nothing; the carried identity is the quorum-resolved identity.
@@ -374,7 +372,7 @@ pub enum BootError<E> {
     /// The store refused the marker read. The store is handed back with
     /// the error.
     Store(E),
-    /// The marker set is torn beyond the quorum read, no identity cohort
+    /// The marker set is torn beyond the resilient read, no identity cohort
     /// reaches the open threshold. A host that cannot classify from
     /// durable state is unsafe (`docs/uvr-io-obligations.md`, the boot-gate chapter): it must refuse
     /// to start.
@@ -604,7 +602,7 @@ pub struct Draining<S> {
 impl<S: LifecycleStore> Draining<S> {
     /// Round two of the controlled halt: `(identity, Stopped)` written
     /// 4x, the drain's proof. The process may exit; the next boot's
-    /// quorum read vouches for everything beneath this marker.
+    /// resilient read vouches for everything beneath this marker.
     ///
     /// # Errors
     ///
@@ -649,7 +647,7 @@ impl<S> Halted<S> {
 /// # Errors
 ///
 /// [`BootError::QuorumLost`] when the marker set is torn beyond the
-/// quorum read, a host that cannot classify from durable state is
+/// resilient read, a host that cannot classify from durable state is
 /// unsafe and must refuse to start; [`BootError::Store`] when the read
 /// itself refused, handing the store back.
 pub fn boot<S: LifecycleStore>(mut store: S) -> Result<BootOutcome<S>, (S, BootError<S::Error>)> {

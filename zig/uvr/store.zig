@@ -31,8 +31,9 @@
 //! the HOST flushes WALs and grids — sits STRICTLY between the two marker
 //! writes; `finish_stop` writes `stopped` 4x. The marker order IS the
 //! drain's proof: a `stopped` copy vouches for the state under it. T2 — the
-//! boot (`open`) reads the working quorum at the open threshold (2-of-4)
-//! and its winning cohort's verdict: ≥2 `stopped` is the clean stop, so
+//! boot (`open`) performs a resilient read returning 2-of-4, which allows
+//! for two failed writes, and its winning cohort's verdict: ≥2 `stopped` is
+//! the clean stop, so
 //! the node continues under the same identity and writes `resuming` 4x.
 //! T3 — anything else — a crash, a torn marker set, or death mid-join —
 //! means the identity is dead: the boot MINTS a fresh random UUIDv7
@@ -200,10 +201,11 @@ pub const Restart = struct {
     written: [superblock_copies]CopyState,
 };
 
-/// The quorum read (§5.1; the Rust twin's `classify`). The boot question is
-/// *did the transition complete?*, answered at the open threshold — 2 of 4.
+/// The resilient read (§5.1; the Rust twin's `classify`). The boot question is
+/// *did the transition complete?*, answered by a resilient read returning
+/// 2-of-4, which allows for two failed writes.
 /// The copies agreeing on one identity form a cohort; a cohort reaching the
-/// open threshold is a working cohort; the winner is the HIGHEST-identity
+/// read threshold is a working cohort; the winner is the HIGHEST-identity
 /// working cohort — higher-identity-wins INSIDE the working quorum, never
 /// the highest identity observed across all copies, which a lone stale or
 /// superseded copy cannot impose. The verdict reads the winner's cohort:

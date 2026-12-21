@@ -26,19 +26,22 @@
 //! * **The marker transition machine** (`docs/uvr-io-obligations.md`, the boot-gate chapter §2;
 //!   the machine itself is [`crate::lifecycle`], the pure Rust twin of the
 //!   vendored TigerBeetle store `zig/uvr/store.zig`): mandated versus
-//!   advisory. The only read that makes a decision is the quorum read of
-//!   [`crate::lifecycle::Marker::Stopped`]: a 2-of-4 verdict is the clean
-//!   stop, so no identifier is minted and the node follows the standard
-//!   VR data sync path as a voting member of the cluster. Any other
-//!   verdict mints. The mandatory writes are two: the post-flush
-//!   [`crate::lifecycle::Marker::Stopped`] write on the stop path, the
-//!   host draining strictly between the [`crate::lifecycle::Marker::Stopping`]
-//!   and [`crate::lifecycle::Marker::Stopped`] writes so the marker order
+//!   advisory. The only read that makes a decision is the boot's
+//!   resilient read returning 2-of-4, which allows for two failed
+//!   writes: copies agreeing on one identity form a cohort, the cohort
+//!   reaching the read threshold is the working cohort, and the winner
+//!   cohort holding at least 2 [`crate::lifecycle::Marker::Stopped`]
+//!   copies is the clean stop, so no identifier is minted and the node
+//!   follows the standard VR data sync path as a voting member of the
+//!   cluster. Any other verdict mints. The mandatory writes are two:
+//!   the post-flush [`crate::lifecycle::Marker::Stopped`] write on the
+//!   stop path, the host draining strictly between the
+//!   [`crate::lifecycle::Marker::Stopping`] and
+//!   [`crate::lifecycle::Marker::Stopped`] writes so the marker order
 //!   is the drain's proof; and the boot write on the start path, which
 //!   clears the stopped markers so a crash after a clean resume cannot
-//!   read clean. Every other marker is advisory: it exists for direct
-//!   read-only tooling to improve the observability of the protocol
-//!   state, and it is not required for safety. The marker writes are
+//!   read clean. Every other marker is advisory, for direct read-only
+//!   tooling, and is not required for safety. The marker writes are
 //!   durable-on-write, and sit off the consensus path.
 
 use crate::configuration::SystemOperation;
