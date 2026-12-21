@@ -12,7 +12,7 @@
 //!   reaches the open threshold.
 //! * **B**, the clean stop's fixed write schedule, asserted against the
 //!   harness gate's operation log: the stopping and stopped rounds with
-//!   the drain strictly between. Every boot is read-only.
+//!   the drain strictly between.
 //! * **D**, the wedge guard: the kill-shape markers classify crashed,
 //!   the same-identity resume refuses (error-on-crashed is the
 //!   contract), and the only path onward is reincarnation.

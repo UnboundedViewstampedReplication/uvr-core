@@ -8,7 +8,7 @@ The component demonstrated is **the lifecycle superblock**: the
 off-critical-path durable record of the node's lifecycle boundary — clean
 stop and boot — built on TigerBeetle's superblock discipline (four spaced,
 checksummed copies, latest sequence wins; 3-of-4 verified writes, 2-of-4
-quorum reads, forced I/O; credit to TigerBeetle for the construction). Disk is
+reads, forced I/O; credit to TigerBeetle for the construction). Disk is
 untrustworthy, so the redundant tear-proof writes are paid exactly where the
 model needs them: at the lifecycle boundary, never on the request path.
 
@@ -35,9 +35,8 @@ Aligned with the crate's latest marker record shape:
   checked on every read and write, so a misdirected open refuses; the pair
   IS the record's guard;
 * the opaque **128-bit identity** (the incarnation), stored verbatim at
-  full width — uuid-shaped, minted fresh as a random UUIDv7 on every dirty
-  boot (never a "+1" bump, never derived from the dead identity, never a
-  counter, never a version number);
+  full width — uuid-shaped, minted fresh as a UUIDv7 on every dirty
+  boot;
 * the two-section record of exactly one 4 KiB sector — a fixed 256-byte
   node section (the coordinate pair, the identity, the replica id, the
   sequence/commit u64s, the u32s, one zero tail; no `parent` chain) and a
@@ -51,7 +50,7 @@ Aligned with the crate's latest marker record shape:
 The marker transition machine (`docs/uvr-io-obligations.md`, the boot-gate
 chapter §2 “The durable record, written in two rounds” and §3 “The write
 schedules”, the termination chapter §2 “The lifecycle” and §4 “The marker
-storage: expectation and example”; the Rust twin `src/replica/reincarnation.rs`),
+storage: expectation and example”),
 over TB's actual code paths (darwin: `O_DSYNC` + `F_NOCACHE` + `F_FULLFSYNC`
 flush; linux: `O_DIRECT`):
 
@@ -62,22 +61,21 @@ flush; linux: `O_DIRECT`):
    copy vouches for the WAL under it. Each marker write is a new
    copyset (sequence advanced; the record carries no parent chain).
 2. **T2 — the clean stop boots** (boot-gate chapter §2) — `uvr_open` reads
-   the working quorum at the 2-of-4 open threshold; 2-of-4 `stopped`
+   at the 2-of-4 open threshold; 2-of-4 `stopped`
    proves the controlled shutdown, so the node continues under the same
    identity and writes `resuming` 4x (the boot's uniform write is also
    the repair). A misdirected open — wrong `cluster` or wrong `system` —
    refuses; no format version is consulted.
 3. **T3 — the reincarnation** (boot-gate chapter §5 “The identity law:
    fresh and never recycled”; `docs/uvr-durability-model.md` §8.3 names
-   the classic mechanism UVR removes) — a boot reading no stopped quorum
-   (a crash that left the running state's `resuming` markers, a **torn
-   stop** — the crash tore the `stopping` copyset to 2-of-4 before the
-   drain's proof, so no `stopped` quorum can exist — or death mid-join
-   with `joining` markers) MINTS a fresh random UUIDv7 identity and
-   writes `joining` 4x; the identity is never derived from the dead one
-   (never a "+1" bump), and no `started` state is ever written. The demo
+   the classic mechanism UVR removes) — a boot (a crash that left the
+   running state's `resuming` markers, a **torn stop** — the crash tore
+   the `stopping` copyset to 2-of-4 before the
+   drain's proof — or death mid-join
+   with `joining` markers) MINTS a fresh UUIDv7 identity and
+   writes `joining` 4x; no `started` state is ever written. The demo
    tears the copyset by clobbering named copies with garbage bytes — an
-   invalid checksum, so the boot's quorum read counts the copy out.
+   invalid checksum, so the boot's read counts the copy out.
 4. **Membership replay** — voting-weights ops (`add_one`, `remove_one`,
    `double`, `halve`) appended to the ops WAL (checksum hash-chain,
    direct-IO writes), checkpointed into one 4 KiB block before the WAL

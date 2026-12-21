@@ -42,9 +42,7 @@
 //! Patches (all listed in PATCH_MANIFEST.md):
 //!   * sizes/shapes for the tiny UVR data file: no TB WAL ring buffers, no
 //!     512KiB LSM grid, no client-replies zone, no view-headers suffix.
-//!   * `uvr_incarnation` (u128) and `uvr_marker` (u32, the four-state
-//!     reincarnation marker `stopping`/`stopped`/`resuming`/`joining` of
-//!     `docs/uvr-durability-model.md` §5.1) as declared fields; the marker
+//!   * `uvr_incarnation` (u128) and `uvr_marker` (u32) as declared fields; the marker
 //!     is masked out of the checksum like `copy` (torn marker writes must
 //!     not fork the checksum; see calculate_checksum).
 //!   * the identity mint and the marker transitions live in the synchronous
@@ -112,9 +110,7 @@ pub const SuperBlockHeader = extern struct {
     cluster: u128 = 0,
     system: u128 = 0,
 
-    /// PATCH: the reincarnation identity, uuid-shaped (128 bits, never a
-    /// counter). A boot that reads no stopped quorum MINTS a fresh random
-    /// UUIDv7.
+    /// PATCH: the reincarnation identity, uuid-shaped (128 bits).
     uvr_incarnation: u128 = 0,
 
     /// The node's own replica id (TB vsr_state.replica_id seat): the quorum
@@ -132,8 +128,7 @@ pub const SuperBlockHeader = extern struct {
 
     /// PATCH: the reincarnation marker (§5.1 of
     /// `docs/uvr-durability-model.md`; the Rust twin
-    /// `src/lifecycle-seam.rs`), widened u8 -> u32: one of the four
-    /// ordered states `stopping`, `stopped`, `resuming`, `joining`. The
+    /// `src/lifecycle-seam.rs`), widened u8 -> u32. The
     /// marker is per-copy durability state like `copy` — masked out of the
     /// checksum so the four copies of one copyset share one checksum even
     /// when a torn marker write leaves them holding different states.
@@ -304,12 +299,12 @@ comptime {
 /// PATCH (the marker transition machine, §5.1 of
 /// `docs/uvr-durability-model.md`; the Rust twin
 /// `src/lifecycle-seam.rs`): every marker transition is a new
-/// copyset — sequence advanced, the deleted `parent` chain with it —
+/// copyset — sequence advanced —
 /// written to all four copies. `begin_stop` writes `stopping`, the host
-/// drains strictly between, `finish_stop` writes `stopped`; the boot reads
-/// the working quorum and writes `resuming` (a 2-of-4 `stopped` quorum
-/// continues under the same identity) or `joining` (anything else MINTS a
-/// fresh UUIDv7 identity — never a bump, never derived).
+/// drains strictly between, `finish_stop` writes `stopped`; `stopped` is
+/// the mandated clean marker, written after the flush, vouching for the
+/// flushed state under it; the boot path's `resuming`/`joining` write is
+/// the mandated dirty write clearing it; `stopping` is advisory.
 pub fn copy_offset(copy_index: u32) u64 {
     assert(copy_index < constants.superblock_copies);
     return superblock_copy_size * copy_index;

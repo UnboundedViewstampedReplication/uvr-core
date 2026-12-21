@@ -81,7 +81,7 @@ pub export fn uvr_format(
 /// `docs/uvr-durability-model.md`). The working quorum at the open
 /// threshold (2-of-4) resolves the identity; 2-of-4 `stopped` is the
 /// clean stop and continues under the same identity, writing `resuming`
-/// 4x; anything else MINTS a fresh random UUIDv7 identity and writes
+/// 4x; anything else MINTS a fresh UUIDv7 identity and writes
 /// `joining` 4x. The host coordinate pair must match the stored record —
 /// a misdirected open refuses; no format version is consulted, the record
 /// carries none. Returns 0 on success, -1 on error.
@@ -98,7 +98,7 @@ pub export fn uvr_open(
     return 0;
 }
 
-/// T1's first half: the stop command — `stopping` 4x. The host drain
+/// The stop command — `stopping` 4x. The host drain
 /// (flush WALs and grids) sits strictly between this and
 /// `uvr_finish_stop`. Refuses (-1) when no booted store is held.
 pub export fn uvr_begin_stop() callconv(.C) i32 {
@@ -108,9 +108,8 @@ pub export fn uvr_begin_stop() callconv(.C) i32 {
     return 0;
 }
 
-/// T1's second half: the drain's proof — `stopped` 4x, callable only
-/// after the host drain completed. The marker order is the drain's proof:
-/// a `stopped` copy vouches for the state under it. Refuses (-1) when no
+/// The drain's proof — `stopped` 4x, callable only
+/// after the host drain completed. Refuses (-1) when no
 /// booted store is held.
 pub export fn uvr_finish_stop() callconv(.C) i32 {
     const s = &(store orelse return -1);

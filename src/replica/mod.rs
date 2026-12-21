@@ -1389,8 +1389,9 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         Self::reopen_fenced(own, strategy, journal, persisted, config, stability, knobs)
     }
 
-    /// The same-identity resume of a controlled halt: a stopped quorum
-    /// vouches for the drain. The boot is read-only.
+    /// The same-identity resume of a controlled halt: the resilient read
+    /// returned 2-of-4 of the mandated clean marker, written after the
+    /// flush and vouching for the flushed state under it.
     ///
     /// The [`crate::lifecycle::Vouched`] token is minted only by the clean
     /// classification. No token, no same-identity constructor: the
@@ -1424,10 +1425,10 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         Self::reopen_fenced(own, strategy, journal, persisted, config, stability, knobs)
     }
 
-    /// The reincarnation of a crashed identity: the boot gate read no
-    /// stopped quorum, the saved identity is dead, and the host supplies
-    /// a fresh replacement. The core writes nothing; the host's store
-    /// performs the mandatory joining dirty write.
+    /// The reincarnation of a crashed identity: the saved identity is
+    /// dead, and the host supplies a fresh replacement. The core writes
+    /// nothing; the host's store performs the mandatory joining dirty
+    /// write.
     ///
     /// The [`Bumped`] pair is minted only by the crashed classification.
     /// The node reopens fenced in [`crate::progress::Status::Rejoining`],

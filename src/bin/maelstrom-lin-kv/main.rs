@@ -65,36 +65,32 @@
 //! In the persisted mode the state dir is the persistence home, and the
 //! state file's four superblock copies are the core's marker transition
 //! machine, the host invents no rule, it writes the markers exactly
-//! where the machine puts them (shutdown only; the write-through below
-//! carries them untouched in between):
+//! where the machine puts them (the write-through below carries them
+//! untouched in between):
 //!
-//! - **T1, a clean stop (stdin EOF):** [`uvr::lifecycle::SuperblockCopies::begin_stop`]
+//! - **A clean stop (stdin EOF):** [`uvr::lifecycle::SuperblockCopies::begin_stop`]
 //!   writes [`uvr::lifecycle::Marker::Stopping`] 4x, durable; the host then drains, flushes the
 //!   WALs and grids, this store's one state file its own WAL and grid,
 //!   so the drain is the file's fsync, strictly between the marker
 //!   writes; [`uvr::lifecycle::SuperblockCopies::finish_stop`] writes [`uvr::lifecycle::Marker::Stopped`] 4x. The
 //!   marker order is the drain's proof: a [`uvr::lifecycle::Marker::Stopped`] copy vouches for the
 //!   state under it.
-//! - **T2, a clean restart.** A boot whose quorum read (the lifecycle
+//! - **A clean restart.** A boot whose read (the lifecycle
 //!   gate's classification) sees 2-of-4 [`uvr::lifecycle::Marker::Stopped`] has the transition's
 //!   proof, the drain completed, no amnesiac risk, so the node
-//!   continues under the same identity without writing a marker; the
+//!   continues under the same identity; the
 //!   [`uvr::lifecycle::Vouched`] token the classification mints is the only
 //!   same-identity resume.
-//! - **T3, a resurrect.** No stopped quorum, a crash, a torn marker
+//! - **A resurrect.** A crash, a torn marker
 //!   set, or death mid-join, means the identity is dead: the host mints
 //!   a fresh identity, the gate's `Bumped` pair names the replacement,
-//!   and the host reopens through [`uvr::replica::Replica::reincarnate`] without
-//!   writing a marker, reporting `Input::Reincarnate { old }`,
+//!   and the host reopens through [`uvr::replica::Replica::reincarnate`],
+//!   reporting `Input::Reincarnate { old }`,
 //!   from which point the core's reincarnation machinery owns the
 //!   restart: the announcement (the reincarnation chapter §4), the leader's forced weight
 //!   sequence (the reincarnation chapter §5, one era per batch), and the re-announce this host
 //!   re-drives on every tick until the identity is a voting member
 //!   again (the reincarnation chapter §8).
-//!
-//! A first life writes no marker. Every boot leaves the durable copies
-//! unchanged, so a kill leaves no controlled-shutdown evidence and the
-//! next boot supplies another fresh identity.
 //!
 //! Torn or corrupt state files are crash artifacts, not inputs: the host
 //! refuses the reopen by name (the core's [`uvr::replica::LifecycleRefusal`] path),
@@ -243,12 +239,12 @@ fn main() {
         match event {
             Event::Message(message) => node.on_message(message),
             Event::Tick => node.on_tick(),
-            // A clean stop (the marker machine's T1, persisted mode):
+            // A clean stop (persisted mode):
             // the markers walk `Stopping` → drain → `Stopped`, so the
-            // next init under the same state dir reads the stopped
-            // quorum and reopens cleanly under the same identity (T2).
+            // next init under the same state dir reopens cleanly under
+            // the same identity.
             // A kill leaves the markers unchanged: the next init
-            // reads no stopped quorum and resurrects (T3). The volatile
+            // resurrects. The volatile
             // mode has nothing to stop; EOF is just exit.
             Event::Eof => {
                 node.clean_shutdown();
@@ -478,9 +474,9 @@ impl NodeRunner {
     /// The init handshake: parse the roster, take the durability mode the
     /// environment selects (volatile default, persisted opt-in), and, in
     /// the persisted mode, decide the restart (§2): provision a first
-    /// life, or reopen the durable evidence, cleanly (the stopped
-    /// quorum, T2) under the saved identity, or dirty (no stopped
-    /// quorum, T3) under a fresh host identity,
+    /// life, or reopen the durable evidence, cleanly
+    /// under the saved identity, or dirty
+    /// under a fresh host identity,
     /// whose restart the core's reincarnation machinery then owns. A
     /// state file the host cannot vouch for is the reopen refusal path:
     /// named, answered `error`, exit nonzero.
@@ -601,8 +597,6 @@ impl NodeRunner {
             Some(gate) => match boot(gate) {
                 Ok(BootOutcome::First(first)) => {
                     // The first life starts under a host-drawn identity.
-                    // Boot writes no marker; the clean stop is the only
-                    // marker writer.
                     let own = genesis_order[index].node;
                     match Node::provision(
                         own,
@@ -660,15 +654,12 @@ impl NodeRunner {
             self.reply(&message.src, msg_id, serde_json::json!({"type": "init_ok"}));
         }
         // The handshake completes before the first protocol emission.
-        // A dirty boot has no marker write to precede its announcement,
-        // so the init reply is the boundary the host controls.
         if let Some((system, old)) = self.announce {
             self.drive(Input::Reincarnate { system, old });
         }
     }
 
-    /// The clean start (T2): the stopped quorum proved the drain and the
-    /// saved identity continues. Boot writes no marker; the
+    /// The clean start: the saved identity continues. The
     /// [`uvr::lifecycle::Vouched`] token constructs the same-identity resume.
     fn reopen_clean(
         &mut self,
@@ -735,9 +726,9 @@ impl NodeRunner {
         }
     }
 
-    /// The reincarnation (T3): no stopped quorum, so the saved identity is
-    /// dead and the host mints a fresh one. Boot writes no marker, and
-    /// the announcement follows immediately. A crash before the seat
+    /// The reincarnation: the saved identity is
+    /// dead and the host mints a fresh one.
+    /// The announcement follows immediately. A crash before the seat
     /// re-reads the old markers and mints another identity.
     fn reopen_crashed(
         &mut self,
@@ -952,13 +943,9 @@ impl NodeRunner {
         Ok(())
     }
 
-    /// A clean stop, the marker machine's T1: [`uvr::lifecycle::SuperblockCopies::begin_stop`]
-    /// writes [`uvr::lifecycle::Marker::Stopping`] 4x, the drain flushes the WALs and grids
-    /// strictly between the marker writes, and
-    /// [`uvr::lifecycle::SuperblockCopies::finish_stop`] writes [`uvr::lifecycle::Marker::Stopped`] 4x, the
-    /// drain's proof, so a [`uvr::lifecycle::Marker::Stopped`] copy vouches for the state under it.
-    /// Any failure is logged, not fatal: the markers keep the last honest
-    /// reading (no stopped quorum) and the next init resurrects (T3), never
+    /// A clean stop. Any failure is logged, not
+    /// fatal: the markers keep the last honest
+    /// reading and the next init resurrects, never
     /// a [`uvr::lifecycle::Marker::Stopped`] claim the drain did not earn
     /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
     /// The volatile mode carries no markers; EOF is just exit.
@@ -978,10 +965,9 @@ impl NodeRunner {
         let progress = uvr::replica::PersistedProgress::from(replica.progress());
         let view = replica.journal().view();
         session.store_mut().stage_state(progress, view);
-        // T1, the two-round halt: `Stopping` 4x, the drain, `Stopped` 4x,
-        // the typestate owns the order; a failure at any round leaves the
-        // honest markers on disk (no stopped quorum) and
-        // the next init resurrects (T3), never a `Stopped` claim the
+        // The two-round halt; a failure at any round leaves the
+        // honest markers on disk and
+        // the next init resurrects, never a `Stopped` claim the
         // drain did not earn.
         match session.begin_stop() {
             Ok(halting) => match halting.drain() {
@@ -1813,7 +1799,7 @@ fn lifecycle_markers(identity: NodeId, marker: Marker) -> SuperblockCopies {
 }
 
 /// The boot gate's host store: read the durable marker copies and run
-/// the controlled stop. Boot is read-only; the stop writes state beneath
+/// the controlled stop. The stop writes state beneath
 /// its marker rounds through the gate's staged snapshot.
 struct Gate {
     store: std::cell::RefCell<Option<Store>>,

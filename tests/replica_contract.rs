@@ -182,8 +182,7 @@ impl QuorumStrategy for AnythingQuorums {
 }
 
 // ---------------------------------------------------------------------------
-// The boot-gate token helper: a minimal in-test store whose stopped quorum
-// mints the clean start's `Vouched`, the only same-identity proof.
+// The boot-gate token helper: a minimal in-test store.
 // ---------------------------------------------------------------------------
 struct CopiesStore {
     copies: Option<SuperblockCopies>,
@@ -205,8 +204,7 @@ impl LifecycleStore for CopiesStore {
     }
 }
 
-/// The clean start's token: minted only by the boot gate over a stopped
-/// quorum.
+/// The clean start's token: minted only by the boot gate.
 fn clean_vouched() -> Vouched {
     let store = CopiesStore {
         copies: Some(SuperblockCopies {

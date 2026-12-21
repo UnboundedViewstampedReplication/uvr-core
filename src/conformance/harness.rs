@@ -880,8 +880,7 @@ impl Harness {
             .map(|replica| replica.with_witnesses(witnesses))
             .expect("the genesis order 0..n provisions");
             let observer = replica.observer();
-            // The first boot reads and starts the host-named identity;
-            // it writes no marker.
+            // The first boot reads and starts the host-named identity.
             let dir = gate_root.join(format!("n{index}"));
             let gate = TmpGate::open(dir.clone()).expect("the gate directory opens");
             let session = match boot(gate) {
@@ -1637,7 +1636,7 @@ impl Harness {
     /// not trip the gate.
     ///
     /// The restart routes through the boot gate: the markers must classify
-    /// `Clean`, a stopped quorum from a [`crate::conformance::harness::Harness::halt`]. A crashed
+    /// `Clean` from a [`crate::conformance::harness::Harness::halt`]. A crashed
     /// marker set refuses loudly (error-on-crashed is the contract,
     /// `docs/uvr-io-obligations.md`, the boot-gate chapter §7): the same identity cannot resume a
     /// crash.
@@ -1708,7 +1707,7 @@ impl Harness {
     ///
     /// The restart routes through the read-only boot gate. `Crashed`
     /// supplies the saved identity; `First` has none, so the recorded
-    /// `id` is the old identity. Both paths write no marker.
+    /// `id` is the old identity.
     ///
     /// Identity is not reused: the identity that crashed is never resumed
     /// (same-identity recovery after volatile-state loss is
@@ -1848,7 +1847,6 @@ impl Harness {
             None,
         )
         .map_err(LifecycleRefusal::Progress)?;
-        // The fresh joiner's first boot writes no marker.
         let index = self.grow_to(id);
         let dir = self.gate_root.join(format!("n{index}"));
         let gate = TmpGate::open(dir.clone()).expect("the gate directory opens");
@@ -1929,7 +1927,7 @@ impl Harness {
 
     /// The node's marker-state write schedule, in order: every marker
     /// round the clean stop wrote, and the `drain` strictly between its
-    /// rounds. Boot performs no write and contributes no marker state.
+    /// rounds.
     #[must_use]
     pub fn marker_states(&self, id: NodeId) -> Vec<String> {
         self.gate_ops(id)

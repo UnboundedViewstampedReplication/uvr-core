@@ -3,8 +3,7 @@
 //! and README.md for the build).
 //!
 //! The marker transition machine (`docs/uvr-io-obligations.md`, the
-//! boot-gate chapter §2 and the termination chapter §2–§4; the Rust twin
-//! src/replica/reincarnation.rs), demonstrated over TB's actual code paths
+//! boot-gate chapter §2 and the termination chapter §2–§4), demonstrated over TB's actual code paths
 //! through the lifecycle superblock: the off-critical-path durable record
 //! of the node's lifecycle boundary (clean stop, boot), built on
 //! TigerBeetle's superblock discipline (four spaced, checksummed,
@@ -26,10 +25,9 @@
 //!     has nothing left to flush);
 //!   * T2: a boot reading 2-of-4 `stopped` is the clean stop — continue
 //!     under the same identity, write `resuming` 4x;
-//!   * T3: a boot reading no stopped quorum — a crash (the running state's
+//!   * T3: a boot — a crash (the running state's
 //!     `resuming` markers), death mid-join (`joining` markers) — MINTS a
-//!     fresh random UUIDv7 identity (never a "+1" bump, never derived from
-//!     the dead identity) and writes `joining` 4x: the reincarnation;
+//!     fresh UUIDv7 identity and writes `joining` 4x: the reincarnation;
 //!   * no `started` state is written: no safety logic looks for it;
 //!   * membership ops (add_one/remove_one/double/halve) through the ops
 //!     WAL, checkpointed into one 4 KiB block, replayed on reopen.
@@ -123,8 +121,7 @@ mod demo {
     /// Obviously-demo magic values — never version numbers. The host
     /// coordinate pair is (cluster u128, system u128), both seats at FULL
     /// 128-bit ABI width; each node's incarnation is its full-width
-    /// identity from `NODE_IDENTITIES` below — uuid-shaped for the mints,
-    /// never a bump, never derived.
+    /// identity from `NODE_IDENTITIES` below — uuid-shaped for the mints.
     const CLUSTER: u128 = 0xDEADBEEF_DEADBEEF_DEADBEEF_DEADBEEF;
     const SYSTEM: u128 = 0x0DD1_C0DE_0DD1_C0DE_0DD1_C0DE_0DD1_C0DE;
 
@@ -223,7 +220,7 @@ mod demo {
 
     /// The crash tore the write mid-copyset: clobber the named superblock
     /// copies with garbage bytes — an invalid checksum, so the boot's
-    /// quorum read counts the copy out (the torn-write case the 2-of-4
+    /// read counts the copy out (the torn-write case the 2-of-4
     /// open threshold exists for).
     fn tear_copies(dir: &std::path::Path, file_name: &str, copies: &[u64]) {
         use std::os::unix::fs::FileExt;
@@ -244,8 +241,7 @@ mod demo {
         }
     }
 
-    /// A UUIDv7 shape check over the big-endian 16-byte image: the version
-    /// nibble is 7 and the variant bits are 0b10.
+    /// A UUIDv7 shape check over the big-endian 16-byte image.
     fn is_uuidv7(value: u128) -> bool {
         ((value >> 76) & 0xF) == 0x7 && ((value >> 62) & 0x3) == 0b10
     }
@@ -492,7 +488,7 @@ mod demo {
 
             /// The crash tore the write mid-copyset: clobber the named
             /// superblock copies with garbage (an invalid checksum, so the
-            /// boot's quorum read counts the copy out).
+            /// boot's read counts the copy out).
             fn tear(&self, copies: &[u64]) {
                 tear_copies(&self.dir, &self.file_name, copies);
             }
@@ -573,9 +569,8 @@ mod demo {
         }
 
         fn crash_reopen_mints_a_fresh_identity() {
-            // Crash-reopen round-trip: a boot that reads no stopped quorum
-            // MINTS a fresh UUIDv7 identity — never a "+1" bump, never
-            // derived from the dead one, never reset.
+            // Crash-reopen round-trip: a boot
+            // MINTS a fresh UUIDv7 identity.
             let f = File::fresh("crash", "uvr-data.bin");
             f.format(TEST_CLUSTER, TEST_SYSTEM, TEST_INCARNATION);
 
@@ -748,7 +743,7 @@ mod demo {
             // full-width seat maps one toward the other, so the pair
             // crossing format -> clean-stop boot -> crash boot bit-exact
             // is the flip detector on the record's full-width u128 seats.
-            // The crash path MINTS a fresh identity (never a bump), so the
+            // The crash path MINTS a fresh identity, so the
             // detector there is the mint's own UUIDv7 shape plus its
             // inequality with the dead identity. Each pattern takes both
             // seats: cluster and incarnation.
@@ -784,8 +779,7 @@ mod demo {
             // seat flips or clears exactly these values' top bits, so the
             // pair crossing format -> clean-stop boot -> crash boot
             // bit-exact is the sign-extension detector on the ABI's
-            // full-width structs. The crash path MINTS a fresh identity —
-            // never the dead identity plus one.
+            // full-width structs. The crash path MINTS a fresh identity.
             const HIGH0: u128 = 0x8000_0000_0000_0000_0000_0000_0000_0000;
             const HIGH1: u128 = 0x8000_0000_0000_0000_0000_0000_0000_0001;
             assert_eq!(HIGH1, HIGH0 + 1);
@@ -872,8 +866,7 @@ mod demo {
                     // The torn stop: with the node RUNNING (the boot
                     // above), the stop command lands (stopping 4x), then
                     // the crash tears the stopping copyset to 2-of-4
-                    // before the drain's proof — no stopped quorum can
-                    // exist.
+                    // before the drain's proof.
                     check(unsafe { uvr_begin_stop() }, "begin_stop");
                     unsafe { uvr_close() }; // the crash, mid-drain
                     f.tear(&[2, 3]);

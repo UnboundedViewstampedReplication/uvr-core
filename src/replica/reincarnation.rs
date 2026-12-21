@@ -31,9 +31,8 @@
 //!   writes: copies agreeing on one identity form a cohort, the cohort
 //!   reaching the read threshold is the working cohort, and the winner
 //!   cohort holding at least 2 [`crate::lifecycle::Marker::Stopped`]
-//!   copies is the clean stop, so no identifier is minted and the node
-//!   follows the standard VR data sync path as a voting member of the
-//!   cluster. Any other verdict mints. The mandatory writes are two:
+//!   copies is the clean stop. Any other verdict mints. The mandatory
+//!   writes are two:
 //!   the post-flush [`crate::lifecycle::Marker::Stopped`] write on the
 //!   stop path, the host draining strictly between the
 //!   [`crate::lifecycle::Marker::Stopping`] and

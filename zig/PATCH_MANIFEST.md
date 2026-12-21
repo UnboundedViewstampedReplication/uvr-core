@@ -159,19 +159,16 @@ byte-identical to upstream `src/*` except where listed below.
   replaces the deleted version refusal path), nothing rewritten. format
   (pristine `stopped` copyset), open = the boot (TB's 2-of-4 open quorum,
   latest sequence wins — no parent chain to verify — higher-identity-wins
-  inside the working quorum, the 2-of-4 `stopped` verdict, and the
-  T2/T3 decision's uniform 4x write — `.resuming` under the continued
-  identity, `.joining` under a freshly MINTED one — which is also the
-  repair, 4-of-4). THE IDENTITY LAW: the crash path MINTS a fresh random
-  UUIDv7 (`mint()`: unix-ms + version/variant bits + random).
+  inside the working quorum). the crashed path mints a fresh UUIDv7 as obligated by
+  UVR Crash-Reincarnation reincarnation.
   Every copyset write restamps the record's members table from the
   replayed membership state (sorted, zero-padded). `begin_stop` /
-  `finish_stop` (T1: `stopping` 4x, the host drain strictly between,
+  `finish_stop` (`stopping` 4x, the host drain strictly between,
   `stopped` 4x; each marker write a new sequence-advanced copyset, durable
   through the IO layer's F_FULLFSYNC/O_DSYNC path), membership ops,
   checkpoint, WAL replay. Tests in-module: the exhaustive 4⁴
   marker-assignment corpus over the pure machine (modelled on the Rust
-  twin's `tests/reincarnation.rs`) plus the T1/T2/T3 disk paths, the
+  twin's `tests/reincarnation.rs`) plus the disk paths, the
   members-capacity boundary, the alternating-bit pair and the
   sign-extension pair (0x8000…00/…01) over the real IO layer.
 - `uvr/capi.zig` — `pub export fn … callconv(.C)` surface. THE BOUNDARY
@@ -187,8 +184,7 @@ byte-identical to upstream `src/*` except where listed below.
   `0x0DD1_C0DE_0DD1_C0DE_0DD1_C0DE_0DD1_C0DE` — both Host Coordinate Pair
   seats at full 128-bit ABI width), never version numbers; the 128-bit
   incarnation is asserted bit-exact across the format → clean-stop boot
-  round-trips, and the crash boots assert the mint (a fresh UUIDv7, never
-  the dead identity, never dead + 1).
+  round-trips, and the crash boots assert the mint (a fresh UUIDv7).
 - `root.zig` — build root. `zig/README.md`.
 
 ## Data-file layout (tiny)

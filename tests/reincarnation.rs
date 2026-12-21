@@ -13,7 +13,7 @@
 //! * **D**, the marker transition machine (`docs/uvr-io-obligations.md`, the boot-gate chapter §2): the EXHAUSTIVE closed
 //!   4-copy domain (4⁴ = 256 assignments), 2-of-4 [`uvr::lifecycle::Marker::Stopped`] ⟺ the clean
 //!   stop, every other assignment requires a fresh host identity, the
-//!   identity resolved inside the working quorum (largest cohort, ties by
+//!   identity resolved inside the working cohort (largest cohort, ties by
 //!   copy order), all-[`uvr::progress::Status::Joining`] remains crashed;
 //!   boot always returns the markers unchanged. The stop path
 //!   (`begin_stop`/`finish_stop`, the marker order as the drain's proof)
@@ -102,9 +102,8 @@ enum Stop {
 /// identity at the requested stopping point.
 fn reincarnate_backup(h: &mut Harness, stop: Stop) -> NodeId {
     bootstrap(h);
-    // The node was running when its volatile state was lost. With no
-    // durable marker written at boot, a crash leaves no stopped quorum,
-    // so the restart requires a fresh identity (§2).
+    // The node was running when its volatile state was lost, so the
+    // restart requires a fresh identity (§2).
     let outcome = h.propose(n(0), op_id(1), b"x");
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();
@@ -638,8 +637,7 @@ fn copies(marks: [Marker; 4], identity: u128) -> SuperblockCopies {
 ///
 /// * the verdict is [`uvr::lifecycle::Marker::Stopped`] ⟺ ≥2 copies hold [`uvr::lifecycle::Marker::Stopped`], 2-of-4 of the
 ///   state right of the Stopping→Stopped transition, the clean stop;
-/// * the quorum-resolved identity is the single written identity;
-/// * a stopped quorum continues under the resolved identity;
+/// * the resolved identity is the single written identity;
 /// * EVERY non-clean assignment requires a fresh host-supplied identity;
 /// * the returned marker set is unchanged in every case.
 ///
@@ -704,8 +702,8 @@ fn d_marker_domain_exhaustive() {
         }
     }
 
-    // Death mid-join: all-`Joining` stays crashed, the read-only boot
-    // leaves the markers untouched, and the next boot supplies another
+    // Death mid-join: all-`Joining` stays crashed, the boot leaves the
+    // markers untouched, and the next boot supplies another
     // fresh identity.
     let mid_join = copies([Marker::Joining; 4], life.0);
     let (decision, unchanged) = mid_join

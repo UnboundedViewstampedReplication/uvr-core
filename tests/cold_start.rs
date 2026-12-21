@@ -33,7 +33,7 @@
 //!    (`docs/uvr-io-obligations.md`, the boot-gate chapter §2): committed normal
 //!    operations past the genesis plus one committed reconfiguration era,
 //!    then the HOST performs the controlled stop of each node,
-//!    `begin_stop`, the drain, `finish_stop`, and the boot's quorum read
+//!    `begin_stop`, the drain, `finish_stop`, and the boot's read
 //!    ([`uvr::lifecycle::SuperblockCopies::classify`]) answers the one question it asks: the
 //!    2-of-4 [`uvr::lifecycle::Marker::Stopped`] verdict is the clean stop. The model's boot writes
 //!    nothing (the host owes the resuming dirty write), the identity continues, and the node boots as [`uvr::progress::Status::Rejoining`], a member with complete state
@@ -44,9 +44,7 @@
 //!    mutually-heard fence completes, and the ordinary
 //!    fence/evidence/install pipeline finishes the restart: a leader is
 //!    elected at/beyond the folded era, a NEW value commits, both apply.
-//!    There is NO `AdminForceView` anywhere: the tick does the work, the
-//!    old cold-start "wedge" was a test's misunderstanding of UVR, and
-//!    under the marker machine it does not exist.
+//!    There is NO `AdminForceView` anywhere: the tick does the work.
 //! 3. **The crash-shape Joining pin**: a node restarted through the
 //!    machine with a NON-stopped marker set receives a fresh host-supplied
 //!    identity; the model writes nothing and the host owes the joining
@@ -168,10 +166,7 @@ fn copies(marker: Marker, identity: u128) -> SuperblockCopies {
 /// has stopped sending, no disk flush sits on the protocol's hot path),
 /// the drain (the host flushes WALs and grids, strictly between the two
 /// marker writes, here it is work the host does outside the core, and it
-/// is protocol-invisible), `finish_stop` (the drain's proof), then the
-/// boot's quorum read: 2-of-4 [`uvr::lifecycle::Marker::Stopped`] is the clean
-/// stop, the identity continues, and the model's boot writes nothing (the
-/// host owes the resuming dirty write).
+/// is protocol-invisible), `finish_stop` (the drain's proof).
 fn host_stop(identity: u128) -> (RestartClass, SuperblockCopies) {
     let stopping = copies(Marker::Resuming, identity).begin_stop();
     assert!(
@@ -312,14 +307,11 @@ fn staggered_genesis_start_completes() {
     h.assert_safety();
 }
 
-/// The post-genesis cold restart through the marker machine, the pin the
-/// old corpus got wrong: there is no wedge, because a [`uvr::progress::Status::Rejoining`] node
+/// The post-genesis cold restart through the marker machine: a [`uvr::progress::Status::Rejoining`] node
 /// ticks the full protocol.
 ///
 /// The boot-gate chapter §3: the HOST performs the stop, `begin_stop`, the drain,
-/// `finish_stop`, and the boot's quorum read ([`uvr::lifecycle::SuperblockCopies::classify`])
-/// proves the clean stop: 2-of-4 [`uvr::lifecycle::Marker::Stopped`] means the transition completed,
-/// the drain completed, there is no amnesiac risk, and the identity
+/// `finish_stop`, and the identity
 /// continues as [`uvr::progress::Status::Rejoining`], a member with complete state ticking the
 /// full protocol. Staggered: n(0) restarts first and ticks ALONE through
 /// several timeout windows; its first timeout fires the fence into the
@@ -344,7 +336,7 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
     );
 
     // n(0) stops and boots through the machine: the host stop, then the
-    // quorum read continuing the identity as `Rejoining`.
+    // read continuing the identity as `Rejoining`.
     let (_, minted) = harness::mint_pair();
     let (class, stopped) = host_stop(minted.0);
     assert_eq!(
@@ -517,9 +509,8 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
 ///
 /// A running node's markers hold the [`uvr::lifecycle::Marker::Resuming`] 4x
 /// left by its controlled stop, so a later crash leaves no 2-of-4
-/// [`uvr::lifecycle::Marker::Stopped`]. The boot's quorum read classifies the
-/// identity as dead and the host supplies a fresh identity without a
-/// marker write. The bumped node is NOT a member:
+/// [`uvr::lifecycle::Marker::Stopped`]. The boot's read classifies the
+/// identity as dead and the host supplies a fresh identity. The bumped node is NOT a member:
 /// it neither votes nor view-changes, its tick drives only its own
 /// re-drive, so its solo windows emit not one datagram, and anything it
 /// emits is dropped by the §6 membership checks: a fabricated
@@ -531,7 +522,7 @@ fn crash_shape_bumps_and_joins_without_membership() {
     bootstrap(&mut h);
     commit_quiet(&mut h, n(0), 1, b"one");
 
-    // The crash shape: n(1) died while running, leaving no stopped quorum.
+    // The crash shape: n(1) died while running.
     h.crash(n(1));
     let (_, life) = harness::mint_pair();
     assert_eq!(
