@@ -134,8 +134,7 @@ The bridge between UVR and the original VR is to substitute the
 VR epoch number with the era number of UPaxos. This replaces the stop-the-world epoch mechanism, with the Raft-like non-stop
 reconfiguration mechanisms of UPaxos.
 
-UVR's contribution is to construct and validate schedules of these
-transitions for all cluster reconfigurations. We then simply follow
+UVR's contribution is to provide a runtime solver that optimises the entire cluster reconfiguration process into a single round trip. We then simply follow
 the suggestion of Michael \emph{et al.} to have a safe diskless crash
 protocol of generating a fresh identity upon crash resumption. As the
 cluster reconfiguration operations run through the normal VR algorithm
