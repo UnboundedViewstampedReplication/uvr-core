@@ -102,10 +102,10 @@ message is small and so fits into a single unfragmented network frame. As UVR is
 are applied to a replicated in-memory copy of the cluster membership at every 
 replica. Low-latency dynamic cluster reconfiguration becomes effectively free. 
 This considerable operational simplification comes at the expense of a relatively sophisticated 
-mathematical formalism. Fortunately, Turner supplies the formalism for Unbounded Paxos.
+mathematical formalism. Fortunately, Turner supplies the proofs of safety and liveliness for Unbounded Paxos.
 UVR simply adds 
 one additional reconfiguration operation to the UPaxos protocol to advance the VR 
-view at the era boundary. The addition of Edsger W. Dijkstra 
+view at the era boundary. It does this through constructing the ballot $b = (\mathit{era}, \mathit{view})$ as the pair of era and view. The addition of Edsger W. Dijkstra 
 repetitive construct that telescopes an era sequence into single phase-two message. 
 
 Unbounded Paxos (UPaxos) solves for non-stop cluster reconfiguration using crash-consistent quorums and a leader casting vote.
