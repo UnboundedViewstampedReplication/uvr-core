@@ -27,7 +27,15 @@ mkdir -p "$OUT"
 
 # The module tests (the Zig convention: with the module) — the lifecycle
 # round-trips over the real IO layer, including the host-coordinate
-# misdirected-open refusal and the full-width 128-bit identity.
-"$SRC/zig/zig/zig" test -lc \
+# misdirected-open refusal and the full-width 128-bit identity. Zig 0.14.1
+# predates newer macOS: its native detection targets the host's OS version,
+# which its bundled libc does not know, and the test link fails with
+# undefined libc symbols. Pin the target's OS version on darwin.
+TEST_ARGS=()
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  ARCH="$(uname -m)"; [[ "$ARCH" == "arm64" ]] && ARCH="aarch64"
+  TEST_ARGS=(-target "$ARCH-macos.14.0")
+fi
+"$SRC/zig/zig/zig" test -lc "${TEST_ARGS[@]}" \
   --dep stdx -Mroot=zig/root.zig \
   -Mstdx=zig/stdx/stdx.zig

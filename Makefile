@@ -9,6 +9,7 @@
 
 BIN        := $(CURDIR)/target/release/maelstrom-lin-kv
 LEIN       := mise exec -- lein
+SHELL      := /bin/bash
 
 # K=5 gives f=2, so a nemesis that kills two nodes stays inside the protocol's
 # fault bound. At K=3 (f=1) Jepsen's default kill targets include `:majority`
@@ -23,23 +24,30 @@ WORKLOAD   ?= lin-kv
 .PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
 
 zig-bootstrap:
-	@if [[ ! -d .zig/tb-0.17.9/src ]]; then \
+	@set -euo pipefail; \
+	if [[ ! -d .zig/tb-0.17.9/src ]]; then \
 	  mkdir -p .zig && \
 	  git clone --depth 1 --branch 0.17.9 --filter=blob:none \
 	    https://github.com/tigerbeetle/tigerbeetle.git .zig/tb-0.17.9; \
-	fi
-	@if [[ ! -x .zig/tb-0.17.9/zig/zig/zig ]]; then \
+	fi; \
+	if [[ ! -x .zig/tb-0.17.9/zig/zig/zig ]]; then \
 	  (cd .zig/tb-0.17.9/zig && bash download.sh); \
 	fi
 
 zig: zig-bootstrap
-	@sh zig/build.sh
+	@bash zig/build.sh
 
 zig-test: zig-bootstrap
-	@.zig/tb-0.17.9/zig/zig/zig test -lc --dep stdx -Mroot=zig/root.zig -Mstdx=zig/stdx/stdx.zig
+	@set -euo pipefail; \
+	T=""; \
+	if [[ "$$(uname -s)" == "Darwin" ]]; then \
+	  A="$$(uname -m)"; [[ "$$A" == "arm64" ]] && A="aarch64"; \
+	  T="-target $$A-macos.14.0"; \
+	fi; \
+	.zig/tb-0.17.9/zig/zig/zig test -lc $$T --dep stdx -Mroot=zig/root.zig -Mstdx=zig/stdx/stdx.zig
 
 demo: zig-bootstrap
-	@sh examples/uvr-reincarnation/build.sh
+	@bash examples/uvr-reincarnation/build.sh
 
 help:
 	@echo "make test            - the Rust test suite"
