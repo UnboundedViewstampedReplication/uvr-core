@@ -121,11 +121,10 @@ Turner's pivot lets decisions continue across the era boundary. The UVR leader k
 $b = (\mathit{era}, \mathit{view})$. The old era's phase-one quorums
 intersect the new era's phase-two quorums. The new era can therefore
 complete what the old era began. The leader concurrently obtains
-promises for a new ballot in era $e+1$. The leader with the casting
-vote is the sole common member of an old phase-two quorum and a new
-phase-one quorum. It solicits the new promises while withholding its
+promises for a new ballot in era $e+1$. The overlapping leader is the sole common member
+of an old phase-two quorum and a new phase-one quorum. It solicits the new promises while withholding its
 own. Old-era decisions continue until the new ballot is ready. Once
-the promises arrive, the leader adds its own promise. It resumes
+the promises arrive, the leader makes its own promise to the ballot of the new era. It resumes
 normal operation under the new ballot. No pipeline bound or
 prediction of phase-one latency is required. Turner
 also shows how integer-weighted majorities and successive intersecting
