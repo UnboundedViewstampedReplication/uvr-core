@@ -67,14 +67,16 @@ The abstract and line 240 put a durable write on the crashed-resume path and giv
 
 ### 3. The one-round reconfiguration budget (C79, with C70 the fused slab)
 
-Occurrences:
+Table 3: The one-round reconfiguration budget (C79, with C70 the fused slab)
 
-- Abstract, line 46: "single round-trip cluster reconfiguration plans". Standalone, exempt. Keep.
-- Introduction, line 100: "A fused slab of phase-two operations containing a full reincarnation reconfiguration plan can be replicated in a single round-trip." (a). Keep.
-- Introduction, lines 146 to 147: "accepted and committed atomically at all replicas in a single message round-trip." (b) after re-judgement. The atomicity claim is new. Keep.
-- Introduction, line 156: "Any cluster reconfiguration requires only a single replication round from the leader to the surviving replicas." (c) after re-judgement. This is the bare re-assertion.
-- Protocol section, lines 276 to 279: "A fused envelope carries the era-chained reconfiguration solution in a single datagram of batched operations... Batched reconfiguration solutions allow reincarnated processes to gain voting rights in a single replication round-trip." (c) as a block.
-- The Reincarnation Budget, ≈719 to 731: the accounting defence against the "is the join announcement a round?" objection. (b). Keep. The deep home.
+| # | Recommendation | Description | Comments |
+|---|---|---|---|
+| 1 | Keep | Abstract, paper.tex line 46: "single round-trip cluster reconfiguration plans". | Standalone, exempt. |
+| 2 | Keep | Introduction, paper.tex line 100: "A fused slab of phase-two operations containing a full reincarnation reconfiguration plan can be replicated in a single round-trip." | (a). |
+| 3 | Keep | Introduction, paper.tex lines 146 to 147: "accepted and committed atomically at all replicas in a single message round-trip." | (b) after re-judgement. The atomicity claim is new. |
+| 4 | Cut | Introduction, paper.tex line 156: "Any cluster reconfiguration requires only a single replication round from the leader to the surviving replicas." | (c) after re-judgement. The bare re-assertion. |
+| 5 | Compress | Protocol section, paper.tex lines 276 to 279: "A fused envelope carries the era-chained reconfiguration solution in a single datagram of batched operations... Batched reconfiguration solutions allow reincarnated processes to gain voting rights in a single replication round-trip." | (c) as a block. Keep the first sentence as the section's wire-level anchor, cut the second (it repeats line 243), compress the third to the phrase "in a single replication round-trip" attached to the first. |
+| 6 | Keep | The Reincarnation Budget, paper.tex lines ≈719 to 731: the accounting defence against the "is the join announcement a round?" objection. | (b). The deep home. |
 
 Recommendation: cut one, merge one. Cut the line 156 sentence: the fuse paragraph's job there is the Lean names and the "not a second accept protocol" disclaimer, and the round-count sentence re-sells line 100 to the same reader within sixty lines. Merge the protocol-section block at lines 276 to 279 into the fused-envelope statement: keep the first sentence as the section's wire-level anchor, cut the second (it repeats line 243) and compress the third to the phrase "in a single replication round-trip" attached to the first sentence. The introduction is then left with two tellings, each adding content, which the doctrine permits.
 
