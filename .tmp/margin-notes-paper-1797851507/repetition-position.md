@@ -95,12 +95,14 @@ Recommendation: compress to citation. In the demonstration, keep the walkthrough
 
 ### 5. The security-patching benefit (C40)
 
-Occurrences:
+Table 5: The security-patching benefit (C40)
 
-- Abstract, lines 40 to 42: "This allows all hosts in a cluster to be security patched while normal client operations run non-stop." Standalone, exempt. Keep.
-- Introduction, line 74: "UVR removes this suspension". (a). Keep.
-- Protocol section, line 261: "all replicas in a cluster can be security patched and rebooted in rotation without taking the cluster offline." (b). The rolling-restart scenario is the concrete use case. Keep.
-- Protocol section, lines 272 to 274: "This allows an entire cluster to be security patched without interrupting normal client processing during business hours." (c). Confirmed.
+| # | Recommendation | Description | Comments |
+|---|---|---|---|
+| 1 | Keep | Abstract, paper.tex lines 40 to 42 (PDF page 1): "This allows all hosts in a cluster to be security patched while normal client operations run non-stop." | Standalone, exempt. |
+| 2 | Keep | Introduction, paper.tex line 74 (PDF page 1): "UVR removes this suspension". | (a). |
+| 3 | Keep | Protocol section, paper.tex line 261 (PDF page 3): "all replicas in a cluster can be security patched and rebooted in rotation without taking the cluster offline." | (b). The rolling-restart scenario is the concrete use case. |
+| 4 | Cut | Protocol section, paper.tex lines 272 to 274 (PDF page 4): "This allows an entire cluster to be security patched without interrupting normal client processing during business hours." | (c), confirmed. |
 
 Recommendation: cut. The second protocol-section telling is eleven lines after the first, in the same section, and the "during business hours" flourish is pure salesmanship. The claim is fully carried by the abstract and by line 261. If the author wants the leadership-change-without-view-change-protocol point at lines 272 to 273 to survive, attach it to the crash-safety sentence at line 270 and drop the patching clause entirely.
 
