@@ -74,7 +74,7 @@
 //!   so the drain is the file's fsync, strictly between the marker
 //!   writes; [`uvr::lifecycle::SuperblockCopies::finish_stop`] writes [`uvr::lifecycle::Marker::Stopped`] 4x. The
 //!   marker order is the drain's proof: a [`uvr::lifecycle::Marker::Stopped`] copy vouches for the
-//!   WAL under it.
+//!   state under it.
 //! - **T2, a clean restart.** A boot whose quorum read (the lifecycle
 //!   gate's classification) sees 2-of-4 [`uvr::lifecycle::Marker::Stopped`] has the transition's
 //!   proof, the drain completed, no amnesiac risk, so the node
@@ -190,7 +190,7 @@ const TICK: Duration = Duration::from_millis(100);
 /// the next view (W5: the knob is host policy, uniform across the cluster).
 /// With client traffic flowing, the primary's [`uvr::wire::Tag::Prepare`]/[`uvr::wire::Tag::Commit`] stream is
 /// the activity evidence and suspicion never fires; the knob only decides
-/// how quickly a genuinely dead primary is deposed. A [`uvr::lifecycle::Marker::Restarting`] node,
+/// how quickly a genuinely dead primary is deposed. A [`uvr::lifecycle::Marker::Resuming`] node,
 /// the marker machine's clean-reopen boot, suspects through the same
 /// knob like any backup (the core's plan-tick ruling), so the host arms
 /// no first fence of its own.
@@ -956,7 +956,7 @@ impl NodeRunner {
     /// writes [`uvr::lifecycle::Marker::Stopping`] 4x, the drain flushes the WALs and grids
     /// strictly between the marker writes, and
     /// [`uvr::lifecycle::SuperblockCopies::finish_stop`] writes [`uvr::lifecycle::Marker::Stopped`] 4x, the
-    /// drain's proof, so a [`uvr::lifecycle::Marker::Stopped`] copy vouches for the WAL under it.
+    /// drain's proof, so a [`uvr::lifecycle::Marker::Stopped`] copy vouches for the state under it.
     /// Any failure is logged, not fatal: the markers keep the last honest
     /// reading (no stopped quorum) and the next init resurrects (T3), never
     /// a [`uvr::lifecycle::Marker::Stopped`] claim the drain did not earn

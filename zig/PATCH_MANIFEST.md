@@ -160,12 +160,10 @@ byte-identical to upstream `src/*` except where listed below.
   (pristine `stopped` copyset), open = the boot (TB's 2-of-4 open quorum,
   latest sequence wins — no parent chain to verify — higher-identity-wins
   inside the working quorum, the 2-of-4 `stopped` verdict, and the
-  T2/T3 decision's uniform 4x write — `.restarting` under the continued
+  T2/T3 decision's uniform 4x write — `.resuming` under the continued
   identity, `.joining` under a freshly MINTED one — which is also the
   repair, 4-of-4). THE IDENTITY LAW: the crash path MINTS a fresh random
-  UUIDv7 (`mint()`: unix-ms + version/variant bits + random; never a "+1"
-  bump, never derived from the dead identity); the deleted bump's
-  `IdentityExhausted` refusal is gone with it (a mint cannot exhaust).
+  UUIDv7 (`mint()`: unix-ms + version/variant bits + random).
   Every copyset write restamps the record's members table from the
   replayed membership state (sorted, zero-padded). `begin_stop` /
   `finish_stop` (T1: `stopping` 4x, the host drain strictly between,

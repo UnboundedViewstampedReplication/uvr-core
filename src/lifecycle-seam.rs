@@ -29,9 +29,6 @@ use crate::ids::NodeId;
 ///                                                        (no write)
 /// ```
 ///
-/// No `Started` state is written: no safety logic looks for `Started`, it
-/// looks for [`Marker::Stopped`], the extra superblock write buys no safety and is
-/// elided.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Marker {
     /// The stop command was received (`Running ──stop──> Stopping`, 4x).
@@ -40,12 +37,12 @@ pub enum Marker {
     Stopping,
     /// The `Stopping ──drain──> Stopped` transition completed (4x). The
     /// drain happened strictly between the [`Marker::Stopping`] write and this one,
-    /// so this state vouches for the WAL under it: there is no amnesiac risk
+    /// so this marker vouches for the state under it: there is no amnesiac risk
     /// under a [`Marker::Stopped`] marker (the boot-gate chapter §3).
     Stopped,
     /// A restart marker: a controlled shutdown under the saved
     /// identity. A later life keeps that identity.
-    Restarting,
+    Resuming,
     /// A joining marker: the saved identity is dead and its
     /// replacement must be supplied by the host.
     Joining,
@@ -219,7 +216,7 @@ impl SuperblockCopies {
     /// all four copies, callable only AFTER the host drain completed. The
     /// marker order IS the drain's proof: the drain happened strictly
     /// between the [`Marker::Stopping`] write and this one, so a [`Marker::Stopped`] copy
-    /// vouches for the WAL under it, and 2-of-4 [`Marker::Stopped`] at boot proves
+    /// vouches for the state under it, and 2-of-4 [`Marker::Stopped`] at boot proves
     /// the clean stop with no amnesiac risk. A stop that dies partway
     /// still reads clean on the surviving quorum, correctly: the flush had
     /// already completed before the first [`Marker::Stopped`] write.

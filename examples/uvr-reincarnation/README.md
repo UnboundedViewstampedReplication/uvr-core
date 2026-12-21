@@ -64,13 +64,13 @@ flush; linux: `O_DIRECT`):
 2. **T2 — the clean stop boots** (boot-gate chapter §2) — `uvr_open` reads
    the working quorum at the 2-of-4 open threshold; 2-of-4 `stopped`
    proves the controlled shutdown, so the node continues under the same
-   identity and writes `restarting` 4x (the boot's uniform write is also
+   identity and writes `resuming` 4x (the boot's uniform write is also
    the repair). A misdirected open — wrong `cluster` or wrong `system` —
    refuses; no format version is consulted.
 3. **T3 — the reincarnation** (boot-gate chapter §5 “The identity law:
    fresh and never recycled”; `docs/uvr-durability-model.md` §8.3 names
    the classic mechanism UVR removes) — a boot reading no stopped quorum
-   (a crash that left the running state's `restarting` markers, a **torn
+   (a crash that left the running state's `resuming` markers, a **torn
    stop** — the crash tore the `stopping` copyset to 2-of-4 before the
    drain's proof, so no `stopped` quorum can exist — or death mid-join
    with `joining` markers) MINTS a fresh random UUIDv7 identity and

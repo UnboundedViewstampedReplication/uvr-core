@@ -87,7 +87,7 @@ fn first_clean_and_crashed_boot_each_perform_zero_commits() {
     );
 
     let store = CountingStore {
-        copies: Some(copies(NodeId(17), Marker::Restarting)),
+        copies: Some(copies(NodeId(17), Marker::Resuming)),
         commits: 0,
         fail_read: false,
     };
@@ -182,7 +182,7 @@ fn clean_stop_continues_and_each_dirty_boot_uses_a_host_supplied_identity() {
     let (decision, unchanged) = marker_set.restart(first).expect("clean restart");
     assert_eq!(decision, RestartDecision::Continue { identity: life });
     assert_eq!(unchanged, marker_set, "clean boot writes no marker");
-    let crashed = copies(life, Marker::Restarting);
+    let crashed = copies(life, Marker::Resuming);
     let (decision, unchanged) = crashed.restart(first).expect("first dirty boot");
     assert_eq!(
         decision,
@@ -192,7 +192,7 @@ fn clean_stop_continues_and_each_dirty_boot_uses_a_host_supplied_identity() {
         }
     );
     assert_eq!(unchanged, crashed, "dirty boot writes no marker");
-    let crashed = copies(first, Marker::Restarting);
+    let crashed = copies(first, Marker::Resuming);
     let (decision, unchanged) = crashed.restart(second).expect("second dirty boot");
     assert_eq!(
         decision,
@@ -228,7 +228,7 @@ fn blank_or_single_copy_cohorts_read_as_lost() {
     let mut torn = copies(NodeId(0), Marker::Stopping);
     torn.copies[0] = CopyState {
         identity: life,
-        marker: Marker::Restarting,
+        marker: Marker::Resuming,
     };
     assert_eq!(torn.restart(NodeId(8)), Err(RestartRefusal::QuorumLost));
     assert_eq!(
@@ -241,14 +241,14 @@ fn blank_or_single_copy_cohorts_read_as_lost() {
 fn classification_reads_the_first_working_cohort_not_an_identity_order() {
     let (_, first) = mint_pair();
     let (_, second) = mint_pair();
-    let mut set = copies(first, Marker::Restarting);
+    let mut set = copies(first, Marker::Resuming);
     set.copies[2] = CopyState {
         identity: second,
-        marker: Marker::Restarting,
+        marker: Marker::Resuming,
     };
     set.copies[3] = CopyState {
         identity: second,
-        marker: Marker::Restarting,
+        marker: Marker::Resuming,
     };
     assert_eq!(set.classify(), Some((RestartClass::NotStopped, first)));
 }

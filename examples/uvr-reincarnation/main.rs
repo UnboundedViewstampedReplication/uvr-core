@@ -25,9 +25,9 @@
 //!     already durable-on-write through the direct-IO layer, so the drain
 //!     has nothing left to flush);
 //!   * T2: a boot reading 2-of-4 `stopped` is the clean stop — continue
-//!     under the same identity, write `restarting` 4x;
+//!     under the same identity, write `resuming` 4x;
 //!   * T3: a boot reading no stopped quorum — a crash (the running state's
-//!     `restarting` markers), death mid-join (`joining` markers) — MINTS a
+//!     `resuming` markers), death mid-join (`joining` markers) — MINTS a
 //!     fresh random UUIDv7 identity (never a "+1" bump, never derived from
 //!     the dead identity) and writes `joining` 4x: the reincarnation;
 //!   * no `started` state is written: no safety logic looks for it;
@@ -117,7 +117,7 @@ mod demo {
 
     const MARKER_STOPPING: c_int = 0;
     const MARKER_STOPPED: c_int = 1;
-    const MARKER_RESTARTING: c_int = 2;
+    const MARKER_RESUMING: c_int = 2;
     const MARKER_JOINING: c_int = 3;
 
     /// Obviously-demo magic values — never version numbers. The host
@@ -316,7 +316,7 @@ mod demo {
                 let file_c = node_file(dc, node);
                 open(&file_c);
                 assert_eq!(incarnation(), node_identity, "T2 continues the identity");
-                assert_eq!(marker(), MARKER_RESTARTING, "the boot writes restarting 4x");
+                assert_eq!(marker(), MARKER_RESUMING, "the boot writes resuming 4x");
                 let node_want = seed_cluster();
                 if want.is_empty() {
                     want = node_want; // the configuration is identical on all six
@@ -399,7 +399,7 @@ mod demo {
         unsafe { uvr_close() };
         open(&file_c);
         assert_eq!(incarnation(), minted_two, "the minted identity continues");
-        assert_eq!(marker(), MARKER_RESTARTING);
+        assert_eq!(marker(), MARKER_RESUMING);
         assert_eq!(members(), want, "membership intact");
         unsafe { uvr_close() };
 
@@ -553,7 +553,7 @@ mod demo {
                 .open(TEST_CLUSTER, TEST_SYSTEM)
                 .expect("the pristine stopped copyset boots");
             assert_eq!(identity, TEST_INCARNATION, "the identity is bit-exact");
-            assert_eq!(marker, MARKER_RESTARTING);
+            assert_eq!(marker, MARKER_RESUMING);
 
             // Save: membership ops land in the WAL, then a checkpoint.
             member_add(0xC0FFEE, 1, false);
@@ -567,7 +567,7 @@ mod demo {
                 .open(TEST_CLUSTER, TEST_SYSTEM)
                 .expect("the clean stop boots under the same identity");
             assert_eq!(identity, TEST_INCARNATION, "T2 continues the identity");
-            assert_eq!(marker, MARKER_RESTARTING);
+            assert_eq!(marker, MARKER_RESUMING);
             assert_eq!(unsafe { uvr_member_count() }, 3, "membership replayed");
             unsafe { uvr_close() };
         }
@@ -608,7 +608,7 @@ mod demo {
             f.stop();
             let (identity, marker) = f.open(TEST_CLUSTER, TEST_SYSTEM).expect("clean boot");
             assert_eq!(identity, incarnation(), "the minted identity continues");
-            assert_eq!(marker, MARKER_RESTARTING);
+            assert_eq!(marker, MARKER_RESUMING);
             unsafe { uvr_close() };
         }
 
@@ -632,7 +632,7 @@ mod demo {
                 .open(TEST_CLUSTER, TEST_SYSTEM)
                 .expect("the correct coordinates still boot clean");
             assert_eq!(identity, TEST_INCARNATION);
-            assert_eq!(marker, MARKER_RESTARTING);
+            assert_eq!(marker, MARKER_RESUMING);
             unsafe { uvr_close() };
         }
 
@@ -712,7 +712,7 @@ mod demo {
             let (_, marker) = f
                 .open(TEST_CLUSTER, TEST_SYSTEM)
                 .expect("the clean stop boots");
-            assert_eq!(marker, MARKER_RESTARTING);
+            assert_eq!(marker, MARKER_RESUMING);
             assert_members(&want);
 
             f.crash();
@@ -762,12 +762,12 @@ mod demo {
 
                 let (identity, marker) = f.open(cluster, TEST_SYSTEM).expect("clean boot");
                 assert_eq!(identity, incarnation, "the identity is bit-exact");
-                assert_eq!(marker, MARKER_RESTARTING);
+                assert_eq!(marker, MARKER_RESUMING);
 
                 f.stop();
                 let (identity, marker) = f.open(cluster, TEST_SYSTEM).expect("stop boot");
                 assert_eq!(identity, incarnation);
-                assert_eq!(marker, MARKER_RESTARTING);
+                assert_eq!(marker, MARKER_RESUMING);
 
                 f.crash();
                 let (identity, marker) = f.open(cluster, TEST_SYSTEM).expect("crash boot");
@@ -798,7 +798,7 @@ mod demo {
             // back as 0xFFFF... — a flip detected here).
             let (identity, marker) = f.open(HIGH0, TEST_SYSTEM).expect("clean boot");
             assert_eq!(identity, HIGH1, "the identity is bit-exact");
-            assert_eq!(marker, MARKER_RESTARTING);
+            assert_eq!(marker, MARKER_RESUMING);
 
             // The member seats: both identities join through the WAL at
             // full width.
@@ -810,7 +810,7 @@ mod demo {
             f.stop();
             let (identity, marker) = f.open(HIGH0, TEST_SYSTEM).expect("stop boot");
             assert_eq!(identity, HIGH1);
-            assert_eq!(marker, MARKER_RESTARTING);
+            assert_eq!(marker, MARKER_RESUMING);
             assert_members(&[(HIGH0, 1, false), (HIGH1, 2, false)]);
 
             f.crash();
@@ -849,7 +849,7 @@ mod demo {
                         booted, node_identity,
                         "node dc{dc}.{node}: the identity is bit-exact"
                     );
-                    assert_eq!(marker, MARKER_RESTARTING);
+                    assert_eq!(marker, MARKER_RESUMING);
 
                     // The six-member configuration — every node's
                     // full-width identity, mixed weights, learners in the
@@ -866,7 +866,7 @@ mod demo {
                         booted, node_identity,
                         "T2 continues node dc{dc}.{node}'s identity"
                     );
-                    assert_eq!(marker, MARKER_RESTARTING);
+                    assert_eq!(marker, MARKER_RESUMING);
                     assert_members(&want);
 
                     // The torn stop: with the node RUNNING (the boot
@@ -904,7 +904,7 @@ mod demo {
                         .open(TEST_CLUSTER, TEST_SYSTEM)
                         .expect("the clean stop under the minted identity");
                     assert_eq!(continued, minted_two, "the minted identity continues");
-                    assert_eq!(marker, MARKER_RESTARTING);
+                    assert_eq!(marker, MARKER_RESUMING);
                     assert_members(&want);
                     unsafe { uvr_close() };
                 }

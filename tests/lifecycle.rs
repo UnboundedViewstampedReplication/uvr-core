@@ -91,7 +91,7 @@ fn a_the_identity_marker_cohort_matrix_is_exhaustive() {
     let markers = [
         Marker::Stopping,
         Marker::Stopped,
-        Marker::Restarting,
+        Marker::Resuming,
         Marker::Joining,
     ];
     let mut assignments = 0usize;

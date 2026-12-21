@@ -49,7 +49,7 @@ Each replica applies the reconfiguration plans using the normal Viewstamped Repl
 The stable leader uses casting votes to retain crash-consistent quorums while avoiding a pipeline stall.
 Only if the leader crashes does the leadership change through the standard VR phase-one protocol. 
 Both Raft~\cite{ongaro2014} and (multi-)Paxos rely upon writes to stable storage on the quorum voting path.
-UVR is diskless as it only requires boot fence writes to stable storage during a clean shutdown or when a crashed replica resumes.
+UVR is diskless as its only durable writes are the boot fence markers at a clean stop and on startup.
 The accompanying artefacts include a Rust implementation of UVR with an embeddable reconfiguration solver,
 a formal specification in Lean, and a Maelstrom fault injection harness.
 A demonstration application is discussed as a complete working example.
@@ -100,7 +100,7 @@ and advance the view. A fused slab of phase-two operations containing a full rei
 reconfiguration plan can be replicated in a single round-trip. The fused reconfiguration 
 message is small and so fits into a single unfragmented network frame. As UVR is diskless as the operations
 are applied to a replicated in-memory copy of the cluster membership at every 
-replica. Low-latency dynamic cluster reconfiguration becomes effectively free. 
+replica. Dynamic cluster reconfiguration is low-latency.
 This considerable operational simplification comes at the expense of a relatively sophisticated 
 mathematical formalism. Fortunately, Turner supplies the proofs of safety and liveliness for Unbounded Paxos.
 UVR simply adds 
@@ -136,7 +136,7 @@ reconfiguration mechanisms of UPaxos.
 
 UVR's contribution is to provide a runtime solver that optimises the entire cluster reconfiguration process into a single round trip. We then apply the suggestion of Michael \emph{et al.} to make a safe
 diskless consensus algorithm through generating a fresh identity upon
-diskless crash resumption. This was ruled out for VR due to the costs of the epoch based reconfiguration protocol. As the
+diskless crash resumption, which VR previously ruled out as too costly. As the
 cluster reconfiguration operations run through the normal VR algorithm
 the construction is safe in the case where a leader fails during
 reconfiguration. Crash replacement creates no special recovery path
@@ -156,7 +156,7 @@ validated before it is proposed. Its operations form a machine-verifiable
 certificate: every intermediate era is legal, adjacent quorum families
 intersect, and a new nominate reconfiguration message advances the view to preserve the stable leader.
 
-The second contribution is the fuse device. This is presented in the Lean formalism as \code{AtomicAcceptance}, proved by \code{three\_fused\_chosen} and \code{five\_fused\_chosen} in \code{UVR/Fuse.lean}. This construct allows us to pack multi-slot reconfiguration operations into one unfragmented datagram per replica. The fuse device does not add a second accept protocol. Each acceptor applies the operations in order through the ordinary guards and configuration fold. The head guard admits or rejects the envelope, the per-slot fold preserves the protocol invariants, and acceptance of the tail establishes the tail promise. The result is a finite induction over the packed operations, expressed here as a repetitive construct in the style of Hoare and Dijkstra~\cite{hoare1969,ewd720}. Any cluster reconfiguration requires only a single replication round from the leader to the surviving replicas. All invariants across all changed eras are atomically accepted across a range of contiguous slots. The joining node announces itself on startup to trigger admission; that host-to-leader request is not another consensus round among the survivors. This requires a crashed replica to have some static configuration or lazily flushed stale membership information to let it contact at least one node that is currently in the cluster for the reincarnated node to locate the leader to request that its new identity is joined into the current cluster.
+The second contribution is the fuse device. This is presented in the Lean formalism as \code{AtomicAcceptance}, proved by \code{three\_fused\_chosen} and \code{five\_fused\_chosen} in \code{UVR/Fuse.lean}. This construct allows us to pack multi-slot reconfiguration operations into one unfragmented datagram per replica. The fuse device does not add a second accept protocol. Each acceptor applies the operations in order through the ordinary guards and configuration fold. The head guard admits or rejects the envelope, the per-slot fold preserves the protocol invariants, and acceptance of the tail establishes the tail promise. The result is a finite induction over the packed operations, expressed here as a repetitive construct in the style of Hoare and Dijkstra~\cite{hoare1969,ewd720}. All invariants across all changed eras are atomically accepted across a range of contiguous slots. The joining node announces itself on startup to trigger admission; that host-to-leader request is not another consensus round among the survivors. This requires a crashed replica to have some static configuration or lazily flushed stale membership information to let it contact at least one node that is currently in the cluster for the reincarnated node to locate the leader to request that its new identity is joined into the current cluster.
 
 The implementation is part of the contribution. The sans-I/O Rust core uses
 immutable configurations, total transition functions, exhaustive matches and
@@ -231,12 +231,13 @@ It also retains compatibility with the VRR client protocol without requiring it.
 UVR uses leader casting-votes to move through chained configuration eras of crash-consistent quorums.
 It does this while retaining a stable leader by advancing the view at the era boundary.
 
-As the boot fence writes are off the normal critical path they may use redundant writes and quorum reads to defend against disk corruption.
-The accompanying Rust demonstration is an embeddable strong consistency meta-data store that demonstrates
-the utility of embedding strongly consistent meta-data which is more cost effective and less operational overhead than deploying an external strong consistency service.
+As the boot fence writes are off any time-critical consensus path they may use redundant writes with quorum reads to defend against disk corruption.
+The accompanying code includes an example using open-source TigerBeetle's redundant superblock writes~\cite{tigerbeetle,tbio-license}.
+The superblock has been expanded to include the current membership, era, view and boot fence marker.
+This allows an operator to clean-stop all replicas to take the whole cluster down for a major software upgrade to the host application.
 
 When a UVR replica starts without evidence of a clean shutdown it generates a fresh identity.
-It then writes a boot fence marker into stable storage that is only unset during a clean-stop shutdown.
+It then writes a joining marker to stable storage so that a crash can never be mistaken for a clean stop.
 The replica host then broadcasts the fresh identity along with its host identifier.
 The leader responds by reconfiguring the cluster to admit the fresh identity.
 The normal VRR phase-two protocol is used to apply the reconfiguration to its local copy of the cluster
@@ -253,9 +254,9 @@ The leader evicts any prior replica identity that was mapped to the host identif
 eviction reconfiguration after the admission.
 As the cluster expands the VR view is advanced at the era boundary so that it wraps around to nominate the current leader.
 As the cluster contracts the VR view is again advanced to wrap around to retain a stable leader.
+The solver bumps the view between chained eras so the same replica is instantly re-elected for consecutive terms.
 Crash-consistent quorums are retained throughout.
 
-The solver bumps the view between chained eras so the same replica is instantly re-elected for consecutive terms.
 Only if the leader crashes does the standard VR view-change protocol run: phase-one is used to increment the view to
 elect a new VR leader. As the view may be advanced instantaneously in an orderly reconfiguration
 all replicas in a cluster can be security patched and rebooted in rotation without taking the cluster offline.
@@ -268,15 +269,11 @@ Only after the replica host has joined the cluster with a fresh reincarnated ide
 VR protocol does a crash-stopped reincarnated host obtain VR voting rights.
 
 Crash-safety is maintained throughout a solution by maintaining overlapping quorums between adjacent eras.
-Solutions may increment the view of an era to maintain a stable leader as the cluster expands or contracts.
 Incrementing the view through cluster reconfiguration allows the leadership to change without running the VRR
-view change protocol. This allows an entire cluster to be security patched without interrupting
-normal client processing during business hours.
+view change protocol.
 
-A fused envelope carries the era-chained reconfiguration solution in a single datagram of batched operations.
-The fused batch is applied instantaneously at every replica using the standard VR consensus protocol.
-Batched reconfiguration solutions allow reincarnated processes to gain voting rights in a single replication
-round-trip.
+A fused envelope carries the era-chained reconfiguration solution in a single datagram of batched operations,
+replicated in a single round-trip.
 
 In order to take the entire cluster offline and bring it back under the same identities, the identity,
 era and view of each replica must be flushed to stable storage during a clean shutdown, and that record
@@ -350,13 +347,12 @@ gives up the property that makes reuse improbable: two boxes must not mint
 the same name, and one box must not mint the same name twice.
 
 A clean stop quiesces protocol processing, drains the handlers, and records
-the identity, the era and the view it had reached. That record is the one
-durable write the protocol requires, and it is required because the state
-beneath it is the state the identity resumes. A clean boot therefore reads
+the identity, the era and the view it had reached. That record, the protocol's one durable write (above), is
+required because the state beneath it is the state the identity resumes. A clean boot therefore reads
 the record, checks both guards against it, and continues under the same
-identity at the same era and view, having written nothing. A boot that finds
+identity at the same era and view, writing only the resuming marker. A boot that finds
 no completed record, whether the process was killed outright or died midway
-through its own stop, mints a fresh identity and writes nothing: the two
+through its own stop, mints a fresh identity and writes only the joining marker: the two
 guards have established the environment and the machine, and no durability is
 asked of a process with nothing to resume. A host that also flushes
 application state in the clean stop's window is making an application choice,
@@ -775,8 +771,7 @@ This is per Lamport's clarification that in the TLA+ specification of
 Paxos, a minority replica may miss the phase-one message of a new
 leadership. It will accept the phase-two messages if it has not
 accepted at any higher ballot. It will ratchet its promise in the
-accepting~\cite{lamport2019-turing}. That fact is ambiguous in his
-earlier papers~\cite{pms}. The witness forfeits nothing by raising the
+accepting~\cite{lamport2019-turing}. The witness forfeits nothing by raising the
 floor. Its promises are counted in no quorum. The leader's right to
 send at $v$ was earned from a quorum response from the majority members
 by the ordinary phase one. The extended version states this path as
@@ -840,7 +835,7 @@ checked directly against executable behaviour.
 \section{Discussion}\label{sec:discussion}
 
 The agreement path of this design never touches a disk, and the motivation
-is evidence, not elegance. Production telemetry over fleets of millions of
+is evidence that disk remains the weakest link. Production telemetry over fleets of millions of
 drives finds that ``as the storage density of SSDs increases, the durability
 and reliability are decreasing''~\cite{zhang2024}; the failures that result
 surface as instability, jitter and long-tail latency, not merely data loss.
@@ -857,9 +852,7 @@ Michael \emph{et al.} reached the same conclusion from the protocol side:
 ``because disk failures are common and because having a disk on a
 protocol's critical path is often [a] performance concern, diskless
 recovery protocols are needed''~\cite{diskless-tr}. This design therefore keeps
-the agreement path free of local persistence entirely; its only durable
-write is the clean stop's record, quad-written and checksummed, off the
-critical path (\S\ref{sec:lifecycle}). TigerBeetleDB is a financial
+the agreement path free of local persistence entirely (\S\ref{sec:lifecycle}). TigerBeetleDB is a financial
 transactions database engineered for mission-critical safety and performance
 that uses Viewstamped Replication with fixed cluster membership and persists
 state through multiple spaced writes to stable storage read back under quorum
@@ -920,13 +913,13 @@ ZooKeeper and etcd are established ways to supply coordination separately from a
 A separately operated service also brings deployment and resource costs. For scale, etcd's version 3.6 hardware guide gives a small-cluster example with dedicated two-vCPU, 8 GB AWS machines~\cite{etcd-hardware}. etcd can itself be embedded in a Go application~\cite{etcd-embed}. The proposed combination here is small application-owned state, volatile normal-path replication, and replacement through fresh identities and overlapping quorums.
 
 \subsection{The Host's Obligations}
-Identity and durability are first-class obligations of the host. No protocol
+Identity and durability are first-class obligations of the host. The host obligations are implicit to the construction of the accompanying Lean formalism. The accompanying Rust and Zig code are a concrete demonstration of meeting the obligations. The code supplements the Lean formalism as an aid to understanding the UVR consensus algorithm; rather than offered as an authoritative reference implementation. No protocol
 message leaves before the boot gate has classified the start against the
 cluster number and the host identifier, and every announced identity is
 fresh, random and never reused. After a cold stop of all replicas, a cold
 start resumes the same identity, era and view from the records the clean stop
 wrote; a boot that finds no completed record mints an identity instead, and
-writes nothing while it does so. The record is a quorum of copies because a
+writes only the joining marker while it does so. The record is a quorum of copies because a
 single flushed flag is unreliable on
 real file systems~\cite{allfs,optimistic-crash}; the spaced-write and
 quorum-read-back scheme it follows is TigerBeetleDB's~\cite{tigerbeetle}.
@@ -964,9 +957,14 @@ the core and owns the lock state machine.
 The adapter instantiates the concrete core replica over a segmented log with
 weighted-majority quorums, running volatile stability: protocol state lives
 in quorum memory, an empty journal is provisioned or rebuilt at boot, and the
-protocol's one required durable write is the identity, era and view recorded
-at a clean stop, which the demonstration extends by flushing its own lock
-table alongside it. Every boot reads that record and writes nothing. The
+protocol's one required durable write flushes the boot fence, reincarnated
+identity, era and view in a single disk block at a clean stop. The
+demonstration code extends this by flushing the cluster membership to the
+same disk block, allowing for clusters to grow to a dozen replicas without
+exceeding a 4k disk block. In addition, redundant superblock writes of the
+UVR state, the demonstration flushes its application state on clean shutdown
+using the dual-ring WAL-with-headers write pattern loosely based on the
+TigerBeetle IO subsystems. The
 adapter retains a monotonic wall-clock tick
 clamped against regression, exactly-once reply correlation keyed by the
 client's message identifier, and guard checks that re-validate every
@@ -987,7 +985,7 @@ service's event loop. The reused code is vendored under the project's
 upstream terms and the required attribution~\cite{tbio-license}.
 
 \subsection{Recovery and Rejoin Paths}
-Every boot enters a fenced startup and writes nothing. A clean stop resumes
+Every boot enters a fenced startup and writes only its boot marker. A clean stop resumes
 under the same identity, at the era and view it recorded. A dirty start mints
 a uuid and announces it with its host identifier; the recovery
 drive re-announces until the node seats, and the leader resolves the old
@@ -1003,8 +1001,10 @@ replacement while old leases could still be live.
 A node with lost durable state or a fresh identity announces its intent to
 join through the path of Section~\ref{sec:rejoin-gossip}. It obtains committed
 membership, receives the contiguous journal suffix, and is streamed through
-the first fence without voting. This startup announcement is an admission
-request, not an epidemic state-synchronisation protocol. Explicit-message
+the first fence without voting. This startup announcement is not to be
+confused with an epidemic state-synchronisation protocol; the join
+announcement of Section~\ref{sec:rejoin-gossip} states the design.
+Explicit-message
 tests pin the exchange.
 
 The demonstrated scenario contains five physical hosts, but their logical
@@ -1036,11 +1036,23 @@ trusting the holder's lost state.
 \subsection{What the Demonstration Shows}
 The running service is the demonstration: a useful replicated application
 that keeps protocol state in quorum memory and performs no agreement-path
-\code{fsync}, alongside host-side identity fencing, application validation
-of replicated entries, exactly-once reply correlation and a real client
-API. Those are implementation results of the demonstration. Its crash-reincarnation scenario
-uses a fixed five-host topology with changing logical identities, while the
-core's solver and public-path tests cover the wider reconfiguration schedules.
+\code{fsync}. This removes the happens-before IO barrier from the surviving
+quorum so that they can continue to run under peak load while the crashed
+replica resurrects and syncs. The IO barrier is the cause of the trilemma
+inherent in Crash-Resume consensus algorithms such as Raft, (multi-)Paxos
+and VR~\cite{diskless-tr}. In practice many installations choose zonal
+redundancy to avoid correlated failures and then defer the flush of state to
+disk. That does not make the algorithm safe; it relies implicitly on the
+contracted SLA for zonal redundancy to compensate for data loss, which looks
+like a good trade-off until data loss arrives. In regulated environments,
+even operator error or rare bugs caught in pre-production can cause
+significant delays and impact the release schedule. A key motivation for
+the invention of UVR is the experience of how compound failures that seemed
+safe at design time can seem almost inevitable when seen through the lens of
+an outage report. The demonstration also provides host-side identity
+fencing, application validation of replicated entries, exactly-once reply
+correlation and a real client API. The core's solver and public-path tests
+cover the wider reconfiguration schedules.
 
 \section{Related Work}
 Viewstamped Replication introduced the organisation of replication around
@@ -1068,15 +1080,13 @@ normal-case consensus argument.
 
 The explanation of Fuse uses the iteration rule of Hoare and Dijkstra's
 repetitive construct as organising language~\cite{hoare1969,ewd720,ewd1215}. Their role
-is precise: the head establishes the invariant, each ordinary accept-path
-fold preserves it, and the finite operation count gives exit at the tail.
+is stated precisely in Section~\ref{sec:solver}.
 The technique is used to explain the executable induction, not to claim that
 the loop invariant alone proves every property of the distributed system.
 
-Finally, the artefact is part of the method. The repository contains the
-implementation, solver, public-path tests, Lean sources, TLA+ models and
-fault-injection harness with their reproduction commands. This permits a
-reader to compare each stated invariant with executable behaviour.
+Finally, the artefact is part of the method; Section~\ref{sec:evidence} states
+what the repository contains and how each stated invariant can be compared
+with executable behaviour.
 
 
 \begin{thebibliography}{10}

@@ -48,7 +48,7 @@ through a C-ABI static library; `examples/uvr-reincarnation/` is the consumer.
   twin of `src/lifecycle-seam.rs`): `format` (pristine `stopped`
   copyset), `open` (the boot: 2-of-4 open quorum, higher-identity-wins
   inside the working quorum, the T2-continue / T3-mint decision — the
-  crash path MINTS a fresh random UUIDv7 (`mint()`), never a "+1" bump —
+  crash path MINTS a fresh random UUIDv7 (`mint()`) —
   and its uniform 4x write, which is also the repair),
   `begin_stop`/`finish_stop` (T1, the host drain strictly between)
 - `uvr/capi.zig` — `pub export` C-ABI (`callconv(.C)`); the extern-struct

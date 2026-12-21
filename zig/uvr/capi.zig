@@ -80,7 +80,7 @@ pub export fn uvr_format(
 /// Open an existing data file: THE BOOT (§5.1 of
 /// `docs/uvr-durability-model.md`). The working quorum at the open
 /// threshold (2-of-4) resolves the identity; 2-of-4 `stopped` is the
-/// clean stop and continues under the same identity, writing `restarting`
+/// clean stop and continues under the same identity, writing `resuming`
 /// 4x; anything else MINTS a fresh random UUIDv7 identity and writes
 /// `joining` 4x. The host coordinate pair must match the stored record —
 /// a misdirected open refuses; no format version is consulted, the record
@@ -110,7 +110,7 @@ pub export fn uvr_begin_stop() callconv(.C) i32 {
 
 /// T1's second half: the drain's proof — `stopped` 4x, callable only
 /// after the host drain completed. The marker order is the drain's proof:
-/// a `stopped` copy vouches for the WAL under it. Refuses (-1) when no
+/// a `stopped` copy vouches for the state under it. Refuses (-1) when no
 /// booted store is held.
 pub export fn uvr_finish_stop() callconv(.C) i32 {
     const s = &(store orelse return -1);
@@ -170,7 +170,7 @@ pub export fn uvr_incarnation(incarnation: *Identity) callconv(.C) i32 {
 }
 
 /// The working copyset's marker tag (§5.1): 0 `stopping`, 1 `stopped`,
-/// 2 `restarting`, 3 `joining`. The working record — the marker seat
+/// 2 `resuming`, 3 `joining`. The working record — the marker seat
 /// included — is UNDEFINED before a completed format/open, so the
 /// unbooted store refuses with -1; the read (and its @intCast) never
 /// happens on garbage.

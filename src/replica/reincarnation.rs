@@ -31,9 +31,7 @@
 //!   proof. Every boot only reads: 2-of-4 [`crate::lifecycle::Marker::Stopped`]
 //!   continues the saved identity, and any other classification kills it
 //!   and requires a fresh host-supplied identity. Neither path writes a
-//!   marker. No `Started` state is written: no safety logic looks for
-//!   `Started`, it looks for [`crate::lifecycle::Marker::Stopped`], the extra
-//!   superblock write buys no safety and is elided. The marker writes are
+//!   marker. The marker writes are
 //!   durable-on-write, and belong to the stop path alone.
 
 use crate::configuration::SystemOperation;
