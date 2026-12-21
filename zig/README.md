@@ -31,8 +31,12 @@ upstream `src/` for the authoritative change list.
 
 ## Build and tests
 
-`zig/build.sh` builds `libuvr_sb.a` with the pinned Zig 0.14.1;
-`examples/uvr-reincarnation/build.sh` builds the demo driver. Tests, with the
-pinned Zig on PATH:
+Nothing on the build path depends on `.tmp`. The pinned TigerBeetle tree and
+its Zig 0.14.1 live under `.zig/` (gitignored, fetched on demand):
 
-    zig test -lc --dep stdx -Mroot=zig/root.zig -Mstdx=zig/stdx/stdx.zig
+    make zig             # bootstrap + build + test the vendored lib
+    make zig-test        # the vendored Zig suite only
+    make demo            # build and run the demo driver
+
+Equivalently: `sh zig/build.sh` builds `libuvr_sb.a` and runs the tests;
+`sh examples/uvr-reincarnation/build.sh` builds the demo driver.
