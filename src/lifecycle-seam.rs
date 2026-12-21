@@ -9,7 +9,13 @@
 //! schedule is fixed by the types: a transition called out of order has
 //! no type to be called on. Every boot only reads and classifies the
 //! marker record, and the classification's verdict is carried in proof
-//! tokens no host can construct.
+//! tokens no host can construct. The marker writes are two, and both are
+//! mandatory: one on the start path, to mark the record dirty (the host
+//! writes `Resuming` or `Joining` 4x, clearing any `Stopped` marker), and
+//! one on the stop path, post flush, to mark the record clean (`Stopped`
+//! 4x). Without the start-path write a crash after a clean resume would
+//! read clean and loop amnesiac; without the stop-path write there is no
+//! clean stop to read.
 //!
 //! A crash is the absence of transitions, no write, no state, nothing
 //! (`docs/uvr-protocols.md`, the reincarnation chapter §1: a crash is final for the protocol
@@ -23,10 +29,10 @@ use crate::ids::NodeId;
 ///
 /// ```text
 /// Running ──stop──> Stopping ──drain──> Stopped ──boot, 2-of-4──> same identity
-///                   (4x write)  flush     (4x write)             (no write)
-///                               WALs + grids
+///                   (4x write)  flush     (4x write)             (host writes
+///                               WALs + grids                       Resuming 4x)
 /// Running ──crash──> (markers unchanged) ──boot, no 2-of-4 Stopped──> fresh identity
-///                                                        (no write)
+///                                                        (host writes Joining 4x)
 /// ```
 ///
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -90,14 +96,16 @@ pub enum RestartRefusal {
 /// What a restart decided (the boot-gate chapter §2's classification).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RestartDecision {
-    /// A stopped quorum: continue under the saved identity. The boot
-    /// writes nothing.
+    /// A stopped quorum: continue under the saved identity. The model
+    /// writes nothing; the host owes the resuming dirty write that
+    /// clears the stopped marker.
     Continue {
         /// The identity the node continues under.
         identity: NodeId,
     },
     /// No stopped quorum: the saved identity is dead. The host supplies
-    /// a fresh identity and the boot writes nothing.
+    /// a fresh identity and owes the joining dirty write; the model
+    /// itself writes nothing.
     Bump {
         /// The superseded identity.
         old: NodeId,
@@ -184,7 +192,10 @@ impl SuperblockCopies {
 
     /// The boot decision over this marker set, with the host-supplied
     /// replacement identity the dirty path will use. The marker set is
-    /// returned unchanged: boot never writes.
+    /// returned unchanged: this model is pure on the boot path. The host
+    /// owes the mandatory dirty write, [`Marker::Resuming`] 4x on the
+    /// continued identity or [`Marker::Joining`] 4x on the minted one,
+    /// clearing any [`Marker::Stopped`] marker.
     pub fn restart(
         &self,
         new: NodeId,
@@ -352,13 +363,15 @@ pub enum BootError<E> {
 /// classification chooses the path.
 pub enum BootOutcome<S> {
     /// No marker has ever been written: the first life. The host names
-    /// its identity; the boot itself writes nothing.
+    /// its identity; the host's store performs the joining dirty write.
     First(First<S>),
     /// A stopped quorum vouches for the previous process's drain. The
-    /// saved identity continues and the boot writes nothing.
+    /// saved identity continues; the host's store performs the resuming
+    /// dirty write that clears the stopped marker.
     Clean(Clean<S>),
     /// No stopped quorum: the previous identity is dead. The host
-    /// supplies a fresh identity and the boot writes nothing.
+    /// supplies a fresh identity; the host's store performs the joining
+    /// dirty write.
     Crashed(Crashed<S>),
 }
 

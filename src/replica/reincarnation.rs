@@ -25,14 +25,19 @@
 //!   closed gates any host-proposed operation passes.
 //! * **The marker transition machine** (`docs/uvr-io-obligations.md`, the boot-gate chapter §2;
 //!   the machine itself is [`crate::lifecycle`], the pure Rust twin of the
-//!   vendored TigerBeetle store `zig/uvr/store.zig`): the only writes are the controlled stop's two
-//!   rounds: `Running ──stop──> Stopping ──drain──> Stopped`. The host
-//!   drains strictly between them, so the marker order is the drain's
-//!   proof. Every boot only reads: 2-of-4 [`crate::lifecycle::Marker::Stopped`]
-//!   continues the saved identity, and any other classification kills it
-//!   and requires a fresh host-supplied identity. Neither path writes a
-//!   marker. The marker writes are
-//!   durable-on-write, and belong to the stop path alone.
+//!   vendored TigerBeetle store `zig/uvr/store.zig`): the mandatory writes
+//!   are two, one per path. One write on the start path marks the record
+//!   dirty: the host writes [`crate::lifecycle::Marker::Resuming`] 4x on a
+//!   clean resume, [`crate::lifecycle::Marker::Joining`] 4x on a mint, and
+//!   either clears a stopped marker so a crash after a clean resume cannot
+//!   read clean. One write on the stop path, post flush, marks the record
+//!   clean: `Running ──stop──> Stopping ──drain──> Stopped`, the host
+//!   draining strictly between them, so the marker order is the drain's
+//!   proof. The boot reads and classifies: 2-of-4
+//!   [`crate::lifecycle::Marker::Stopped`] continues the saved identity,
+//!   and any other classification kills it and requires a fresh
+//!   host-supplied identity. The marker writes are durable-on-write, and
+//!   sit off the consensus path.
 
 use crate::configuration::SystemOperation;
 use crate::effects::Effect;

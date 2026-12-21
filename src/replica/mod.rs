@@ -1426,7 +1426,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
 
     /// The reincarnation of a crashed identity: the boot gate read no
     /// stopped quorum, the saved identity is dead, and the host supplies
-    /// a fresh replacement. The boot writes nothing.
+    /// a fresh replacement. The core writes nothing; the host's store
+    /// performs the mandatory joining dirty write.
     ///
     /// The [`Bumped`] pair is minted only by the crashed classification.
     /// The node reopens fenced in [`crate::progress::Status::Rejoining`],

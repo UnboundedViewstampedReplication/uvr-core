@@ -35,8 +35,8 @@
 //!    then the HOST performs the controlled stop of each node,
 //!    `begin_stop`, the drain, `finish_stop`, and the boot's quorum read
 //!    ([`uvr::lifecycle::SuperblockCopies::classify`]) answers the one question it asks: the
-//!    2-of-4 [`uvr::lifecycle::Marker::Stopped`] verdict is the clean stop. Boot writes nothing,
-//!    the identity continues, and the node boots as [`uvr::progress::Status::Rejoining`], a member with complete state
+//!    2-of-4 [`uvr::lifecycle::Marker::Stopped`] verdict is the clean stop. The model's boot writes
+//!    nothing (the host owes the resuming dirty write), the identity continues, and the node boots as [`uvr::progress::Status::Rejoining`], a member with complete state
 //!    and no amnesia. Staggered: n(0) restarts and ticks ALONE through
 //!    several timeout windows, it ticks the FULL protocol, so it now
 //!    suspects the silent primary and issues [`uvr::wire::Tag::StartViewChange`]; no quorum
@@ -49,7 +49,8 @@
 //!    under the marker machine it does not exist.
 //! 3. **The crash-shape Joining pin**: a node restarted through the
 //!    machine with a NON-stopped marker set receives a fresh host-supplied
-//!    identity and writes nothing. The node enters [`uvr::progress::Status::Joining`]. It is not a member: it
+//!    identity; the model writes nothing and the host owes the joining
+//!    dirty write. The node enters [`uvr::progress::Status::Joining`]. It is not a member: it
 //!    neither votes nor view-changes (its tick drives only its own
 //!    re-drive, and its solo windows emit not one datagram), and anything
 //!    it emits is dropped by the §6 membership checks, a fabricated
@@ -169,7 +170,8 @@ fn copies(marker: Marker, identity: u128) -> SuperblockCopies {
 /// marker writes, here it is work the host does outside the core, and it
 /// is protocol-invisible), `finish_stop` (the drain's proof), then the
 /// boot's quorum read: 2-of-4 [`uvr::lifecycle::Marker::Stopped`] is the clean
-/// stop, the identity continues, and the boot writes nothing.
+/// stop, the identity continues, and the model's boot writes nothing (the
+/// host owes the resuming dirty write).
 fn host_stop(identity: u128) -> (RestartClass, SuperblockCopies) {
     let stopping = copies(Marker::Resuming, identity).begin_stop();
     assert!(
