@@ -1,0 +1,28 @@
+# Commands run from the repository root.
+
+rattle-dir := 'vendor/rattle'
+bootstrap-script := rattle-dir / 'rattle/bootstrap.sh'
+
+# Build the complete toolchain from source on a supported Linux host.
+bootstrap:
+    (cd {{rattle-dir}}/rattle && ./bootstrap.sh)
+
+# Rebuild using an existing upstream compiler.
+build:
+    (cd {{rattle-dir}}/rattle && ./bootstrap.sh build/rattle)
+
+# Build and run the local native smoke test on a supported Linux host.
+hello-world:
+    (cd {{rattle-dir}}/rattle && build/rattle build --unproved --crate-name hello_world --output build/hello_world --library-crates core,os,access,heap,global,alloc,std $(for c in core os access heap global alloc std; do echo $c=bazel-bin/library/$c/$c.rti; done) hello_world=../../hello_world.rt,core,std && build/hello_world)
+
+# Build the C image, join the Rattle code to it, and run the FFI smoke test.
+ffi-smoke:
+    (cd vendor/rattle && bazel run //ffi-smoke:app)
+
+# Run upstream's default test lane.
+test:
+    (cd {{rattle-dir}}/rattle && bazel test --define checked=off //...)
+
+# Check the compiler's own proofs.
+test-compiler:
+    (cd {{rattle-dir}}/rattle && bazel test //compiler:proved //compiler:verdicts)
