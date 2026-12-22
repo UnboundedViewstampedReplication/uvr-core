@@ -117,13 +117,20 @@ In the context of Viewstamped Replication, the phase-one message is \textsc{Star
 Note the nomenclature is superficially confusing as the term \textsc{Prepare} is used in both protocol,
 but it refers to the first phase in Paxos and the second phase in VR.
 
-Turner's pivot lets decisions continue across the era boundary. The UVR leader keeps deciding values under its existing phase-one ballot
-$b = (\mathit{era}, \mathit{view})$. The old era's phase-one quorums
-intersect the new era's phase-two quorums. The new era can therefore
-complete what the old era began. The leader concurrently obtains
-promises for a new ballot in era $e+1$. The overlapping leader is the sole common member
-of an old phase-two quorum and a new phase-one quorum. It solicits the new promises while withholding its
-own. Old-era decisions continue until the new ballot is ready. Once
+The deferred self-promise of UPaxos allows normal client messages to be committed under two different ballots by the same leader. The condition $\QI_e \frown \QII_{e+1}$ is simply the Flexible Paxos
+result~\cite{howard2016} read across a reconfiguration. The intuitive
+explanation of Paxos is that the new leader collaborates with the old
+leader by choosing the same value. That can only happen if the accept
+quorum of the old ballot's leader overlaps the prepare quorum of the new
+one: the new leader will then see the value chosen under the old ballot
+and finish the work rather than clobber it. In UVR the old leader's
+phase-two quorums live in era $e$ and the incoming ballot's phase-one
+quorums live in era $e+1$, so the same collaboration, in which successive
+leaders never clobber the prior values they encounter and the highest
+ballot at any slot is the tie breaker, is exactly what the adjacent-era
+condition secures. During the overlap period the leader concurrently obtains votes under the old and new ballots of the chained eras. The overlapping leader is the sole common member
+of an old phase-two quorum and casts its vote tactically as the outcome commits the chosen client value based on a harmless race condition that commits the same value to the slot no matter which way the leader tactically votes.
+Old-era decisions continue until the new ballot is ready. Once
 the promises arrive, the leader makes its own promise to the ballot of the new era. It resumes
 normal operation under the new ballot. No pipeline bound or
 prediction of phase-one latency is required.
