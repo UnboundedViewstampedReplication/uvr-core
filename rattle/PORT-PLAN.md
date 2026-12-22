@@ -14,6 +14,14 @@ reported real results on an x86-64 Linux host. Rattle currently supports only
 x86-64 Linux without glibc. The Darwin arm64 checkout cannot execute its
 compiler or programs.
 
+## Current execution blocker
+
+The scaffold is present, but no Rattle code has compiled or executed. Bazel
+resolves the local module and analyses the app test target, then stops at the
+upstream `bootstrapped` genrule because `build/rattle` is absent. The host is
+Darwin arm64 and upstream requires x86-64 Linux with AVX2. Ticket 1238 must
+supply that builder before tickets 1235, 1236 and 1239 can complete.
+
 ## What the specification establishes
 
 Rattle is a Rust-like language with AnTT contracts. A normal proved build
@@ -130,15 +138,16 @@ caches stay outside tracked source.
 The table names semantic references, not a claim that the Lean model already
 covers every host detail. Missing coverage must be recorded explicitly.
 
-## Known formal-model mismatch
+## Known formal-model mismatch, resolved
 
-`formal/uvr-lean/UVR/IdentityLaw.lean` currently describes identity as opaque
-and unordered, with no startup-write requirement. That conflicts with the
-owner's settled boot-gate rulings: UUIDv7 mint order is meaningful at the
-resilient read, the highest-identity working cohort wins, and startup owes a
-mandatory `Resuming` or `Joining` write. The Rattle lifecycle port must not
-silently choose one specification. Ticket 1248 reconciles the Lean model and
-its dependent proofs before lifecycle contracts are ported.
+`formal/uvr-lean/UVR/IdentityLaw.lean` previously described identity as opaque
+and unordered, with no startup-write requirement. Main commit `c2c74ce`
+resolved this: the formal model keeps generator nonreuse separate from
+boot-gate ordering, models the highest-identity working cohort at the
+resilient 2-of-4 read, and states the mandatory startup and post-flush writes
+with `Stopping` advisory. Public issue #240 is closed. CI and Documentation
+are green on `fe6d036`. The Rattle lifecycle port can now proceed against the
+corrected formal model.
 
 ## Delivery ladder
 

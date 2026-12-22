@@ -49,6 +49,46 @@ Linux and its bootstrap takes four to six hours on twelve cores. The smoke test
 has not run and no successful output is claimed. On a provisioned Linux host,
 run the same command after the documented bootstrap and library build.
 
+## Monolithic Maelstrom scaffold
+
+`rattle/app` contains one Bazel package and one Rattle binary crate. The crate
+uses `#![dialect(Rust)]` and has no Rust subprocess, foreign library or UVR
+transition semantics. Its initial wire scope is newline-delimited JSON on
+standard input and output.
+
+The host reads an `init` message, extracts `node_id` and `node_ids`, stores them
+in a host-owned configuration and writes the standard `init_ok` response.
+The first input line must be `init`. The parser accepts JSON object strings and
+arrays of strings with unescaped UTF-8 strings; it rejects escape sequences
+rather than silently decoding them incorrectly. This is deliberately smaller
+than a general JSON implementation and must be replaced before claiming
+support for arbitrary JSON string encodings.
+
+After initialisation, the host reads input lines into a single-threaded event
+loop. Each nonempty line advances a host-owned `u64` tick once. No core or
+replica reads a clock, and no other message kind has semantics yet. End of
+input ends the loop. The tick is private host state and emits no protocol
+message.
+
+The commands take an explicit executable path:
+
+```sh
+just -f rattle/justfile rattle-build "$PWD/bazel-bin/app/app"
+just -f rattle/justfile rattle-test
+just -f rattle/justfile rattle-maelstrom "$PWD/bazel-bin/app/app" --workload lin-kv --nodes n1,n2,n3 --time-limit 10s
+```
+
+The Maelstrom target requires a Linux-built Rattle executable. It does not
+invoke the Rust binary. The scaffold has not been compiled or executed on
+Darwin arm64. Linux validation must build the crate, run its parser and host
+tests, run the explicit binary, and drive the handshake through Maelstrom.
+Compilation may expose Rust-dialect or standard-library API gaps; those remain
+open until checked on the supported host. Bazel resolves the local module and
+analyses `//app:app.tests`, then stops at upstream's `bootstrapped` genrule
+because `build/rattle` is absent. The submodule checkout layout is corrected.
+The remaining blocker is the unsupported Darwin host and missing Linux-built
+compiler, not module resolution.
+
 ## C ABI FFI
 
 The upstream contract is documented in

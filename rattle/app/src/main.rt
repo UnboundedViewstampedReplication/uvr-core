@@ -1,0 +1,165 @@
+#![dialect(Rust)]
+
+use std::io::{self, Write};
+use std::string::String;
+use std::vec::Vec;
+
+#[derive(Drop)]
+struct Host {
+    node_id: String,
+    node_ids: Vec<String>,
+    tick: u64,
+}
+
+impl Host {
+    fn new(node_id: String, node_ids: Vec<String>) -> Host {
+        Host { node_id, node_ids, tick: 0 }
+    }
+
+    fn on_input(&mut self, _line: &str) {
+        self.tick += 1;
+    }
+}
+
+fn skip_space(text: &str, mut at: usize) -> usize {
+    let bytes = text.as_bytes();
+    while at < bytes.len() && matches!(bytes[at], b' ' | b'\t' | b'\r' | b'\n') {
+        at += 1;
+    }
+    at
+}
+
+// The scaffold accepts unescaped UTF-8 strings and refuses JSON escapes.
+fn string_at(text: &str, start: usize) -> Option<(String, usize)> {
+    let bytes = text.as_bytes();
+    if start >= bytes.len() || bytes[start] != b'"' {
+        return None;
+    }
+    let mut at = start + 1;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'"' => {
+                let value = String::from_utf8(bytes[start + 1..at].to_vec()).ok()?;
+                return Some((value, at + 1));
+            }
+            b'\\' => return None,
+            0..=31 => return None,
+            _ => at += 1,
+        }
+    }
+    None
+}
+
+fn after_key<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    let mut quoted = String::new();
+    quoted.push('"');
+    quoted.push_str(key);
+    quoted.push('"');
+    let at = text.find(quoted.as_str())? + quoted.len();
+    let rest = &text[at..];
+    let rest = rest.trim_start();
+    rest.strip_prefix(':').map(|rest| rest.trim_start())
+}
+
+fn text_field(text: &str, key: &str) -> Option<String> {
+    let rest = after_key(text, key)?;
+    string_at(rest, 0).map(|(value, _)| value)
+}
+
+fn node_ids_field(text: &str) -> Option<Vec<String>> {
+    let rest = after_key(text, "node_ids")?;
+    if !rest.starts_with('[') {
+        return None;
+    }
+    let mut at = skip_space(rest, 1);
+    let mut values = Vec::new();
+    if rest.as_bytes().get(at) == Some(&b']') {
+        return Some(values);
+    }
+    loop {
+        let (value, next) = string_at(rest, at)?;
+        values.push(value);
+        at = skip_space(rest, next);
+        match rest.as_bytes().get(at) {
+            Some(b',') => at = skip_space(rest, at + 1),
+            Some(b']') => return Some(values),
+            _ => return None,
+        }
+    }
+}
+
+fn parse_init(line: &str) -> Option<(String, Vec<String>)> {
+    let message_type = text_field(line, "type")?;
+    if message_type != "init" {
+        return None;
+    }
+    Some((text_field(line, "node_id")?, node_ids_field(line)?))
+}
+
+fn run() -> io::Result<()> {
+    let input = io::stdin();
+    let output = io::stdout();
+    let mut output = output.lock();
+    let mut line = String::new();
+    let mut host: Option<Host> = None;
+
+    loop {
+        line.clear();
+        if input.read_line(&mut line)? == 0 {
+            return Ok(());
+        }
+        let incoming = line.trim_end();
+        if incoming.trim().is_empty() {
+            continue;
+        }
+        if host.is_none() {
+            let (node_id, node_ids) = parse_init(incoming)
+                .expect("first nonempty line must be an init message with unescaped strings");
+            writeln!(
+                output,
+                "{{\"src\":\"{}\",\"dest\":\"{}\",\"body\":{{\"type\":\"init_ok\"}}}}",
+                node_id, node_id
+            )?;
+            output.flush()?;
+            host = Some(Host::new(node_id, node_ids));
+        } else {
+            host.as_mut().unwrap().on_input(incoming);
+        }
+    }
+}
+
+fn main() {
+    run().expect("host IO failed");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Host, parse_init};
+
+    #[test]
+    fn parses_init_identity_and_roster() {
+        let init = parse_init(
+            "{\"src\":\"c1\",\"dest\":\"n1\",\"body\":{\"type\":\"init\",\"node_id\":\"n1\",\"node_ids\":[\"n1\",\"n2\"]}}",
+        )
+        .unwrap();
+        assert!(init.0 == "n1");
+        assert!(init.1.len() == 2);
+        assert!(init.1[1] == "n2");
+    }
+
+    #[test]
+    fn rejects_missing_roster_and_escaped_strings() {
+        assert!(parse_init("{\"type\":\"init\",\"node_id\":\"n1\"}").is_none());
+        assert!(parse_init("{\"type\":\"init\",\"node_id\":\"n\\u0031\"}").is_none());
+        assert!(parse_init("{\"type\":\"other\"}").is_none());
+    }
+
+    #[test]
+    fn host_owns_tick_counter() {
+        let mut host = Host::new(String::from("n1"), Vec::new());
+        assert!(host.tick == 0);
+        host.on_input("{}");
+        host.on_input("{}");
+        assert!(host.tick == 2);
+    }
+}
