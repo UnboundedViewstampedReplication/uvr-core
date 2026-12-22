@@ -73,6 +73,8 @@
 <p>The third one is:</p>
 <p>Q^Ie ⌢ Q^IIe+1</p>
 <p>That one asserts that Flexible Paxos rules apply across the reconfiguration.</p>
+<p><strong>Remark 2.</strong></p>
+<p>As noted in the first remark all Paxos replicas must ratchet their promises and flush to disk any higher ballot phase-two message that they acknowledge. Intuitively, we may think of the leader putting a tiny phase-one message fused to the front of any phase-two message to pre-emptively forward-fix any dropped phase-one messages.</p>
 <p>Where I made a mistake on the gist was in asserting that we needed one more frown to avoid a split-brain:</p>
 <p>Q^Ie ⌢ Q^Ie+1</p>
 <p>That frown is ensuring that leadership elections between eras have an overlap. Dave corrected my misunderstanding. That overlap of prepare quorums is not required to maintain safety. The overlaps between prepares and accepts alone maintain safety. Yet you can have that overlap with some configurations, such as simple majority quorums in a three-node cluster.</p>
