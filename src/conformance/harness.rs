@@ -1662,7 +1662,7 @@ impl Harness {
                 id.0
             ),
             Err((_, BootError::QuorumLost)) => panic!(
-                "n={} restart_with refused: the marker set is torn beyond the quorum read",
+                "n={} restart_with refused: the marker set is torn beyond a resilient read returning 2-of-4, which allows for two failed writes",
                 id.0
             ),
             Err((_, error)) => panic!("n={} restart_with refused: {error:?}", id.0),
@@ -1736,7 +1736,7 @@ impl Harness {
                 id.0
             ),
             Err((_, BootError::QuorumLost)) => panic!(
-                "n={} restart_as refused: the marker set is torn beyond the quorum read",
+                "n={} restart_as refused: the marker set is torn beyond the resilient read",
                 id.0
             ),
             Err((_, error)) => panic!("n={} restart_as refused: {error:?}", id.0),

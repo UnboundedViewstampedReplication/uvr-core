@@ -359,8 +359,9 @@ pub const Store = struct {
         self.booted = true;
     }
 
-    /// THE BOOT (§5.1's decision table): read all four copies, resolve the
-    /// working quorum at the open threshold (2-of-4, latest sequence wins),
+    /// THE BOOT (§5.1's decision table): read all four copies, run the
+    /// resilient read returning 2-of-4, which allows for two failed writes,
+    /// and resolve the working cohort (latest sequence wins),
     /// read
     /// the verdict off the winning cohort's markers (2-of-4 `stopped` ⟺ the
     /// clean stop), then write the decision 4x: `.resuming` under the
