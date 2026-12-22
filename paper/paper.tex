@@ -4,7 +4,7 @@
 \usepackage[hidelinks]{hyperref}
 \usepackage{fancyhdr,tikz,graphicx}
 \usetikzlibrary{arrows.meta}
-\hypersetup{pdftitle={Unbounded Viewstamped Replication for Diskless Crash Recovery},pdfauthor={Simon J. Massey}}
+\hypersetup{pdftitle={Unbounded Viewstamped Replication for Non-Stop Cluster Reconfiguration and Diskless Crash Recovery},pdfauthor={Simon J. Massey}}
 \newcommand{\paperrevision}{RESEARCH CHECKPOINT, 28 SEPTEMBER 2026}
 \newcommand{\paperversion}{}
 \IfFileExists{version.tex}{\input{version.tex}}{}
@@ -30,7 +30,7 @@
   #1
   \bottomrule
   \end{tabular}}
-\title{Unbounded Viewstamped Replication\\for Diskless Crash Recovery}
+\title{Unbounded Viewstamped Replication\\for Non-Stop Cluster Reconfiguration\\and Diskless Crash Recovery}
 \author{Simon J. Massey\thanks{Correspondence: simon.massey@stenographer.cloud}}
 \begin{document}
 \maketitle
@@ -48,10 +48,10 @@ where the view is advanced to maintain a stable leader.
 Each replica applies the reconfiguration plans using the normal Viewstamped Replication (VR) phase-two protocol.
 The stable leader uses casting votes to retain crash-consistent quorums while avoiding a pipeline stall.
 Only if the leader crashes does the leadership change through the standard VR phase-one protocol. 
-Both Raft~\cite{ongaro2014} and (multi-)Paxos rely upon writes to stable storage on the quorum voting path.
-UVR is diskless as its only durable writes are the boot fence markers at a clean stop and on startup.
+Both Raft and (multi-)Paxos rely upon writes to stable storage on the quorum voting path.
+UVR is ``diskless'' as it writes a boot fence marker upon start up that is cleared upon clean shutdown so that a node crash can be detected to initiate reincarnation.
 The accompanying artefacts include a Rust implementation of UVR with an embeddable reconfiguration solver,
-a formal specification in Lean, and a Maelstrom fault injection harness.
+a formal specification written in Lean, and a Maelstrom fault injection harness.
 A demonstration application is discussed as a complete working example.
 \end{abstract}
 
@@ -399,6 +399,19 @@ executable gate also checks the reverse boundary,
 $\QII_e\cap\QI_{e+1}\ne\varnothing$: evidence gathered under either era must
 meet a decision quorum of the other. This is an operational strengthening of
 the minimum needed by the abstract agreement theorem.
+
+Each of $\QI_e$ and $\QII_e$ is a quorum family, a set of sets of quorums,
+and an actual instance of a quorum set is written $q \in \QI_e$. Each
+condition above asserts an invariant that a safe combination of quorums
+taken from the two available families must overlap:
+\begin{equation*}
+\forall q \in \QII_e,\ \forall r \in \QI_e:\ q \cap r \ne \varnothing,
+\end{equation*}
+and identically for the adjacent-era pair, generalising over the regular
+set intersections $q \cap r$ of all legal combinations of $q$ and $r$.
+Three, not four, overlap invariants are required for safety. The overlap
+relation is not transitive, so a chain of quorum families asserts only the
+pairwise invariants written.
 
 The concrete schedules use the same strict weighted-majority family for both
 phases. If $w_e(n)$ is a nonnegative integer weight on a finite support, a
