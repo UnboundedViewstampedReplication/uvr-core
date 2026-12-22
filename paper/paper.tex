@@ -784,28 +784,27 @@ witness in the window between the commit and the removal is covered by
 deduplication and merely wastes I/O.
 
 \paragraph{Why the Stream Is Safe}
-The stream telescopes a promise. A promise at ballot $b$ covers every
-lower ballot. A phase-two accepted at view $v$ raises the witness's
-promise floor to $v$, exactly as if a prepare at $v$ had arrived first.
-This is per Lamport's clarification that in the TLA+ specification of
-Paxos, a minority replica may miss the phase-one message of a new
-leadership. It will accept the phase-two messages if it has not
-accepted at any higher ballot. It will ratchet its promise in the
-accepting~\cite{lamport2019-turing}. The witness forfeits nothing by raising the
-floor. Its promises are counted in no quorum. The leader's right to
-send at $v$ was earned from a quorum response from the majority members
-by the ordinary phase one. The extended version states this path as
-five construction rules, H1--H5, and proves the consequence in Lean.
-The processing of a fused slab of accept messages where
-the ballot $b = (\mathit{era}, \mathit{view})$ increments has the consequence that
-once the leader commits, all replicas have promised to the new
-ballot.
-They are instantaneously in the new configuration era with matching
-view numbers. The adopted era never exceeds the committed era. Once
-the leader answers, it equals it. A log extended by the in-order
-contiguous suffix reconstructs the leader's prefix. This includes the in-order application of the
-cluster membership reconfiguration operations chosen by the leader. The set of members and
-their flexible Paxos voting weights are identical. Upon reincarnation and rejoining, the promoted
+With Paxos all replicas must ratchet their promises to match any
+phase-two operation that is higher than any historic phase-one and
+phase-two operations that they have acknowledged; Lamport's TLA
+specification carries this requirement although ``Paxos Made Simple''
+is ambiguous on the point~\cite{pms,lamport2019-turing}. Intuitively, a
+leader may be thought of as putting a tiny phase-one operation fused to
+the front of every phase-two operation, pre-emptively forward-fixing
+any dropped phase-one messages. A minority replica that missed the
+phase-one message of a new leadership will accept the phase-two
+operations, if it has not accepted at any higher ballot, and the
+leader's right to send at $v$ was earned from a quorum response from
+the majority members by the ordinary phase-one. So the processing of a
+fused slab of accept messages where the ballot
+$b = (\mathit{era}, \mathit{view})$ increments has the consequence
+that once the leader commits, all replicas have promised to the new
+ballot. They are instantaneously in the new configuration era with
+matching view numbers. A log extended by the in-order contiguous
+suffix reconstructs the leader's prefix. This includes the in-order
+application of the cluster membership reconfiguration operations
+chosen by the leader. The set of members and their flexible Paxos
+voting weights are identical. Upon reincarnation and rejoining, the promoted
 witness's committed prefix is indistinguishable from a member that
 caught up by ordinary state transfer. The streamed acceptances and the induced promise floor leave
 the witness's accept history equivalent to the leader's.
