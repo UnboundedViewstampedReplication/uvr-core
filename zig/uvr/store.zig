@@ -177,7 +177,7 @@ pub const Restart = struct {
     decision: RestartDecision,
     /// The uniform 4x write: `(identity, resuming)` for a clean stop,
     /// `(fresh, joining)` for a mint. This IS the repair — every copy that
-    /// disagreed with the working quorum is rewritten from the decision,
+    /// disagreed with the working cohort is rewritten from the decision,
     /// 4-of-4, satisfying the repair-to-≥3-of-4 behaviour.
     written: [superblock_copies]CopyState,
 };
@@ -186,7 +186,7 @@ pub const Restart = struct {
 /// *did the transition complete?*
 /// The copies agreeing on one identity form a cohort; a cohort reaching the
 /// read threshold is a working cohort; the winner is the HIGHEST-identity
-/// working cohort — higher-identity-wins INSIDE the working quorum, never
+/// working cohort — higher-identity-wins INSIDE the resilient read's winning cohort, never
 /// the highest identity observed across all copies, which a lone stale or
 /// superseded copy cannot impose. The verdict reads the winner's cohort.
 ///
@@ -371,7 +371,7 @@ pub const Store = struct {
     /// into the membership state: a minted identity still replays its
     /// past-life state — the announcement carries it.
     ///
-    /// The host coordinate pair is checked against the working quorum
+    /// The host coordinate pair is checked against the winning cohort
     /// before anything is decided — a misdirected read (wrong `cluster` or
     /// wrong `system`) refuses with `error.HostMismatch` and nothing is
     /// rewritten. No format version is consulted: the record carries none.
@@ -396,7 +396,7 @@ pub const Store = struct {
             copy.copy = @intCast(i); // checksum excludes `copy` (TB design)
         }
 
-        // The working quorum at the open threshold: 2 of 4.
+        // The winning cohort at the resilient read threshold: 2 of 4.
         var quorums = superblock_mod.Quorums{};
         const working = try quorums.working(&copies, .open);
 
@@ -780,7 +780,7 @@ test "the closed 4-copy domain is exhaustive: 2-of-4 stopped is the clean stop, 
     }
 }
 
-test "the identity is resolved inside the working quorum: a lone higher copy cannot impose" {
+test "the identity is resolved inside the resilient read: a lone higher copy cannot impose" {
     // The highest identity whose cohort reaches the open threshold wins;
     // a copy whose cohort falls short cannot impose it — never
     // highest-observed-across-all. The mint seats what the caller passes.
