@@ -43,7 +43,7 @@ jobs:
       - name: Install the paper toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pandoc aspell aspell-en
+          sudo apt-get install -y --no-install-recommends pandoc aspell aspell-en fonts-noto-cjk
           tectonic_version=0.17.0
           curl -fsSL \
             "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40${tectonic_version}/tectonic-${tectonic_version}-x86_64-unknown-linux-musl.tar.gz" \

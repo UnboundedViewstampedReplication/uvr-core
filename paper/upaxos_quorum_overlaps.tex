@@ -4,7 +4,7 @@
 \usepackage[hidelinks]{hyperref}
 \usepackage{fontspec}
 \usepackage{xeCJK}
-\setCJKmainfont{Songti SC}
+\IfFontExistsTF{Songti SC}{\setCJKmainfont{Songti SC}}{\setCJKmainfont{Noto Serif CJK SC}}
 \title{One More Frown Please? (Revisited)\\[0.4em]{\large Quorum Overlaps in Unbounded Pipelining in Dynamically Reconfigurable Paxos Clusters}}
 \author{Simon J. Massey}
 \begin{document}
