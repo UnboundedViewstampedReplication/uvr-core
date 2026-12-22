@@ -49,7 +49,7 @@ Each replica applies the reconfiguration plans using the normal Viewstamped Repl
 The stable leader uses casting votes to retain crash-consistent quorums while avoiding a pipeline stall.
 Only if the leader crashes does the leadership change through the standard VR phase-one protocol. 
 Both Raft and (multi-)Paxos rely upon writes to stable storage on the quorum voting path.
-UVR is ``diskless'' as it writes a boot fence marker upon start up that is cleared upon clean shutdown so that a node crash can be detected to initiate reincarnation.
+UVR is ``diskless'' as it writes a boot fence marker upon start up that is overwritten upon clean shutdown so that a node crash can be detected to initiate reincarnation.
 The accompanying artefacts include a Rust implementation of UVR with an embeddable reconfiguration solver,
 a formal specification written in Lean, and a Maelstrom fault injection harness.
 A demonstration application is discussed as a complete working example.
