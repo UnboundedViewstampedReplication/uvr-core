@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="780" viewBox="0 0 1200 780" role="img" aria-labelledby="title desc">
   <title id="title">The three boot classifications at the boot gate</title>
-  <desc id="desc">Sequence diagram of the three starts. Controlled halt: two rounds, stopping then stopped, the marker vouching for the flushed state beneath it. Clean start: a STOPPED quorum whose record names this cluster number and this host identifier, so the process resumes the recorded identity, era and view. Dirty start: no STOPPED quorum, so the process mints a uuid and announces it with its host identifier; the leader resolves the old identity from committed membership, streams from the frontier, and the node is seated at weight zero before it votes.</desc>
+  <desc id="desc">Sequence diagram of controlled halt, clean start and dirty start. A resilient read returning 2-of-4 chooses the highest-identity working cohort reaching two stopped copies. The mandatory startup write of Resuming or Joining to all four copies invalidates stale clean-stop state. The stop's one mandatory write is Stopped after the flush; Stopping is advisory. A crash during halt leaves a partial record.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0l10 5-10 5z" fill="#243447"/></marker>
     <marker id="greenArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0l10 5-10 5z" fill="#157f3d"/></marker>
@@ -12,7 +12,7 @@
       .h{font:700 17px system-ui,sans-serif;fill:#132238;text-anchor:middle}
       .msg{stroke:#243447;stroke-width:2.5;marker-end:url(#arrow)}
       .good{stroke:#157f3d;stroke-width:2.5;marker-end:url(#greenArrow)}
-      .label{font:15px system-ui,sans-serif;fill:#243447;text-anchor:middle}
+      .label{font:15px system-ui,sans-serif;fill:#243447}
       .small{font:14px system-ui,sans-serif;fill:#475467}
       .banner{font:700 17px system-ui,sans-serif;fill:#132238}
       .rule{stroke:#d0d5dd;stroke-width:2}
@@ -20,39 +20,43 @@
   </defs>
   <rect width="1200" height="780" fill="#ffffff"/>
   <text x="48" y="48" class="title">The boot gate: three starts, one write schedule</text>
-  <text x="48" y="76" class="sub">One question from durable state, did the previous process reach its drain point, chooses the path. Only the stop writes.</text>
+  <text x="48" y="76" class="sub">Resilient read returning 2-of-4; highest-identity working cohort wins. Mandatory startup write invalidates stale clean-stop state.</text>
 
   <rect x="150" y="110" width="180" height="44" rx="8" class="head"/><text x="240" y="138" class="h">process</text>
-  <rect x="510" y="110" width="220" height="44" rx="8" class="disk"/><text x="620" y="138" class="h">superblock quorum (4)</text>
+  <rect x="510" y="110" width="220" height="44" rx="8" class="disk"/><text x="620" y="138" class="h">four marker copies</text>
   <rect x="890" y="110" width="180" height="44" rx="8" class="head"/><text x="980" y="138" class="h">cluster</text>
   <line x1="240" y1="154" x2="240" y2="700" class="lane"/>
   <line x1="620" y1="154" x2="620" y2="700" class="lane"/>
   <line x1="980" y1="154" x2="980" y2="700" class="lane"/>
 
-  <text x="48" y="196" class="banner">1. Controlled halt: two rounds, the one required durable write</text>
+  <text x="48" y="196" class="banner">1. Controlled halt: advisory stopping, one mandatory post-flush stopped write</text>
   <line x1="240" y1="232" x2="616" y2="232" class="msg"/>
-  <text x="420" y="220" class="label">round 1: 4x STOPPED (read loop halted, handlers drained)</text>
-  <text x="380" y="258" class="small">the dual-ring WAL is forced to stable storage, then the application's own state</text>
+  <text x="260" y="220" class="label">advisory: 4x STOPPING (read loop halted)</text>
+  <text x="380" y="258" class="small">drain handlers and flush durable state; STOPPING alone proves no drain</text>
   <line x1="240" y1="290" x2="616" y2="290" class="msg"/>
-  <text x="420" y="278" class="label">round 2: 4x STOPPED (identity, era, view): vouches for all beneath, exit</text>
+  <text x="150" y="278" class="label">mandatory: 4x STOPPED (identity, era, view), vouching for the flushed state</text>
 
   <line x1="48" y1="320" x2="1152" y2="320" class="rule"/>
   <text x="48" y="354" class="banner">2. Clean start: read the record, write the resuming marker</text>
   <line x1="616" y1="392" x2="244" y2="392" class="good"/>
-  <text x="420" y="380" class="label">read quorum: STOPPED, and the record names this cluster and this box</text>
+  <text x="160" y="380" class="label">resilient read: winning 2-of-4 STOPPED cohort names this cluster and box</text>
+  <line x1="240" y1="422" x2="616" y2="422" class="good"/>
+  <text x="210" y="412" class="label">mandatory: 4x RESUMING invalidates stale clean-stop state</text>
   <line x1="240" y1="452" x2="976" y2="452" class="good"/>
-  <text x="600" y="440" class="label">resume the recorded identity, era and view; re-sync in-cluster, a partition heal, not a crash</text>
-  <text x="380" y="480" class="small">no commit on this path: the record read is the whole of the evidence</text>
+  <text x="30" y="440" class="label">resume the recorded identity, era and view; re-sync in-cluster, a partition heal, not a crash</text>
+  <text x="380" y="480" class="small">the winning cohort and startup write, not one copy, decide the path</text>
 
   <line x1="48" y1="508" x2="1152" y2="508" class="rule"/>
   <text x="48" y="542" class="banner">3. Dirty start: mint an identity, write the joining marker</text>
   <line x1="616" y1="580" x2="244" y2="580" class="good"/>
-  <text x="420" y="568" class="label">read quorum: no STOPPED, so there is no clean record to resume</text>
-  <text x="420" y="606" class="label">mint a uuid in the process: no counter, no box name, no commit of any kind</text>
+  <text x="240" y="568" class="label">resilient read: no winning 2-of-4 STOPPED cohort</text>
+  <text x="175" y="596" class="label">mint a fresh UUIDv7 identity: no counter or box-derived identity</text>
+  <line x1="240" y1="626" x2="616" y2="626" class="good"/>
+  <text x="200" y="614" class="label">mandatory: 4x JOINING invalidates stale clean-stop state</text>
   <line x1="240" y1="646" x2="976" y2="646" class="msg"/>
-  <text x="600" y="634" class="label">reincarnation gossip to every known node: host identifier, new identity, frontiers</text>
+  <text x="190" y="638" class="label">reincarnation gossip: host identifier, new identity, frontiers</text>
   <line x1="976" y1="686" x2="244" y2="686" class="good"/>
-  <text x="600" y="674" class="label">the leader resolves the old identity from committed membership and streams the frontier</text>
+  <text x="20" y="674" class="label">the leader resolves the old identity from committed membership and streams the frontier</text>
   <text x="380" y="724" class="small">seated at weight zero, then promoted: only a committed reconfiguration gives the fresh identity a vote</text>
   <text x="380" y="748" class="small">a second crash before the reincarnation reads no clean record and mints again: an identity is never recycled</text>
 </svg>

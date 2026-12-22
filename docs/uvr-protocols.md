@@ -335,27 +335,31 @@ refuses the boot. A process that passes both guards has proved which
 environment and which machine it is. What it has not proved is which life it
 is, and the record answers that next.
 
-**Read rule.** A `stopped` quorum carries the record; nothing is decided by
-one copy alone, and no copy is trusted on its own. Identity has no order, so
-no read compares identities and no read adopts "the higher" one.
+**Read rule.** A resilient read returning 2-of-4 decides the boot: the
+highest-identity cohort reaching the open threshold of two `stopped` copies
+wins. One copy alone decides nothing. UUIDv7 mint order is meaningful at this
+gate. The mandatory startup write of `Resuming` or `Joining` to all four copies
+invalidates stale clean-stop state; the stop's one mandatory write is the
+post-flush `Stopped` marker, while `Stopping` is advisory.
 
 Startup classification:
 
-1. A `stopped` quorum whose record names this cluster number and this system
-   identifier is **clean**. The node resumes the recorded identity, era and
-   view and continues normally: no recovery protocol runs, and the boot's
-   sole write is the `Resuming` marker.
-2. Anything less than that quorum is **dirty**: absent, torn, or `stopping`
+1. The winning `stopped` cohort whose record names this cluster number and this
+   system identifier is **clean**. The node resumes the recorded identity, era
+   and view and continues normally: no recovery protocol runs, and the boot's
+   mandatory write is the `Resuming` marker.
+2. No winning `stopped` cohort is **dirty**: absent, torn, or `stopping`
    with no completed write beneath it.
 
-**Dirty path:** mint a fresh uuid and announce it, then enter the wire
-phase (§4). The identity law of `docs/uvr-io-obligations.md`, the boot-gate
-chapter §5, requires nonreuse and nothing else: not a counter, not a durable
-write before the announcement, and not a derivation from the system
-identifier. The boot's sole write is the `Joining` marker, so two dirty boots of one box mint two unrelated
+**Dirty path:** mint a fresh UUIDv7 identity, write the mandatory `Joining`
+marker, and announce it, then enter the wire phase (§4). The identity law of
+`docs/uvr-io-obligations.md`, the boot-gate chapter §5, requires nonreuse and
+nothing else: not a counter, not a derivation from the system identifier. The
+startup write invalidates stale clean-stop state, so two dirty boots of one box
+mint two unrelated
 identities, and the announcement carries the host identifier so that the
 leader can resolve which committed identity that box is replacing (§6). The
-demonstration's whole lifecycle is the boot gate's two written states plus
+demonstration's whole lifecycle is the boot gate's advisory and mandatory markers plus
 the wire phase:
 
 | State | Meaning |

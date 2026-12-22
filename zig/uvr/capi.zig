@@ -78,8 +78,7 @@ pub export fn uvr_format(
 }
 
 /// Open an existing data file: THE BOOT (§5.1 of
-/// `docs/uvr-durability-model.md`). The working quorum at the open
-/// threshold (2-of-4) resolves the identity; 2-of-4 `stopped` is the
+/// `docs/uvr-durability-model.md`). The resilient read at the 2-of-4
 /// clean stop and continues under the same identity, writing `resuming`
 /// 4x; anything else MINTS a fresh UUIDv7 identity and writes
 /// `joining` 4x. The host coordinate pair must match the stored record —

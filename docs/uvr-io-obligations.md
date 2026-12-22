@@ -58,8 +58,8 @@ The lifecycle words are ruled the same way:
   crash is final for the protocol identity, and the process returns through
   crash-stop reincarnation, never through recovery. The constructor called
   `Replica::resume` is the ordinary controlled start of a halted process,
-  Run → Halt → Run, vouched by the stopped quorum, not a resumption of a
-  crashed identity and not a recovery.
+  Run → Halt → Run, vouched by the resilient read returning 2-of-4 `Stopped`,
+  not a resumption of a crashed identity and not a recovery.
 
 The lifecycles, stated once:
 
@@ -73,59 +73,65 @@ quorum throughout, and the returning node re-synchronises in-cluster exactly
 as though a network partition had healed. `Crash → … → Reincarnate` is the
 reconfiguration path of `docs/uvr-protocols.md` (the reincarnation chapter).
 
-### 2. The durable record, written in two rounds
+### 2. The durable record and the two mandatory writes
 
-The only durable protocol state is the record of the last clean stop: the
-cluster number, the host identifier, the identity that stopped, and the era
-and view it had reached. No other path writes it.
+Safety requires two mandatory marker writes. Startup writes `Resuming` or
+`Joining`, clearing the stopped markers so that a later crash cannot be
+mistaken for a clean stop. Clean shutdown writes `Stopped` after the host has
+flushed the state beneath it; the marker vouches for the flushed state under
+it. `Stopping` is advisory observability, not a safety prerequisite.
+
+The durable protocol record holds the cluster number, the host identifier, the
+identity that stopped, and the era and view it had reached.
 
 | state | written | vouches for |
 |---|---|---|
-| `STOPPING` | when the halt begins: the wire closed, the handlers drained | nothing yet, the durable write beneath is still in flight |
-| `STOPPED` | when the durable state write has completed | the flushed state under it: everything beneath it |
+| `STOPPING` | advisory, when the halt begins: the wire closed, the handlers drained | nothing yet, the durable write beneath is still in flight |
+| `STOPPED` | mandatory, after the durable state write has completed | the flushed state under it: everything beneath it |
 
 A read of `STOPPING` mixed with `STOPPED` is a process that died completing
 its flush: the `STOPPED` copies vouch for the flushed state beneath them,
-clean. A read with no `STOPPED` quorum is a process that never reached its
-drain
-point: nothing is vouched, and the identity the record names, if it names
-one, is crashed. Every mix classifies; no mix is ambiguous.
+clean. A resilient read returning no 2-of-4 `STOPPED` cohort is a process that
+never reached its drain point: nothing is vouched, and the identity the record
+names, if it names one, is crashed. Every mix classifies; no mix is ambiguous.
 
 One flag is not enough. A marker written as several spaced copies can tear: a
 process killed mid-write leaves some copies advanced and some not, and one
-advanced copy is indistinguishable from a flag that was never set. Writing
-each transition at its beginning and at its end makes the torn shape read
-closed rather than open, because a quorum must reach `STOPPED` before any
-clean interpretation is available, and a crash writes nothing at all.
+advanced copy is indistinguishable from a flag that was never set. The
+resilient read must reach `STOPPED` before any clean interpretation is
+available; `Stopping` cannot substitute for the mandatory post-flush
+`Stopped` write, and a crash writes nothing at all.
 
 ### 3. The write schedules
 
 The marker is four spaced, checksummed copies, read by a resilient read
-returning 2-of-4, which allows for two failed writes (§6). The rounds
-of forced writes are fixed by the path.
+returning 2-of-4, which allows for two failed writes (§6). Each path has
+one mandatory marker write.
 
-**Controlled halt, two rounds.** Halt the read loop and drain the handlers;
-the first round writes `STOPPED` to the copies; the dual-ring WAL is then
-forced to stable storage; the second round writes `STOPPED`. The deferred
-application-state write follows, and the process exits. The shutdown monitor
-watches the marker, not the process.
+**Controlled halt, one mandatory write.** Halt the read loop and drain the
+handlers, then force the durable state to stable storage. Write `Stopped` to
+all four copies only after that flush: the marker vouches for the flushed
+state under it. `Stopping` may be written when the halt begins for read-only
+observability, but it is advisory and does not replace the post-flush
+`Stopped` write. The deferred application-state write follows, and the
+process exits. The shutdown monitor watches the marker, not the process.
 
-**Clean start, one round.** Read the copies. A `STOPPED` quorum vouches for
-the flushed state beneath it, so the process resumes the identity, the era and the
-view the record holds, and runs. It then writes the round that clears the
-`STOPPED` markers, marking the record dirty: without that round a crash
-after a clean resume would read clean and loop amnesiac.
+**Clean start, one mandatory write.** Read the copies. A `STOPPED` resilient
+read returning 2-of-4 vouches for the flushed state beneath it, so the
+process resumes the identity, the era and the view the record holds. Write
+`Resuming` to all four copies, clearing the `STOPPED` markers and marking the
+record dirty: without this safety-mandatory write a crash after a clean
+resume would read clean and loop amnesiac.
 
-**Dirty start, one round.** The read shows no `STOPPED` quorum: the previous
-process never reached its drain point and the identity in the record, if any,
-is crashed. The boot mints a fresh uuid, never derived from a counter
-and never derived from the host identifier, and announces it (§5).
-It writes the round that marks the record dirty, clearing the previous
-identity's markers. Two dirty boots of one box
-therefore mint two unrelated identities, and the announcement carries the
-host identifier so that the leader can resolve which committed identity
-on that box is being replaced (`docs/uvr-protocols.md`, the reincarnation
-chapter §4).
+**Dirty start, one mandatory write.** The resilient read returns no 2-of-4
+`STOPPED` cohort: the previous process never reached its drain point and
+the identity in the record, if any, is crashed. The boot mints a fresh uuid,
+never derived from a counter and never derived from the host identifier, and
+announces it (§5). Write `Joining` to all four copies, clearing the previous
+identity's markers. Two dirty boots of one box therefore mint two unrelated
+identities, and the announcement carries the host identifier so that the
+leader can resolve which committed identity on that box is being replaced
+(`docs/uvr-protocols.md`, the reincarnation chapter §4).
 
 ### 4. The era rule
 
@@ -168,8 +174,7 @@ identity. It names the box, it is what committed membership remembers about
 that box between lives, and it is how a leader resolves which identity a
 reincarnation is replacing.
 
-A clean stop makes the one durable write the stop path requires — the
-post-flush `Stopped` marker — and it is
+A clean stop makes the mandatory post-flush `Stopped` write, and it is
 required because the state beneath it is the state the identity resumes. Its
 record carries the identity, the era and the view, and that is what makes a
 clean start a continuation rather than a reincarnation. A host that also
@@ -213,19 +218,21 @@ The host implements one trait, `LifecycleStore`, and nothing else:
   observed them (§2; the termination chapter §4).
 - `commit`, the forced 4x write of the clean stop's record; the marker
   vouches for what the drain has already put beneath it (§3).
-- `drain`, the host forces its WALs and grids; strictly between the two
-  halt rounds (the termination chapter §1).
+- `drain`, the host forces its WALs and grids; strictly before the mandatory
+  post-flush `Stopped` write (the termination chapter §1).
 
-Downstream wraps its superblock quorum writes in the trait; a test host
+Downstream wraps its superblock resilient writes in the trait; a test host
 writes plain marker files. The driver calls the three operations in the legal
-order only: a controlled halt is `begin_stop` (round one), `drain`,
-`finish_stop` (round two), and `finish_stop` is unreachable without the
-intervening drain because the drain is what the `Stopped` marker vouches
-for: the marker vouches for the flushed state under it.
-Every boot leaves the stopped record untouched: a first boot, a clean boot and a dirty boot commit
-nothing, and constructing a replica session commits nothing. A store that
-cannot answer the resilient read refuses the boot, and no refusal yields a
-resume.
+order only: a controlled halt may call `begin_stop` for the advisory
+`Stopping` marker, then calls `drain` and `finish_stop`. `finish_stop` is
+unreachable without the intervening drain because the drain is what the
+`Stopped` marker vouches for: the marker vouches for the flushed state under
+it.
+Every boot owes the mandatory host marker write: `Resuming` for a clean
+same-identity start or `Joining` for a dirty start. That host write is distinct
+from protocol consensus commits, of which the sans-I/O session construction
+performs none. A store that cannot answer the resilient read refuses the
+boot, and no refusal yields a resume.
 
 The classification's verdict is carried in **proof tokens** that no host can
 construct: a clean record mints `Vouched`, and a boot that read no clean
@@ -246,9 +253,10 @@ every restart through the driver: `halt` drives the controlled halt;
 `restart_with` is the clean classification, the driver's `Vouched` token
 constructs the same-identity resume; `restart_as` is the crashed
 classification, where the harness supplies a fresh uuid and the
-driver's reincarnation token constructs the replacement. Both boot paths are
-asserted to perform zero commits, so a startup write that reappears in a
-store is a test failure rather than a detail to explain away.
+driver's reincarnation token constructs the replacement. Both boot paths
+perform zero protocol consensus commits, but each MUST perform its mandatory
+host marker write: `Resuming` or `Joining`. Omitting that write is a test
+failure, not an optimisation.
 What the harness must never do is restart a crashed node silently as a
 clean one, error-on-crashed is the contract
 (the termination chapter §3).
@@ -304,18 +312,17 @@ makes it clean is that the wire is closed before the state is declared final.
 
 The lifecycle below is stated in marker-agnostic terms; the deployed marker
 transition machine (the boot-gate chapter §2; the code twins:
-`src/lifecycle-seam.rs`, `zig/vsr/superblock.zig`) implements it with
-the ordered states `Stopping → Stopped`. Both are written by the
-stop and by nothing else: a boot reads the record, so `stopping` and `stopped`
-name the two rounds of the one durable write the stop path requires, and
-`stopped` means the flushed state under it — the marker vouches for the
-flushed state under it, the copy that vouches for the WAL under it.
+`src/lifecycle-seam.rs`, `zig/vsr/superblock.zig`) implements it with the
+ordered states `Stopping → Stopped` on shutdown. `Stopping` is advisory
+observability. The mandatory shutdown write is the post-flush `Stopped`
+marker, and `stopped` means the flushed state under it — the marker vouches
+for the flushed state under it.
 
 ```
-startup:  marker := resuming or joining  (the boot reads, then writes its
-                                          marker, clearing the clean record)
-stop:     marker := stopping             (termination begins; wire closed)
-drained:  WAL write, marker := stopped   (at the drain point)
+startup:  marker := resuming or joining  (mandatory: invalidate stale clean-stop
+                                          state so a later crash is detected)
+stop:     marker := stopping             (advisory observability only)
+drained:  WAL write, marker := stopped   (mandatory post-flush Stopped write)
 ```
 
 The transitions flip the usual expectation in a useful direction: a copy that
@@ -323,55 +330,58 @@ has transitioned to `stopping` or `stopped` is by that fact not running, so a
 marker in those states is evidence of a controlled ending.
 
 The write ordering carries the safety argument. The durable state write (WAL
-or the host's equivalent) completes **before** the `stopped` marker is
-written, and the marker is written only at the drain point where no new task
-processing can follow. A marker at `stopped` therefore vouches for
-the flushed state beneath it. A shutdown that dies partway through the marker
-writes leaves some copies advanced and some not, and the advanced ones are
-still truthful, which is why partial marker writes read as clean, not as a
-crash.
+or the host's equivalent) completes **before** the mandatory `stopped`
+marker is written, and the marker is written only at the drain point where
+no new task processing can follow. A marker at `stopped` therefore vouches
+for the flushed state beneath it. A shutdown that dies partway through the
+marker writes leaves some copies advanced and some not; the advanced copies
+are truthful, but the resilient read must still establish 2-of-4 `Stopped`
+copies before the state reads clean.
 
 ### 3. Startup classification
 
 On start the marker is read before the loop starts, and the read precedes
 every write.
-The classification asks one question of the read: does a quorum of copies
-hold a completed clean-stop record that this cluster number and this system
-identifier both claim? A crash during the marker writes must never be
-mistaken for a clean stop, so only a completed record answers yes.
+The classification asks one question of the resilient read: does it establish
+2-of-4 copies holding a completed clean-stop record that this cluster number
+and this system identifier both claim? A crash during the marker writes must
+never be mistaken for a clean stop, so only a completed record answers yes.
 
-- **Clean stop, no resurrection needed.** A `stopped` quorum is present, and
-  its record names this cluster and this box. The state is final, and the
-  process resumes the identity, era and view the record holds; the node
-  continues normally without the reincarnation path.
-- **Crashed, error on crashed.** No `stopped` quorum is present, whether the
-  process was killed outright (no record at all) or died mid-shutdown (a
-  `stopping` round with no completed write beneath it). The previous process
-  cannot be shown to have reached the drain point. This is error-on-crashed:
-  the reincarnation path runs, the boot mints a fresh uuid, and
-  the runtime must not silently resume as a clean restart.
+- **Clean stop, no resurrection needed.** The resilient read returns 2-of-4
+  `stopped` copies, and the record names this cluster and this box. The state
+  is final, and the process resumes the identity, era and view the record
+  holds; the node then writes the mandatory `Resuming` marker to invalidate
+  the stale clean-stop state, and continues without the reincarnation path.
+- **Crashed, error on crashed.** The resilient read returns no 2-of-4
+  `stopped` cohort, whether the process was killed outright (no record at all)
+  or died mid-shutdown (a `stopping` marker with no completed write beneath
+  it). The previous process cannot be shown to have reached the drain point.
+  This is error-on-crashed: the reincarnation path runs, the boot mints a fresh
+  uuid, and the runtime writes the mandatory `Joining` marker rather than
+  silently resuming as a clean restart.
 - **Refused.** The record names another cluster number or another system
   identifier. This is not a classification of a start at all, it is the
   wrong box or the wrong environment, and the boot refuses before it emits
   a message.
 
 The classification applies to every start, the reincarnated one included. A
-dirty boot writes only its dirty marker, so it claims no checkpoint: the identity it mints
-has no state beneath it to vouch for, and a crash before the reincarnation
-completes reads no clean record and mints again. The lifecycle makes same-identity re-entry
-after volatile-state loss unrepresentable **by construction**, not by
-argument.
+dirty boot writes the mandatory `Joining` marker, so it claims no checkpoint:
+the identity it mints has no state beneath it to vouch for, and a crash before
+the reincarnation completes reads no clean record and mints again. The
+lifecycle makes same-identity re-entry after volatile-state loss
+unrepresentable **by construction**, not by argument.
 
 ### 4. The marker storage: expectation and example
 
-The lifecycle requires one durable record, written in the stop's two
-rounds; the boot path's one write is the marker round itself, the resuming
-or joining marker. The
-obligation is stated as an expectation, not a mechanism: whatever storage the
-host has that is reliable enough to answer "did this process stop cleanly?"
-after a crash is acceptable. Superblock writes are not prescribed, because there
-may be other very reliable storage to flush; the marker is the host's concern
-once the drain point has made the in-memory state final.
+The lifecycle requires one mandatory post-flush `Stopped` write at clean
+shutdown and one mandatory resilient `Resuming` or `Joining` write at startup.
+The startup write invalidates stale clean-stop state so that a later crash is
+detected. The obligation is stated as an expectation, not a mechanism:
+whatever storage the host has that is reliable enough to answer "did this
+process stop cleanly?" after a crash is acceptable. Superblock writes are not
+prescribed, because there may be other very reliable storage to flush; the
+marker is the host's concern once the drain point has made the in-memory
+state final.
 
 The worked example of how such a marker is made trustworthy is TigerBeetle's
 superblock, which the vendored store already uses. Its construction:

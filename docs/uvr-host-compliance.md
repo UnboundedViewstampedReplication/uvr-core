@@ -35,9 +35,10 @@ The outputs are emissions on two channels:
 - **the wire channel**: the datagrams the cluster emits in response, in
   the same encoding, delivered until the network is quiet; and
 - **the storage channel**: the durable emissions to the boot-gate
-  marker store, asserted semantically, never as bytes — the marker
-  states written, and the drain the halt schedule forces between its
-  rounds.
+  marker store, asserted semantically, never as bytes — the mandatory
+  post-flush `Stopped` write on clean shutdown, the mandatory `Resuming` or
+  `Joining` write on startup, and any advisory `Stopping` write, with the
+  drain preceding the post-flush `Stopped` write.
 
 The observable post-state carries the status, the era and view, the
 frontiers, the journal, the configuration, the marker schedule, and the
@@ -46,14 +47,15 @@ case names; where a case names alternatives, the harness MUST produce
 one of them.
 
 Boot-up fence matters are emissions ordering, and the ordering the corpus
-pins is the other way round: a dirty boot commits nothing, so its first
-emission on the wire is the announcement, minted in the process and
-carried with the host identifier. The corpus's host interface carries
-that structurally: the
-`restart` of a crashed classification mints the identity, and the
-`announce` that emits on the wire exists only after it. A crash
-between the announcement and the seat re-reads the old markers and mints
-a different identity, because nothing was written in between.
+pins is the other way round: a dirty boot performs no protocol consensus
+commit before its announcement, which is minted in the process and carried
+with the host identifier. The corpus's host interface carries that
+structurally: the `restart` of a crashed classification mints the identity,
+and the `announce` that emits on the wire exists only after it. The startup
+path still owes its mandatory `Joining` marker write, which invalidates
+stale clean-stop state so that a later crash is detected. A crash between
+the announcement and the seat re-reads the old markers and mints a different
+identity, because the `Joining` marker has not yet been written.
 
 ## 2. The abstract host interface
 
@@ -71,8 +73,8 @@ sans-I/O boundary the crate already defines, mirrored as data:
 | `deliver` | Deliver one wire datagram to the named node, attributed to the named sender. |
 | `deliver_all` | Drain the network once, delivering every queued datagram. |
 | `crash` | Kill the named node: volatile state is lost, the durable markers remain as they are. |
-| `restart` | Reopen the named node over its recorded disk: `clean` resumes the recorded identity, era and view under the resuming marker; `crashed` mints a fresh identity under the joining marker. |
-| `halt` | The controlled shutdown of the named node: both marker rounds with the drain between. |
+| `restart` | Reopen the named node over its recorded disk: `clean` resumes the recorded identity, era and view and writes the mandatory `Resuming` marker; `crashed` mints a fresh identity and writes the mandatory `Joining` marker. |
+| `halt` | The controlled shutdown of the named node: drain and flush the state, then write the mandatory post-flush `Stopped` marker. `Stopping` is advisory observability. |
 | `boot` | An outside identity boots over the deployment's genesis knowledge, as a joining member. |
 | `announce` | The reincarnated node announces its replacement pair to the cluster. |
 | `gossip` | The outside node gossips to every live node: the datagram is attributed to the roster's one-past-the-end identity. |
@@ -130,7 +132,7 @@ A case is one JSON object:
 | `accepted`, `committed`, `applied` | The frontiers, as slot numbers. |
 | `journal` | The journal's entries in slot order, each rendered by the grammar below. |
 | `members`, `weights` | The configuration the node holds: the succession order as identities, and each member's weight in the same order. |
-| `markers` | The marker schedule: each marker round the boot gate wrote, as `Marker@identity` with `Marker` one of `Stopping`, `Stopped`, `Joining`, interleaved with the `drain` the halt schedule forces between its rounds. A boot contributes no round. |
+| `markers` | The marker schedule: each marker write the boot gate performed, as `Marker@identity` with `Marker` one of `Stopping`, `Stopped`, `Resuming`, `Joining`, interleaved with the `drain` that precedes the post-flush `Stopped` write. A boot contributes its mandatory `Resuming` or `Joining` write; `Stopping` is advisory. |
 | `witnesses` | The node's gossip-witness list, as identities. |
 
 The journal grammar states each entry's payload as abstract text: a
@@ -154,9 +156,8 @@ fixed keys and nonces. The fixed identity is part of the fixture, not a
 claim that these values are privileged: the never-zero, never-recycled
 identity law is enforced separately by the mint-based invariant corpus,
 which draws random identities per run. Nothing about the fixture makes a
-startup write lawful or unlawful: the boot's only write is its `Resuming`
-or `Joining` marker, and the
-identity law rules the values. A
+startup write lawful or unlawful: the boot's mandatory write is its `Resuming`
+or `Joining` marker, and the identity law rules the values. A
 conforming implementation MUST NOT special-case the vector identities; it
 MUST treat them as ordinary identities.
 
@@ -171,16 +172,17 @@ obligations:
   member ticks the full protocol and suspects a silent primary like any
   member; a fabricated vote from a non-member MUST be discarded by
   name.
-- **The controlled shutdown.** The halt MUST write `Stopping` to every
-  marker copy, force the drain strictly between the rounds, and write
-  `Stopped` to every copy; the marker schedule MUST show the two rounds
-  with the drain between, and the next clean boot MUST continue the
-  same identity, era and view without writing a round of its own.
+- **The controlled shutdown.** The halt MUST drain and flush the state before
+  writing `Stopped` to every marker copy. The marker schedule MUST show that
+  post-flush `Stopped` write. `Stopping` MAY be written for advisory
+  observability but is not a second mandatory write. The next clean boot MUST
+  continue the same identity, era and view and MUST write `Resuming` to
+  invalidate the stale clean-stop state.
 - **The crash shape.** A crash MUST leave the markers as they are; the
-  next boot MUST read no stopped quorum, mint a fresh 128-bit identity
-  under the joining marker, and reopen fenced under it. Two crashes MUST mint two
-  different identities, and nothing MUST be derived from a counter or
-  from the host identifier.
+  next boot MUST read no 2-of-4 `Stopped` cohort, mint a fresh 128-bit identity,
+  write the mandatory `Joining` marker, and reopen fenced under it. Two crashes
+  MUST mint two different identities, and nothing MUST be derived from a
+  counter or from the host identifier.
 - **Gossip and witnesses.** Every node that hears a join gossip MUST
   add the sender to its gossip-witness list, and the list MUST never
   name a voter; the leader MUST stream to the witness; a committed join
