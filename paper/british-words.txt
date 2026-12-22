@@ -324,7 +324,6 @@ Trex
 nack
 arXiv
 AtomicAcceptance
-UnboundedViewstampedReplication
 Ongaro
 SLA
 Spiegelman
