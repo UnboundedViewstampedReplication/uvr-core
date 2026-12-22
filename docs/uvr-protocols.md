@@ -320,9 +320,10 @@ according to the classification below, and nothing else is durable.
 
 **Marker semantics**:
 
-- `flushed` = "my on-disk state is a self-consistent checkpoint of identity X
-  at era e, view v". Written at **clean shutdown** only: the node stopped
-  responding, drained its writes, and forced them to stable storage.
+- `stopped` = "my on-disk state is a self-consistent checkpoint of identity X
+  at era e, view v". Written at **clean shutdown** only, after the drain: the
+  node stopped responding, drained its writes, and forced them to stable
+  storage, and the marker vouches for the flushed state under it.
 - `stopping` = the halt has begun and the write beneath it is still in
   flight.
 
@@ -334,13 +335,13 @@ refuses the boot. A process that passes both guards has proved which
 environment and which machine it is. What it has not proved is which life it
 is, and the record answers that next.
 
-**Read rule.** A `flushed` quorum carries the record; nothing is decided by
+**Read rule.** A `stopped` quorum carries the record; nothing is decided by
 one copy alone, and no copy is trusted on its own. Identity has no order, so
 no read compares identities and no read adopts "the higher" one.
 
 Startup classification:
 
-1. A `flushed` quorum whose record names this cluster number and this system
+1. A `stopped` quorum whose record names this cluster number and this system
    identifier is **clean**. The node resumes the recorded identity, era and
    view and continues normally: no recovery protocol runs, and the boot's
    sole write is the `Resuming` marker.
@@ -359,7 +360,7 @@ the wire phase:
 
 | State | Meaning |
 |---|---|
-| `flushed` | durable record of identity X at era e, view v; written at clean shutdown |
+| `stopped` | durable record of identity X at era e, view v; written at clean shutdown, after the drain; vouches for the flushed state under it |
 | `stopping` | halt begun, the record's write in flight |
 | `reincarnating` | wire phase: old identity pending eviction, new identity a weight-0 standby |
 

@@ -165,7 +165,7 @@ from. A node that lost volatile state is by construction a different node
 through reincarnation, not
 recovery. Nothing in the clean stop/start/sync path or the reincarnation path may
 deviate from that: clean stop/start/sync runs the ordinary restart (all four
-superblocks read `flushed` and both boot guards match), reincarnation runs the
+superblocks read `stopped` and both boot guards match), reincarnation runs the
 crash-stop-self-evict sequence.
 
 ### Reincarnation: the leader's obligations on hearing the announcement

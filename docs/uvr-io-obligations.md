@@ -342,9 +342,9 @@ mistaken for a clean stop, so only a completed record answers yes.
   its record names this cluster and this box. The state is final, and the
   process resumes the identity, era and view the record holds; the node
   continues normally without the reincarnation path.
-- **Crashed, error on crashed.** No `flushed` quorum is present, whether the
+- **Crashed, error on crashed.** No `stopped` quorum is present, whether the
   process was killed outright (no record at all) or died mid-shutdown (a
-  `stopped` round with no completed write beneath it). The previous process
+  `stopping` round with no completed write beneath it). The previous process
   cannot be shown to have reached the drain point. This is error-on-crashed:
   the reincarnation path runs, the boot mints a fresh uuid, and
   the runtime must not silently resume as a clean restart.
