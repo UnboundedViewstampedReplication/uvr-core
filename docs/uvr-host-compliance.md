@@ -154,7 +154,8 @@ fixed keys and nonces. The fixed identity is part of the fixture, not a
 claim that these values are privileged: the never-zero, never-recycled
 identity law is enforced separately by the mint-based invariant corpus,
 which draws random identities per run. Nothing about the fixture makes a
-startup write lawful or unlawful: no boot path writes at all, and the
+startup write lawful or unlawful: the boot's only write is its `Resuming`
+or `Joining` marker, and the
 identity law rules the values. A
 conforming implementation MUST NOT special-case the vector identities; it
 MUST treat them as ordinary identities.

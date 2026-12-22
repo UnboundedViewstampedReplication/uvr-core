@@ -101,8 +101,8 @@ pub const Marker = enum(u32) {
     stopping = 0,
     /// The `stopping ──drain──> stopped` transition
     /// completed (4x). The drain happened strictly between the `stopping`
-    /// write and this one, so this marker vouches for the state under it:
-    /// there is no amnesiac risk under a `stopped` marker.
+    /// write and this one, so this marker vouches for the flushed state
+    /// under it: there is no amnesiac risk under a `stopped` marker.
     stopped = 1,
     /// The `stopped ──boot, 2-of-4──> resuming` transition completed
     /// (4x). The node restarted a CONTROLLED shutdown under the same

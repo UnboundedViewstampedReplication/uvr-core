@@ -277,7 +277,7 @@ replicated in a single round-trip.
 
 In order to take the entire cluster offline and bring it back under the same identities, the identity,
 era and view of each replica must be flushed to stable storage during a clean shutdown, and that record
-is the one durable write the protocol requires.
+is the one durable write the stop path requires.
 
 
 \subsection{Dynamic Membership}
@@ -347,7 +347,7 @@ gives up the property that makes reuse improbable: two boxes must not mint
 the same name, and one box must not mint the same name twice.
 
 A clean stop quiesces protocol processing, drains the handlers, and records
-the identity, the era and the view it had reached. That record, the protocol's one durable write (above), is
+the identity, the era and the view it had reached. That record, the stop path's one durable write (above), is
 required because the state beneath it is the state the identity resumes. A clean boot therefore reads
 the record, checks both guards against it, and continues under the same
 identity at the same era and view, writing only the resuming marker. A boot that finds

@@ -166,7 +166,8 @@ identity. It names the box, it is what committed membership remembers about
 that box between lives, and it is how a leader resolves which identity a
 reincarnation is replacing.
 
-A clean stop is the one durable write the protocol requires, and it is
+A clean stop makes the one durable write the stop path requires — the
+post-flush `Stopped` marker — and it is
 required because the state beneath it is the state the identity resumes. Its
 record carries the identity, the era and the view, and that is what makes a
 clean start a continuation rather than a reincarnation. A host that also
@@ -303,7 +304,7 @@ transition machine (the boot-gate chapter §2; the code twins:
 `src/lifecycle-seam.rs`, `zig/vsr/superblock.zig`) implements it with
 the ordered states `Stopping → Stopped → Flushed`. Both are written by the
 stop and by nothing else: a boot reads the record, so `stopped` and `flushed`
-name the two rounds of the one durable write the protocol requires, and
+name the two rounds of the one durable write the stop path requires, and
 `flushed` here means the **`Stopped` quorum after the drain**, the copy that
 vouches for the WAL under it.
 

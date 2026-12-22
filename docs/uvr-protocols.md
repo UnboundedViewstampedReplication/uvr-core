@@ -314,7 +314,9 @@ the class by construction rather than repairing it.
 Durable state is **four TigerBeetle-style superblocks**. Node restart reads all
 four. What they hold is the record of the last clean stop: the cluster number,
 the host identifier, the identity that stopped, and the era and view it had
-reached. Nothing else is durable, and no boot path writes anything.
+reached. The stop path's single durable write is the post-flush `Stopped`
+marker; a boot adds one further marker write, `Resuming` or `Joining`
+according to the classification below, and nothing else is durable.
 
 **Marker semantics**:
 
@@ -340,8 +342,8 @@ Startup classification:
 
 1. A `flushed` quorum whose record names this cluster number and this system
    identifier is **clean**. The node resumes the recorded identity, era and
-   view and continues normally: no recovery protocol runs and nothing is
-   written.
+   view and continues normally: no recovery protocol runs, and the boot's
+   sole write is the `Resuming` marker.
 2. Anything less than that quorum is **dirty**: absent, torn, or `stopping`
    with no completed write beneath it.
 
@@ -349,7 +351,7 @@ Startup classification:
 phase (§4). The identity law of `docs/uvr-io-obligations.md`, the boot-gate
 chapter §5, requires nonreuse and nothing else: not a counter, not a durable
 write before the announcement, and not a derivation from the system
-identifier. The boot writes nothing, so two dirty boots of one box mint two unrelated
+identifier. The boot's sole write is the `Joining` marker, so two dirty boots of one box mint two unrelated
 identities, and the announcement carries the host identifier so that the
 leader can resolve which committed identity that box is replacing (§6). The
 demonstration's whole lifecycle is the boot gate's two written states plus
