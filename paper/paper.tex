@@ -138,7 +138,8 @@ prediction of phase-one latency is required.
 We generalise UPaxos by adding the VR view into the ballot
 $b = (\mathit{era}, \mathit{view})$. VR uses the pair $\{\mathit{epoch}, \mathit{view}\}$.
 The bridge between UVR and the original VR is to substitute the
-VR epoch number with the era number of UPaxos. This replaces the stop-the-world epoch mechanism, with the Raft-like non-stop
+VR epoch number with the era number of UPaxos, which removes the epoch
+suspension described above. This replaces the stop-the-world epoch mechanism, with the Raft-like non-stop
 reconfiguration mechanisms of UPaxos.
 
 UVR's contribution is to provide a runtime solver that optimises the entire cluster reconfiguration process into a single round trip. We then apply the suggestion of Michael \emph{et al.} to make a safe
@@ -1088,9 +1089,9 @@ history carried in messages versus identity and voting authority carried by
 the committed configuration.
 
 Turner's \emph{Unbounded Pipelining in Dynamically Reconfigurable Paxos
-Clusters} supplies the era-based agreement argument, quorum geometry and
-casting-vote construction~\cite{turner}. Withholding the leader's own promise
-is Turner's mechanism. The present work applies that machinery to identity
+Clusters} supplies the era-based agreement argument, quorum geometry,
+casting-vote construction and the withholding of the leader's own
+promise~\cite{turner}. The present work applies that machinery to identity
 replacement and supplies the constructive solver, nomination rider and fused
 wire execution needed to run it as one replacement schedule. The formal
 results here preserve those origins explicitly: Turner's agreement theorem is
@@ -1104,8 +1105,8 @@ The technique is used to explain the executable induction, not to claim that
 the loop invariant alone proves every property of the distributed system.
 
 Finally, the artefact is part of the method; Section~\ref{sec:evidence} states
-what the repository contains and how each stated invariant can be compared
-with executable behaviour.
+what the repository~\cite{uvr-core} contains and how each stated invariant can
+be compared with executable behaviour.
 
 
 \begin{thebibliography}{10}
@@ -1139,6 +1140,7 @@ accessed 7 September 2026.
 \bibitem{reconfig-sm} L. Lamport, D. Malkhi, and L. Zhou, ``Reconfiguring a state machine,'' \emph{ACM SIGACT News}, vol. 41, no. 1, pp. 63--73, 2010, doi: \href{https://doi.org/10.1145/1753171.1753191}{10.1145/1753171.1753191}.
 \bibitem{vertical-paxos} L. Lamport, D. Malkhi, and L. Zhou, ``Vertical Paxos and primary-backup replication,'' in \emph{Proc. 28th ACM Symp. Principles of Distributed Computing (PODC)}, 2009, pp. 312--313, doi: \href{https://doi.org/10.1145/1582716.1582783}{10.1145/1582716.1582783}.
 \bibitem{artifact} S. Massey, ``Unbounded Viewstamped Replication for Diskless Crash Recovery --- Extended Version,'' 2026. [Online]. Available: \url{https://unboundedviewstampedreplication.github.io/uvr-core/uvr-extended.pdf}
+\bibitem{uvr-core} S. Massey, ``UnboundedViewstampedReplication/uvr-core: the Unbounded Viewstamped Replication core repository,'' 2026. [Online]. Available: \url{https://github.com/UnboundedViewstampedReplication/uvr-core}
 \bibitem{lean4} L. de Moura and S. Ullrich, ``The Lean 4 theorem prover and programming language,'' in \emph{Automated Deduction -- CADE 28}, 2021, pp. 625--635, doi: \href{https://doi.org/10.1007/978-3-030-79876-5_37}{10.1007/978-3-030-79876-5\_37}.
 \bibitem{ewd720} E. W. Dijkstra, ``Why correctness must be a mathematical concern,'' inaugural lecture, Nov. 18, 1979. [Online]. Available: \url{https://www.cs.utexas.edu/~EWD/transcriptions/EWD07xx/EWD720.html}
 \bibitem{ewd1215} E. W. Dijkstra, ``Courtesy Dr. Birgit Schieder,'' EWD1215, Austin, Sep. 17, 1995. [Online]. Available: \url{https://www.cs.utexas.edu/~EWD/transcriptions/EWD12xx/EWD1215.html}
