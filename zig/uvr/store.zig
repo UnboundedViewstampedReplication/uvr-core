@@ -44,6 +44,7 @@
 //! rewritten).
 
 const std = @import("std");
+const log = std.log;
 const assert = std.debug.assert;
 const mem = std.mem;
 const posix = std.posix;
@@ -600,7 +601,10 @@ pub const Store = struct {
             offset,
         );
         try self.drive(&ctx);
-        if (ctx.err) return error.IoWriteFailed;
+        if (ctx.err) |e| {
+            log.err("store write failed: {s}", .{@errorName(e)});
+            return error.IoWriteFailed;
+        }
     }
 
     fn read_sectors(self: *Store, buffer: []u8, offset: u64) !void {
@@ -617,12 +621,15 @@ pub const Store = struct {
             offset,
         );
         try self.drive(&ctx);
-        if (ctx.err) return error.IoReadFailed;
+        if (ctx.err) |e| {
+            log.err("store read failed: {s}", .{@errorName(e)});
+            return error.IoReadFailed;
+        }
     }
 
     const IoContext = struct {
         done: bool = false,
-        err: bool = false,
+        err: ?anyerror = null,
     };
 
     fn write_callback(
@@ -633,8 +640,8 @@ pub const Store = struct {
         _ = completion;
         if (result) |_| {
             ctx.done = true;
-        } else |_| {
-            ctx.err = true;
+        } else |e| {
+            ctx.err = e;
             ctx.done = true;
         }
     }
@@ -647,8 +654,8 @@ pub const Store = struct {
         _ = completion;
         if (result) |_| {
             ctx.done = true;
-        } else |_| {
-            ctx.err = true;
+        } else |e| {
+            ctx.err = e;
             ctx.done = true;
         }
     }
