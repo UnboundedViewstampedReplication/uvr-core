@@ -254,7 +254,7 @@ pub const SuperBlockHeader = extern struct {
     }
 
     /// The quorum-comparable slice of the node record (zig/vsr/state.zig):
-    /// the monotone seats the quorum read may demand agree, or move
+    /// the monotone seats the resilient read may demand agree, or move
     /// forward, across the sequence chain.
     pub fn vsr_state(superblock: *const SuperBlockHeader) VSRState {
         return .{
