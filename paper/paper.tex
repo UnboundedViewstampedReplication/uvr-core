@@ -977,14 +977,7 @@ runtime, version-pinned and hash-verified), and a small Rust adapter drives
 the core and owns the lock state machine.
 
 \subsection{Components}
-The adapter instantiates the concrete core replica over a segmented log with
-weighted-majority quorums, running volatile stability: protocol state lives
-in quorum memory, an empty journal is provisioned or rebuilt at boot, and the
-protocol's one required durable write flushes the boot fence, reincarnated
-identity, era and view in a single disk block at a clean stop. The
-demonstration code extends this by flushing the cluster membership to the
-same disk block, allowing for clusters to grow to a dozen replicas without
-exceeding a 4k disk block. In addition, redundant superblock writes of the
+The Rust adapter runs a UVR replica whose protocol state is held in quorum memory. At clean shutdown it redundantly persists the boot fence, reincarnated identity, era, view, and cluster membership. The separate startup marker write is required for crash detection. In addition, redundant superblock writes of the
 UVR state, the demonstration flushes its application state on clean shutdown
 using the dual-ring WAL-with-headers write pattern loosely based on the
 TigerBeetle IO subsystems. The
