@@ -36,9 +36,9 @@ Three separate names, and no two of them are interchangeable:
 - The **identity** is 128 bits the core carries, minted fresh on
   every dirty boot, never derived from a counter, never derived from the
   host identifier. The core does not mint it and treats it as opaque:
-  equality is the only relation the protocol asks of it. A replica is named
-  on the wire by this value and by nothing else. Hosts mint identities as
-  uuids (§5).
+  equality is the only relation the protocol asks of it outside the boot
+  gate. A replica is named on the wire by this value and by nothing else.
+  Hosts mint identities as uuids (§5).
 
 The cluster number and the host identifier — together the Host
 Coordinate Pair, the record's guard — are the host's configuration and
@@ -149,20 +149,22 @@ A node identity is **unique and never recycled**. That is the obligation
 Paxos Made Simple puts on ballots, applied to incarnations. Michael et al.
 require a fresh incarnation identifier, and they permit randomness or the
 local processor clock to supply it. Here the identity is 128 bits the core
-carries: equality and hashing only, with no arithmetic and no counter
-anywhere in it. Nothing about a boot makes the draw less random, so nothing
-about a boot has to be durable before the draw may be announced.
+carries: equality and hashing are its only protocol relations outside the
+boot gate. The boot gate alone compares identities: the resilient read
+returning 2-of-4 selects the highest-identity working cohort (§2). No
+identity component is a host identifier or counter, and nonreuse remains an
+explicit obligation on the generator, not a consequence of ordering.
 
 **Convention, not law: hosts mint identities as uuids, type 7 recommended.**
 Type 7 is the time-ordered UUID: a millisecond time prefix and a random
-tail. Its ordering is partial, not guaranteed — clock skew can place a
-newly minted uuid mid-sequence — but nodes join minutes apart, so new
-identities in general sort to the back and leadership stays put across
-joins and leaves. An operational convenience for supportability, not a
-correctness requirement. Because the ordering is only partial, the solver
-sorts the keys and finds the view offset that yields the stable leader
-rather than assuming the newest identity is last; that resolution is
-required regardless of the mint, and it is the part that needs tests.
+tail. Its numeric ordering makes mint order meaningful at the boot gate:
+a later mint normally sorts after an earlier one. Clock skew can place a
+newly minted uuid mid-sequence, so ordering alone does not prove nonreuse or
+identify every newest life. The generator must still make distinct draws
+injective across all origins and lives. The solver sorts the keys and finds
+the view offset that yields the stable leader rather than assuming the
+newest identity is last; that resolution is required regardless of the mint,
+and it is the part that needs tests.
 
 The only prohibition is reuse, and the prohibition is what rules the
 construction: two boxes must not be able to mint the same name, and one
