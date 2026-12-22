@@ -14,8 +14,9 @@
 //! Mandated versus advisory. The only read that makes a decision is the
 //! boot's resilient read returning 2-of-4, which allows for two failed
 //! writes: copies agreeing on one identity form a cohort, the cohort
-//! reaching the read threshold is the working cohort, and the winner
-//! cohort holding at least 2 `Stopped` copies is the clean stop. Any
+//! reaching the read threshold is the working cohort, and the winner is the
+//! highest-identity working cohort whose holding of at least 2 `Stopped`
+//! copies is the clean stop. Any
 //! other verdict mints.
 //! The mandatory writes are two: the post-flush `Stopped` write on the
 //! stop path, which marks the record clean, and the boot write on the
@@ -134,11 +135,13 @@ impl SuperblockCopies {
                 ));
             }
         }
-        // The working cohort is the one the most copies carry, and a tie
-        // resolves to the earliest cohort in copy order. Both keys are
-        // properties of the marker set, never of the identity's bits: the
-        // identity is opaque and carries no order, so no read rule may
-        // depend on how it sorts.
+        // The winner is the highest-identity working cohort (the Zig
+        // store's rule, the canonical reading). A minted identity is a
+        // UUIDv7, so identity order is mint time order: the newest life
+        // that reaches the threshold wins. A lone stale or superseded copy
+        // cannot impose its identity, and one erroneous disk block is not
+        // evidence of anything: two writes to two different block sectors
+        // are some evidence, one write is by definition not reliable.
         let mut winner: Option<(NodeId, usize, usize)> = None;
         for cohort in cohorts {
             if cohort.1 < 2 {
@@ -146,7 +149,7 @@ impl SuperblockCopies {
             }
             let better = match winner {
                 None => true,
-                Some((_, count, _)) => cohort.1 > count,
+                Some((identity, _, _)) => cohort.0 > identity,
             };
             if better {
                 winner = Some(cohort);

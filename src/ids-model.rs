@@ -59,12 +59,14 @@ use core::num::NonZeroU128;
 /// A replica identity: an opaque 128-bit minted value (a Type 7 UUID — minted
 /// at the first boot of a fresh host, and afresh by the store on every crash).
 ///
-/// The core compares identities for equality and hashes them, but assigns no
-/// order or meaning to their bits. The bits are minted, never assigned, so
-/// no convention or operation can pack an ordinal into them; a replacement
-/// identity is a fresh mint, and the core never derives one from a predecessor.
+/// The core compares identities for equality and hashes them; the boot
+/// gate alone reads their mint order: a minted identity is a UUIDv7, so
+/// the higher identity is the more recently minted life, and the boot's
+/// winner cohort is the highest-identity working cohort (the Zig store's
+/// rule). A replacement identity is a fresh mint, and the core never
+/// derives one from a predecessor.
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct NodeId(pub u128);
 

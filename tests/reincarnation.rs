@@ -13,8 +13,8 @@
 //! * **D**, the marker transition machine (`docs/uvr-io-obligations.md`, the boot-gate chapter §2): the EXHAUSTIVE closed
 //!   4-copy domain (4⁴ = 256 assignments), 2-of-4 [`uvr::lifecycle::Marker::Stopped`] ⟺ the clean
 //!   stop, every other assignment requires a fresh host identity, the
-//!   identity resolved inside the working cohort (largest cohort, ties by
-//!   copy order), all-[`uvr::progress::Status::Joining`] remains crashed;
+//!   identity resolved inside the working cohort (the highest-identity
+//!   working cohort wins), all-[`uvr::progress::Status::Joining`] remains crashed;
 //!   boot always returns the markers unchanged. The stop path
 //!   (`begin_stop`/`finish_stop`, the marker order as the drain's proof)
 //!   preserves the identity.
@@ -772,13 +772,14 @@ fn d_stop_path_marks_the_drain() {
 }
 
 /// The identity is resolved inside the working quorum, never from all
-/// copies: the largest cohort reaching the open threshold, 2 of 4, wins;
-/// a lone copy cannot impose its identity.
+/// copies: the highest-identity working cohort reaching the open
+/// threshold, 2 of 4, wins; a lone copy cannot impose its identity.
 #[test]
 fn d_identity_resolved_inside_the_working_quorum() {
     let (_, low) = mint_pair();
     let (_, high) = mint_pair();
     assert_ne!(low, high, "the cohort identities are distinct");
+    let (low, high) = if low < high { (low, high) } else { (high, low) };
     let mut higher_cohort = copies([Marker::Joining; 4], low.0);
     higher_cohort.copies[0].identity = high;
     higher_cohort.copies[1].identity = high;
@@ -797,7 +798,7 @@ fn d_identity_resolved_inside_the_working_quorum() {
             old: high,
             new: replacement,
         },
-        "the largest cohort reaching the open threshold wins"
+        "the highest-identity cohort reaching the open threshold wins"
     );
 
     let (_, lone_low) = mint_pair();

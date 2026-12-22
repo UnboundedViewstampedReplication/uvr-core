@@ -42,10 +42,10 @@ fn copies_of(states: [(u128, Marker); 4]) -> SuperblockCopies {
 
 /// The oracle, recomputed by a different route than the machine: group
 /// the copies by identity in copy order, keep the cohorts of ≥2 (the open
-/// threshold), the winner is the cohort the most copies carry with ties
-/// resolved to the first cohort in copy order, and the class reads the
-/// winner cohort's [`uvr::lifecycle::Marker::Stopped`] count. Identities
-/// are opaque, so neither key may be an identity comparison.
+/// threshold), the winner is the highest-identity working cohort, and the
+/// class reads the winner cohort's [`uvr::lifecycle::Marker::Stopped`]
+/// count. A minted identity is a UUIDv7, so the winner is the newest life
+/// reaching the threshold.
 fn oracle(states: [(u128, Marker); 4]) -> Option<(bool, u128)> {
     // The zero pattern is no identity and forms no cohort, exactly as the
     // machine rules it.
@@ -67,7 +67,7 @@ fn oracle(states: [(u128, Marker); 4]) -> Option<(bool, u128)> {
         .into_iter()
         .filter(|&(_, count, _)| count >= 2)
         .fold(None::<(u128, usize, usize)>, |best, cohort| match best {
-            Some((_, count, _)) if count >= cohort.1 => best,
+            Some((identity, _, _)) if identity >= cohort.0 => best,
             _ => Some(cohort),
         })?;
     Some((winner.2 >= 2, winner.0))

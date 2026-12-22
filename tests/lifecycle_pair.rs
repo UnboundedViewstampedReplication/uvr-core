@@ -238,17 +238,22 @@ fn blank_or_single_copy_cohorts_read_as_lost() {
 }
 
 #[test]
-fn classification_reads_the_first_working_cohort_not_an_identity_order() {
+fn classification_reads_the_highest_identity_working_cohort() {
     let (_, first) = mint_pair();
     let (_, second) = mint_pair();
-    let mut set = copies(first, Marker::Resuming);
+    let (low, high) = if first < second {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    let mut set = copies(low, Marker::Resuming);
     set.copies[2] = CopyState {
-        identity: second,
+        identity: high,
         marker: Marker::Resuming,
     };
     set.copies[3] = CopyState {
-        identity: second,
+        identity: high,
         marker: Marker::Resuming,
     };
-    assert_eq!(set.classify(), Some((RestartClass::NotStopped, first)));
+    assert_eq!(set.classify(), Some((RestartClass::NotStopped, high)));
 }
