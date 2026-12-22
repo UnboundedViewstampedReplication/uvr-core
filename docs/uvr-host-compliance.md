@@ -71,7 +71,7 @@ sans-I/O boundary the crate already defines, mirrored as data:
 | `deliver` | Deliver one wire datagram to the named node, attributed to the named sender. |
 | `deliver_all` | Drain the network once, delivering every queued datagram. |
 | `crash` | Kill the named node: volatile state is lost, the durable markers remain as they are. |
-| `restart` | Reopen the named node over its recorded disk: `clean` resumes the recorded identity, era and view and writes nothing, `crashed` mints a fresh identity and writes nothing. |
+| `restart` | Reopen the named node over its recorded disk: `clean` resumes the recorded identity, era and view under the resuming marker; `crashed` mints a fresh identity under the joining marker. |
 | `halt` | The controlled shutdown of the named node: both marker rounds with the drain between. |
 | `boot` | An outside identity boots over the deployment's genesis knowledge, as a joining member. |
 | `announce` | The reincarnated node announces its replacement pair to the cluster. |
@@ -154,7 +154,8 @@ fixed keys and nonces. The fixed identity is part of the fixture, not a
 claim that these values are privileged: the never-zero, never-recycled
 identity law is enforced separately by the mint-based invariant corpus,
 which draws random identities per run. Nothing about the fixture makes a
-startup write lawful or unlawful: no boot path writes at all, and the
+startup write lawful or unlawful: the boot's only write is its `Resuming`
+or `Joining` marker, and the
 identity law rules the values. A
 conforming implementation MUST NOT special-case the vector identities; it
 MUST treat them as ordinary identities.
@@ -176,8 +177,8 @@ obligations:
   with the drain between, and the next clean boot MUST continue the
   same identity, era and view without writing a round of its own.
 - **The crash shape.** A crash MUST leave the markers as they are; the
-  next boot MUST read no stopped quorum, mint a fresh 128-bit identity,
-  write nothing, and reopen fenced under it. Two crashes MUST mint two
+  next boot MUST read no stopped quorum, mint a fresh 128-bit identity
+  under the joining marker, and reopen fenced under it. Two crashes MUST mint two
   different identities, and nothing MUST be derived from a counter or
   from the host identifier.
 - **Gossip and witnesses.** Every node that hears a join gossip MUST

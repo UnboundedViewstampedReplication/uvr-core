@@ -6,7 +6,7 @@ import UVR.Adapter
 The two forced eras of the reincarnation — E0 the cluster before the crash,
 E1 the crossing batch `DECREMENT(old), JOIN(new)`, E2 the eviction batch
 `INCREMENT(new), LEAVE(old)` — are made the configuration sequence of rung 4's
-era-indexed agreement theorem: in every era the phase-I and phase-II quorum
+era-indexed agreement theorem: in every era the phase-one and phase-two quorum
 families are the weighted strict majority of that era's configuration, held at
 E2 once the sequence has completed. P1 (`QII_e ⌢ QI_e ⌢ QII_{e+1}` for every
 `e`) is discharged by rung 9's self-overlap within an era and by rung 22G's
@@ -51,7 +51,7 @@ theorem mass_eq_zero_of_none {A : Type} (nodes : List A) (w : A → Nat)
   | cons a rest ih =>
     rw [WeightedGeneral.total, if_neg (h a), ih]
 
-/-- A strict majority is nonempty: the phase-II nonemptiness Theorem 10
+/-- A strict majority is nonempty: the phase-two nonemptiness Theorem 10
 requires. -/
 theorem majority_nonempty {A : Type} (nodes : List A) (w : A → Nat)
     {q : UVR.NSet A} (h : WeightedGeneral.majority nodes w q) : ∃ a, q a := by
@@ -86,7 +86,7 @@ instance carry the same value — under every view schedule. Agreement runs
 through the Core bridge (`theorem10_bridge`); its promised-ballot era bound
 `EraLe'` is taken as an explicit premise (it is not derivable
 from P1–P7: a future-era promise at a past-era instance is admissible),
-and phase-I nonemptiness comes from the majority family. -/
+and phase-one nonemptiness comes from the majority family. -/
 theorem sequence_agreement {A B V : Type} [DecidableEq A] {old new : A}
     (hne : old ≠ new) (nodes : List A) (w : Reincarnation.Config A)
     (hold : 1 ≤ w old) (hnew : w new = 0) (hnodup : nodes.Nodup)

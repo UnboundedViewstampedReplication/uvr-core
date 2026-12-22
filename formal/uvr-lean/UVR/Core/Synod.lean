@@ -20,7 +20,7 @@ universe u v w
 abbrev NSet (A : Type u) := A → Prop
 abbrev QSys (A : Type u) := NSet A → Prop
 
-/-- Every phase-I quorum intersects every phase-II quorum. -/
+/-- Every phase-one quorum intersects every phase-two quorum. -/
 def Frown {A : Type u} (Q1 Q2 : QSys A) : Prop :=
   ∀ q1 q2, Q1 q1 → Q2 q2 → ∃ a, q1 a ∧ q2 a
 

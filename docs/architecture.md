@@ -165,7 +165,7 @@ from. A node that lost volatile state is by construction a different node
 through reincarnation, not
 recovery. Nothing in the clean stop/start/sync path or the reincarnation path may
 deviate from that: clean stop/start/sync runs the ordinary restart (all four
-superblocks read `flushed` and both boot guards match), reincarnation runs the
+superblocks read `stopped` and both boot guards match), reincarnation runs the
 crash-stop-self-evict sequence.
 
 ### Reincarnation: the leader's obligations on hearing the announcement
@@ -179,7 +179,7 @@ membership-discard check, and its votes are never counted.
 
 - **Immediate ack.** The leader acknowledges the announcement at once and arms
   the forced sequence without waiting for the first era to commit.
-- **Memo streaming.** From that moment the leader sends all phase-1 and phase-2
+- **Memo streaming.** From that moment the leader sends all phase-one and phase-two
   messages to the reincarnated node even though it is not in the cluster, so it
   stays up to date from the first era of the sequence onward.
 - **Sync from the announcement.** The announcement carries the slot the
@@ -225,7 +225,7 @@ response on. The leader's record of each outstanding proposal holds the
 respondents so far (`proposals`, `src/replica/mod.rs:1176-1179`, the record
 shape at `src/replica/mod.rs:706-719`) and is resolved only by the applied
 acknowledgement (`src/replica/mod.rs:1996-1998`); the matters it has not
-received responses on are the records still standing. Phase-1 and phase-2
+received responses on are the records still standing. Phase-one and phase-two
 traffic both get the policy: the repeated send covers the proposal whose
 `PrepareOk` quorum has not closed and the commit announcements that carry the
 frontier, and a resend is safe because each receiver is idempotent on repeats
@@ -386,8 +386,8 @@ new message family with its own state machine.
 `Prepare` messages: the head ballot in the header, `first_slot`, `count ×
 SystemOperation`. Every packed slot carries its own ballot, computed by the
 solver as it folds the schedule slot by slot; the header carries only the first of
-them. Accepting a Phase2 at a slot promises that slot's ballot even when the
-Phase1 was lost, so the acceptor ends promised at the tail ballot, the slab's last.
+them. Accepting a phase-two at a slot promises that slot's ballot even when the
+phase-one was lost, so the acceptor ends promised at the tail ballot, the slab's last.
 Per-op safety is the ordinary accept path. Replies are
 `FuseOk` and `CommitBatch` batches of slots, never ranges. The envelope is atomic in
 transport (single checksummed datagram, cache-line scale), so the first op in the batch
@@ -758,7 +758,7 @@ exhaust. A recycled identity would make a superseded one indistinguishable
 from a current one, the amnesiac voter of §14.2 by another name.
 
 **Decision.** Nonreuse is discharged by the mint, not by an assertion: a dirty
-boot draws fresh bits and writes nothing, so there is no bump site and no
+boot draws fresh bits and persists no counter, so there is no bump site and no
 ordering to assert. The law is stated at `docs/uvr-io-obligations.md`, the
 boot-gate chapter §5, and mechanised as `IdentityLaw.random_draw_unique`
 (`formal/uvr-lean/`) over the explicit premise that distinct draws differ. The

@@ -2,7 +2,7 @@
 //! `docs/uvr-protocols.md`, the reincarnation chapter §7–§8 as message choreography.
 //!
 //! * **Play A (three nodes)**, n1 isolated, n3 crashes and reincarnates
-//!   as a witness; the leader streams phase-2 but cannot commit; the
+//!   as a witness; the leader streams phase-two but cannot commit; the
 //!   network heals, the isolated node gap-detects and fetches, its
 //!   cumulative ack completes every outstanding slot, the leader commits
 //!   in slot order, and the streamed join batches carry the witness to
@@ -37,7 +37,7 @@ fn weight_of(h: &Harness, id: NodeId, member: NodeId) -> Option<u64> {
 }
 
 /// Play A: three nodes, n1 isolated, n3 crashes and reincarnates. The
-/// leader streams phase-2 to the witness yet cannot commit; the heal
+/// leader streams phase-two to the witness yet cannot commit; the heal
 /// brings a gap-detect, a fetch, a cumulative ack, contiguous slot-order
 /// commits, and the streamed join batches land the witness as a voter.
 ///
@@ -76,7 +76,7 @@ fn play_a_isolated_backup_reincarnated_witness_heal_and_slot_order_commit() {
         3,
         "the leader cannot commit: its only stream partner votes nowhere"
     );
-    // More phase-2 streams: a client op at slot 5, same shape.
+    // More phase-two streams: a client op at slot 5, same shape.
     let outcome = h.propose(n(1), op_id(2), b"y");
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.deliver_all();

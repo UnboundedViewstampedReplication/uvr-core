@@ -27,15 +27,16 @@
 //!                                                        (MINT, 4x write)
 //! ```
 //!
-//! T1 — the stop command (`begin_stop`) writes `stopping` 4x; the drain —
+//! The stop command (`begin_stop`) writes `stopping` 4x; the drain —
 //! the HOST flushes WALs and grids — sits STRICTLY between the two marker
 //! writes; `finish_stop` writes `stopped` 4x. The marker order IS the
-//! drain's proof: a `stopped` copy vouches for the state under it. T2 — the
-//! boot (`open`) reads the working quorum at the open threshold (2-of-4)
-//! and its winning cohort's verdict: ≥2 `stopped` is the clean stop, so
+//! drain's proof: a `stopped` copy vouches for the state under it. The
+//! boot (`open`) performs a resilient read returning 2-of-4, which allows
+//! for two failed writes, and its winning cohort's verdict: ≥2 `stopped` is
+//! the clean stop, so
 //! the node continues under the same identity and writes `resuming` 4x.
-//! T3 — anything else — a crash, a torn marker set, or death mid-join —
-//! means the identity is dead: the boot MINTS a fresh random UUIDv7
+//! Anything else — a crash, a torn marker set, or death mid-join —
+//! means the identity is dead: the boot MINTS a fresh UUIDv7
 //! identity (`mint`) and writes `joining` 4x. Marker writes are
 //! startup/shutdown-only, durable-on-write through the IO layer's sync
 //! path, and are the only disk traffic outside the stop path; the boot's
@@ -43,6 +44,7 @@
 //! rewritten).
 
 const std = @import("std");
+const log = std.log;
 const assert = std.debug.assert;
 const mem = std.mem;
 const posix = std.posix;
@@ -65,21 +67,12 @@ pub const open_threshold: u8 = superblock_mod.Quorums.Threshold.open.count();
 
 const io_entries_max: u12 = 64;
 
-/// MINT a fresh random UUIDv7 identity — the identity law
-/// (`docs/uvr-io-obligations.md` §5): 128 bits the core carries, minted
-/// fresh on every dirty boot, never derived from a counter, never derived
-/// from the host identifier, never derived from the dead identity. A
-/// UUIDv7 carries the unix millisecond timestamp in its high 48 bits plus
-/// 74 random bits, with the version and variant bits pinned — so a mint is
-/// never zero and is fresh with overwhelming probability. This replaces
-/// the deleted "+1" bump outright: the bump was derivation (a crashed
-/// identity's successor was readable off the record), the mint is not.
+/// MINT a fresh UUIDv7 identity: 128 bits the core carries, minted
+/// fresh on every dirty boot.
 pub fn mint() u128 {
     var bytes: [16]u8 = undefined;
     std.crypto.random.bytes(&bytes);
     const ms: u64 = @as(u64, @intCast(std.time.milliTimestamp())) & 0xFFFF_FFFF_FFFF;
-    // The UUIDv7 field layout over the big-endian 16-byte image:
-    //   unix_ts_ms (48) | ver (4) | rand_a (12) | var (2) | rand_b (62)
     bytes[0] = @truncate(ms >> 40);
     bytes[1] = @truncate(ms >> 32);
     bytes[2] = @truncate(ms >> 24);
@@ -92,13 +85,8 @@ pub fn mint() u128 {
 }
 
 /// One superblock copy's marker (§5.1; the Rust twin's `Marker`): one state
-/// of the ordered marker transition system, as written by T1/T2/T3. Each
+/// of the ordered marker transition system. Each
 /// state names the transition that must have completed for it to exist:
-///
-/// ```text
-/// Running ──stop──> Stopping ──drain──> Stopped ──boot, 2-of-4──> Resuming
-/// Running ──crash──> (markers unchanged) ──boot, no 2-of-4 Stopped──> Joining
-/// ```
 ///
 /// The unnamed values (`_`) are READ-PATH ONLY, never written: the marker
 /// seat sits under the checksum mask (a torn marker write must not fork the
@@ -107,22 +95,22 @@ pub fn mint() u128 {
 /// identity cohort (its `uvr_incarnation` is checksummed) but never as
 /// `stopped`: it can vouch for no transition.
 pub const Marker = enum(u32) {
-    /// T1's first half: the stop command was received (`Running ──stop──>
+    /// The stop command was received (`Running ──stop──>
     /// stopping`, 4x). The node has stopped sending; the drain — the host
     /// flushes WALs and grids — has not yet been proven, so this state
     /// vouches for nothing.
     stopping = 0,
-    /// T1's second half: the `stopping ──drain──> stopped` transition
+    /// The `stopping ──drain──> stopped` transition
     /// completed (4x). The drain happened strictly between the `stopping`
-    /// write and this one, so this marker vouches for the state under it:
-    /// there is no amnesiac risk under a `stopped` marker.
+    /// write and this one, so this marker vouches for the flushed state
+    /// under it: there is no amnesiac risk under a `stopped` marker.
     stopped = 1,
-    /// T2: the `stopped ──boot, 2-of-4──> resuming` transition completed
-    /// (4x). The node restarted a CONTROLLED shutdown under the same
+    /// The `stopped ──boot, 2-of-4──> resuming` transition completed
+    /// (4x). The node is resuming after a CONTROLLED shutdown, under the same
     /// identity: a member with complete state, no amnesia, ticking the
     /// full protocol — suspecting a silent primary like any backup.
     resuming = 2,
-    /// T3: the `crash ──boot, no 2-of-4 stopped──> joining` transition
+    /// The `crash ──boot, no 2-of-4 stopped──> joining` transition
     /// completed (fresh mint, 4x). The identity was reincarnated under a
     /// freshly minted UUIDv7 incarnation: NOT a member — it neither votes
     /// nor drives view change — until the forced sequence seats it.
@@ -133,10 +121,8 @@ pub const Marker = enum(u32) {
 /// One superblock copy's boot view: the identity the copy vouches for and
 /// its marker (the Rust twin's `CopyState`).
 pub const CopyState = struct {
-    /// The identity this copy vouches for (uuid-shaped: 128 bits, never a
-    /// counter).
+    /// The identity this copy vouches for (uuid-shaped: 128 bits).
     identity: u128,
-    /// The copy's marker.
     marker: Marker,
 };
 
@@ -145,47 +131,43 @@ pub const CopyState = struct {
 /// stale sequence), so it cannot vote.
 pub const CohortView = [superblock_copies]?CopyState;
 
-/// The quorum read's verdict (§5.1; the Rust twin's `RestartClass`): did the
+/// The read's verdict (§5.1; the Rust twin's `RestartClass`): did the
 /// `stopping ──drain──> stopped` transition complete?
 pub const RestartClass = enum {
     /// The winning cohort holds ≥2 `stopped` copies: the transition
     /// completed, the drain is proven, there is no amnesiac risk — the
     /// clean stop.
     stopped,
-    /// No stopped quorum — a crash, a torn marker set, or death mid-join:
+    /// A crash, a torn marker set, or death mid-join:
     /// no controlled shutdown. This identity is dead.
     not_stopped,
 };
 
 /// What a restart decided (§5.1's decision table; the Rust twin's
-/// `RestartDecision`). The mint replaces the deleted bump: the fresh
-/// identity is a newly minted UUIDv7, never derived from the dead one.
+/// `RestartDecision`).
 pub const RestartDecision = union(enum) {
-    /// A stopped quorum: continue under the same identity — a member with
+    /// Continue under the same identity — a member with
     /// complete state, no amnesia — and write `resuming` to all four
     /// copies (the boot of a controlled shutdown).
     continued: u128,
-    /// No stopped quorum: the identity is dead. Mint a fresh UUIDv7 —
-    /// never the dead identity, never derived from it — and write
+    /// The identity is dead. Mint a fresh UUIDv7 and write
     /// `joining` to all four copies. The pair IS the commitment: the wire
     /// phase always follows.
     minted: struct { old: u128, fresh: u128 },
 };
 
-/// Why a restart refused (§5.1; the Rust twin's `RestartRefusal`). The
-/// deleted `IdentityExhausted` is gone with the bump: a mint cannot
-/// exhaust the identity space.
+/// Why a restart refused (§5.1; the Rust twin's `RestartRefusal`).
 pub const RestartRefusal = error{
     /// No identity cohort reaches the open threshold — 2 of 4: the marker
-    /// set is torn beyond the quorum read.
+    /// set is torn beyond the read.
     QuorumLost,
 };
 
-/// The quorum read's answer: the verdict and the quorum-resolved identity.
+/// The read's answer: the verdict and the resolved identity.
 pub const Verdict = struct {
     class: RestartClass,
     /// The identity the winning cohort carries — the identity the boot
-    /// continues (T2) or supersedes (T3).
+    /// continues or supersedes.
     identity: u128,
 };
 
@@ -193,25 +175,23 @@ pub const Verdict = struct {
 /// disk (§5.1's decision table).
 pub const Restart = struct {
     decision: RestartDecision,
-    /// The uniform 4x write: `(identity, resuming)` for a stopped quorum,
+    /// The uniform 4x write: `(identity, resuming)` for a clean stop,
     /// `(fresh, joining)` for a mint. This IS the repair — every copy that
     /// disagreed with the working quorum is rewritten from the decision,
     /// 4-of-4, satisfying the repair-to-≥3-of-4 behaviour.
     written: [superblock_copies]CopyState,
 };
 
-/// The quorum read (§5.1; the Rust twin's `classify`). The boot question is
-/// *did the transition complete?*, answered at the open threshold — 2 of 4.
+/// The resilient read (§5.1; the Rust twin's `classify`). The boot question is
+/// *did the transition complete?*
 /// The copies agreeing on one identity form a cohort; a cohort reaching the
-/// open threshold is a working cohort; the winner is the HIGHEST-identity
+/// read threshold is a working cohort; the winner is the HIGHEST-identity
 /// working cohort — higher-identity-wins INSIDE the working quorum, never
 /// the highest identity observed across all copies, which a lone stale or
-/// superseded copy cannot impose. The verdict reads the winner's cohort:
-/// `stopped` ⟺ it holds ≥2 `stopped` copies; anything else is not stopped.
+/// superseded copy cannot impose. The verdict reads the winner's cohort.
 ///
 /// Over the machine's written states (uniform 4x writes per transition) the
-/// winner cohort is all four copies, so the read is exactly "2-of-4 copies
-/// hold `stopped`"; the cohort rule is what the torn cases need. Returns
+/// winner cohort is all four copies. Returns
 /// `null` when no cohort reaches the threshold — the torn marker set with
 /// no quorum (the store's `error.QuorumLost`).
 pub fn classify(view: CohortView) ?Verdict {
@@ -251,17 +231,16 @@ pub fn classify(view: CohortView) ?Verdict {
     };
 }
 
-/// A restart: the quorum read, the decision, and the 4x marker write the
+/// A restart: the read, the decision, and the 4x marker write the
 /// decision leaves on disk (§5.1's decision table; the Rust twin's
 /// `restart`).
 ///
-/// * Stopped quorum → `.continued`: continue under the same identity — a
+/// * `.continued`: continue under the same identity — a
 ///   member with complete state — and write `(identity, resuming)` 4x.
-/// * No stopped quorum → `.minted`: the identity is dead; seat the freshly
-///   minted UUIDv7 `fresh` (the caller's `mint()` — the mint is never
-///   derived from the dead identity, and the identity law pins
-///   `fresh != old` here) and write `(fresh, joining)` 4x. A node dying
-///   mid-join reads no stopped quorum and reincarnates again — the table
+/// * `.minted`: the identity is dead; seat the freshly
+///   minted UUIDv7 `fresh` (the caller's `mint()`) and write
+///   `(fresh, joining)` 4x. A node dying
+///   mid-join reincarnates again — the table
 ///   makes that fall out.
 pub fn restart(view: CohortView, fresh: u128) RestartRefusal!Restart {
     const verdict = classify(view) orelse return error.QuorumLost;
@@ -271,7 +250,7 @@ pub fn restart(view: CohortView, fresh: u128) RestartRefusal!Restart {
             .written = @splat(.{ .identity = verdict.identity, .marker = .resuming }),
         },
         .not_stopped => {
-            // The identity law: the mint is never the dead identity.
+            // The mint is never the dead identity.
             assert(fresh != verdict.identity);
             return .{
                 .decision = .{ .minted = .{ .old = verdict.identity, .fresh = fresh } },
@@ -283,13 +262,13 @@ pub fn restart(view: CohortView, fresh: u128) RestartRefusal!Restart {
 
 /// What the boot (`Store.open`) decided and now runs under.
 pub const Info = struct {
-    /// The quorum-resolved identity: the one the boot continued (T2) or
-    /// superseded (T3).
+    /// The resolved identity: the one the boot continued or
+    /// superseded.
     identity: u128,
-    /// The identity the node now runs under: `identity` (T2) or the fresh
-    /// mint (T3).
+    /// The identity the node now runs under: `identity` or the fresh
+    /// mint.
     incarnation: u128,
-    /// The boot's marker write: `.resuming` (T2) or `.joining` (T3).
+    /// The boot's marker write: `.resuming` or `.joining`.
     marker: Marker,
     /// The replayed membership state.
     member_count: u32,
@@ -381,18 +360,15 @@ pub const Store = struct {
         self.booted = true;
     }
 
-    /// THE BOOT (§5.1's decision table): read all four copies, resolve the
-    /// working quorum at the open threshold (2-of-4, latest sequence wins —
-    /// the deleted parent chain's work is done by checksum validity, the
-    /// coordinate guard, the identity cohort, and the marker machine), read
+    /// THE BOOT (§5.1's decision table): read all four copies, run the
+    /// resilient read returning 2-of-4, which allows for two failed writes,
+    /// and resolve the working cohort (latest sequence wins),
+    /// read
     /// the verdict off the winning cohort's markers (2-of-4 `stopped` ⟺ the
     /// clean stop), then write the decision 4x: `.resuming` under the
-    /// same identity (T2) or `.joining` under a freshly minted UUIDv7 (T3).
-    /// The uniform 4x write is the repair — every copy that disagreed with
-    /// the working quorum is rewritten, 4-of-4, satisfying the
-    /// repair-to-≥3-of-4 behaviour. Finally replay checkpoint + WAL suffix
-    /// into the membership state: a `stopped` marker vouches for the WAL
-    /// under it (T1's drain proof), and a minted identity still replays its
+    /// same identity or `.joining` under a freshly minted UUIDv7.
+    /// Finally replay checkpoint + WAL suffix
+    /// into the membership state: a minted identity still replays its
     /// past-life state — the announcement carries it.
     ///
     /// The host coordinate pair is checked against the working quorum
@@ -486,7 +462,7 @@ pub const Store = struct {
         };
     }
 
-    /// T1's first half (§5.1; the Rust twin's `begin_stop`): the stop
+    /// The stop
     /// command — `Running ──stop──> stopping`, written to all four copies.
     /// The node has stopped sending; no disk flush sits on the protocol's
     /// hot path. The drain — flushes of the WALs and grids — is the HOST's
@@ -495,15 +471,9 @@ pub const Store = struct {
         try self.advance_marker(.stopping);
     }
 
-    /// T1's second half (§5.1; the Rust twin's `finish_stop`): the drain's
+    /// The drain's
     /// proof — `stopping ──drain──> stopped`, written to all four copies,
-    /// callable only AFTER the host drain completed. The marker order IS
-    /// the drain's proof: the drain happened strictly between the
-    /// `stopping` write and this one, so a `stopped` copy vouches for the
-    /// state under it, and 2-of-4 `stopped` at the next boot proves the
-    /// clean stop with no amnesiac risk. A stop that dies partway still
-    /// reads clean on the surviving quorum, correctly: the flush had
-    /// already completed before the first `stopped` write.
+    /// callable only AFTER the host drain completed.
     pub fn finish_stop(self: *Store) !void {
         try self.advance_marker(.stopped);
     }
@@ -604,8 +574,8 @@ pub const Store = struct {
             // all four copies.
             try self.write_sectors(&staged, superblock_mod.copy_offset(copy));
         }
-        // The marker machine's writes are uniform 4x (the boot write and
-        // T1's pair), which repairs every disagreeing copy; a partial
+        // The marker machine's writes are uniform 4x (the boot write),
+        // which repairs every disagreeing copy; a partial
         // write is the torn-write case the boot's cohort read resolves.
         assert(copies.len <= superblock_copies);
     }
@@ -631,7 +601,10 @@ pub const Store = struct {
             offset,
         );
         try self.drive(&ctx);
-        if (ctx.err) return error.IoWriteFailed;
+        if (ctx.err) |e| {
+            log.err("store write failed: {s}", .{@errorName(e)});
+            return error.IoWriteFailed;
+        }
     }
 
     fn read_sectors(self: *Store, buffer: []u8, offset: u64) !void {
@@ -648,12 +621,15 @@ pub const Store = struct {
             offset,
         );
         try self.drive(&ctx);
-        if (ctx.err) return error.IoReadFailed;
+        if (ctx.err) |e| {
+            log.err("store read failed: {s}", .{@errorName(e)});
+            return error.IoReadFailed;
+        }
     }
 
     const IoContext = struct {
         done: bool = false,
-        err: bool = false,
+        err: ?anyerror = null,
     };
 
     fn write_callback(
@@ -664,8 +640,8 @@ pub const Store = struct {
         _ = completion;
         if (result) |_| {
             ctx.done = true;
-        } else |_| {
-            ctx.err = true;
+        } else |e| {
+            ctx.err = e;
             ctx.done = true;
         }
     }
@@ -678,8 +654,8 @@ pub const Store = struct {
         _ = completion;
         if (result) |_| {
             ctx.done = true;
-        } else |_| {
-            ctx.err = true;
+        } else |e| {
+            ctx.err = e;
             ctx.done = true;
         }
     }
@@ -712,14 +688,13 @@ fn stamp_members(header: *SuperBlockHeader, state: *const membership.State) void
 // ---------------------------------------------------------------------------
 // Tests (the Zig convention: with the module). The pure machine is driven
 // over the closed 4-copy domain exactly as the Rust twin's exhaustive
-// assignment corpus (tests/reincarnation.rs, class D); the disk paths pin
-// T1/T2/T3 through the real IO layer.
+// assignment corpus (tests/reincarnation.rs, class D).
 // ---------------------------------------------------------------------------
 
 const testing = std.testing;
 
 const test_file_name: [:0]const u8 = "uvr-store-test.bin";
-/// Obviously-demo host coordinate pair (never version numbers): the
+/// Demo host coordinate pair (never version numbers): the
 /// record's guard, both seats at full u128 width.
 const test_cluster: u128 = 0xDEADBEEF_DEADBEEF_DEADBEEF_DEADBEEF;
 const test_system: u128 = 0x0DD1_C0DE_0DD1_C0DE_0DD1_C0DE_0DD1_C0DE;
@@ -734,21 +709,19 @@ fn copiesOf(marks: [superblock_copies]Marker, identity: u128) CohortView {
 /// The four written marker states, in tag order (the closed domain).
 const marker_states = [_]Marker{ .stopping, .stopped, .resuming, .joining };
 
-/// A UUIDv7 shape check over the big-endian 16-byte image: the version
-/// nibble (byte 6's high nibble) is 7 and the variant bits (byte 8's top
-/// two) are 0b10.
+/// A UUIDv7 shape check over the big-endian 16-byte image.
 fn is_uuidv7(identity: u128) bool {
     return ((identity >> 76) & 0xF) == 0x7 and ((identity >> 62) & 0x3) == 0b10;
 }
 
 test "the closed 4-copy domain is exhaustive: 2-of-4 stopped is the clean stop, every other assignment mints" {
     // Every assignment of the four marker states to four copies — 4⁴ =
-    // 256, all cheap, no IO. For each assignment: the verdict is `stopped`
-    // ⟺ ≥2 copies hold `stopped`; the quorum-resolved identity is the
-    // single written identity; a stopped quorum continues under it and
+    // 256, no IO. For each assignment: the verdict is `stopped`
+    // ⟺ ≥2 copies hold `stopped`; the resolved identity is the
+    // single written identity; a clean verdict continues under it and
     // writes `resuming` 4x; every non-clean assignment mints — a crash,
     // a torn marker set, and death mid-join all reincarnate — and writes
-    // `joining` 4x under the FRESH identity, never the dead one.
+    // `joining` 4x under the FRESH identity.
     for (0..256) |bits| {
         const marks = [superblock_copies]Marker{
             marker_states[bits & 3],
@@ -787,7 +760,7 @@ test "the closed 4-copy domain is exhaustive: 2-of-4 stopped is the clean stop, 
         }
     }
 
-    // Death mid-join: all-`joining` reads no stopped quorum, mints, writes
+    // Death mid-join: all-`joining` reads no clean verdict, mints, writes
     // `joining` again — and the rewritten set reincarnates AGAIN under yet
     // another fresh mint; the commitment never wedges and the dead
     // identities never return.
@@ -871,9 +844,8 @@ test "no cohort reaching the open threshold is quorum lost" {
 }
 
 test "the mint is a fresh UUIDv7, never the dead identity" {
-    // The identity law: the mint is random UUIDv7 — version and variant
-    // bits pinned, never zero — so two mints differ and neither is
-    // derived from a counter or the host identifier.
+    // The mint is a UUIDv7 — version and variant
+    // bits pinned, never zero — so two mints differ.
     const one = mint();
     const two = mint();
     try testing.expect(is_uuidv7(one));
@@ -894,7 +866,7 @@ test "the mint is a fresh UUIDv7, never the dead identity" {
 }
 
 test "continuation commitment: the identity only moves forward" {
-    // No stopped quorum: mint; mint again — the identity never regresses
+    // No clean verdict: mint; mint again — the identity never regresses
     // and the dead bands never return.
     const marks = [superblock_copies]Marker{ .resuming, .resuming, .resuming, .stopping };
     const fresh_one: u128 = 0x7000_0000_0000_0000_0000_0000_0000_1001;
@@ -975,8 +947,8 @@ fn formattedStoreAt(cluster: u128, system: u128, incarnation: u128) !TestStore {
 }
 
 test "the boot continues a stopped store under the same identity and writes resuming" {
-    // T2 on disk: the pristine `stopped` copyset (and the stopped copyset
-    // T1 leaves) reads clean at 2-of-4, so the node continues under the
+    // The clean boot on disk: the pristine `stopped` copyset
+    // reads clean at 2-of-4, so the node continues under the
     // same identity and writes `resuming` 4x.
     var ts = try formattedStore(1);
     defer ts.deinit();
@@ -992,10 +964,8 @@ test "the boot continues a stopped store under the same identity and writes resu
         try testing.expectEqual(@as(u128, 1), copy.uvr_incarnation);
     }
 
-    // The stop path T1: `stopping` 4x, then — the drain is the host's —
-    // `stopped` 4x, each a new copyset (sequence advanced; the deleted
-    // parent chain's linkage work is done by the checksum and the
-    // sequence).
+    // The stop path: `stopping` 4x, then — the drain is the host's —
+    // `stopped` 4x, each a new copyset (sequence advanced).
     try ts.store.begin_stop();
     const stopping = ts.store.working;
     try testing.expectEqual(@intFromEnum(Marker.stopping), stopping.uvr_marker);
@@ -1020,7 +990,7 @@ test "the boot continues a stopped store under the same identity and writes resu
 }
 
 test "a crash while running mints a fresh identity and writes joining" {
-    // T3 on disk: a node whose markers hold `resuming` (the running
+    // A crashed node on disk: a node whose markers hold `resuming` (the running
     // state's boot write) proves no controlled shutdown, so the identity
     // is dead — MINT a fresh UUIDv7, `joining` 4x — and death mid-join
     // reincarnates again, always under a fresh mint.
@@ -1069,7 +1039,7 @@ test "a torn stop reads clean on the surviving quorum" {
 
     _ = try ts.store.open(test_cluster, test_system);
     try ts.store.begin_stop();
-    // T1's second half lands on only two copies (the crash tore it):
+    // The second half lands on only two copies (the crash tore it):
     var torn = ts.store.working;
     torn.sequence = ts.store.working.sequence + 1;
     torn.uvr_marker = @intFromEnum(Marker.stopped);
@@ -1089,7 +1059,7 @@ test "a torn stop reads clean on the surviving quorum" {
 }
 
 test "a stop that dies before the drain mints" {
-    // The crash tore T1 after `begin_stop` and before the drain: the
+    // The crash tore the stop after `begin_stop` and before the drain: the
     // `stopping` copyset vouches for nothing, so the boot mints.
     var ts = try formattedStore(1);
     defer ts.deinit();
@@ -1121,7 +1091,7 @@ test "a marker set torn beyond the open threshold refuses with quorum lost" {
 }
 
 test "membership replays across the boot" {
-    // The state under a `stopped` marker is vouchsafed (T1's drain proof):
+    // The state under a `stopped` marker is vouchsafed:
     // the ops replay after the controlled restart, and after a mint the
     // past-life state still replays — the announcement carries it.
     var ts = try formattedStore(1);
@@ -1291,8 +1261,8 @@ test "the alternating-bit pair 0xAAAA.../0x5555... crosses the boot bit-exact" {
     // swap, or bit flip of a full-width field maps one toward the other,
     // so the pair crossing the record bit-exact is the flip detector on
     // the record's u128 seats — the host coordinate pair (cluster AND
-    // system) and the identity. The crash path MINTS a fresh identity
-    // (never a bump), so the flip detector there is the mint's own
+    // system) and the identity. The crash path MINTS a fresh identity, so
+    // the flip detector there is the mint's own
     // UUIDv7 shape plus its inequality with the dead identity. Each
     // pattern takes the cluster, system, and identity seats in turn:
     // the first pair of cases saturates cluster and identity (the
@@ -1424,7 +1394,7 @@ test "the sign-extension pair 0x8000...00/0x8000...01 crosses the record bit-exa
     try testing.expectEqual(@as(u32, 2), stopped.member_count);
 
     // The crash-reopen: the mint replaces the dead identity (fresh
-    // UUIDv7, never derived — never high1 + 1), the high-bit member list
+    // UUIDv7), the high-bit member list
     // still replays byte-exact — weight and learner per member, not
     // merely count and identity. A replay that corrupts a member's
     // weight or learner seat for a high-bit identity fails here.
@@ -1442,7 +1412,7 @@ test "the sign-extension pair 0x8000...00/0x8000...01 crosses the record bit-exa
     // The crash-reopen copyset's own members table: the minting boot's
     // restamp reaches the disk, read back byte-exact on every copy —
     // sorted, counted, zero-padded past the count — not merely through
-    // the replayed in-memory state. A T3 boot that drops or truncates
+    // the replayed in-memory state. A boot that drops or truncates
     // the table (the joining identity "is not a member yet") fails
     // here: nothing before this reads the post-crash copyset's table
     // bytes, and the replayed state alone would not notice.

@@ -67,8 +67,8 @@ E0 ──▶ E1 ──▶ E2
 Here `E0`, `E1`, `E2` are the configurations of a reconfiguration schedule's
 era sequence. The telescoping theorem is `Fuse.Telescope.telescope_pass`: in a
 three-node cluster whose schedule has two transitions, `E0 → E1 → E2`, under
-the fuse constraints — one datagram per batch, the atomic batch property, and
-the fuse header ballot carrying both Phase 1 and Phase 2 for every command —
+the fuse constraints (one datagram per batch, the atomic batch property, and
+the fuse header ballot carrying both phase-one and phase-two for every command),
 the first transition passing, the response set's quorum at `E0`, together
 with the preservation step across `E0 → E1`, telescopes the remaining slots:
 every slot `i ≤ 2` holds quorum-backed evidence.

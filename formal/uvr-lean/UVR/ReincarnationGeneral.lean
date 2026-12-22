@@ -7,7 +7,7 @@ batch forms hold for arbitrary configurations at arbitrary scale, so rung 9's
 quorum-safe. The old identity's weight never increases along a forced run and
 never returns to a voter once zero, the bumped identity never reverts to the
 pre-bump identity, and a forced run from any committed phase completes: no
-reachable terminal phase other than `flushed`. -/
+reachable terminal phase other than `stopped`. -/
 
 namespace Reincarnation
 
@@ -159,15 +159,15 @@ theorem forced_sequence_era_safe {A : Type} [DecidableEq A] {old new : A}
 
 /-! ### The configuration carried by the forced run
 
-The forced run walks the phases with the baseline configuration at `dirty`,
-the crossed configuration from `bumped` on, and the evicted configuration at
-`flushed`. -/
+The forced run walks the phases with the baseline configuration at
+`joining`, the crossed configuration from `bumped` on, and the evicted
+configuration at `stopped`. -/
 
 def eraConfig {A : Type} [DecidableEq A] (old new : A) (w : Config A) :
     Phase → Config A
-  | .flushed => evictEra new (crossEra old new w)
-  | .unflushed => w
-  | .dirty => w
+  | .stopped => evictEra new (crossEra old new w)
+  | .running => w
+  | .joining => w
   | .bumped => crossEra old new w
   | .reincarnating => crossEra old new w
 
@@ -202,8 +202,8 @@ theorem forced_run_old_zero {A : Type} [DecidableEq A] {old new : A} (hne : old 
   exact Nat.le_antisymm
     (Nat.le_trans (forced_run_old_mono hne w hrun) (Nat.le_of_eq h0)) (Nat.zero_le _)
 
-/-- Bumped-identity non-membership: from `bumped` on — the crossing era
-completed — the old identity is never a voter again in any subsequent
+/-- Bumped-identity non-membership: from `bumped` on (the crossing era
+completed), the old identity is never a voter again in any subsequent
 configuration of the forced run. The crossing era drives the old identity to
 weight zero exactly when it starts at or below one unit; at a larger scale
 the crossing era iterates, and the scale-independent invariants above
@@ -232,11 +232,11 @@ incarnation and no step ever lowers it. -/
 
 inductive IdentRun : Phase → Ident → Phase → Ident → Prop
   | refl (p : Phase) (i : Ident) : IdentRun p i p i
-  | start_op (i : Ident) : IdentRun .flushed i .unflushed i
-  | observe_dirty (i : Ident) : IdentRun .unflushed i .dirty i
-  | bump_write (i : Ident) : IdentRun .dirty i .bumped (bump i)
+  | start_op (i : Ident) : IdentRun .stopped i .running i
+  | classify_joining (i : Ident) : IdentRun .running i .joining i
+  | bump_write (i : Ident) : IdentRun .joining i .bumped (bump i)
   | enter_wire (i : Ident) : IdentRun .bumped i .reincarnating i
-  | complete (i : Ident) : IdentRun .reincarnating i .flushed i
+  | complete (i : Ident) : IdentRun .reincarnating i .stopped i
   | trans {p q t : Phase} {i j k : Ident} :
       IdentRun p i q j → IdentRun q j t k → IdentRun p i t k
 
@@ -245,7 +245,7 @@ theorem ident_mono {p q : Phase} {i j : Ident} (h : IdentRun p i q j) : i ≤ j 
   induction h with
   | refl => exact Nat.le_refl _
   | start_op => exact Nat.le_refl _
-  | observe_dirty => exact Nat.le_refl _
+  | classify_joining => exact Nat.le_refl _
   | bump_write i => exact Nat.le_succ i
   | enter_wire => exact Nat.le_refl _
   | complete => exact Nat.le_refl _
@@ -253,19 +253,19 @@ theorem ident_mono {p q : Phase} {i j : Ident} (h : IdentRun p i q j) : i ≤ j 
 
 /-- No transition from a committed phase re-enters a pre-eviction phase:
 once the eviction is initiated the machine cannot go back to running the
-startup path. -/
-theorem no_predirty_return {s t : Phase} (h : Transition s t) (hs : committedPhase s) :
-    t = .bumped ∨ t = .reincarnating ∨ t = .flushed := by
+boot classification. -/
+theorem no_prejoining_return {s t : Phase} (h : Transition s t) (hs : committedPhase s) :
+    t = .bumped ∨ t = .reincarnating ∨ t = .stopped := by
   cases h with
   | start_op => exact absurd hs (by simp [committedPhase])
-  | observe_dirty => exact absurd hs (by simp [committedPhase])
+  | classify_joining => exact absurd hs (by simp [committedPhase])
   | bump_write => exact Or.inl rfl
   | enter_wire => exact Or.inr (Or.inl rfl)
   | complete => exact Or.inr (Or.inr rfl)
 
 /-- The classic amnesia trace is unreachable: from the bumped phase, under
 the bumped identity, no continuation of the machine ever operates under the
-pre-bump identity again — the identity only grows past it. -/
+pre-bump identity again: the identity only grows past it. -/
 theorem amnesia_unreachable {q : Phase} {j i₀ : Ident}
     (h : IdentRun .bumped (bump i₀) q j) : j ≠ i₀ := by
   intro hcon
@@ -276,10 +276,10 @@ theorem amnesia_unreachable {q : Phase} {j i₀ : Ident}
 /-! ### Continuation commitment in general -/
 
 /-- A forced run started at any committed phase stays inside the committed
-phases until it completes to the new identity's `flushed`. -/
+phases until it completes to the new identity's `stopped`. -/
 theorem forced_run_committed {p t : Phase} (hp : committedPhase p)
     (hrun : ForcedRun p t) :
-    committedPhase t ∨ t = .flushed := by
+    committedPhase t ∨ t = .stopped := by
   induction hrun with
   | refl => exact Or.inl hp
   | step _ st ih =>
@@ -295,19 +295,19 @@ theorem forced_run_committed {p t : Phase} (hp : committedPhase p)
 def terminal (t : Phase) : Prop := ¬ ∃ u, ForcedStep t u
 
 /-- The only terminal phase reachable by a forced run from a committed phase
-is `flushed`: the forced run cannot end in `dirty`, `bumped` or
-`reincarnating` — each of those has a forced step out, so completion is
+is `stopped`: the forced run cannot end in `joining`, `bumped` or
+`reincarnating`: each of those has a forced step out, so completion is
 mandatory. -/
-theorem forced_run_terminal_flushed {p t : Phase} (hrun : ForcedRun p t)
-    (hp : committedPhase p) (hterm : terminal t) : t = .flushed := by
+theorem forced_run_terminal_stopped {p t : Phase} (hrun : ForcedRun p t)
+    (hp : committedPhase p) (hterm : terminal t) : t = .stopped := by
   rcases forced_run_committed hp hrun with hc | hc
   · rcases hc with hc | hc | hc
     · subst hc
-      exact absurd (⟨.bumped, ForcedStep.bump_write⟩ : ∃ u, ForcedStep .dirty u) hterm
+      exact absurd (⟨.bumped, ForcedStep.bump_write⟩ : ∃ u, ForcedStep .joining u) hterm
     · subst hc
       exact absurd (⟨.reincarnating, ForcedStep.enter_wire⟩ : ∃ u, ForcedStep .bumped u) hterm
     · subst hc
-      exact absurd (⟨.flushed, ForcedStep.complete⟩ : ∃ u, ForcedStep .reincarnating u) hterm
+      exact absurd (⟨.stopped, ForcedStep.complete⟩ : ∃ u, ForcedStep .reincarnating u) hterm
   · exact hc
 
 end Reincarnation

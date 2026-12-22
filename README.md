@@ -34,8 +34,6 @@ No sockets, no threads, no async runtime, no callbacks.
 The host owns transport, timers, and durability.
 
 This library also supplies the boot-fence example behind the `tbio-lifecycle` feature (`src/lifecycle/`).
-This has the `BootFence` contract with its `FenceWord`, and the implementation 
-as a redundant superblock writes that safely persist and read back the boot fence marker. 
 The sibling `tbio-core` library Is a derivation of 
 Tigerbeetle's IO subsystem, written in Zig, with a UVR customised wrapper.  
 

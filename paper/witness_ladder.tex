@@ -46,7 +46,7 @@ voting configuration. The leader alone acts on the list:
   first-slot discipline; then the commit frontier, which never exceeds the
   highest replayed slot (commit information rides the stream exactly as
   VRR-2012 \S4.1 step~6 rides it on \textsc{Prepare});
-\item copies the witness on all subsequent phase-2 traffic and commits.
+\item copies the witness on all subsequent phase-two traffic and commits.
   The first commit the witness folds starts its leader-timeout; it behaves
   as a passive sink that happens to be precisely up to date;
 \item every node removes the witness entry when a committed batch makes the
@@ -76,7 +76,7 @@ construction rule rather than an assumption about timing:
   witness-specific accept path.
 \item[H4] Messages from non-members are discarded at ingress; the witness
   votes nowhere and its promises are counted nowhere.
-\item[H5] The leader sends phase-2 only for views whose phase-1 completed
+\item[H5] The leader sends phase-two only for views whose phase-one completed
   on a quorum of members.
 \end{description}
 
@@ -112,7 +112,7 @@ guard exists precisely to make it unrepresentable at the engine.
 reconstruct the prefix, so the slot discipline of H3 is load-bearing.
 
 \subsection{The implicit promise, and honest scope}
-A leader that streams phase-2 at view $v$ to a witness is telescoping a
+A leader that streams phase-two at view $v$ to a witness is telescoping a
 promise: per Lamport, a promise at ballot $b$ covers all lower ballots, so
 accepting at $v$ raises the witness's promise floor to $v$ exactly as if a
 \textsc{Prepare}(v) had been received first. The witness forfeits nothing
@@ -124,7 +124,7 @@ equivalence is mechanised as \code{telescoped\_promise\_equivalence} in
 increasing --- the induced promise floor is the highest accepted view, and
 with the induced promise in force no later acceptance lands below it (the
 P23 fence over the stream); the induced promise state is the promise state
-of a member that processed phase-1 at the floor view, the history's last
+of a member that processed phase-one at the floor view, the history's last
 entry being the greatest acceptance reported with it; and at promotion the
 witness's floor equals the leader's view and its committed prefix equals
 the leader's, so quorum certificates that count it rest on the same

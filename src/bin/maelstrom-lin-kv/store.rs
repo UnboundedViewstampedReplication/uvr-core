@@ -488,7 +488,7 @@ impl Store {
         Ok(())
     }
 
-    /// The clean stop's drain (the marker machine's T1: the host flushes
+    /// The clean stop's drain (the host flushes
     /// WALs and grids strictly between the [`uvr::lifecycle::Marker::Stopping`] and [`uvr::lifecycle::Marker::Stopped`]
     /// writes). This store's WAL is the journal region and its grid is
     /// the header slot, one file, and every commit already fsyncs both,

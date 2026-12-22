@@ -1389,8 +1389,9 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         Self::reopen_fenced(own, strategy, journal, persisted, config, stability, knobs)
     }
 
-    /// The same-identity resume of a controlled halt: a stopped quorum
-    /// vouches for the drain. The boot is read-only.
+    /// The same-identity resume of a controlled halt: the resilient read
+    /// returned 2-of-4 of the mandated clean marker, written after the
+    /// flush and vouching for the flushed state under it.
     ///
     /// The [`crate::lifecycle::Vouched`] token is minted only by the clean
     /// classification. No token, no same-identity constructor: the
@@ -1424,9 +1425,10 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         Self::reopen_fenced(own, strategy, journal, persisted, config, stability, knobs)
     }
 
-    /// The reincarnation of a crashed identity: the boot gate read no
-    /// stopped quorum, the saved identity is dead, and the host supplies
-    /// a fresh replacement. The boot writes nothing.
+    /// The reincarnation of a crashed identity: the saved identity is
+    /// dead, and the host supplies a fresh replacement. The core writes
+    /// nothing; the host's store performs the mandatory joining dirty
+    /// write.
     ///
     /// The [`Bumped`] pair is minted only by the crashed classification.
     /// The node reopens fenced in [`crate::progress::Status::Rejoining`],
@@ -2676,7 +2678,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// current configuration (§13.3), and, while the machine is armed and
     /// the node is still outside the cluster, a memo-stream copy to the
     /// reincarnated standby (§7 of `docs/uvr-protocols.md`, the reincarnation chapter: the
-    /// leader streams every phase-1 and phase-2 message it ORIGINATES to
+    /// leader streams every phase-one and phase-two message it ORIGINATES to
     /// the announced-and-not-yet-member node). [`crate::effects::Effect::Send.era`] is the
     /// era under which the sending decision was made (W1), in normal
     /// operation, the current era.

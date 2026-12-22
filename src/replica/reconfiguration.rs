@@ -720,8 +720,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// journaled entries are stamped with the era of each packed slot's own
     /// ballot (`docs/uvr-fuse.md` §1: the header carries the head ballot),
     /// which is also what any retransmission of a packed slot's
-    /// [`crate::wire::Tag::Prepare`] must carry. Accepting a Phase2 at a slot
-    /// promises that slot's ballot even when the Phase1 was lost, so the
+    /// [`crate::wire::Tag::Prepare`] must carry. Accepting a phase-two at a slot
+    /// promises that slot's ballot even when the phase-one was lost, so the
     /// slab installs over `[first_slot, first_slot + count)` with the promise
     /// ending at the tail ballot.
     /// Nothing commits: the overlap table folds at commit (§8.7.1), so the

@@ -70,10 +70,10 @@ core's opaque 128-bit `OperationId`, so one client command is one
 2. **Batch.** The leader's loop drains the queue and packs selected
    commands into one or more slots (a batch is a slot group; slots are
    the unit of ordering).
-3. **Phase 2.** The leader runs the accept phase against the cohort: one
+3. **Phase two.** The leader runs the accept phase against the cohort: one
    round trip, a quorum of acceptances.
 4. **Commit.** The commit fact propagates, carried either as its own
-   message or as a rider on the front of the next phase 2.
+   message or as a rider on the front of the next phase-two.
 5. **Upcall and resolve.** On commit each node applies the slot to its
    application state. The node holding the client connection reads the
    command's identifier, checks its command-to-socket map, and if a
@@ -83,7 +83,7 @@ core's opaque 128-bit `OperationId`, so one client command is one
    completed.
 
 End to end this is two round trips of wide-area latency in the absence of
-straggler traffic: the phase 2 round trip, and the commit leg that
+straggler traffic: the phase-two round trip, and the commit leg that
 completes the circuit back to the client at the node where it connected.
 The follower forward adds one local or intra-site hop on the front, which
 is why three quarters of the traffic paying it is still the cheap path:

@@ -9,6 +9,7 @@
 
 BIN        := $(CURDIR)/target/release/maelstrom-lin-kv
 LEIN       := mise exec -- lein
+SHELL      := /bin/bash
 
 # K=5 gives f=2, so a nemesis that kills two nodes stays inside the protocol's
 # fault bound. At K=3 (f=1) Jepsen's default kill targets include `:majority`
@@ -20,7 +21,33 @@ RATE       ?= 20
 INTERVAL   ?= 10
 WORKLOAD   ?= lin-kv
 
-.PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph
+.PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
+
+zig-bootstrap:
+	@set -euo pipefail; \
+	if [[ ! -d .zig/tb-0.17.9/src ]]; then \
+	  mkdir -p .zig && \
+	  git clone --depth 1 --branch 0.17.9 --filter=blob:none \
+	    https://github.com/tigerbeetle/tigerbeetle.git .zig/tb-0.17.9; \
+	fi; \
+	if [[ ! -x .zig/tb-0.17.9/zig/zig/zig ]]; then \
+	  (cd .zig/tb-0.17.9/zig && bash download.sh); \
+	fi
+
+zig: zig-bootstrap
+	@bash zig/build.sh
+
+zig-test: zig-bootstrap
+	@set -euo pipefail; \
+	T=""; \
+	if [[ "$$(uname -s)" == "Darwin" ]]; then \
+	  A="$$(uname -m)"; [[ "$$A" == "arm64" ]] && A="aarch64"; \
+	  T="-target $$A-macos.14.0"; \
+	fi; \
+	.zig/tb-0.17.9/zig/zig/zig test -lc $$T --dep stdx -Mroot=zig/root.zig -Mstdx=zig/stdx/stdx.zig
+
+demo: zig-bootstrap
+	@bash examples/uvr-reincarnation/build.sh
 
 help:
 	@echo "make test            - the Rust test suite"
@@ -38,6 +65,10 @@ help:
 	@echo "make docs            - regenerate the site, all six paper artefacts and the committed lab book, and report the gates"
 	@echo "make callgraph       - regenerate .tmp/callgraph.json and .tmp/callgraph.dot (requires cargo-callgraph)"
 	@echo "make e2e             - Docker: build image and run all Maelstrom tests"
+	@echo "make zig             - bootstrap the pinned Zig 0.14.1 under .zig/ and build + test the vendored lib"
+	@echo "make zig-bootstrap   - fetch the pinned TigerBeetle tree and Zig toolchain into .zig/"
+	@echo "make zig-test        - run the vendored Zig suite only"
+	@echo "make demo            - build and run the uvr-reincarnation demo driver"
 	@echo "make tla             - Docker: model-check the TLA+ safety models"
 	@echo "make tla-even        - Docker: exhaustively check the even-split transition"
 	@echo "make tla-deep        - Docker: fixed-seed crash/overlap simulations"

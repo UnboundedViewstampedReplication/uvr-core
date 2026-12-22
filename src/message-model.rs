@@ -138,8 +138,8 @@ pub enum Body {
     /// its past life. Sent by the restarted node to all nodes; only the leader
     /// responds. The past-life frontiers let the leader's immediate ack push
     /// exactly the range the node missed, so it synchronises to the frontier
-    /// at once (§4, §7); the leader then memo-streams all phase-1 and
-    /// phase-2 messages to it for as long as it is outside the cluster
+    /// at once (§4, §7); the leader then memo-streams all phase-one and
+    /// phase-two messages to it for as long as it is outside the cluster
     /// (§7's standby streaming).
     Reincarnation {
         /// The durable host identifier whose current committed identity the
@@ -157,7 +157,7 @@ pub enum Body {
         /// journal held through.
         prepared: Slot,
     },
-    /// The packed Phase2s of one reconfiguration schedule
+    /// The packed phase-twos of one reconfiguration schedule
     /// (`docs/uvr-fuse.md` §1): the body carries `count`, then
     /// `count × SystemOperation` in batch order, while the header carries the
     /// head ballot and `first_slot`. Every packed slot carries its own ballot;

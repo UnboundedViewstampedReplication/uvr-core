@@ -4,7 +4,7 @@
 \usepackage[hidelinks]{hyperref}
 \usepackage{fancyhdr,tikz,graphicx}
 \usetikzlibrary{arrows.meta}
-\hypersetup{pdftitle={Unbounded Viewstamped Replication for Diskless Crash Recovery},pdfauthor={Simon J. Massey}}
+\hypersetup{pdftitle={Unbounded Viewstamped Replication for Non-Stop Cluster Reconfiguration and Diskless Crash Recovery},pdfauthor={Simon J. Massey}}
 \newcommand{\paperrevision}{RESEARCH CHECKPOINT, 28 SEPTEMBER 2026}
 \newcommand{\paperversion}{}
 \IfFileExists{version.tex}{\input{version.tex}}{}
@@ -30,7 +30,7 @@
   #1
   \bottomrule
   \end{tabular}}
-\title{Unbounded Viewstamped Replication\\for Diskless Crash Recovery}
+\title{Unbounded Viewstamped Replication\\for Non-Stop Cluster Reconfiguration\\and Diskless Crash Recovery}
 \author{Simon J. Massey\thanks{Correspondence: simon.massey@stenographer.cloud}}
 \begin{document}
 \maketitle
@@ -48,10 +48,10 @@ where the view is advanced to maintain a stable leader.
 Each replica applies the reconfiguration plans using the normal Viewstamped Replication (VR) phase-two protocol.
 The stable leader uses casting votes to retain crash-consistent quorums while avoiding a pipeline stall.
 Only if the leader crashes does the leadership change through the standard VR phase-one protocol. 
-Both Raft~\cite{ongaro2014} and (multi-)Paxos rely upon writes to stable storage on the quorum voting path.
-UVR is diskless as its only durable writes are the boot fence markers at a clean stop and on startup.
+Both Raft and (multi-)Paxos rely upon writes to stable storage on the quorum voting path.
+UVR is ``diskless'' as it writes a boot fence marker upon start up that is cleared upon clean shutdown so that a node crash can be detected to initiate reincarnation.
 The accompanying artefacts include a Rust implementation of UVR with an embeddable reconfiguration solver,
-a formal specification in Lean, and a Maelstrom fault injection harness.
+a formal specification written in Lean, and a Maelstrom fault injection harness.
 A demonstration application is discussed as a complete working example.
 \end{abstract}
 
@@ -117,13 +117,20 @@ In the context of Viewstamped Replication, the phase-one message is \textsc{Star
 Note the nomenclature is superficially confusing as the term \textsc{Prepare} is used in both protocol,
 but it refers to the first phase in Paxos and the second phase in VR.
 
-Turner's pivot lets decisions continue across the era boundary. The UVR leader keeps deciding values under its existing phase-one ballot
-$b = (\mathit{era}, \mathit{view})$. The old era's phase-one quorums
-intersect the new era's phase-two quorums. The new era can therefore
-complete what the old era began. The leader concurrently obtains
-promises for a new ballot in era $e+1$. The overlapping leader is the sole common member
-of an old phase-two quorum and a new phase-one quorum. It solicits the new promises while withholding its
-own. Old-era decisions continue until the new ballot is ready. Once
+The deferred self-promise of UPaxos allows normal client messages to be committed under two different ballots by the same leader. The condition $\QI_e \frown \QII_{e+1}$ is simply the Flexible Paxos
+result~\cite{howard2016} read across a reconfiguration. The intuitive
+explanation of Paxos is that the new leader collaborates with the old
+leader by choosing the same value. That can only happen if the accept
+quorum of the old ballot's leader overlaps the prepare quorum of the new
+one: the new leader will then see the value chosen under the old ballot
+and finish the work rather than clobber it. In UVR the old leader's
+phase-two quorums live in era $e$ and the incoming ballot's phase-one
+quorums live in era $e+1$, so the same collaboration, in which successive
+leaders never clobber the prior values they encounter and the highest
+ballot at any slot is the tie breaker, is exactly what the adjacent-era
+condition secures. During the overlap period the leader concurrently obtains votes under the old and new ballots of the chained eras. The overlapping leader is the sole common member
+of an old phase-two quorum and casts its vote tactically as the outcome commits the chosen client value based on a harmless race condition that commits the same value to the slot no matter which way the leader tactically votes.
+Old-era decisions continue until the new ballot is ready. Once
 the promises arrive, the leader makes its own promise to the ballot of the new era. It resumes
 normal operation under the new ballot. No pipeline bound or
 prediction of phase-one latency is required.
@@ -231,7 +238,7 @@ It also retains compatibility with the VRR client protocol without requiring it.
 UVR uses leader casting-votes to move through chained configuration eras of crash-consistent quorums.
 It does this while retaining a stable leader by advancing the view at the era boundary.
 
-As the boot fence writes are off any time-critical consensus path they may use redundant writes with quorum reads to defend against disk corruption.
+As the boot fence writes are off any time-critical consensus path they may use redundant writes with a resilient read returning 2-of-4, which allows for two failed writes, to defend against disk corruption.
 The accompanying code includes an example using open-source TigerBeetle's redundant superblock writes~\cite{tigerbeetle,tbio-license}.
 The superblock has been expanded to include the current membership, era, view and boot fence marker.
 This allows an operator to clean-stop all replicas to take the whole cluster down for a major software upgrade to the host application.
@@ -277,7 +284,7 @@ replicated in a single round-trip.
 
 In order to take the entire cluster offline and bring it back under the same identities, the identity,
 era and view of each replica must be flushed to stable storage during a clean shutdown, and that record
-is the one durable write the protocol requires.
+is the one durable write the stop path requires.
 
 
 \subsection{Dynamic Membership}
@@ -347,7 +354,7 @@ gives up the property that makes reuse improbable: two boxes must not mint
 the same name, and one box must not mint the same name twice.
 
 A clean stop quiesces protocol processing, drains the handlers, and records
-the identity, the era and the view it had reached. That record, the protocol's one durable write (above), is
+the identity, the era and the view it had reached. That record, the stop path's one durable write (above), is
 required because the state beneath it is the state the identity resumes. A clean boot therefore reads
 the record, checks both guards against it, and continues under the same
 identity at the same era and view, writing only the resuming marker. A boot that finds
@@ -370,7 +377,7 @@ that association. Authority follows the committed configuration, not physical
 continuity of a host.
 
 The record uses replicated, checksummed superblock copies and
-majority interpretation rather than trusting one flag. It follows
+a resilient read allowing for half the writes to fail rather than trusting one flag. It follows
 TigerBeetle's spaced-write and double-write patterns. The record is the
 \emph{lifecycle superblock}: the accompanying code includes a Zig
 implementation of it for the boot fence, over the TigerBeetle direct
@@ -394,11 +401,24 @@ q\cap r&\ne\varnothing
 q\cap r&\ne\varnothing
 && (q\in\QI_e,\ r\in\QII_{e+1}).\label{eq:adjacent}
 \end{align}
-The earlier phase-one quorum must meet the later decision quorum. The
-executable gate also checks the reverse boundary,
+The all era phase-one quorums must overlap with the next era's phase-two quorum. The
+executable gate also checks the third condition,
 $\QII_e\cap\QI_{e+1}\ne\varnothing$: evidence gathered under either era must
-meet a decision quorum of the other. This is an operational strengthening of
+overlap with a decision quorum of the other. This is an operational strengthening of
 the minimum needed by the abstract agreement theorem.
+
+Each of $\QI_e$ and $\QII_e$ is a quorum family, a set of sets of quorums,
+and an actual instance of a quorum set is written $q \in \QI_e$. Each
+condition above asserts an invariant that a safe combination of quorums
+taken from the two available families must overlap:
+\begin{equation*}
+\forall q \in \QII_e,\ \forall r \in \QI_e:\ q \cap r \ne \varnothing,
+\end{equation*}
+and identically for the adjacent-era pair, generalising over the regular
+set intersections $q \cap r$ of all legal combinations of $q$ and $r$.
+Three, not four, overlap invariants are required for safety. The overlap
+relation is not transitive, so a chain of quorum families asserts only the
+pairwise invariants written.
 
 The concrete schedules use the same strict weighted-majority family for both
 phases. If $w_e(n)$ is a nonnegative integer weight on a finite support, a
@@ -539,7 +559,7 @@ For a history using Table~\ref{tab:reincarnationweights}, under the stated order
 \end{theorem}
 
 \begin{proof}
-The totals in Table~\ref{tab:reincarnationweights} are $3,2,3$, so the majority thresholds are $2,2,2$. Each boundary changes one weight by one; the integral weighted-overlap argument gives the within-era and adjacent-era intersections. Turner's agreement theorem applies to those intersections and P2--P7. The two commands establish the stated weights, and identity fencing supplies nonreuse. At the promotion boundary, $\{n_1,n_2\}$ and $\{n_1,n_3\}$ meet only at leader $n_1$; their nonleader members form the two minorities. The leader can collect the replacement's promise while withholding its own. The extended version gives the complete three-node working, including the abstract witness at the first boundary and the state-acquisition obligation.
+The totals in Table~\ref{tab:reincarnationweights} are $3,2,3$, so the majority thresholds are $2,2,2$. Each boundary changes one weight by one; the integral weighted-overlap argument gives the within-era and adjacent-era intersections. Turner's agreement theorem applies to those intersections and P2--P7. The two commands establish the stated weights, and identity fencing supplies nonreuse. At the promotion boundary, $\{n_1,n_2\}$ and $\{n_1,n_3\}$ overlap only at leader $n_1$; their nonleader members form the two minorities. The leader can collect the replacement's promise while withholding its own. The extended version gives the complete three-node working, including the abstract witness at the first boundary and the state-acquisition obligation.
 \end{proof}
 
 \section{Five-Node Crash-Stop-Reincarnation}\label{sec:five-node-reincarnation}
@@ -764,28 +784,27 @@ witness in the window between the commit and the removal is covered by
 deduplication and merely wastes I/O.
 
 \paragraph{Why the Stream Is Safe}
-The stream telescopes a promise. A promise at ballot $b$ covers every
-lower ballot. A phase-two accepted at view $v$ raises the witness's
-promise floor to $v$, exactly as if a prepare at $v$ had arrived first.
-This is per Lamport's clarification that in the TLA+ specification of
-Paxos, a minority replica may miss the phase-one message of a new
-leadership. It will accept the phase-two messages if it has not
-accepted at any higher ballot. It will ratchet its promise in the
-accepting~\cite{lamport2019-turing}. The witness forfeits nothing by raising the
-floor. Its promises are counted in no quorum. The leader's right to
-send at $v$ was earned from a quorum response from the majority members
-by the ordinary phase one. The extended version states this path as
-five construction rules, H1--H5, and proves the consequence in Lean.
-The processing of a fused slab of accept messages where
-the ballot $b = (\mathit{era}, \mathit{view})$ increments has the consequence that
-once the leader commits, all replicas have promised to the new
-ballot.
-They are instantaneously in the new configuration era with matching
-view numbers. The adopted era never exceeds the committed era. Once
-the leader answers, it equals it. A log extended by the in-order
-contiguous suffix reconstructs the leader's prefix. This includes the in-order application of the
-cluster membership reconfiguration operations chosen by the leader. The set of members and
-their flexible Paxos voting weights are identical. Upon reincarnation and rejoining, the promoted
+With Paxos all replicas must ratchet their promises to match any
+phase-two operation that is higher than any historic phase-one and
+phase-two operations that they have acknowledged; Lamport's TLA
+specification carries this requirement although ``Paxos Made Simple''
+is ambiguous on the point~\cite{pms,lamport2019-turing}. Intuitively, a
+leader may be thought of as putting a tiny phase-one operation fused to
+the front of every phase-two operation, pre-emptively forward-fixing
+any dropped phase-one messages. A minority replica that missed the
+phase-one message of a new leadership will accept the phase-two
+operations, if it has not accepted at any higher ballot, and the
+leader's right to send at $v$ was earned from a quorum response from
+the majority members by the ordinary phase-one. So the processing of a
+fused slab of accept messages where the ballot
+$b = (\mathit{era}, \mathit{view})$ increments has the consequence
+that once the leader commits, all replicas have promised to the new
+ballot. They are instantaneously in the new configuration era with
+matching view numbers. A log extended by the in-order contiguous
+suffix reconstructs the leader's prefix. This includes the in-order
+application of the cluster membership reconfiguration operations
+chosen by the leader. The set of members and their flexible Paxos
+voting weights are identical. Upon reincarnation and rejoining, the promoted
 witness's committed prefix is indistinguishable from a member that
 caught up by ordinary state transfer. The streamed acceptances and the induced promise floor leave
 the witness's accept history equivalent to the leader's.
@@ -922,7 +941,7 @@ wrote; a boot that finds no completed record mints an identity instead, and
 writes only the joining marker while it does so. The record is a quorum of copies because a
 single flushed flag is unreliable on
 real file systems~\cite{allfs,optimistic-crash}; the spaced-write and
-quorum-read-back scheme it follows is TigerBeetleDB's~\cite{tigerbeetle}.
+resilient read-back scheme it follows is TigerBeetleDB's~\cite{tigerbeetle}.
 
 \subsection{Scope}
 \paragraph{Implementation Correspondence}
@@ -978,7 +997,7 @@ feed, and a console are observability only: the journal never participates in
 replication or recovery, and a journal error disables journaling without
 affecting the service path. The demonstration also reuses parts of the
 TigerBeetleDB Zig I/O subsystem under its open-source
-licence~\cite{tbio-license}: its spaced-write and quorum-read-back scheme
+licence~\cite{tbio-license}: its spaced-write and resilient read-back scheme
 backs the boot-fence marker, and its asynchronous I/O support serves the
 service's event loop. The reused code is vendored under the project's
 \code{tbio-core} repository, whose LICENSE-TigerBeetle file reproduces the

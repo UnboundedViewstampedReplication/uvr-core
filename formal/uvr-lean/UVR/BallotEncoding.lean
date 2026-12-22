@@ -74,7 +74,7 @@ theorem UVR.Synod.order_encoded {A V : Type} (S : UVR.Synod A UVR.Ballot V)
 
 /-- Theorem 10 specialised to scalar-encoded ballots: agreement is inherited
 through any sound encoding, exactly as for the literal lexicographic pair.
-The route is the Core bridge (`theorem10_bridge`); its phase-I nonemptiness
+The route is the Core bridge (`theorem10_bridge`); its phase-one nonemptiness
 and promised-ballot era bound `EraLe'` are explicit premises. -/
 theorem Paxos.theorem10_encoded {A V : Type} (P : Paxos A UVR.Ballot V)
     {α : Type} {lt : α → α → Prop} (ho : StrictTotalOrderSpec lt)

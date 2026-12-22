@@ -1,14 +1,14 @@
 # UVR Fuse: one reconfiguration schedule, one datagram, one round trip
 
-Fuse is a wire envelope that packs the per-slot Phase2 (`Prepare`) messages of one
+Fuse is a wire envelope that packs the per-slot phase-two (`Prepare`) messages of one
 reconfiguration schedule into a single datagram. It is not a new protocol semantic:
 the packed ops are one slab of consecutive slots, every packed slot carries its own
 ballot, and per-op safety is the ordinary accept path; only the wire shape changes.
 The slab's ballots advance per slot: the fold stamps each packed slot with the era
 the fold of the preceding slots established, so the slab spans one era per
 establishing operation it packs, and the era the header carries disciplines the
-first payload alone. Accepting a Phase2 at a slot is a promise to that slot's ballot even
-when the corresponding Phase1 was lost, so an acceptor that folds a slab ends
+first payload alone. Accepting a phase-two at a slot is a promise to that slot's ballot even
+when the corresponding phase-one was lost, so an acceptor that folds a slab ends
 promised at the slab's tail ballot, never at the head ballot it started from. This
 document states what Fuse IS; the command alphabet and its boundaries are
 `docs/uvr-protocols.md` (the reconfiguration-rules chapter), and the durability
@@ -109,9 +109,9 @@ On receiving a `Fuse` from the primary:
 5. All ops accepted: reply `FuseOk`, `count`, then one accepted slot per op in
    batch order. No ranges.
 
-**The promise-to-tail obligation.** A Phase2 accepted at a slot is a promise to
-that slot's ballot, whether or not the corresponding Phase1 ever reached this
-acceptor: the debt is incurred by the accept, and a lost Phase1 does not withdraw
+**The promise-to-tail obligation.** A phase-two accepted at a slot is a promise to
+that slot's ballot, whether or not the corresponding phase-one ever reached this
+acceptor: the debt is incurred by the accept, and a lost phase-one does not withdraw
 it. An acceptor that has folded the slab has accepted at `head_ballot`, at the
 ballots between, and at `tail_ballot`, so it owes `tail_ballot` and accepts
 nothing below it from then on. The promise is the slab's last ballot and never the
@@ -269,7 +269,7 @@ runs back to back.
 
 The ruling this document closes on: Fuse is a wire format and a transport-layer
 optimisation, nothing more. The algorithm never knows it is talking to a
-batch: the promise to the tail ballot is the ordinary Phase2 promise at each
+batch: the promise to the tail ballot is the ordinary phase-two promise at each
 of the slab's slots, discharged at the last of them.
 
 **The wire shape.** One datagram: the 20-byte header carrying the head

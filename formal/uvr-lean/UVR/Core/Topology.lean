@@ -2,7 +2,7 @@ import UVR.Core.Synod
 namespace UVR
 
 
-/-- Turner's three quorum overlaps. There is no phase-I/phase-I condition.
+/-- Turner's three quorum overlaps. There is no phase-one/phase-one condition.
 Turner, paxos-reconf.tex section 2.2 "Per-phase quorums" (label
 per-phase-quorums) and the weights appendix: same-era and adjacent-era
 frowns QI_e frown QII_e frown QII_{e+1}. -/

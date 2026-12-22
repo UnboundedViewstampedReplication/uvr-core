@@ -11,11 +11,7 @@
 //! - the [`Disk`] seam and [`FileBootFence`]: the least environment that
 //!   satisfies the contract, one plain file over the seam.
 //!
-//! The pattern is the TigerBeetle spaced-write/quorum-read-back one per
-//! the README: the redundant superblock writes with quorum reads that
-//! answer "did we do a clean shutdown?" are the industrial host's
-//! superblock mounted behind [`BootFence`], and this module's plain file
-//! is the least stand-in for it. An industrial host mounts its own
+//! An industrial host mounts its own
 //! superblock behind the trait and changes nothing above it.
 //!
 //! The module is pure of policy and carries no dependency: no socket, no
@@ -71,26 +67,18 @@ impl FenceWord {
 /// verdict and must never mutate the fence.
 pub trait BootFence: Send + Sync {
     /// One forced write of `word`: staged temp file, fsync, rename,
-    /// parent fsync. The fence is one small file and the write is one
-    /// transition; there is nothing to batch and nothing to amortise.
+    /// parent fsync.
     ///
     /// # Errors
     ///
     /// The disk refused. A stop that cannot advance its fence word is a
-    /// failed stop; the caller surfaces the error. A boot never writes
-    /// the fence.
+    /// failed stop; the caller surfaces the error.
     fn write(&mut self, word: FenceWord) -> io::Result<()>;
 
     /// The word at boot, or `None` when no fence was ever written (the
     /// first life). A file the fence did not write reads as
     /// [`FenceWord::Stopping`], the unproven word: the fence classifies
     /// the past conservatively and never invents the clean word.
-    ///
-    /// The clean word is the stop's to write and never the boot's. A boot
-    /// that reads [`FenceWord::Flushed`] refuses to reincarnate on it.
-    /// Every boot is read-only: the word vouches for a flush the boot did
-    /// not perform, and writing an unproven word cannot buy a clean
-    /// verdict. Only the controlled stop writes the fence.
     ///
     /// # Errors
     ///

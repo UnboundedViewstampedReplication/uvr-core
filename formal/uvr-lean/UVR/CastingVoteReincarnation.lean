@@ -4,7 +4,7 @@ import UVR.Reincarnation
 /-! UVR casting vote on the reincarnation eras: the leader-overlap path of
 the forced two-era sequence. The crossing era is the era boundary a leader
 must bridge with its casting vote (rung 6's `HasCastingVote`): the old era's
-phase-II quorum and the new era's phase-I quorum must meet, and in the
+phase-two quorum and the new era's phase-one quorum must meet, and in the
 two-node cluster they meet in the leader alone. The two-node unit-weight
 cluster is the load-bearing case: identity `0` leads a cluster `{0, 1}`; `1`
 is dead and reincarnates as `2`. The old era's only majority `{0, 1}` cannot
@@ -50,7 +50,7 @@ theorem c2_membership : c2 0 = 1 ∧ c2 2 = 1 ∧ ¬ Reincarnation.voting c2 1 :
   unfold c2 Reincarnation.evictEra c1 Reincarnation.crossEra unit2
   simp [Reincarnation.voting]
 
-/-- Every E0 majority contains both cluster members: the old era's phase-II
+/-- Every E0 majority contains both cluster members: the old era's phase-two
 quorum obligation is exactly the pair `{0, 1}`. -/
 theorem unit2_majority_both {q : UVR.NSet Nat}
     (hm : WeightedGeneral.majority nodes2 unit2 q) : q 0 ∧ q 1 := by
@@ -99,7 +99,7 @@ theorem meets_at_leader {A : Type} {Q0 Q1 : UVR.QSys A} {ℓ : A}
   · intro q q' hq hq'
     exact ⟨h0 q hq, h1 q' hq'⟩
 
-/-- General shape: when the new era's phase-I quorum is the leader alone, the
+/-- General shape: when the new era's phase-one quorum is the leader alone, the
 casting vote reduces to the leader's membership in the old quorum. -/
 theorem casting_vote_singleton {A : Type} {q : UVR.NSet A} {ℓ : A} (h : q ℓ) :
     CastingVote.HasCastingVote q (fun a => a = ℓ) ℓ := by

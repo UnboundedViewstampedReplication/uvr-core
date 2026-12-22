@@ -320,7 +320,7 @@ V_g ⌢ V_g
 
 This self-intersection is not implied by `QI ⌢ QII` alone. It is required by this diskless VRR construction because a recovering replica must encounter the volatile evidence that an earlier view was fenced. A quorum policy is therefore not automatically a valid VRR-2012 policy merely because `QI ⌢ QII` holds.
 
-This section describes classic VRR-2012 diskless recovery (its §4.3) as literature, not UVR: UVR replaces the diskless recovery overlap with Crash-Stop-Self-Evict reincarnation. A crashed node whose superblocks record no completed clean stop reopens under a fresh uuid, minting and writing nothing, the leader evicts the old identity through the forced weight sequence (exiting 1 to 0, joining at 0, then 0 to 1), and the new identity joins as a weight-0 standby, a **standby** is TigerBeetle's term for its non-voting cluster members (older drafts of this document called it a learner): standby nodes have a zero voting weight so cannot form part of any quorum nor actively participate in the VSR algorithm, so no recovery quorum meets a fence family, and the obligation above governs the classic design only.
+This section describes classic VRR-2012 diskless recovery (its §4.3) as literature, not UVR: UVR replaces the diskless recovery overlap with Crash-Stop-Self-Evict reincarnation. A crashed node whose superblocks record no completed clean stop reopens under a fresh uuid, the leader evicts the old identity through the forced weight sequence (exiting 1 to 0, joining at 0, then 0 to 1), and the new identity joins as a weight-0 standby, a **standby** is TigerBeetle's term for its non-voting cluster members (older drafts of this document called it a learner): standby nodes have a zero voting weight so cannot form part of any quorum nor actively participate in the VSR algorithm, so no recovery quorum meets a fence family, and the obligation above governs the classic design only.
 
 ### 8.4 Weighted quorums
 
@@ -824,14 +824,14 @@ The host may batch journal writes, defer a flush, or apply several committed ope
 
 Weighted quorums and the even-sized configuration described in §8 reduce steady-state acknowledgements or permit controlled membership evolution. They are selected quorum strategies with explicit intersection proofs, not transport hints. The planned Unbounded VSR generation-transition protocol is specified in §8.7.
 
-### 13.8 Fuse: packed reconfiguration Phase2s
+### 13.8 Fuse: packed reconfiguration phase-twos
 
 Fuse packs the per-slot `Prepare` messages of one reconfiguration schedule into
 one datagram: the head ballot in the envelope header, `first_slot` in the
 header slot, and `count × SystemOperation` in the body, one op per consecutive
 slot. Every packed slot carries its own ballot, computed by the solver as it
-folds the schedule slot by slot. Accepting a Phase2 at a slot promises that
-slot's ballot even when the Phase1 was lost, so the acceptor ends promised at
+folds the schedule slot by slot. Accepting a phase-two at a slot promises that
+slot's ballot even when the phase-one was lost, so the acceptor ends promised at
 the tail ballot, the slab's last; per-op safety is the ordinary accept
 path and no new quorum family, configuration state, or era rule exists. The
 full statement is `docs/uvr-fuse.md`.
@@ -867,7 +867,7 @@ The current code contains:
 - separate accepted, committed, and executed frontiers;
 - explicit `Rejoining`, `Joining`, and `Replaying` statuses;
 - host strategies for the journal (`Journal`/`JournalView`, with the segmented in-memory implementation) and an explicit stability-completion boundary (`Stability`) gating dependent effects;
-- the lifecycle constructors behind the boot gate (`uvr::lifecycle`): `provision` establishes the genesis configuration and joins fenced `Joining`; `join` enters a fresh identity over the shared genesis prefix; `resume` continues a vouched clean stop and `reincarnate` replaces a crashed identity, both later lives start fenced `Rejoining`;
+- the lifecycle constructors behind the boot gate (`uvr::lifecycle`);
 - the host-forced view change (`Input::AdminForceView`, §14.2): an ordinary fence/evidence/install pipeline driven from the host's say-so, never a state install from it, the arm a post-genesis cold start's first fence goes through (§5), the boot fence never self-arming from persisted knowledge;
 - the host-supplied `u64` event tick on every input, serving the classic recovery-nonce role (§6.1, S4);
 - the higher-view normal-message state-transfer behaviour specified by VRR-2012.

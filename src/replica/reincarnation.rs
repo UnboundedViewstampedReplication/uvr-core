@@ -25,14 +25,23 @@
 //!   closed gates any host-proposed operation passes.
 //! * **The marker transition machine** (`docs/uvr-io-obligations.md`, the boot-gate chapter §2;
 //!   the machine itself is [`crate::lifecycle`], the pure Rust twin of the
-//!   vendored TigerBeetle store `zig/uvr/store.zig`): the only writes are the controlled stop's two
-//!   rounds: `Running ──stop──> Stopping ──drain──> Stopped`. The host
-//!   drains strictly between them, so the marker order is the drain's
-//!   proof. Every boot only reads: 2-of-4 [`crate::lifecycle::Marker::Stopped`]
-//!   continues the saved identity, and any other classification kills it
-//!   and requires a fresh host-supplied identity. Neither path writes a
-//!   marker. The marker writes are
-//!   durable-on-write, and belong to the stop path alone.
+//!   vendored TigerBeetle store `zig/uvr/store.zig`): mandated versus
+//!   advisory. The only read that makes a decision is the boot's
+//!   resilient read returning 2-of-4, which allows for two failed
+//!   writes: copies agreeing on one identity form a cohort, the cohort
+//!   reaching the read threshold is the working cohort, and the winner
+//!   cohort holding at least 2 [`crate::lifecycle::Marker::Stopped`]
+//!   copies is the clean stop. Any other verdict mints. The mandatory
+//!   writes are two:
+//!   the post-flush [`crate::lifecycle::Marker::Stopped`] write on the
+//!   stop path, the host draining strictly between the
+//!   [`crate::lifecycle::Marker::Stopping`] and
+//!   [`crate::lifecycle::Marker::Stopped`] writes so the marker order
+//!   is the drain's proof; and the boot write on the start path, which
+//!   clears the stopped markers so a crash after a clean resume cannot
+//!   read clean. Every other marker is advisory, for direct read-only
+//!   tooling, and is not required for safety. The marker writes are
+//!   durable-on-write, and sit off the consensus path.
 
 use crate::configuration::SystemOperation;
 use crate::effects::Effect;
@@ -300,7 +309,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
 
     /// The stream targets (`docs/uvr-protocols.md`, the reincarnation-gossip chapter §3):
     /// the memo target (§7) plus the gossip-witness list, the leader
-    /// pushes all phase-2s and commits to every node the join gossip has
+    /// pushes all phase-twos and commits to every node the join gossip has
     /// named, as if those nodes were part of the cluster. A witness the
     /// committed configuration already counts at weight one or more is
     /// skipped: the list never names a voter, and the skip covers the

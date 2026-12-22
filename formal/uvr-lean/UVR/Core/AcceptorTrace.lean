@@ -467,8 +467,8 @@ theorem accept_step_update (T : Topology A) (i k : Nat) (a : A)
 before and after a local accept step are related by the guarded global
 acceptance event at the same instance. The `freeLe`/`boundLe` guards come
 from `Sound.freeFloor`/`Sound.boundFloor` and the accept precondition
-`s.maxBal ≤ b`. The `proposed` guard is NOT derivable from the trace — a
-local vote has no local phase-2a proposal — so it appears as the explicit
+`s.maxBal ≤ b`. The `proposed` guard is NOT derivable from the trace: a
+local vote has no local 2a proposal (phase-two), so it appears as the explicit
 premise `hproposed`, exactly the proposal-provenance premise of
 `project_core`. For the bare single-acceptor projection this premise is
 unsatisfiable (`projectAt` asserts no proposals), so no local accept step
@@ -498,8 +498,8 @@ theorem accept_alignment {s s' : Acceptor V} {b : Nat} {v : V} {h : History V}
       exact Nat.eq_or_lt_of_le (Nat.le_trans (hsound.boundFloor c d w hbound) allowed)
   · contradiction
 
-/- Choice alignment: an acceptor trace has no `chosen` messages — phase-II
-quorums are leader-side facts — so the choice event is not a local step and
+/- Choice alignment: an acceptor trace has no `chosen` messages: phase-two
+quorums are leader-side facts, so the choice event is not a local step and
 no local alignment theorem for `Reachability.GStep.choice` is stated. The
 quorum certificate and the epoch side condition of the choice event must be
 supplied by the global side when composing acceptor traces into a

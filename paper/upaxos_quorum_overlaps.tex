@@ -88,7 +88,7 @@ threads ``choosing to collaborate'' and completing each other's work.
 With a concurrent distributed algorithm such as Paxos the state space is far more
 complex than a concurrent list.
 This makes writing a bug-free implementation more challenging.
-It is my assertion, take it or leave it, that the greater challenging to implimenting Paxos is not because Paxos is mechanically complicated.
+It is my assertion, take it or leave it, that the greater challenge to implementing Paxos is not because Paxos is mechanically complicated.
 Rather, it is because distributed systems have a larger state space to reason over.
 The 無為 of Paxos is to that successive leaders collaborate to finish each others work by never clobber the prior leaders values that they encounter.
 Choosing the highest ballot at any slot is the tie breaker that respects the ratcheting of the ballot.
@@ -153,7 +153,7 @@ from the above permutations of the sets of valid quorums we can encounter:
 \{1\} \cap \{2\} = \varnothing
 \end{equation*}
 That is saying we have two possible leaders in each era who don't even need
-to exchange any messages to get a phase 1 quorum and believe that they are a
+to exchange any messages to get a phase-one quorum and believe that they are a
 leader. That isn't a safety issue. With only two nodes there isn't much of a
 problem. The problem is when you have three nodes and a network partition
 between one node and the leader.
@@ -187,7 +187,7 @@ are lost that is fine. It is only the standard messages that must get through
 for safety.
 
 It appeared to me that this optimisation wouldn't be possible during UPaxos
-reconfiguration if there was no overlap between the phase 1 quorums of the two
+reconfiguration if there was no overlap between the phase-one quorums of the two
 eras. Yet it would have risked a leadership shootout between eras?
 Probably not, as in the Trex sketch of UPaxos the era was encoded into the
 most significant bits of the ballot number. A leader issuing prepare messages

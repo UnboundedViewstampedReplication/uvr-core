@@ -10,11 +10,11 @@ structure Acceptor (V : Type) where
 
 def initial (V : Type) : Acceptor V := ⟨0, none⟩
 
-/-- Phase 1b: a strictly higher ballot raises the floor and reports the last vote. -/
+/-- Message 1b (the phase-one response): a strictly higher ballot raises the floor and reports the last vote. -/
 def promise (s : Acceptor V) (b : Nat) : Option (Acceptor V) :=
   if s.maxBal < b then some { s with maxBal := b } else none
 
-/-- Phase 2b: an equal or higher ballot votes and raises the floor. -/
+/-- Message 2b (the phase-two vote): an equal or higher ballot votes and raises the floor. -/
 def accept (s : Acceptor V) (b : Nat) (v : V) : Option (Acceptor V) :=
   if s.maxBal ≤ b then some ⟨b, some (b, v)⟩ else none
 
