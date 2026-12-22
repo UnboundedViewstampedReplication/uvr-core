@@ -298,9 +298,10 @@ Three rows of the table carry the argument.
 
 \emph{The fence.}
 UVR is the only design whose fence is unpaid rather than moved: 1988 pays a
-disk write, 2016 pays a push round-trip, TigerBeetle pays a flush on the
-request path, and UVR pays nothing because the identity that would forget
-the fence is retired by the crash that would lose it.
+disk write, 2016 pays for protocol patching with crash-vector bookkeeping
+repeated on every message and continual merging of those vectors, TigerBeetle
+pays a flush on the request path, and UVR pays nothing because the identity
+that would forget the fence is retired by the crash that would lose it.
 
 \emph{Recovery.}
 Virtual stable storage and UVR both return through the network, and both
