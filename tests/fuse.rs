@@ -3,8 +3,8 @@
 //! one atomic batch. Only the wire shape changes, so every assertion
 //! here runs through the ordinary accept perimeter's observables: the
 //! journal (the durable configuration record, §8.7.1), the queued replies,
-//! and the harness's independent safety checker. Accepting a Phase2 at a slot
-//! promises that slot's ballot even when the Phase1 was lost, so the acceptor's
+//! and the harness's independent safety checker. Accepting a phase-two at a slot
+//! promises that slot's ballot even when the phase-one was lost, so the acceptor's
 //! promise ends at the slab's tail ballot.
 //!
 //! The leader side (§4) is exercised through the public plan path: the

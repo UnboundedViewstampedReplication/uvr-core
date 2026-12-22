@@ -177,7 +177,7 @@ theorem boundPromise_inv {S : StaticProtocol A B V} {P : Paxos A B V}
     · exact era
 
 /-- A proposal event preserves the invariant when the ballot is previously
-unproposed, a phase-I quorum has promised it, and, whenever any collected
+unproposed, a phase-one quorum has promised it, and, whenever any collected
 report is bound, the proposed value is the value of a greatest bound report. -/
 theorem proposal_inv {S : StaticProtocol A B V} {P : Paxos A B V}
     (hP : P.Inv)
@@ -297,7 +297,7 @@ theorem acceptance_inv {S : StaticProtocol A B V} {P : Paxos A B V}
   · intro j x d hp
     simpa only [← hepochs] using hP.promisedTopology j x d hp
 
-/-- A choice event preserves the invariant when a phase-II quorum of the
+/-- A choice event preserves the invariant when a phase-two quorum of the
 slot's epoch has accepted the ballot and the slot's epoch is at most one
 above the ballot's era. -/
 theorem choice_inv {S : StaticProtocol A B V} {P : Paxos A B V}

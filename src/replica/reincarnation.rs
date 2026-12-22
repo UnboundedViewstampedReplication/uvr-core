@@ -309,7 +309,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
 
     /// The stream targets (`docs/uvr-protocols.md`, the reincarnation-gossip chapter §3):
     /// the memo target (§7) plus the gossip-witness list, the leader
-    /// pushes all phase-2s and commits to every node the join gossip has
+    /// pushes all phase-twos and commits to every node the join gossip has
     /// named, as if those nodes were part of the cluster. A witness the
     /// committed configuration already counts at weight one or more is
     /// skipped: the list never names a voter, and the skip covers the

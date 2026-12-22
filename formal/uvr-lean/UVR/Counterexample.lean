@@ -10,9 +10,9 @@
   Nodes: `false` = node 1, `true` = node 2. Era 0 quorums are {node 1} for both
   phases; era 1 quorums are {node 2} for both phases. Instance 0 is in era 1.
   Ballots (0,0) and (0,1) are both era-0 ballots (legal for an era-1 instance
-  since e(b) ≤ e(i) ≤ e(b)+1). Each ballot gets its phase-I quorum from node 1
+  since e(b) ≤ e(i) ≤ e(b)+1). Each ballot gets its phase-one quorum from node 1
   (who never accepts anything, so reports no last vote and constrains nothing)
-  and its phase-II quorum from node 2 (who never promised anything). UVR.Ballot
+  and its phase-two quorum from node 2 (who never promised anything). UVR.Ballot
   (0,0) chooses `false`, ballot (0,1) chooses `true`.
 -/
 import UVR.Core.Ballot

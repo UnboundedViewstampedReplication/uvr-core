@@ -5,7 +5,7 @@ contiguous journal suffix from the joiner's frontier; promotion then admits
 a voter whose state equals ordinary state transfer. Scope: authentication,
 the network and timeouts are environment; the implicit-promise telescoping
 is mechanised here as `telescoped_promise_equivalence` over the witness's
-accept history. H5 (the leader sends phase-2 only for views whose phase-1
+accept history. H5 (the leader sends phase-two only for views whose phase-one
 completed on a quorum of members) remains a construction rule, carried as
 the named hypothesis `LeaderEarned`. -/
 
@@ -112,7 +112,7 @@ theorem Monotone.cons_inv {e f : Nat × Nat} {rest : AcceptHistory}
 
 /-- W-floor: the induced promise floor of a delivered history — the highest
 accepted view (0 for an empty history). The induced promise covers every
-ballot at or below the floor — Lamport telescoping: a phase-2 accepted at
+ballot at or below the floor (Lamport telescoping): a phase-two accepted at
 view `v` raises the floor to `v` exactly as if a prepare at `v` had
 arrived first. -/
 def floor : AcceptHistory → Nat
@@ -277,7 +277,7 @@ theorem fence_of_monotone {hist : AcceptHistory} (hm : Monotone hist)
 
 /-- The promise state of an acceptor: the fence (every ballot at or below
 it is covered) and the greatest acceptance reported with it. A member that
-processed phase-1 at view `v` having accepted at `g` carries `⟨v, g⟩`. -/
+processed phase-one at view `v` having accepted at `g` carries `⟨v, g⟩`. -/
 structure PromiseState where
   fence : Nat
   greatestAccepted : Nat
@@ -289,18 +289,18 @@ def inducedPromiseState (hist : AcceptHistory) (hne : hist ≠ []) : PromiseStat
   ⟨floor hist, (hist.getLast hne).1⟩
 
 /-- H5, the construction rule kept a named hypothesis: the leader sends
-phase-2 at view `v` only for a view whose phase-1 completed on a quorum of
+phase-two at view `v` only for a view whose phase-one completed on a quorum of
 members — a quorum's worth of member promises at `v`. -/
 def LeaderEarned {A : Type} (quorum : (A → Prop) → Prop)
     (memberPromise : A → Nat → Prop) (v : Nat) : Prop :=
   ∃ q, quorum q ∧ ∀ a, q a → memberPromise a v
 
 /-- The telescoped-promise equivalence (W-telescoping): over the witness's
-accept history, a phase-2 accepted at view `v` raises the promise floor to
+accept history, a phase-two accepted at view `v` raises the promise floor to
 `v` exactly as if a prepare at `v` had arrived first. The three conjuncts
 of the obligation: the P23-shaped fence holds over every split of the
 history (`Monotone` suffices); the induced promise state is the promise
-state of a member that processed phase-1 at the floor view — the same
+state of a member that processed phase-one at the floor view, the same
 fence, and the history's last entry is the greatest acceptance reported
 with it; and under H5 (`LeaderEarned`) at promotion the witness's floor
 equals the leader's view and its committed prefix equals the leader's

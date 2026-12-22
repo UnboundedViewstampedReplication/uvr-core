@@ -15,7 +15,7 @@ Two Core obligations are NOT consequences of the premise set and are
 taken as explicit premises (see `old_inv_core`):
 
 - Core's `CoreInv` requires BOTH quorum nonemptinesses; the era-indexed
-  premise set carries no phase-I nonemptiness.
+  premise set carries no phase-one nonemptiness.
 - Core's `Paxos.Inv.promisedTopology` bounds the era of every PROMISED
   ballot by the instance's era. `EraLe` bounds only PROPOSED
   ballots, and no P-clause constrains a promise's own ballot era (a
@@ -56,7 +56,7 @@ def EraLe' (P : Paxos A B V) : Prop :=
   ∀ i a b, (P.promised i a b ∨ ∃ c, P.promisedV i a b c) → P.era b ≤ P.eInst i
 
 /-- The premises discharge the Core invariant of the embedded history.
-The promise-era premise `EraLe'` and the phase-I nonemptiness are the two
+The promise-era premise `EraLe'` and the phase-one nonemptiness are the two
 obligations beyond the premise set (see the module doc); the rest of the
 discharge map is
 definitional: P1 becomes the topology's overlap fields, `EraMono` becomes

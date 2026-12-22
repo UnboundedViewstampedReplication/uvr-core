@@ -3,7 +3,7 @@
 //! The brief this corpus pins (`docs/uvr-protocols.md`, the reincarnation-gossip chapter):
 //! a node outside the cluster gossips to find it, the join gossip carries
 //! its frontiers, every node that hears it lists the sender as a
-//! gossip-witness, and the leader, only the leader, streams all phase-2s
+//! gossip-witness, and the leader, only the leader, streams all phase-twos
 //! and commits to that list, push-first, until the joiner promotes (and is
 //! then dropped from the list) or forever (a statically registered witness
 //! is never purged). The [`uvr::wire::Tag::GossipRequest`] is the gap half of the same
@@ -128,7 +128,7 @@ fn the_join_gossip_lists_the_announcer_at_every_node() {
 }
 
 /// A statically registered witness is a passive data sink outside the
-/// roster: the leader streams it all phase-2s and commits from startup,
+/// roster: the leader streams it all phase-twos and commits from startup,
 /// and it never appears in any configuration, it cannot vote.
 #[test]
 fn a_static_witness_receives_the_stream_and_never_votes() {
@@ -145,7 +145,7 @@ fn a_static_witness_receives_the_stream_and_never_votes() {
     assert!(
         held.iter()
             .any(|&(_, to, tag)| to == n(9) && tag == Tag::Prepare),
-        "the leader's phase-2 to the static witness is on the wire: {held:?}",
+        "the leader's phase-two to the static witness is on the wire: {held:?}",
     );
     assert!(
         held.iter()
@@ -203,7 +203,7 @@ fn a_successor_leader_resumes_the_witness_stream() {
         .expect("the successor leader resumed the witness stream");
     assert_eq!(
         streamed.header.view, successor_view,
-        "the resumed stream is the successor's own phase-2",
+        "the resumed stream is the successor's own phase-two",
     );
     h.assert_safety();
 }

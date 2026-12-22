@@ -105,7 +105,7 @@ pub const Marker = enum(u32) {
     /// under it: there is no amnesiac risk under a `stopped` marker.
     stopped = 1,
     /// The `stopped ──boot, 2-of-4──> resuming` transition completed
-    /// (4x). The node restarted a CONTROLLED shutdown under the same
+    /// (4x). The node is resuming after a CONTROLLED shutdown, under the same
     /// identity: a member with complete state, no amnesia, ticking the
     /// full protocol — suspecting a silent primary like any backup.
     resuming = 2,

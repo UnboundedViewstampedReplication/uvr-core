@@ -6,12 +6,12 @@
   ℓ has a CASTING VOTE if there are quorums q ∈ QII_{e(b)} and q' ∈ QI_{e(b)+1}
   with q ∩ q' = {ℓ}. ℓ then sends prepare(b') ONLY to q' \ {ℓ}, keeps streaming
   era-e proposals under b to q, and finally promises b' to itself, which
-  completes phase I of b' at a moment of ℓ's own choosing (no network delay).
+  completes phase-one of b' at a moment of ℓ's own choosing (no network delay).
 
   What we prove, and what we do not:
   * `noninterference` — while ℓ withholds its own promise, no node of q other
     than ℓ has promised b', so the acceptance guard for b at every node of
-    q \ {ℓ} is unchanged: the era-e pipeline is not stalled by phase I of b'.
+    q \ {ℓ} is unchanged: the era-e pipeline is not stalled by phase-one of b'.
     (This is the "non-stop" claim, stated as a safety property of the guard.)
   * `completes_phase1` — the moment ℓ adds its own promise, the promisers
     cover q' ∈ QI_{e(b)+1}, i.e. the quorum obligation of P5 for b' is met.
@@ -58,7 +58,7 @@ theorem guard_preserved {B : Type} (lt : B → B → Prop) {q q' : UVR.NSet A} {
   · exact absurd hn (noninterference hcv promisedNew hsent a hq hne)
 
 /-- Completion: once every node of q' \ {ℓ} has promised and ℓ promises itself,
-all of q' has promised — the phase-I quorum obligation for b' is met. -/
+all of q' has promised; the phase-one quorum obligation for b' is met. -/
 theorem completes_phase1 {q' : UVR.NSet A} {ℓ : A} (promised : A → Prop)
     (hothers : ∀ a, q' a → a ≠ ℓ → promised a) (hself : promised ℓ) :
     ∀ a, q' a → promised a := by

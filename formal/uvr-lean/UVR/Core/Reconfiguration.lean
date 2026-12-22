@@ -19,7 +19,7 @@ def votes (i : Nat) : Votes A B V where
 
 /-- Turner’s `chosen_topology` for a quorum of votes. The quorum is already
 Lamport’s mathematical choice; this is the condition for treating it as a
-recognised phase-II success in the reconfigured history. -/
+recognised phase-two success in the reconfigured history. -/
 def ChoiceTopology : Prop := ∀ i b, (votes P i).chosen b →
   P.epochs.slot i ≤ P.epochs.ballot b + 1
 

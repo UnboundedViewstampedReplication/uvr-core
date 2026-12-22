@@ -2678,7 +2678,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// current configuration (§13.3), and, while the machine is armed and
     /// the node is still outside the cluster, a memo-stream copy to the
     /// reincarnated standby (§7 of `docs/uvr-protocols.md`, the reincarnation chapter: the
-    /// leader streams every phase-1 and phase-2 message it ORIGINATES to
+    /// leader streams every phase-one and phase-two message it ORIGINATES to
     /// the announced-and-not-yet-member node). [`crate::effects::Effect::Send.era`] is the
     /// era under which the sending decision was made (W1), in normal
     /// operation, the current era.

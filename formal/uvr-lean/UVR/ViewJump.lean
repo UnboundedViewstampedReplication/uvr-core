@@ -47,7 +47,7 @@ structure Rule {A : Type u} {B : Type v} {V : Type w} (P : Paxos A B V) (b b' : 
 invariants P1–P7 and a `Rule` for the jump from `b` to `b'`, a choice at the
 jumped-to ballot `b'` agrees with every other choice at the instance. The
 proof discharges agreement via the Core bridge (`theorem10_bridge`); its
-phase-I nonemptiness and promised-ballot era bound `EraLe'` are explicit
+phase-one nonemptiness and promised-ballot era bound `EraLe'` are explicit
 premises (neither is derivable from P1–P7 over an arbitrary history). The rule's
 disciplines name the legal jump but are not hypotheses of the agreement
 argument, which never quantifies over intermediate ballots —

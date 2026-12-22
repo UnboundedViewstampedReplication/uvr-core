@@ -3,7 +3,7 @@
 
   Configurations ⟨QI_e, QII_e⟩ are indexed by era e. Every ballot b carries an
   era e(b). Every instance (slot) i has an era e(i). Phase I for ballot b uses
-  QI_{e(b)}; phase II for instance i uses QII_{e(i)}.
+  QI_{e(b)}; phase-two for instance i uses QII_{e(i)}.
 
   P1 (the UPaxos safety equation)      QII_e ⌢ QI_e ⌢ QII_{e+1}   for every e
   is the ONLY assumption about configurations. This module is the

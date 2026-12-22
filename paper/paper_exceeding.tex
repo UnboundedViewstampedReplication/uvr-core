@@ -229,15 +229,15 @@ open, three of four to verify, with the sequence chain ordering candidates
 before markers are consulted~\cite{tigerbeetle-quorums}.
 
 \subsection{The marker machine}
-Four ordered states distinguish a clean stop from a crash:
-\emph{stopping}, written to all four copies when the stop command lands and
-sending has ceased;
-\emph{stopped}, written to all four copies after the host's drain has
-completed;
-\emph{resuming}, written at a boot that finds the drain proven, continuing
-the identity;
-\emph{joining}, written at a boot that does not, bumping the identity exactly
-once.
+Only two writes are required to detect a dirty stop, and the pair they
+prize is \emph{stopped} and \emph{resuming}: \emph{stopped} is written to
+all four copies after the host's drain has completed, and \emph{resuming}
+is written at a boot that finds the drain proven, clearing the stopped
+copies and continuing the identity. Two other states are written so that
+read-only tooling can observe the replica's state transitions in near
+real time: \emph{stopping}, written when the stop command lands and
+sending has ceased, and \emph{joining}, written at a boot that does not
+find the drain proven, bumping the identity exactly once.
 Every transition is a new set of copies --- sequence advanced, parent
 chained --- and the uniform four-copy write repairs every disagreeing copy.
 The drain sits strictly between the two stop writes: the membership log is

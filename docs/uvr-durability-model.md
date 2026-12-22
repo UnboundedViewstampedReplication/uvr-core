@@ -824,14 +824,14 @@ The host may batch journal writes, defer a flush, or apply several committed ope
 
 Weighted quorums and the even-sized configuration described in §8 reduce steady-state acknowledgements or permit controlled membership evolution. They are selected quorum strategies with explicit intersection proofs, not transport hints. The planned Unbounded VSR generation-transition protocol is specified in §8.7.
 
-### 13.8 Fuse: packed reconfiguration Phase2s
+### 13.8 Fuse: packed reconfiguration phase-twos
 
 Fuse packs the per-slot `Prepare` messages of one reconfiguration schedule into
 one datagram: the head ballot in the envelope header, `first_slot` in the
 header slot, and `count × SystemOperation` in the body, one op per consecutive
 slot. Every packed slot carries its own ballot, computed by the solver as it
-folds the schedule slot by slot. Accepting a Phase2 at a slot promises that
-slot's ballot even when the Phase1 was lost, so the acceptor ends promised at
+folds the schedule slot by slot. Accepting a phase-two at a slot promises that
+slot's ballot even when the phase-one was lost, so the acceptor ends promised at
 the tail ballot, the slab's last; per-op safety is the ordinary accept
 path and no new quorum family, configuration state, or era rule exists. The
 full statement is `docs/uvr-fuse.md`.

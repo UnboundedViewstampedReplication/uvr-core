@@ -20,7 +20,7 @@ variable {A B V : Type} (S : Votes A B V)
 /-- Some value was accepted in this ballot. -/
 def accepted (a : A) (b : B) : Prop := ∃ v, S.voted a b v
 
-/-- A phase-II quorum voted in this ballot. -/
+/-- A phase-two quorum voted in this ballot. -/
 def chosen (b : B) : Prop :=
   ∃ q, S.QII b q ∧ ∀ a, q a → S.accepted a b
 

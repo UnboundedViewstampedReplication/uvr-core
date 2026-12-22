@@ -400,7 +400,7 @@ with an ack that carries the new era and the state the node missed: the
 announcement names the slot the reincarnated node had committed in its past life
 and what it had prepared, so the leader pushes exactly the missing range and the
 node synchronises to the frontier at once. From the ack onward the leader memo-
-streams all phase-1 and phase-2 messages to the reincarnated node even though it
+streams all phase-one and phase-two messages to the reincarnated node even though it
 is not yet in the cluster, so it stays up to date. Answering before the
 reconfiguration is safe because the announcer is a non-member: its messages are
 discarded by §6, and it does not vote until a committed reconfiguration has put
@@ -469,7 +469,7 @@ of redelivery.
 
 The leader stays live for client requests throughout. From its immediate ack (§4)
 it **preemptively streams** to the reincarnated node **as a standby** (weight 0;
-messages TO it fine, FROM it discarded via §6), all phase-1 and phase-2 messages,
+messages TO it fine, FROM it discarded via §6), all phase-one and phase-two messages,
 so the node is current before the sequence reaches its promotion. It streams, in
 order:
 
@@ -617,9 +617,9 @@ the superblock lifecycle.
 
 - **Every** node that hears a join gossip adds the sender to its
   **gossip-witness list**. Only the leader acts on the list: it replies
-  and, based on the sender's frontiers, pushes all the phase-2 messages
+  and, based on the sender's frontiers, pushes all the phase-two messages
   the sender needs to catch up, then a commit message.
-- From then on the leader pushes **all phase-2s and all commits** to the
+- From then on the leader pushes **all phase-twos and all commits** to the
   gossip-witness list, as if those nodes were part of the cluster. The
   witness is a passive data sink outside the roster: it never votes, and its
   votes are refused by the standard membership checks
@@ -653,8 +653,8 @@ the superblock lifecycle.
 
 **Three nodes: stream through the heal.** Take `n1, n2(l), n3` with `n1`
 isolated and `n3` crashed. `n3` gossips its desire to join to `n2`, which
-streams phase-2 messages to it, yet nothing commits, because no majority
-responds. The network heals: the phase-2 messages hit `n1`, which acks and
+streams phase-two messages to it, yet nothing commits, because no majority
+responds. The network heals: the phase-two messages hit `n1`, which acks and
 requests retransmission of the messages it did not get. `n2` gains a majority
 response for a high slot but still has a gap, so it cannot commit; then `n1`
 catches up and responds to all slots, and `n2` commits in slot order and
@@ -709,7 +709,7 @@ caught up. The gossip layer is the outer complement to that mechanism:
   differs from what it last sent. The engine beneath the guard still runs
   the fenced acquisition path of §10.
 - The **witness stream** is the leader-side send-set extension: one stream,
-  all phase-2s and commits, serves weight-0 members mid-acquisition,
+  all phase-twos and commits, serves weight-0 members mid-acquisition,
   persistent witnesses, and a future DR service alike. A DR sink in another
   region is just a witness whose apply log is an AOF tape. The catchup
   traffic is gossip-like, request and response pairs outside the voting

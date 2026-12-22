@@ -278,7 +278,7 @@ theorem multiPromise_inv {H : Pipeline A B V} (h : H.Inv)
         exact noAccept k c' (hji ▸ hjk)
 
 /-- A proposal core event preserves the pipeline invariant. The ballot is
-previously unproposed, a phase-I quorum promised it (free promises may be
+previously unproposed, a phase-one quorum promised it (free promises may be
 suffix promises, which is the pipelining mechanism), and any greatest bound
 report fixes the proposed value. -/ 
 theorem pProposal_inv {S : StaticProtocol A B V} {H : Pipeline A B V}
@@ -340,7 +340,7 @@ theorem pAcceptance_inv {S : StaticProtocol A B V} {H : Pipeline A B V}
   exact coreStep_inv hcore (eras_frame hepochs h) hsuffix
     (free_frame hepochs h (fun _ _ _ h => h))
     (bound_frame hepochs h (fun _ _ _ _ h => h))
-/-- A choice core event preserves the pipeline invariant when a phase-II quorum
+/-- A choice core event preserves the pipeline invariant when a phase-two quorum
 of the slot's epoch has accepted the ballot and the slot's epoch is at most
 one above the ballot's era. -/ 
 theorem pChoice_inv {S : StaticProtocol A B V} {H : Pipeline A B V}

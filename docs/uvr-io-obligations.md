@@ -100,7 +100,8 @@ clean interpretation is available, and a crash writes nothing at all.
 
 ### 3. The write schedules
 
-The marker is four spaced, checksummed copies, quorum-read (§6). The rounds
+The marker is four spaced, checksummed copies, read by a resilient read
+returning 2-of-4, which allows for two failed writes (§6). The rounds
 of forced writes are fixed by the path.
 
 **Controlled halt, two rounds.** Halt the read loop and drain the handlers;
@@ -202,13 +203,13 @@ which is why the marker is a quorum of copies and not a flag.
 ### 7. The crate contract: `uvr::lifecycle`
 
 The crate owns the classification; the host owns the writes. `uvr::lifecycle`
-ships the marker state machine, the quorum-read classification, the two boot
+ships the marker state machine, the resilient-read classification, the two boot
 guards and a **typestate driver** whose types fix the write schedules of §3: a
 transition called out of order has no type to be called on.
 
 The host implements one trait, `LifecycleStore`, and nothing else:
 
-- `read_copies`, the quorum read: the working set of copies as the store
+- `read_copies`, the resilient read: the working set of copies as the store
   observed them (§2; the termination chapter §4).
 - `commit`, the forced 4x write of the clean stop's record; the marker
   vouches for what the drain has already put beneath it (§3).
@@ -221,9 +222,9 @@ order only: a controlled halt is `begin_stop` (round one), `drain`,
 `finish_stop` (round two), and `finish_stop` is unreachable without the
 intervening drain because the drain is what the `Stopped` marker vouches
 for: the marker vouches for the flushed state under it.
-Every boot is read-only: a first boot, a clean boot and a dirty boot commit
+Every boot leaves the stopped record untouched: a first boot, a clean boot and a dirty boot commit
 nothing, and constructing a replica session commits nothing. A store that
-cannot answer the quorum read refuses the boot, and no refusal yields a
+cannot answer the resilient read refuses the boot, and no refusal yields a
 resume.
 
 The classification's verdict is carried in **proof tokens** that no host can
@@ -332,7 +333,8 @@ crash.
 
 ### 3. Startup classification
 
-On start the marker is read before the loop starts, and nothing is written.
+On start the marker is read before the loop starts, and the read precedes
+every write.
 The classification asks one question of the read: does a quorum of copies
 hold a completed clean-stop record that this cluster number and this system
 identifier both claim? A crash during the marker writes must never be
@@ -404,6 +406,7 @@ built on `fsync` trust alone is not reliable enough:
   (macOS's `F_FULLFSYNC`, per-filesystem quirks) fail to deliver what
   applications assume it delivers.
 
-Hence the example: a multi-copy, checksummed, quorum-read marker written with
+Hence the example: a multi-copy, checksummed marker, read by the resilient
+read, written with
 forced I/O is the construction whose guarantees survive those filesystem
 behaviours; a single `fsync`ed flag file is not.

@@ -9,11 +9,12 @@ stop may preserve identity and state for observability and to avoid an
 unnecessary replacement.
 
 The optional marker transition machine (`docs/uvr-durability-model.md` §5.1)
-classifies a clean stop by a 2-of-4 `Stopped` quorum, allowing the same
-identity to resume with complete state; a missing stopped quorum enters
-`Joining` under a fresh identity, not a voting member. This module's
-`Mark`/`dirtyStartup` definitions encode the all-`flushed`/any-`unflushed`
-classification as a simplified twin of the machine's closed 4-copy domain;
+classifies the boot after a stop by a resilient read returning 2-of-4, which
+allows for two failed writes; a clean stop lets the same identity resume
+with complete state, and a missing stopped state enters `Joining` under a
+fresh identity, not a voting member. This module's `Mark`/`joiningBoot`
+definitions encode the all-`stopped`/any-`running` classification as a
+simplified twin of the machine's closed 4-copy domain;
 their re-statement over the marker machine is the release-gate regeneration,
 not a claim made here. The leader drives the forced sequence of the Paxos
 Voting Weights rules; every consecutive pair of eras overlaps, so each
@@ -57,13 +58,13 @@ structure Reincarnate (A : Type) where
 /-! ### The forced weight sequence (unit rule) -/
 
 /-- The crossing era (docs §5, era D1): one batch of `DECREMENT(old),
-JOIN(new)` — the exiting node's weight drops one unit and the new identity
+JOIN(new)`: the exiting node's weight drops one unit and the new identity
 joins at weight 0 as a standby. -/
 def crossEra {A : Type} [DecidableEq A] (old new : A) (w : Config A) : Config A :=
   fun a => if a = old then w a - 1 else if a = new then 0 else w a
 
 /-- The eviction era (docs §5, era D2): one batch of `INCREMENT(new),
-LEAVE(old)` — the new identity is promoted one unit and the old identity,
+LEAVE(old)`: the new identity is promoted one unit and the old identity,
 already at weight 0, leaves the voting configuration. In the weight-map
 model the leave of a weight-0 identity is invisible: it was never a voter
 (`step1_not_voting`) and contributes nothing to any quorum. -/
@@ -144,95 +145,127 @@ theorem adopt_example :
 
 /-! ### The four superblocks and the startup classification -/
 
-/-- Durable mark of one superblock. -/
+/-- Durable marker of one superblock: the two values the boot's resilient
+read (2-of-4, allowing two failed writes) distinguishes. -/
 inductive Mark where
-  | flushed
-  | unflushed
+  /-- The stop mark: written post-drain on the stop path, 4 copies. What
+  reads under it is the clean checkpoint, so `stopped` MEANS that state. -/
+  | stopped
+  /-- The running sentinel, not a marker value: the machine never writes it.
+  The simplified twin uses it for a copy that does not read `stopped`. -/
+  | running
 
-/-- All four superblocks read `flushed`: the ordinary CR-free path. -/
-def allFlushed (a b c d : Mark) : Prop :=
-  a = .flushed ∧ b = .flushed ∧ c = .flushed ∧ d = .flushed
+/-- All four copies read `stopped`: the clean stop, the simplified twin's
+reading of the state the boot's resilient look-up confirms. -/
+def allStopped (a b c d : Mark) : Prop :=
+  a = .stopped ∧ b = .stopped ∧ c = .stopped ∧ d = .stopped
 
-/-- Any of the four reads `unflushed`: the node is dirty. -/
-def dirtyStartup (a b c d : Mark) : Prop :=
-  a = .unflushed ∨ b = .unflushed ∨ c = .unflushed ∨ d = .unflushed
+/-- Any of the four copies fails to read `stopped`: the resilient read finds
+no clean stop, so the boot classifies the node as joining (fresh identity,
+not a voting member). -/
+def joiningBoot (a b c d : Mark) : Prop :=
+  a = .running ∨ b = .running ∨ c = .running ∨ d = .running
 
 /-- Exhaustive sixteen-case enumeration of the startup classification. -/
 theorem startup_cases (a b c d : Mark) :
-    allFlushed a b c d ∨ dirtyStartup a b c d := by
-  cases a <;> cases b <;> cases c <;> cases d <;> simp [allFlushed, dirtyStartup]
+    allStopped a b c d ∨ joiningBoot a b c d := by
+  cases a <;> cases b <;> cases c <;> cases d <;> simp [allStopped, joiningBoot]
 
 /-! ### The reincarnation state machine
 
-Marker states in the prototype's optional durable-write phase machine:
-`flushed` (durable checkpoint), `unflushed` (running sentinel), `dirty`
-(restart observed any-`unflushed`; eviction must begin), `bumped` (the
-incarnation was incremented and the prototype rewrote its markers), and
-`reincarnating` (wire phase: old identity pending eviction, new identity a
-weight-0 standby). The protocol needs only the fresh identity, not the write. -/
+Marker states in the prototype's optional durable-write phase machine, in
+the marker machine's vocabulary: `stopped` (the state under the marker: the
+clean checkpoint), `running` (the running sentinel, not a marker value),
+`joining` (the boot classified the resilient read as not-a-clean-stop;
+eviction must begin and the node re-enters under a fresh identity, the
+machine's `Joining`), `bumped` (the incarnation was bumped and the prototype
+recorded it; the machine's mint path writes the boot marker `joining`,
+4 copies, clearing the stopped copies), and `reincarnating` (wire phase: the
+old identity pending eviction, the new identity a weight-0 standby; no
+marker-machine equivalent, since the machine's writes are `stopped` and the
+boot writes `resuming`/`joining`). The protocol needs only the fresh
+identity, not the write. -/
 
 inductive Phase where
-  | flushed
-  | unflushed
-  | dirty
+  /-- The state under the marker: the clean checkpoint. -/
+  | stopped
+  /-- The running sentinel, not a marker value; the machine never writes it. -/
+  | running
+  /-- The boot classified the resilient read as not-a-clean-stop: the
+  machine's `Joining`; eviction must begin. -/
+  | joining
+  /-- The incarnation bump recorded; the machine's mint path writes the boot
+  marker `joining` (4 copies, clearing the stopped copies). -/
   | bumped
+  /-- Wire phase: the old identity pending eviction, the new identity a
+  weight-0 standby; no marker-machine equivalent. -/
   | reincarnating
 
 def rank : Phase → Nat
-  | .flushed => 0
-  | .unflushed => 1
-  | .dirty => 2
+  | .stopped => 0
+  | .running => 1
+  | .joining => 2
   | .bumped => 3
   | .reincarnating => 4
 
 inductive Transition : Phase → Phase → Prop
-  | start_op : Transition .flushed .unflushed
-  | observe_dirty : Transition .unflushed .dirty
-  | bump_write : Transition .dirty .bumped
+  /-- Work begins: the node leaves the clean checkpoint for the running
+  sentinel (no marker write; `running` is not a marker value). -/
+  | start_op : Transition .stopped .running
+  /-- The boot classification: the resilient read finds no clean stop, so
+  the boot enters `Joining`. -/
+  | classify_joining : Transition .running .joining
+  /-- The incarnation bump is recorded; the machine's mint path writes the
+  boot marker `joining` (4 copies, clearing the stopped copies). -/
+  | bump_write : Transition .joining .bumped
+  /-- The wire phase begins: the old identity pending eviction. -/
   | enter_wire : Transition .bumped .reincarnating
-  | complete : Transition .reincarnating .flushed
+  /-- The forced sequence completes: the new identity reaches its clean
+  checkpoint. -/
+  | complete : Transition .reincarnating .stopped
 
 /-- A phase inside the forced reincarnation: eviction initiated. -/
 def committedPhase (p : Phase) : Prop :=
-  p = .dirty ∨ p = .bumped ∨ p = .reincarnating
+  p = .joining ∨ p = .bumped ∨ p = .reincarnating
 
 /-- Continuation commitment, step level: once eviction is initiated, the
 only exit from a committed phase is completion of the forced sequence
-(`reincarnating → flushed`, the new identity's clean checkpoint); the
+(`reincarnating → stopped`, the new identity's clean checkpoint); the
 sequence is never aborted back to an uncommitted running state. -/
 theorem step_commitment {s t : Phase} (h : Transition s t) (hs : committedPhase s) :
-    committedPhase t ∨ (s = .reincarnating ∧ t = .flushed) := by
+    committedPhase t ∨ (s = .reincarnating ∧ t = .stopped) := by
   cases h with
   | start_op => exact absurd hs (by simp [committedPhase])
-  | observe_dirty => exact absurd hs (by simp [committedPhase])
+  | classify_joining => exact absurd hs (by simp [committedPhase])
   | bump_write => exact Or.inl (by simp [committedPhase])
   | enter_wire => exact Or.inl (by simp [committedPhase])
   | complete => exact Or.inr ⟨rfl, rfl⟩
 
 /-- The forced sequence itself, once initiated: exactly the monotone chain
-dirty → bumped → reincarnating → flushed, with no intermediate exit. -/
+joining → bumped → reincarnating → stopped, with no intermediate exit. -/
 inductive ForcedStep : Phase → Phase → Prop
-  | bump_write : ForcedStep .dirty .bumped
+  | bump_write : ForcedStep .joining .bumped
   | enter_wire : ForcedStep .bumped .reincarnating
-  | complete : ForcedStep .reincarnating .flushed
+  | complete : ForcedStep .reincarnating .stopped
 
 inductive ForcedRun : Phase → Phase → Prop
   | refl (p : Phase) : ForcedRun p p
   | step {p q t : Phase} : ForcedRun p q → ForcedStep q t → ForcedRun p t
 
 /-- Every forced step before completion strictly advances the phase. -/
-theorem forced_monotone {s t : Phase} (h : ForcedStep s t) (hnc : t ≠ .flushed) :
+theorem forced_monotone {s t : Phase} (h : ForcedStep s t) (hnc : t ≠ .stopped) :
     rank s < rank t := by
   cases h with
   | bump_write => decide
   | enter_wire => decide
   | complete => exact absurd rfl hnc
 
-/-- Continuation commitment: a forced run started at `dirty` either is still
-inside a committed phase or has completed to the new identity's `flushed`.
-No other phase is reachable, so the sequence cannot abort mid-way. -/
-theorem forced_prefix {t : Phase} (h : ForcedRun .dirty t) :
-    committedPhase t ∨ t = .flushed := by
+/-- Continuation commitment: a forced run started at `joining` either is
+still inside a committed phase or has completed to the new identity's
+`stopped`. No other phase is reachable, so the sequence cannot abort
+mid-way. -/
+theorem forced_prefix {t : Phase} (h : ForcedRun .joining t) :
+    committedPhase t ∨ t = .stopped := by
   induction h with
   | refl => exact Or.inl (by simp [committedPhase])
   | step _ st _ =>
@@ -242,8 +275,8 @@ theorem forced_prefix {t : Phase} (h : ForcedRun .dirty t) :
     | complete => exact Or.inr rfl
 
 /-- The complete forced sequence is exactly this run. -/
-theorem forced_sequence : ForcedRun .dirty .flushed :=
-  (((ForcedRun.step (ForcedRun.refl .dirty) ForcedStep.bump_write).step
+theorem forced_sequence : ForcedRun .joining .stopped :=
+  (((ForcedRun.step (ForcedRun.refl .joining) ForcedStep.bump_write).step
     ForcedStep.enter_wire).step ForcedStep.complete)
 
 /-! ### Worked scenario: the unit-weight three-node reincarnation (docs §5)
@@ -261,11 +294,11 @@ def nodes : List Nat := [0, 1, 2, 3]
 /-- E0 baseline: three unit-weight voters. -/
 def unit3 : Config Nat := fun a => if a = 0 ∨ a = 1 ∨ a = 2 then 1 else 0
 
-/-- E1: the crossing era — old identity driven to weight 0 and the
+/-- E1: the crossing era, old identity driven to weight 0 and the
 reincarnated identity joined as a standby, in one batch. -/
 def e1 : Config Nat := crossEra 2 3 unit3
 
-/-- E2: the eviction era — the new identity promoted and the weight-0 old
+/-- E2: the eviction era, the new identity promoted and the weight-0 old
 identity left, in one batch. -/
 def e2 : Config Nat := evictEra 3 e1
 
@@ -314,14 +347,14 @@ theorem e1_e2_safe :
 
 /-! ### The rejected transition: the identity swap in ONE era
 
-Applying `LEAVE(old)` and `INCREMENT(new)` to the BASELINE in one era — the
-swap the two-era form exists to prevent — moves two units: the old identity's
+Applying `LEAVE(old)` and `INCREMENT(new)` to the BASELINE in one era (the
+swap the two-era form exists to prevent) moves two units: the old identity's
 weight goes down one AND the new identity's weight goes up one in the same
 era. Its endpoint's era-`E0` majority `{N1, N2}` and era-`E2` majority
 `{N0, N2′}` are disjoint. The fold refuses it; here is the refuted
 assertion, kernel-checked. -/
 
-/-- The swap: old identity evicted AND new identity promoted in one era —
+/-- The swap: old identity evicted AND new identity promoted in one era,
 the batch the two-era form replaces. -/
 def swapEra : Config Nat :=
   fun a => if a = 2 then 0 else if a = 3 then 1 else unit3 a

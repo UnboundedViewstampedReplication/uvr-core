@@ -62,7 +62,7 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
     let mut h = cluster();
     bootstrap(&mut h);
 
-    // Phase 1: drive n3's weight to zero, the stop-the-world `DECREMENT`
+    // Stage 1: drive n3's weight to zero, the stop-the-world `DECREMENT`
     // commits at slot 3 and establishes era 2 (weights 1, 1, 1, 0), then
     // the ordinary view change carries the cluster into the established
     // era (§8.7.8). n1 is the primary of era-2 view 1: the voters are
@@ -87,7 +87,7 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
         assert_eq!(current_era(&h, id), Era::new(2));
     }
 
-    // Phase 2: the planned Leave. The pivot is `construct_pivot`'s own
+    // Stage 2: the planned Leave. The pivot is `construct_pivot`'s own
     // answer for (config(e), config(e+1), leader n1): qII = {n0, n1}, a
     // commit quorum under both configurations, and qI = {n1, n2, n3}, a
     // view-change quorum under config(e), with the cardinality rule

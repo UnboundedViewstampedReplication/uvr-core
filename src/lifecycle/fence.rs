@@ -9,7 +9,7 @@
 //! superblock, no snapshotting; an industrial host mounts its superblock
 //! behind the same trait and changes nothing above it.
 //!
-//! The example's first boot and dirty restart write nothing, so an absent
+//! The example's first boot and a dirty boot write no fence, so an absent
 //! fence is the ordinary shape. Only a controlled stop writes the fence.
 
 use std::io;
