@@ -133,7 +133,7 @@
 <p>Write Q^Ie and Q^IIe for the phase-one and phase-two quorum families of era e. The phase distinction follows Turner's use of Vertical Paxos [27], [17]. The history model requires within-era and adjacent-era intersections:</p>
 <p>q∩ r ≠∅ (q∈Q^IIe, r∈Q^Ie), (1)</p>
 <p>q∩ r ≠∅ (q∈Q^Ie, r∈Q^IIe+1). (2)</p>
-<p>The earlier phase-one quorum must meet the later decision quorum. The executable gate also checks the reverse boundary, Q^IIe∩Q^Ie+1≠∅: evidence gathered under either era must meet a decision quorum of the other. This is an operational strengthening of the minimum needed by the abstract agreement theorem.</p>
+<p>The earlier phase-one quorum must meet the later decision quorum. The executable gate also checks the third condition, Q^IIe∩Q^Ie+1≠∅: evidence gathered under either era must meet a decision quorum of the other. This is an operational strengthening of the minimum needed by the abstract agreement theorem.</p>
 <p>Each of Q^Ie and Q^IIe is a quorum family, a set of sets of quorums, and an actual instance of a quorum set is written q ∈ Q^Ie. Each condition above asserts an invariant that a safe combination of quorums taken from the two available families must overlap:</p>
 <p>∀ q ∈ Q^IIe, ∀ r ∈ Q^Ie: q ∩ r ≠ ∅,</p>
 <p>and identically for the adjacent-era pair, generalising over the regular set intersections q ∩ r of all legal combinations of q and r. Three, not four, overlap invariants are required for safety. The overlap relation is not transitive, so a chain of quorum families asserts only the pairwise invariants written.</p>
