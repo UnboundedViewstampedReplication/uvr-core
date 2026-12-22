@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700" role="img" aria-labelledby="title desc">
   <title id="title">The boot-gate record: two written states, every round logged</title>
-  <desc id="desc">The durable record holds the last clean stop: cluster number, host identifier, identity, era and view. Two written rounds on the stop path: STOPPING, the halt has begun; and STOPPED, the write is durable and the marker vouches for the flushed state beneath it. The clean stop writes both rounds and is the only durable write the protocol requires. A clean start reads a STOPPED quorum and resumes the recorded identity, era and view. A boot that reads no STOPPED quorum mints a uuid. Crash edges write nothing: the record stays where it was.</desc>
+  <desc id="desc">The durable record holds the last clean stop: cluster number, host identifier, identity, era and view. Two written rounds on the stop path: STOPPING, the halt has begun; and STOPPED, the write is durable and the marker vouches for the flushed state beneath it. The clean stop writes both rounds and is the only durable write the protocol requires. A clean start reads a STOPPED quorum and resumes the recorded identity, era and view, writing the resuming marker. A boot that reads no STOPPED quorum mints a uuid and writes the joining marker. A crash leaves the record where it was.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0l10 5-10 5z" fill="#243447"/></marker>
     <marker id="greenArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0l10 5-10 5z" fill="#157f3d"/></marker>
@@ -22,16 +22,16 @@
   </defs>
   <rect width="1200" height="700" fill="#ffffff"/>
   <text x="48" y="48" class="title">The boot-gate record: two written states, every round logged</text>
-  <text x="48" y="76" class="sub">The clean stop writes four spaced copies, read back as a quorum. No boot writes anything, and a crash leaves the record where it was.</text>
+  <text x="48" y="76" class="sub">The clean stop writes four spaced copies, read back as a quorum. The boot writes once, the resuming or joining marker; a crash leaves the record where it was.</text>
 
   <rect x="80" y="110" width="360" height="86" rx="8" class="note"/>
   <text x="260" y="140" class="small">one flag plus a torn write is ambiguous: a</text>
   <text x="260" y="162" class="small">quorum must reach STOPPED before any clean</text>
   <text x="260" y="184" class="small">reading is available</text>
 
-  <text x="395" y="222" class="label">clean stop, round 1: 4x STOPPED</text>
+  <text x="395" y="222" class="label">clean stop, round 1: 4x STOPPING</text>
   <text x="805" y="222" class="label">round 2: 4x STOPPED</text>
-  <text x="1010" y="176" class="label">clean start: read the record and resume, no write</text>
+  <text x="1010" y="176" class="label">clean start: read the record and resume, resuming marker</text>
 
   <rect x="80" y="290" width="240" height="120" rx="12" class="state"/>
   <text x="200" y="338" class="s">NO RECORD</text>
@@ -64,6 +64,6 @@
   <text x="310" y="492" class="label">kill -9 / power</text>
   <text x="900" y="478" class="label">kill -9 / power</text>
 
-  <text x="600" y="660" class="label">dirty start: mint a uuid, write nothing,</text>
+  <text x="600" y="660" class="label">dirty start: mint a uuid, write the joining marker;</text>
   <text x="600" y="682" class="label">announce with the host identifier</text>
 </svg>

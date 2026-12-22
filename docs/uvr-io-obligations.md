@@ -362,8 +362,9 @@ argument.
 
 ### 4. The marker storage: expectation and example
 
-The lifecycle requires one durable record, written in the stop's two rounds,
-and no durable write at all on any boot path. The
+The lifecycle requires one durable record, written in the stop's two
+rounds; the boot path's one write is the marker round itself, the resuming
+or joining marker. The
 obligation is stated as an expectation, not a mechanism: whatever storage the
 host has that is reliable enough to answer "did this process stop cleanly?"
 after a crash is acceptable. Superblock writes are not prescribed, because there

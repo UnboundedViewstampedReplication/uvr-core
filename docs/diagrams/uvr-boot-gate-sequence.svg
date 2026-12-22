@@ -37,7 +37,7 @@
   <text x="420" y="278" class="label">round 2: 4x STOPPED (identity, era, view): vouches for all beneath, exit</text>
 
   <line x1="48" y1="320" x2="1152" y2="320" class="rule"/>
-  <text x="48" y="354" class="banner">2. Clean start: read the record, write nothing</text>
+  <text x="48" y="354" class="banner">2. Clean start: read the record, write the resuming marker</text>
   <line x1="616" y1="392" x2="244" y2="392" class="good"/>
   <text x="420" y="380" class="label">read quorum: STOPPED, and the record names this cluster and this box</text>
   <line x1="240" y1="452" x2="976" y2="452" class="good"/>
@@ -45,7 +45,7 @@
   <text x="380" y="480" class="small">no commit on this path: the record read is the whole of the evidence</text>
 
   <line x1="48" y1="508" x2="1152" y2="508" class="rule"/>
-  <text x="48" y="542" class="banner">3. Dirty start: mint an identity, write nothing</text>
+  <text x="48" y="542" class="banner">3. Dirty start: mint an identity, write the joining marker</text>
   <line x1="616" y1="580" x2="244" y2="580" class="good"/>
   <text x="420" y="568" class="label">read quorum: no STOPPED, so there is no clean record to resume</text>
   <text x="420" y="606" class="label">mint a uuid in the process: no counter, no box name, no commit of any kind</text>

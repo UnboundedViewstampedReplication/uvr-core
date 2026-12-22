@@ -88,7 +88,7 @@ threads ``choosing to collaborate'' and completing each other's work.
 With a concurrent distributed algorithm such as Paxos the state space is far more
 complex than a concurrent list.
 This makes writing a bug-free implementation more challenging.
-It is my assertion, take it or leave it, that the greater challenging to implimenting Paxos is not because Paxos is mechanically complicated.
+It is my assertion, take it or leave it, that the greater challenge to implementing Paxos is not because Paxos is mechanically complicated.
 Rather, it is because distributed systems have a larger state space to reason over.
 The 無為 of Paxos is to that successive leaders collaborate to finish each others work by never clobber the prior leaders values that they encounter.
 Choosing the highest ballot at any slot is the tie breaker that respects the ratcheting of the ballot.
