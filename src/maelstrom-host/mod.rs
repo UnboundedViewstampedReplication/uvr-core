@@ -300,7 +300,7 @@ pub fn run() {
 }
 
 enum Core {
-    Rust(Node),
+    Rust(Box<Node>),
     #[cfg(feature = "c-abi")]
     C(*mut crate::c_abi::UvrReplica),
 }
@@ -1012,7 +1012,7 @@ impl NodeRunner {
                         );
                         self.identity.known.insert(own, Identity::system(index));
                         self.identity.current.insert(node_id.clone(), own);
-                        self.replica = Some(Core::Rust(replica));
+                        self.replica = Some(Core::Rust(Box::new(replica)));
                     }
                     Err(reason) => {
                         self.refuse_node(message, format!("provision refused: {reason:?}"))
@@ -1039,7 +1039,7 @@ impl NodeRunner {
                             let session = first.start(own);
                             self.identity.known.insert(own, Identity::system(index));
                             self.identity.current.insert(node_id.clone(), own);
-                            self.replica = Some(Core::Rust(replica));
+                            self.replica = Some(Core::Rust(Box::new(replica)));
                             self.session = Some(session);
                             self.copies = Some(lifecycle_markers(own, Marker::Joining));
                         }
@@ -1143,7 +1143,7 @@ impl NodeRunner {
                     "uvr-init: node {} reopens cleanly (the stopped quorum proved the drain; identity {})",
                     self.id, own
                 );
-                self.replica = Some(Core::Rust(replica));
+                self.replica = Some(Core::Rust(Box::new(replica)));
                 self.session = Some(session);
                 self.copies = Some(state.copies);
             }
@@ -1237,7 +1237,7 @@ impl NodeRunner {
                     "uvr-init: node {} reopens dirty under a fresh identity: {} -> {}",
                     self.id, crashed_identity, own
                 );
-                self.replica = Some(Core::Rust(replica));
+                self.replica = Some(Core::Rust(Box::new(replica)));
                 self.identity
                     .known
                     .insert(crashed_identity, Identity::system(index));
