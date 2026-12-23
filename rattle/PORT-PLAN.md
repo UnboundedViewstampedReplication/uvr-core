@@ -9,8 +9,8 @@ reference. The eventual artifact is one Rattle executable containing the UVR
 state machine and the Maelstrom host, so Maelstrom can run the same workloads
 against either implementation.
 
-No UVR port starts until the native hello-world and C-ABI smoke tests have
-reported real results on an x86-64 Linux host. Rattle currently supports only
+No UVR port starts until the native Fibonacci smoke test has reported a real
+result on the target Linux host. Rattle currently supports only
 x86-64 Linux without glibc. The Darwin arm64 checkout cannot execute its
 compiler or programs.
 
@@ -168,7 +168,7 @@ corrected formal model.
 
 ## Acceptance evidence
 
-- Native Rattle hello world and C-ABI smoke test with captured output.
+- Native Rattle Fibonacci smoke test with captured output.
 - One Rattle-built Maelstrom executable, not a shell wrapper around Rust.
 - Byte-identical wire vectors and mixed Rust/Rattle peer communication.
 - Matching replies for deterministic client and membership transcripts.

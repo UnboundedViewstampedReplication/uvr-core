@@ -1,0 +1,19 @@
+#![dialect(Rust)]
+
+use std::io::{self, Write};
+fn main() -> u8 {
+    let mut a: u32 = 0;
+    let mut b: u32 = 1;
+    let mut count = 0;
+    while count < 10 {
+        let next = a + b;
+        a = b;
+        b = next;
+        count += 1;
+    }
+    assert!(a == 55);
+    match io::stdout().write_all(b"hello, Fibonacci(10) = 55\n") {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}

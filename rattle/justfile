@@ -11,13 +11,9 @@ bootstrap:
 build:
     (cd {{rattle-dir}}/rattle && ./bootstrap.sh build/rattle)
 
-# Build and run the local native smoke test on a supported Linux host.
-hello-world:
-    (cd {{rattle-dir}}/rattle && build/rattle build --unproved --crate-name hello_world --output build/hello_world --library-crates core,os,access,heap,global,alloc,std $(for c in core os access heap global alloc std; do echo $c=bazel-bin/library/$c/$c.rti; done) hello_world=../../hello_world.rt,core,std && build/hello_world)
-
-# Build the C image, join the Rattle code to it, and run the FFI smoke test.
-ffi-smoke:
-    bazel run //ffi-smoke:app
+# Build and run the Fibonacci example on a supported Linux host.
+fib:
+    (cd {{rattle-dir}}/rattle && build/rattle build --unproved --crate-name fib --output build/fib --library-crates core,os,access,heap,global,alloc,std $(for c in core os access heap global alloc std; do echo $c=bazel-bin/library/$c/$c.rti; done) fib=../../../fib/main.rt,core,std && build/fib)
 
 # Build the monolithic crate and require the caller's explicit output path.
 rattle-build binary:

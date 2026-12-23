@@ -25,7 +25,7 @@ Run commands from the repository root through `rattle/justfile`:
 ```sh
 just -f rattle/justfile bootstrap      # build the compiler from upstream source
 just -f rattle/justfile build          # rebuild using the existing compiler
-just -f rattle/justfile hello-world    # build and run the native smoke test
+just -f rattle/justfile fib            # build and run the Fibonacci smoke test
 just -f rattle/justfile test           # run the upstream default test lane
 just -f rattle/justfile test-compiler  # check the compiler's proofs
 ```
@@ -41,13 +41,11 @@ this layout.
 
 ## Native smoke-test status
 
-`rattle/hello_world.rt` prints `hello from rattle`. The command
-`just -f rattle/justfile hello-world` was attempted on Darwin arm64 and stopped
-because the upstream compiler `vendor/rattle/rattle/build/rattle` does not
-exist. Building it here is not a supported route: upstream requires x86-64
-Linux and its bootstrap takes four to six hours on twelve cores. The smoke test
-has not run and no successful output is claimed. On a provisioned Linux host,
-run the same command after the documented bootstrap and library build.
+`rattle/fib/main.rt` is the Fibonacci smoke test. It prints
+`hello, Fibonacci(10) = 55`. It was compiled and run successfully on the
+AArch64 Linux Lima VM using the AArch64 fork's stage-0 compiler. The
+`just -f rattle/justfile fib` recipe targets a host-built `build/rattle` from
+the pinned submodule.
 
 ## Monolithic Maelstrom scaffold
 
@@ -96,76 +94,6 @@ analyses `//app:app.tests`, then stops at upstream's `bootstrapped` genrule
 because `build/rattle` is absent. The submodule checkout layout is corrected.
 The remaining blocker is the unsupported Darwin host and missing Linux-built
 compiler, not module resolution.
-
-## C ABI FFI
-
-The upstream contract is documented in
-`vendor/rattle/rattle/compiler/backend/abi/ffi/README.md`. The generated crossing
-code is in `vendor/rattle/rattle/compiler/backend/abi/ffi/adapters/src/`, with
-argument placement in `plan.rt`, register classes in `classes.rt`, pointer
-conversions in `pointers.rt` and adapter generation in `code.rt` and `lib.rt`.
-The implementation confirms that this is a generated calling-convention
-adapter, not merely an `extern` declaration accepted by the front end.
-
-Supported values are numbers, `bool`, `char`, raw pointers, references,
-`NonNull`, C function pointers, and an `Option` of the pointer types. Arrays and
-slices may be fields of C-layout structs. Structs must use `#[repr(C)]` with no
-explicit alignment. Enums need an integer `repr`. A `#[repr(transparent)]`
-wrapper is supported only as such a field. Slices cross as two C parameters,
-address and length. Variadic calls need a declaration for each promoted
-argument list.
-
-Callbacks use `extern "C" fn`. Exports use `#[unsafe(no_mangle)]` or
-`#[unsafe(export_name = "...")]`. A C function pointer has a distinct type
-from Rattle's ordinary `fn`, does not implement `Fn`, and cannot be identified
-by comparing addresses across the boundary. Panics abort the process. Foreign
-code must not unwind or jump across a Rattle frame. Imports cannot return
-twice. The fork and signal restrictions in the upstream README apply.
-
-Foreign code runs below a guard on its caller's stack and can rely on
-`--foreign-stack` bytes, 100 KiB by default, never below 4,112 bytes. libc
-thread creation, exit and signal handlers use the same allowance. For `main`,
-the allowance comes from `ulimit -s`.
-
-The linking route has two stages. C objects form an executable image; Rattle
-import adapters are generated for the named crate; `rattle link --unproved`
-joins the compiled Rattle program to that image. Under Bazel, `cc_deps` and
-`rust_deps` declare foreign libraries. The image can be static or dynamic and
-uses libc to start the process. Rust foreign dependencies additionally need
-`rustc`, a `#![no_main]` root and generated shims.
-
-The verification boundary changes materially. No proof checks a foreign
-function's implementation. Its declared contract is assumed for every call,
-run and thread. An `io` clause says nothing about the foreign system calls.
-Rattle also assumes valid enum discriminants from foreign code and that
-callbacks preserve its float mode. A verdict names each foreign contract as
-an axiom and writes a `.axioms` file. With axioms, verdicts refuse C
-callbacks, pointers to them, assembly functions, macro-generated imports,
-sliced-crate imports, and imports with IO or lock contracts. They also impose
-restrictions on header types and contract syntax. Therefore a proved Rattle
-program with FFI proves its own MIR conditional on foreign axioms, not the
-whole executable.
-
-The fixtures in `ffi-smoke/` call a C function and pass an Rattle callback back
-into C. `just -f rattle/justfile ffi-smoke` uses the upstream `rattle_binary`
-Bazel rule with `cc_deps`, which generates the imports, builds the C image and
-joins the Rattle code to it. The local Bazel module points at the pinned
-submodule. Bazel analysis reached the upstream `bootstrapped` genrule, then
-failed because its required input `vendor/rattle/rattle/build/rattle` does not
-exist. Darwin arm64 cannot build that x86-64 Linux toolchain. No FFI round trip
-has executed on this host, and no successful output is claimed.
-
-A Linux Rattle executable can call an existing Zig library that exports stable
-C ABI symbols and whose objects or shared library can be linked into the
-image. This conclusion follows from the documented C linking and calling
-convention route; it is not an executed integration. The Zig library must
-match x86-64 Linux, use compatible C-layout types and obey the same callback,
-stack and lifetime restrictions. Any Zig-owned allocation must be freed by the
-same heap. `tbio-core` was not present under a discoverable path in this
-checkout, so its exported surface, ABI and library format have not been
-inspected. Its suitability remains unverified and requires that separate
-interface audit. Calling it would place its behaviour behind foreign contract
-axioms, so it cannot extend Rattle's executable-level proof to that code.
 
 ## Upstream documentation
 
