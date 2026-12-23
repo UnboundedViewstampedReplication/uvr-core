@@ -13,7 +13,7 @@ build:
 
 # Build and run the Fibonacci example on a supported Linux host.
 fib:
-    (cd {{rattle-dir}}/rattle && build/rattle build --unproved --crate-name fib --output build/fib --library-crates core,os,access,heap,global,alloc,std $(for c in core os access heap global alloc std; do echo $c=bazel-bin/library/$c/$c.rti; done) fib=../../../fib/main.rt,core,std && build/fib)
+    (cd {{rattle-dir}}/rattle && build/rattle build --unproved --crate-name fib --output build/fib --library-crates core,os,access,heap,global,alloc,std $(for c in core os access heap global alloc std; do echo $c=bazel-bin/library/$c/$c.rti; done) fib=../../../fib/main.rt,core,std && build/fib 10)
 
 # Build the monolithic crate and require the caller's explicit output path.
 rattle-build binary:
