@@ -335,12 +335,13 @@ refuses the boot. A process that passes both guards has proved which
 environment and which machine it is. What it has not proved is which life it
 is, and the record answers that next.
 
-**Read rule.** A resilient read returning 2-of-4 decides the boot: the
-highest-identity cohort reaching the open threshold of two `stopped` copies
-wins. One copy alone decides nothing. UUIDv7 mint order is meaningful at this
-gate. The mandatory startup write of `Resuming` or `Joining` to all four copies
-invalidates stale clean-stop state; the stop's one mandatory write is the
-post-flush `Stopped` marker, while `Stopping` is advisory.
+A resilient read returning 2-of-4 decides the boot. Copies agreeing on one
+identity form a cohort; a cohort of at least two copies is a working cohort;
+the highest-identity working cohort wins. The winning cohort is clean only
+when it holds at least two `Stopped` copies. UUIDv7 mint order is meaningful
+at this gate. The mandatory startup write of `Resuming` or `Joining` to all
+four copies invalidates stale clean-stop state; the stop's one mandatory
+write is the post-flush `Stopped` marker, while `Stopping` is advisory.
 
 Startup classification:
 

@@ -8,16 +8,19 @@ commitment before the first announcement, is the safety obligation. A clean
 stop may preserve identity and state for observability and to avoid an
 unnecessary replacement.
 
-The optional marker transition machine (`docs/uvr-durability-model.md` §5.1)
-classifies the boot after a stop by a resilient read returning 2-of-4, which
-allows for two failed writes; a clean stop lets the same identity resume
-with complete state, and a missing stopped state enters `Joining` under a
-fresh identity, not a voting member. This module's `Mark`/`joiningBoot`
-definitions encode the all-`stopped`/any-`running` classification as a
-simplified twin of the machine's closed 4-copy domain;
-their re-statement over the marker machine is the release-gate regeneration,
-not a claim made here. The leader drives the forced sequence of the Paxos
-Voting Weights rules; every consecutive pair of eras overlaps, so each
+The marker transition machine (`docs/uvr-io-obligations.md`, the boot-gate
+chapter) classifies the boot by a resilient read returning 2-of-4, which
+allows for two failed writes. Copies agreeing on one identity form a cohort;
+the highest-identity working cohort wins, and at least two `Stopped` copies
+in that winner vouch a clean stop under the same identity. Otherwise the
+boot enters `Joining` under a fresh identity, not a voting member. The boot
+owes its mandatory `Resuming` or `Joining` write; clean shutdown owes the
+mandatory post-flush `Stopped` write, while `Stopping` is advisory. The
+identity-cohort and mandatory-write model is stated in `IdentityLaw.lean`;
+this module's `Mark`/`joiningBoot` twin below is a simplified projection that
+does not itself model identities or write effects. The leader drives the
+forced sequence of the Paxos Voting Weights rules; every consecutive pair of
+eras overlaps, so each
 intermediate era is quorum-safe on its own. Once the Crash-Stop-Eviction is
 initiated it must continue: the forced sequence is never aborted mid-way.
 This module fixes definitions, the state machine and kernel-checked
