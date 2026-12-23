@@ -192,15 +192,6 @@ Models like to stash then expect magically they will be around to pop. This is a
 
 This codebase is safety first. This means you will never force push nor do a git reset or a stash drop or any action without a backup. You can tivially rsync into a .tmp folder using the .gitignore filter to have a "oops!" backup. If the potential loss is more than trivial then .tmp itself is not safe enough risky items are rare and blocking on a command to backup outside the repo. If the user is on the loop in a recovery then most certainly backup somewhere safer and the user will "allow once" to ensure the backup is saved yet cannot be casually deleted. Add a todo at the end to purge the backup if it was never needed. 
 
-## Subagent delegation
-
-- Agents SHOULD delegate major todo items to subagents per the
-  opencode-subagent-delegation skill, wherever doing so does not overwrite any
-  other instruction in this AGENTS.md or the user's prior statements of
-  preference.
-- The skill has you make a task doc in a sidecar sqlite3 db that can be appended to as the user steers the work. The tool issues an auto-increment ID the created record must name the branch to create if the not forbidden by branch discipline, and the gh issue number if any. The the todo tool should name the allocated id and any branch and a todo must be added to the end to confirm the branch has not been lost. 
-- The completed items MUST bit soft deleted in the sidecar db and you MUST from time to time look for items not soft deleted if there are many add to the todo list at the bottom to check each one in git history and or in code to mark as soft deleted else escallate to User to check if was either lost or deliberately abandoned. 
-
 ## Tool inventory and submodule policy
 
 The deliverable crate is sans-I/O with zero runtime dependencies; that
@@ -213,28 +204,13 @@ proof auditors' doc comments. The paper's build (tectonic) is unchanged.
 
 ### The Rust toolchain pin does not move
 
-SCREAMING: DO NOT MOVE ANYTHING. The repo pins `rust-toolchain.toml` to
-`1.96.0` and that pin is load-bearing, not hygiene. macOS XProtect scans
-every freshly linked executable on first exec, one at a time, through
-syspolicyd; the Developer Tools privilege exempts binaries whose parent app
-chain is granted, and that exemption holds only while the toolchain home
-never moves. A routine bump, a channel switch, or a `rustup update`
-relocates every build binary and re-triggers the whole scan tax
-(15-59 seconds per fresh test binary; roughly twenty minutes of scanning
-per full suite for under a minute of test execution). A toolchain move is
-an operator ruling; agents never bump it, and `rustup update` is never run
-on a working checkout. Downstream repos in the lua-lunet family pin the
-same channel so the family shares one non-moving toolchain home.
+The repository pins `rust-toolchain.toml` to `1.96.0`. This pin is load-bearing. Agents must not bump the toolchain, switch channels, or run `rustup update` on a working checkout. A toolchain move requires an operator ruling. Downstream repositories in the lua-lunet family pin the same channel.
 
 ### Submodules
 
 - `maelstrom/`, Rust Maelstrom test harness. Retained. Unrelated to the paper. To be run on push as it is with IO and we are SANS-IO so its a feature that does as nemesis test so a search for bugs in both the core lib and its own example host app `maelstrom-lin-kv`
 - No `tools/` submodules. The four exploratory tool submodules (tla2tools, veil,
   LeanLTL, lean-auto) were removed after the survey concluded.
-
-## Work item details are developer session-local
-
-Work-item numbers (e.g. `itemNN` or an equivalent) live in the todo any other work list that is not in the code (e.g. "opencode-subagent-delegation" sqlite3 deb) never every put anything that is gh issue, or toto list, or project planning, as a string, in any file, that is committed into git.
 
 ## Pride in the work above all else
 
