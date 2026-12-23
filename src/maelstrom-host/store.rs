@@ -1,84 +1,35 @@
-//! The bench host's state file: the durable evidence a restart reopens
-//! under (`docs/uvr-protocols.md`, the reincarnation chapter §2), carried in the host's own
-//! store.
+//! The Maelstrom bench host's state file: the durable evidence a restart
+//! reopens under (`docs/uvr-protocols.md`, the reincarnation chapter §2).
 //!
-//! # Shape (format 3, bench-internal; no cross-version compatibility)
+//! It persists one node's durable state in one file: two alternating
+//! checksummed header slots carrying the four boot-fence marker copies,
+//! genesis roster and progress record, followed by an append-only journal
+//! region framed with the core's own wire codec. Commits append and fsync
+//! journal entries before writing and fsyncing the inactive header slot
+//! (`docs/uvr-durability-model.md` §7 and §12; `docs/uvr-io-obligations.md`,
+//! the boot-gate chapter §2 and §3).
 //!
-//! One file per node under the state dir, keyed by the node's Maelstrom
-//! id:
+//! The file format is bench-internal (format 5) with no cross-version
+//! compatibility. View-change installs replace only the uncommitted tail
+//! above the committed frontier (`docs/uvr-durability-model.md` §9.1 and
+//! §9.2); a torn slot falls back to the other slot, and malformed storage is
+//! a named refusal (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
+//! The bench never reclaims the journal (`docs/architecture.md` S1).
 //!
-//! ```text
-//! [ header slot A ][ header slot B ][ journal entries, appended in slot order ]
-//! ```
-//!
-//! The journal region is append-only: each newly journaled entry is
-//! encoded once, a `u32` length frame and the core's own wire codec
-//! packs the [`LogEntry`], so the host invents no second codec for
-//! history it did not define, appended at the active header's byte
-//! cursor and fsynced. The header is a fixed-size slot holding exactly
-//! what a restart must decide from: the four-superblock copies of §2,
-//! the genesis roster, the §5 persisted progress record, and the
-//! journal region's base slot, entry count and byte length. Committing
-//! a transition writes the INACTIVE slot, a monotone sequence number
-//! and a checksum over the slot, and fsyncs it. The slot is the
-//! commit point.
-//!
-//! Two slots, alternating: a torn slot write (a crash between the write
-//! and its fsync) fails the slot's checksum and the loader falls back
-//! to the other slot, the last committed state, never a torn read and
-//! never a bricked node. Bytes the active slot does not count, a torn
-//! append, or the dead tail a view-change install replaced, are not
-//! durable evidence: the loader reads exactly the counted prefix, and
-//! the next append overwrites the rest.
-//!
-//! # The write-through barrier (§7)
-//!
-//! Per published transition: the new entries are appended and fsynced
-//! FIRST, the header slot is written and fsynced SECOND, and only then
-//! does the host route the released effects, durable before
-//! observable, so a kill loses at most the in-flight input. A storage
-//! failure at either step is determinate: the node stops (exit
-//! nonzero, Jepsen restarts it from the last committed slot) rather
-//! than serve on a store it cannot vouch for.
-//!
-//! # The uncommitted tail (§9.2)
-//!
-//! Acceptances append at the tail. A view-change install REPLACES the
-//! divergent uncommitted tail ([`uvr::journal::Journal::install_suffix`]),
-//! and an installed history can be shorter than the one it replaces.
-//! The committed prefix never changes under the node's feet: every
-//! shared slot of an offered suffix is checked, and a disagreement at
-//! or below the committed frontier is a fault, never an install (the
-//! core's `check_suffix`, §9.1), so the store's per-transition work
-//! compares only the uncommitted tail `(committed, frontier]`, entry
-//! digests against the durable mirror. Matching slots stand; the
-//! lowest mismatch truncates the durable region below it and the
-//! replaced tail re-appends. Steady state, the walk is the in-flight
-//! window and the write is the new entries, O(new) per transition; an
-//! install pays only the tail it actually diverges on.
-//!
-//! The bench never reclaims (`S1` allows it), so the retained window's
-//! base is stable; a base that moves is a named refusal, never a
-//! re-basing guess. The first life builds the whole file once, temp
-//! file, fsync, atomic rename, fsync of the directory, the §7 [`uvr::effects::Stability::Forced`]
-//! barrier shape, and the reopen path (§2) reads the active slot and
-//! its counted prefix. A file no slot of which vouches for itself, a
-//! short journal region, or a malformed frame is a crash artifact,
-//! answered with the core's reopen refusal path: a named refusal and a
-//! nonzero exit, never a panic. Absence is the provisioning case: no
-//! file, first life.
+//! See `paper/paper.tex` for the protocol and `docs/uvr-durability-model.md`
+//! §4 for the logical journal contract.
 
 use std::fs::File;
 use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use uvr::ids::NodeId;
-use uvr::ids::{Ballot, Era, Fault, Slot, View};
-use uvr::journal::{JournalView, LogEntry};
-use uvr::lifecycle::{Marker, SuperblockCopies};
-use uvr::progress::Status;
-use uvr::replica::PersistedProgress;
-use uvr::wire::{Pack, Unpack};
+use crate::ids::NodeId;
+use crate::ids::{Ballot, Era, Fault, Slot, View};
+use crate::journal::{JournalView, LogEntry};
+use crate::lifecycle::{Marker, SuperblockCopies};
+use crate::progress::Status;
+use crate::replica::PersistedProgress;
+use crate::wire::{Pack, Unpack};
 
 /// File magic, as a big-endian word. A slot not opening with it is not
 /// a committed header.
@@ -88,22 +39,23 @@ const MAGIC: u32 = u32::from_be_bytes(*b"UVRS");
 const FORMAT: u32 = 5;
 
 /// Marker words, stated as a table so reordering this source cannot
-/// renumber the file (the core's [`uvr::progress::Status::to_word`] discipline). The
-/// four states of the core's marker transition machine, numbered in
-/// [`uvr::lifecycle::Marker`]'s declaration order.
+/// renumber the file (`docs/uvr-io-obligations.md`, the boot-gate chapter
+/// §2 and §3). The four states follow [`crate::lifecycle::Marker`]'s
+/// declaration order.
 const MARKER_STOPPING: u8 = 0;
 const MARKER_STOPPED: u8 = 1;
 const MARKER_RESUMING: u8 = 2;
 const MARKER_JOINING: u8 = 3;
 
-/// Fault-word table, same discipline. `0` is "no fault"; the variants
-/// are numbered in declaration order of [`uvr::ids::Fault`].
+/// Fault-word table, same discipline. `0` is "no fault"; the variants are
+/// numbered in [`crate::ids::Fault`] declaration order
+/// (`docs/uvr-durability-model.md` §5).
 const FAULT_NONE: u8 = 0;
 
-/// The fixed roster area inside a slot: a `u32` count then each name as
-/// a `u32`-prefixed opaque. A roster whose framed size does not fit is
-/// refused at creation, the bench's `node_ids` are Maelstrom ids, a
-/// handful of short strings.
+/// The fixed roster area inside a slot: a `u32` count then each name as a
+/// `u32`-prefixed opaque. A roster whose framed size does not fit is refused
+/// at creation (`docs/uvr-durability-model.md` §8.7.2;
+/// `docs/uvr-io-obligations.md`, the boot-gate chapter §5).
 const ROSTER_AREA: usize = 4096;
 
 // Slot field offsets, stated once so encode and decode cannot drift.
@@ -128,39 +80,39 @@ const HEADER_SIZE: usize = AT_CHECKSUM + 8;
 /// Where the journal region starts: past both slots.
 const ENTRIES_BASE: u64 = 2 * HEADER_SIZE as u64;
 
-/// One node's persistence home: the state file's path and, once a life
-/// has armed it, the open file plus the durable mirror the incremental
-/// commits walk.
+/// One node's persistence home: the state file path and, once armed, the
+/// open file plus the durable mirror (`docs/uvr-io-obligations.md`, the
+/// boot-gate chapter §2 and §3; `docs/uvr-durability-model.md` §7).
 pub struct Store {
     path: PathBuf,
-    /// The armed mirror: `None` until a successful Store::load (a
-    /// reopen) or Store::create (a first life).
+    /// The armed mirror: `None` until a successful `load` (reopen) or
+    /// `create` (first life) (`docs/uvr-io-obligations.md`, the boot-gate
+    /// chapter §2).
     log: Option<LogFile>,
 }
 
-/// The open state file and the in-memory mirror of its committed
-/// content.
+/// The open state file and the in-memory mirror of its committed content
+/// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2).
 struct LogFile {
-    /// Opened read-write without append mode: commits seek to the
-    /// inactive slot's offset and to the journal cursor.
+    /// Opened read-write without append mode: commits seek to the inactive
+    /// slot and the journal cursor (`docs/uvr-durability-model.md` §7).
     file: File,
     /// Which slot the last commit landed in.
     side: Side,
     /// The active slot's sequence number: one per commit, monotone.
     seq: u64,
-    /// The genesis roster, fixed at creation; every commit re-records
-    /// it and a reopen refuses a roster the init did not name.
+    /// The genesis roster, fixed at creation; every commit re-records it and
+    /// a reopen refuses a different roster (`docs/uvr-durability-model.md`
+    /// §8.7.2; `docs/uvr-io-obligations.md`, the boot-gate chapter §5).
     roster: Vec<String>,
-    /// The first durable entry's slot: the retained window's base. The
-    /// bench never reclaims, so this never moves.
+    /// The first durable entry's slot: the retained window's base. The bench
+    /// never reclaims it (`docs/architecture.md` S1;
+    /// `docs/uvr-durability-model.md` §4).
     base: Slot,
-    /// Per durable entry, oldest first: its byte offset from the
-    /// journal region's base, its framed length, and the digest of its
-    /// packed body. O(history) memory, the same order as the journal
-    /// itself.
+    /// Per durable entry, oldest first: byte offset from the journal region
+    /// base, framed length and digest (`docs/uvr-durability-model.md` §4).
     entries: Vec<DurableEntry>,
-    /// The active slot's `entries_bytes`: where the next append
-    /// writes.
+    /// The active slot's `entries_bytes`: where the next append writes.
     bytes: u64,
 }
 
@@ -197,14 +149,14 @@ impl Side {
 }
 
 impl Store {
-    /// The per-node file path under `dir`, keyed by the node's
-    /// Maelstrom id.
+    /// The per-node file path under `dir`, keyed by the node's Maelstrom id.
     ///
     /// # Errors
     ///
-    /// The directory could not be created, the persistence home is
-    /// unusable, and the node must not claim durability it cannot
-    /// deliver.
+    /// The directory could not be created or the persistence home is
+    /// unusable; the node must not claim durability it cannot deliver
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2 and §3;
+    /// `docs/uvr-durability-model.md` §7).
     pub fn open(dir: &Path, node: &str) -> io::Result<Store> {
         std::fs::create_dir_all(dir)?;
         Ok(Store {
@@ -214,21 +166,23 @@ impl Store {
     }
 
     /// Whether a life has armed the mirror: `load` returned a state or
-    /// `create` built the first one. The volatile mode never arms it.
+    /// `create` built the first one. Volatile mode never arms it
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2 and §3;
+    /// `docs/uvr-durability-model.md` §7).
     pub fn armed(&self) -> bool {
         self.log.is_some()
     }
 
-    /// Reads the node's state file, the valid slot with the higher
-    /// sequence number, then exactly its counted entry prefix, and
-    /// arms the mirror for the commits that follow. Any decode failure
-    /// , magic, version, checksum, short read, malformed field, is a
-    /// named refusal: the file is evidence the node cannot vouch for.
+    /// Reads the node's state file: the valid slot with the higher sequence
+    /// number, then its counted entry prefix, and arms the mirror for later
+    /// commits (`docs/uvr-io-obligations.md`, the boot-gate chapter §2);
+    /// decode failures are a named refusal (`docs/uvr-io-obligations.md`,
+    /// the boot-gate chapter §3).
     ///
     /// # Errors
     ///
-    /// StoreError::Absent when there is no file (first life),
-    /// StoreError::Corrupt for every other reason.
+    /// `StoreError::Absent` when there is no file (first life);
+    /// `StoreError::Corrupt` for every other reason.
     pub fn load(&mut self) -> Result<NodeState, StoreError> {
         let bytes = match std::fs::read(&self.path) {
             Ok(bytes) => bytes,
@@ -292,18 +246,15 @@ impl Store {
         })
     }
 
-    /// The first life: builds the whole file, slot A committed at
-    /// sequence 1, slot B zeroed (it fails the magic until the first
-    /// commit flips to it), the journal region, through a temp file,
-    /// fsync, atomic rename, fsync of the directory, then arms the
-    /// mirror. Once per life, not per transition.
+    /// The first life: builds the whole file, slot A at sequence 1, slot B
+    /// zeroed, through a temp file, fsync, atomic rename and directory fsync
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2 and §3;
+    /// `docs/uvr-durability-model.md` §7), then arms the mirror.
     ///
     /// # Errors
     ///
-    /// A named refusal, the store's own defect class, or any storage
-    /// failure. A failed temp write or rename leaves no file (or the
-    /// temp file aside, unread by any loader), so the durable evidence
-    /// never names a state the node did not reach.
+    /// A named refusal or storage failure; a failed temp write or rename
+    /// leaves no file, so durable evidence never names an unreached state.
     pub fn create(&mut self, state: &NodeState) -> Result<(), String> {
         if self.log.is_some() {
             return Err("create on an armed store".into());
@@ -369,26 +320,20 @@ impl Store {
         Ok(())
     }
 
-    /// One published transition, written through: the journal's new
-    /// entries append (fsynced), then the inactive header slot commits
-    /// the counts, the progress record and the superblock copies
-    /// (fsynced). The caller routes released effects only after this
-    /// returns.
+    /// Writes one published transition through: new journal entries append
+    /// and fsync first, then the inactive header slot commits counts,
+    /// progress and marker copies and fsyncs
+    /// (`docs/uvr-durability-model.md` §7; `docs/uvr-io-obligations.md`, the
+    /// boot-gate chapter §3). The caller routes effects only after this.
     ///
-    /// The delta against the mirror: slots at or below the committed
-    /// frontier are quorum-identical and never recompared (§9.2, the
-    /// core's `check_suffix` faults on a committed-slot disagreement,
-    /// so an install cannot alter them); the uncommitted tail
-    /// `(committed, frontier]` is digest-walked, matching slots
-    /// stand, the lowest mismatch truncates the durable region below
-    /// it, and the journal's entries from there to the accepted
-    /// frontier append. A journal that no longer holds a slot the
-    /// mirror holds is a host defect, refused loudly.
+    /// Committed slots are never recompared; the uncommitted tail
+    /// `(committed, frontier]` is digest-walked, the lowest mismatch
+    /// truncates the durable region, and entries from there append
+    /// (`docs/uvr-durability-model.md` §9.1 and §9.2).
     ///
     /// # Errors
     ///
-    /// A named refusal, the store's own defect class, or any storage
-    /// failure. Both are the caller's determinate stop.
+    /// A named refusal or storage failure: the caller's determinate stop.
     pub fn commit(
         &mut self,
         copies: SuperblockCopies,
@@ -410,8 +355,8 @@ impl Store {
             return Err("the durable mirror is empty".into());
         }
         let mirror_frontier = Slot(log.base.0 + log.entries.len() as u64 - 1);
-        // The standing prefix: the lowest mismatch in the uncommitted
-        // tail, else the whole matching tail.
+        // The standing prefix: the lowest mismatch in the uncommitted tail,
+        // else the whole matching tail (`docs/uvr-durability-model.md` §9.2).
         let hi = Slot(std::cmp::min(mirror_frontier.0, frontier.0));
         let mut stand = hi;
         let mut slot = hi.0;
@@ -431,7 +376,8 @@ impl Store {
                 log.base
             ));
         }
-        // The standing prefix's byte end: where the append writes.
+        // The standing prefix's byte end: where the append writes
+        // (`docs/uvr-durability-model.md` §9.2).
         log.entries.truncate((stand.0 - log.base.0 + 1) as usize);
         let write_at = log
             .entries
@@ -454,10 +400,11 @@ impl Store {
             cursor += framed.len() as u64;
             region.extend_from_slice(&framed);
         }
-        // The barrier: the entries are durable before the slot that
-        // counts them, and the slot is durable before the caller routes
-        // anything. Nothing to append still commits the header, the
-        // progress record moved (a tick's revision included).
+        // The barrier: entries are durable before the slot that counts them,
+        // and the slot is durable before the caller routes anything; nothing
+        // to append still commits the header because the progress record
+        // moved (`docs/uvr-durability-model.md` §7;
+        // `docs/uvr-io-obligations.md`, the boot-gate chapter §3).
         if !region.is_empty() {
             log.file
                 .seek(SeekFrom::Start(ENTRIES_BASE + write_at))
@@ -488,17 +435,18 @@ impl Store {
         Ok(())
     }
 
-    /// The clean stop's drain (the host flushes
-    /// WALs and grids strictly between the [`uvr::lifecycle::Marker::Stopping`] and [`uvr::lifecycle::Marker::Stopped`]
-    /// writes). This store's WAL is the journal region and its grid is
-    /// the header slot, one file, and every commit already fsyncs both,
-    /// so the drain is the file's own fsync: the flush that lets a
-    /// [`uvr::lifecycle::Marker::Stopped`] copy vouch for the state under it.
+    /// The clean stop's drain (the host flushes WALs and grids strictly
+    /// between the [`crate::lifecycle::Marker::Stopping`] and
+    /// [`crate::lifecycle::Marker::Stopped`] writes). This store's WAL is
+    /// the journal region and its grid is the header slot, one file, and
+    /// every commit already fsyncs both, so the drain is the file's own
+    /// fsync: the flush that lets a [`crate::lifecycle::Marker::Stopped`]
+    /// copy vouch for the state under it.
     ///
     /// # Errors
     ///
     /// The file cannot be flushed, the stop cannot prove its drain, so
-    /// the caller must not write [`uvr::lifecycle::Marker::Stopped`]
+    /// the caller must not write [`crate::lifecycle::Marker::Stopped`]
     /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
     pub fn drain(&mut self) -> Result<(), String> {
         let log = self.log.as_mut().ok_or("drain on an unarmed store")?;
@@ -508,45 +456,49 @@ impl Store {
     }
 }
 
-/// Why the reopen decision could not read the durable evidence.
+/// Why the reopen decision could not read the durable evidence
+/// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2 and §3).
 #[derive(Debug)]
 pub enum StoreError {
-    /// No state file: a first life. The host provisions.
+    /// No state file: a first life. The host provisions
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2).
     Absent,
-    /// The file exists but is not a self-consistent record, a crash
-    /// artifact, bit rot, or an unreadable path. The core's reopen
-    /// refusal path, never a panic.
+    /// The file is not a self-consistent record: a crash artifact, bit rot or
+    /// an unreadable path. The core's reopen refusal path, never a panic
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
     Corrupt(String),
 }
 
-/// What a node's state file holds: everything Node::reopen needs, plus
-/// the boot-gate chapter §2 restart model. The first life's `create` takes it whole; the
-/// steady state commits deltas.
+/// What a node's state file holds: everything reopen needs plus the restart
+/// model (`docs/uvr-io-obligations.md`, the boot-gate chapter §2). `create`
+/// takes it whole; steady state commits deltas.
 pub struct NodeState {
-    /// The four-superblock copies (the boot-gate chapter §2): the restart classification and
-    /// the incarnation.
+    /// The four-superblock copies: restart classification and incarnation
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2).
     pub copies: SuperblockCopies,
-    /// The sorted genesis roster the journal's [`uvr::configuration::SystemOperation::Init`] folds; the file's
-    /// roster must equal the init's, or the durable evidence names a
-    /// different cluster.
+    /// The sorted genesis roster folded by
+    /// [`crate::configuration::SystemOperation::Init`]; the file's roster
+    /// must equal the init's (`docs/uvr-durability-model.md` §8.7.2;
+    /// `docs/uvr-io-obligations.md`, the boot-gate chapter §5).
     pub roster: Vec<String>,
-    /// The persisted progress record (§5), evidence about the past.
+    /// The persisted progress record (`docs/uvr-durability-model.md` §5),
+    /// evidence about the past.
     pub progress: PersistedProgress,
-    /// The journal's retained history, contiguous, first slot first.
+    /// The journal's retained history, contiguous, first slot first
+    /// (`docs/uvr-durability-model.md` §4).
     pub entries: Vec<LogEntry>,
 }
 
 impl NodeState {
     /// Snapshots the live node's durable state for the first life. The
-    /// journal's retained window is whole by construction: the bench
-    /// host never reclaims (`S1` allows it), so a short copy is a defect
-    /// in this host and is reported rather than written as an
-    /// inconsistent snapshot.
+    /// retained window is whole by construction; the bench never reclaims
+    /// (`docs/architecture.md` S1; `docs/uvr-durability-model.md` §4), so a
+    /// short copy is a host defect and is reported rather than written
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2 and §3).
     ///
     /// # Errors
     ///
-    /// The retained window is not physically whole, a host defect; the
-    /// persist is refused.
+    /// The retained window is not physically whole; the persist is refused.
     pub fn snapshot(
         copies: SuperblockCopies,
         roster: Vec<String>,
@@ -559,10 +511,10 @@ impl NodeState {
                 let (base, _) = journal_view.retained();
                 journal_view.copy_out(base, frontier, &mut entries)
             }
-            None => uvr::journal::RangeOutcome::Complete,
+            None => crate::journal::RangeOutcome::Complete,
         };
         match outcome {
-            uvr::journal::RangeOutcome::Complete => {}
+            crate::journal::RangeOutcome::Complete => {}
             other => return Err(format!("the retained window is not whole: {other:?}")),
         }
         Ok(NodeState {
@@ -587,7 +539,9 @@ struct SlotBytes {
 }
 
 impl SlotBytes {
-    /// Writes the slot: the fields, then the checksum over them.
+    /// Writes the slot fields, then the checksum over them
+    /// (`docs/uvr-durability-model.md` §7; `docs/uvr-io-obligations.md`, the
+    /// boot-gate chapter §2).
     fn encode(&self, buf: &mut [u8]) -> Result<(), String> {
         let framed = 4 + self.roster.iter().map(|name| 4 + name.len()).sum::<usize>();
         if framed > ROSTER_AREA {
@@ -638,8 +592,9 @@ impl SlotBytes {
         Ok(())
     }
 
-    /// Reads one slot. `None` is an uncommitted or torn slot, not an
-    /// error: the other slot may vouch for the file.
+    /// Reads one slot. `None` is an uncommitted or torn slot, not an error:
+    /// the other slot may vouch for the file
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
     fn decode(buf: &[u8]) -> Option<SlotBytes> {
         if get_u32(buf, 0) != MAGIC || get_u32(buf, 4) != FORMAT {
             return None;
@@ -659,7 +614,7 @@ impl SlotBytes {
                 MARKER_JOINING => Marker::Joining,
                 _ => return None,
             };
-            copies.push(uvr::lifecycle::CopyState { identity, marker });
+            copies.push(crate::lifecycle::CopyState { identity, marker });
         }
         let [a, b, d, e] = copies.try_into().expect("four copies were read");
         let count = get_u32(buf, AT_ROSTER) as usize;
@@ -710,8 +665,8 @@ impl SlotBytes {
 }
 
 /// Decodes the journal region: `count` frames must consume the region
-/// exactly, sit contiguous from `base`, and each body must decode
-/// through the core's own codec. Returns the entries and the mirror.
+/// exactly, sit contiguous from `base`, and decode through the core's own
+/// codec (`docs/uvr-durability-model.md` §4). Returns entries and mirror.
 fn decode_entries(
     region: &[u8],
     count: u64,
@@ -799,8 +754,8 @@ fn get_u64(buf: &[u8], at: usize) -> u64 {
     u64::from_be_bytes(buf[at..at + 8].try_into().expect("eight bytes"))
 }
 
-/// The fault-word table's inverse. A word outside the table is a
-/// refusal.
+/// The fault-word table's inverse (`docs/uvr-durability-model.md` §5). A
+/// word outside the table is a refusal.
 fn fault_from_word(word: u8) -> Option<Fault> {
     match word {
         1 => Some(Fault::IllegalTransition),
@@ -813,7 +768,7 @@ fn fault_from_word(word: u8) -> Option<Fault> {
 }
 
 /// The fault-word table's forward direction, stated as a `match` in one
-/// place (the core's [`uvr::progress::Status::to_word`] discipline).
+/// place (`docs/uvr-durability-model.md` §5).
 fn fault_word(fault: Fault) -> u8 {
     match fault {
         Fault::IllegalTransition => 1,
@@ -824,10 +779,10 @@ fn fault_word(fault: Fault) -> u8 {
     }
 }
 
-/// A roster name must be printable ASCII (a Maelstrom id) and distinct:
-/// the genesis order is a set, and a duplicate name would fold an illegal
-/// configuration at reopen that the Q1 gate would then refuse, the
-/// refusal belongs at the boundary that read the evidence.
+/// A roster name must be printable ASCII (a Maelstrom id) and distinct; the
+/// genesis order is a set, and a duplicate would fold an illegal
+/// configuration at reopen (`docs/uvr-durability-model.md` §8.7.2;
+/// `docs/architecture.md` Q1).
 fn name_checked(name: &str, seen: &[String]) -> Option<String> {
     if name.is_empty()
         || !name
