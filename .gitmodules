@@ -2,3 +2,7 @@
 	path = maelstrom
 	url = https://github.com/simbo1905/maelstrom.git
 	branch = main
+[submodule "rattle/vendor/rattle"]
+	path = rattle/vendor/rattle
+	url = https://github.com/parasxos/rattle-arm64.git
+	branch = arm64
