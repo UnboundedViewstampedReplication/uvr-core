@@ -19,8 +19,8 @@
 //! `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration
 //! (`src/c-abi-seam.rs`, `include/uvr.h`, `examples/c-abi/maelstrom.c`).
 //! The ABI is plain C, so a Java, Python, C++ or C99 host can embed the same
-//! node; the two entry points serve that embedding demonstration and the
-//! Maelstrom fault-injection test.
+//! node (`docs/uvr-durability-model.md` §12); the two entry points serve that
+//! embedding demonstration and the Maelstrom fault-injection test.
 
 mod kv;
 mod proto;
@@ -57,14 +57,16 @@ use store::{NodeState, Store};
 #[cfg(feature = "c-abi")]
 use std::ffi::{CStr, c_char, c_int};
 
-/// One Maelstrom clock tick is 100 ms; every timeout is counted in ticks.
+/// One Maelstrom clock tick is 100 ms; every timeout is counted in ticks
+/// (`docs/architecture.md` S4, `docs/uvr-durability-model.md` §6.1).
 const TICK: Duration = Duration::from_millis(100);
 /// Heartbeats suppress replica timeouts: a backup suspects a silent primary
 /// after this many ticks. The knob is host policy, uniform across the
 /// cluster (`docs/architecture.md` W5, `docs/uvr-durability-model.md` §6.1).
 const PRIMARY_TIMEOUT_TICKS: u64 = 25;
 
-/// The replica this host runs: the default journal and quorum strategy.
+/// The replica this host runs: the default journal and quorum strategy
+/// (`docs/uvr-durability-model.md` §4 and §8.4).
 type Node = Replica<SegmentedBlackboard, WeightedMajority>;
 
 enum Event {
@@ -75,7 +77,8 @@ enum Event {
 
 /// C ABI entry points called by the C99 line pump
 /// (`examples/c-abi/maelstrom.c`) for the
-/// `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration.
+/// `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration
+/// (`docs/uvr-durability-model.md` §12).
 #[cfg(feature = "c-abi")]
 mod launcher {
     use super::*;
@@ -107,14 +110,16 @@ mod launcher {
         }
     }
 
-    /// Advances the host clock by one tick; the C99 host polls every 100 ms.
+    /// Advances the host clock by one tick; the C99 host polls every 100 ms
+    /// (`docs/architecture.md` S4).
     #[unsafe(no_mangle)]
     pub extern "C" fn uvr_host_tick() {
         with_host(NodeRunner::on_tick);
     }
 
     /// Handles stdin EOF: performs a clean stop when persistence is active,
-    /// otherwise exits.
+    /// otherwise exits (`docs/uvr-io-obligations.md`, the boot-gate chapter
+    /// §3).
     #[unsafe(no_mangle)]
     pub extern "C" fn uvr_host_eof() {
         with_host(NodeRunner::clean_shutdown);
@@ -159,9 +164,10 @@ pub fn run() {
         match event {
             Event::Message(message) => node.on_message(message),
             Event::Tick => node.on_tick(),
-            // A clean stop: markers walk Stopping -> drain -> Stopped so
-            // the next init reopens under the same identity. A kill leaves
-            // them unchanged and the next init resurrects. Volatile mode has
+            // A clean stop (`docs/uvr-io-obligations.md`, the boot-gate
+            // chapter §3): markers walk Stopping -> drain -> Stopped so the
+            // next init reopens under the same identity. A kill leaves them
+            // unchanged and the next init resurrects. Volatile mode has
             // nothing to stop, so EOF is just exit.
             Event::Eof => {
                 node.clean_shutdown();
@@ -173,7 +179,8 @@ pub fn run() {
 
 /// The replica under test: either the in-process Rust core or the C ABI
 /// handle used by the
-/// `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration.
+/// `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration
+/// (`docs/uvr-durability-model.md` §12).
 enum Core {
     Rust(Box<Node>),
     #[cfg(feature = "c-abi")]
@@ -182,12 +189,15 @@ enum Core {
 
 unsafe impl Send for Core {}
 
-/// Converts a progress snapshot into the packed current ballot.
+/// Converts a progress snapshot into the packed current ballot: era in the
+/// high 32 bits and view in the low 32 (`docs/uvr-durability-model.md` §1.2;
+/// `docs/architecture.md` W1).
 fn current(snapshot: crate::progress::ProgressSnapshot) -> crate::ids::Ballot {
     crate::ids::Ballot::from_parts(Era::new(snapshot.era), crate::ids::View::new(snapshot.view))
 }
 
-/// Converts a progress snapshot into the host persistence record.
+/// Converts a progress snapshot into the host persistence record
+/// (`docs/uvr-durability-model.md` §5 and §7).
 fn progress_for_host(
     snapshot: crate::progress::ProgressSnapshot,
 ) -> crate::replica::PersistedProgress {
@@ -212,9 +222,10 @@ fn progress_for_host(
     }
 }
 
-/// Adapts host inputs and effects to the C ABI seam
-/// (`src/c-abi-seam.rs`). Enabled by the `c-abi` feature for the
-/// `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration.
+/// Adapts host inputs and effects to the C ABI seam (`src/c-abi-seam.rs`).
+/// Enabled by the `c-abi` feature for the
+/// `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration
+/// (`docs/uvr-durability-model.md` §12).
 #[cfg(feature = "c-abi")]
 mod core_abi {
     use super::*;
@@ -233,7 +244,8 @@ mod core_abi {
         }
     }
 
-    /// Provisions one C ABI replica over the host roster.
+    /// Provisions one C ABI replica over the host roster
+    /// (`docs/uvr-durability-model.md` §12).
     pub fn provision(
         own: NodeId,
         roster: &[Member],
@@ -265,7 +277,9 @@ mod core_abi {
         }
     }
 
-    /// Translates one host input into a `uvr_input` and steps the C ABI core.
+    /// Translates one host input into a `uvr_input` and steps the C ABI core
+    /// (`docs/uvr-durability-model.md` §7 and §12, `docs/architecture.md`
+    /// S2).
     pub fn step(replica: *mut UvrReplica, input: Input, tick: u64) -> Result<(), String> {
         let input_bytes;
         let (kind, from, operation_id, slot, ballot) = match input {
@@ -354,7 +368,8 @@ mod core_abi {
         }
     }
 
-    /// Drains the C ABI effect queue into host [`Effect`] values.
+    /// Drains the C ABI effect queue into host [`Effect`] values
+    /// (`docs/uvr-durability-model.md` §12).
     pub fn drain(replica: *mut UvrReplica) -> Vec<Effect> {
         let mut result = Vec::new();
         loop {
@@ -390,7 +405,8 @@ mod core_abi {
         result
     }
 
-    /// Rebuilds the configuration overlap table from the C ABI JSON view.
+    /// Rebuilds the configuration overlap table from the C ABI JSON view
+    /// (`docs/uvr-durability-model.md` §8.7.1, `docs/architecture.md` W3).
     pub fn config(replica: *mut UvrReplica) -> Arc<crate::configuration::OverlapTable> {
         let text = unsafe { crate::c_abi::uvr_replica_config_json(replica) };
         let text = unsafe { std::ffi::CStr::from_ptr(text) }
@@ -446,7 +462,8 @@ mod core_abi {
         Arc::new(table)
     }
 
-    /// Rebuilds the journal from the C ABI journal buffer.
+    /// Rebuilds the journal from the C ABI journal buffer
+    /// (`docs/uvr-durability-model.md` §4 and §7).
     pub fn journal(replica: *mut UvrReplica) -> SegmentedBlackboard {
         let bytes = unsafe { crate::c_abi::uvr_replica_journal(replica) };
         let bytes = unsafe { bytes.as_ref() }.expect("journal bytes");
@@ -475,7 +492,7 @@ mod core_abi {
 
 impl Core {
     /// Returns the core's progress snapshot from either the in-process core
-    /// or the C ABI seam.
+    /// or the C ABI seam (`docs/uvr-durability-model.md` §5).
     fn progress(&self) -> crate::progress::ProgressSnapshot {
         match self {
             Core::Rust(core) => core.progress().to_snapshot(),
@@ -485,7 +502,8 @@ impl Core {
     }
 
     /// Returns this replica's core identity, as used for roster attribution
-    /// and primary checks.
+    /// and primary checks (`docs/uvr-durability-model.md` §1.2;
+    /// `docs/uvr-io-obligations.md`, the boot-gate chapter §5).
     fn own(&self) -> NodeId {
         match self {
             Core::Rust(core) => core.own(),
@@ -497,7 +515,7 @@ impl Core {
     }
 
     /// Returns the current configuration overlap table used for primary and
-    /// membership lookups.
+    /// membership lookups (`docs/uvr-durability-model.md` §8.7.1).
     fn config(&self) -> Arc<crate::configuration::OverlapTable> {
         match self {
             Core::Rust(core) => Arc::clone(core.progress().config()),
@@ -507,7 +525,7 @@ impl Core {
     }
 
     /// Returns a copy of the current journal, rebuilt from a view or a C ABI
-    /// buffer.
+    /// buffer (`docs/uvr-durability-model.md` §4).
     fn journal(&self) -> SegmentedBlackboard {
         match self {
             Core::Rust(core) => {
@@ -529,7 +547,9 @@ impl Core {
     }
 
     /// Steps the core with one input and returns its released effects; the C
-    /// ABI variant drains its effect queue into host effects.
+    /// ABI variant drains its effect queue into host effects
+    /// (`docs/uvr-durability-model.md` §7 and §12, `docs/architecture.md`
+    /// S2).
     fn step(&mut self, input: Input, tick: u64) -> Result<Vec<Effect>, PlanRefusal> {
         match self {
             Core::Rust(core) => {
@@ -556,31 +576,38 @@ impl Core {
 }
 
 /// Maps core identities to Maelstrom node names and system identifiers.
-/// Core identities are 128 opaque bits; the Maelstrom node name stays
-/// fixed across reincarnations while the core identity changes.
+/// Core identities are 128 opaque bits; the Maelstrom node name stays fixed
+/// across reincarnations while the core identity changes
+/// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5;
+/// `docs/architecture.md` G2).
 #[derive(Default)]
 struct Identity {
     /// Sorted genesis roster; a host identifier is its position
     /// (`docs/uvr-durability-model.md` §8.7.2).
     roster: Vec<String>,
-    /// Current core identity attributed to each Maelstrom node name.
+    /// Current core identity attributed to each Maelstrom node name
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
     current: HashMap<String, NodeId>,
-    /// System identifier for each Maelstrom node name.
+    /// System identifier for each Maelstrom node name
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
     systems: HashMap<String, HostId>,
-    /// Every identity observed for each system, including evicted lives.
+    /// Every identity observed for each system, including evicted lives
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
     known: HashMap<NodeId, HostId>,
 }
 
 impl Identity {
-    /// Returns the system identifier for roster position `index`.
+    /// Returns the system identifier for roster position `index`
+    /// (`docs/uvr-durability-model.md` §8.7.2).
     fn system(index: usize) -> HostId {
         HostId::new(u128::try_from(index).expect("a roster position names a system") + 1)
             .expect("a host identifier is non-zero")
     }
 
-    /// Returns the deterministic genesis identity shared by every process
-    /// in a Maelstrom run. This is a test fixture, not the fresh identity a
-    /// dirty-boot reopen mints.
+    /// Returns the deterministic genesis identity shared by every process in
+    /// a Maelstrom run. This is a test fixture, not the fresh identity a
+    /// dirty-boot reopen mints (`docs/uvr-io-obligations.md`, the boot-gate
+    /// chapter §5; `docs/architecture.md` G2).
     fn genesis(roster: &[String], index: usize) -> NodeId {
         const OFFSET: u128 = 0x6c62_272e_85bb_3af6_7f53_7c4e_19a2_8d31;
         const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_01b3;
@@ -597,7 +624,8 @@ impl Identity {
         if hash == 0 { NodeId(1) } else { NodeId(hash) }
     }
 
-    /// Builds the genesis member for roster position `index`.
+    /// Builds the genesis member for roster position `index`
+    /// (`docs/uvr-durability-model.md` §8.7.2).
     fn member(roster: &[String], index: usize) -> Member {
         Member {
             system: Self::system(index),
@@ -606,13 +634,15 @@ impl Identity {
         }
     }
 
-    /// Checks that `id` is lawful and belongs to `system`.
+    /// Checks that `id` is lawful and belongs to `system`
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
     fn of(&self, id: NodeId, system: HostId) -> Option<NodeId> {
         (id.is_lawful() && self.system_of(id) == Some(system)).then_some(id)
     }
 
     /// Resolves a core identity to its Maelstrom node name. Returns `None`
-    /// for an identity outside the roster's reach; the transport drops it.
+    /// for an identity outside the roster's reach; the transport drops it
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
     fn string_of(&self, id: NodeId) -> Option<&str> {
         if let Some(name) = self
             .current
@@ -631,7 +661,8 @@ impl Identity {
             .map(String::as_str)
     }
 
-    /// Returns the genesis identity observed for a roster name.
+    /// Returns the genesis identity observed for a roster name
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
     fn genesis_identity(&self, name: &str) -> Option<NodeId> {
         self.known.iter().find_map(|(id, system)| {
             let expected = self.systems.get(name).copied();
@@ -639,7 +670,8 @@ impl Identity {
         })
     }
 
-    /// Returns the system associated with an identity.
+    /// Returns the system associated with an identity
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
     fn system_of(&self, id: NodeId) -> Option<HostId> {
         self.known.get(&id).copied().or_else(|| {
             self.current.iter().find_map(|(name, current)| {
@@ -650,7 +682,8 @@ impl Identity {
         })
     }
 
-    /// Attributes an incoming peer message to the sender's core identity.
+    /// Attributes an incoming peer message to the sender's core identity
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
     fn attributed(&self, src: &str) -> Option<NodeId> {
         self.current.get(src).copied().or_else(|| {
             self.roster
@@ -683,9 +716,10 @@ impl Identity {
 enum Waiter {
     /// The client asked this node directly.
     Client { node: String, msg_id: u64 },
-    /// A peer forwarded the op here because this node is the primary. The
-    /// reply goes back the way it came, so every Maelstrom request is
-    /// answered by the node the client addressed.
+    /// A peer forwarded the op here because this node is the primary
+    /// (`docs/uvr-durability-model.md` §1.2). The reply goes back the way it
+    /// came, so every Maelstrom request is answered by the node the client
+    /// addressed.
     Forwarded {
         via: String,
         client: String,
@@ -696,9 +730,10 @@ enum Waiter {
 /// A membership verb accepted by the primary and waiting for its era to
 /// fold (`docs/uvr-durability-model.md` §8.7.1).
 struct PendingMembership {
-    /// Era the establishing operation creates when it commits.
+    /// Era the establishing operation creates when it commits
+    /// (`docs/uvr-durability-model.md` §8.7.1).
     watch_era: Era,
-    /// Slot the proposal accepted.
+    /// Slot the proposal accepted (`docs/uvr-durability-model.md` §1.3).
     slot: Slot,
     /// Where the answer goes.
     waiter: Waiter,
@@ -720,12 +755,15 @@ struct NodeRunner {
     /// core returns the same pair on `Effect::Apply`
     /// (`docs/uvr-durability-model.md` §11.1, `docs/architecture.md` B2).
     waiting: HashMap<(u64, u64), Waiter>,
-    /// Membership verbs accepted but not yet answered.
+    /// Membership verbs accepted but not yet answered
+    /// (`docs/uvr-durability-model.md` §8.7.1).
     pending: Vec<PendingMembership>,
-    /// Persistence home when `MAELSTROM_UVR_STATE_DIR` is set; `None` is
-    /// the volatile default with no file I/O.
+    /// Persistence home when `MAELSTROM_UVR_STATE_DIR` is set; `None` is the
+    /// volatile default with no file I/O (`docs/uvr-io-obligations.md`, the
+    /// boot-gate chapter §2 and §3; `docs/uvr-durability-model.md` §7).
     store: Option<Store>,
-    /// Running marker session used by the clean stop.
+    /// Running marker session used by the clean stop
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
     session: Option<Session<Gate>>,
     /// Four superblock marker copies written on every persist
     /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2).
@@ -741,8 +779,8 @@ struct NodeRunner {
 unsafe impl Send for NodeRunner {}
 
 impl NodeRunner {
-    /// Dispatches one decoded Maelstrom message and flushes membership
-    /// replies.
+    /// Dispatches one decoded Maelstrom message and flushes membership replies
+    /// (`docs/uvr-durability-model.md` §8.7.1).
     fn on_message(&mut self, message: Incoming) {
         match message.kind() {
             "init" => self.on_init(&message),
@@ -760,7 +798,8 @@ impl NodeRunner {
     /// from `MAELSTROM_UVR_STATE_DIR`, and builds the replica. In persisted
     /// mode the boot gate classifies the marker copies as first life, clean
     /// reopen or crashed reopen (`docs/uvr-io-obligations.md`, the boot-gate
-    /// chapter §2 and §3).
+    /// chapter §2 and §3); a crashed reopen announces its new identity
+    /// (`docs/uvr-protocols.md`, the reincarnation chapter §4).
     fn on_init(&mut self, message: &Incoming) {
         let node_id = message
             .field("node_id")
@@ -778,7 +817,8 @@ impl NodeRunner {
             })
             .unwrap_or_default();
         // Genesis order is the sorted roster; the node's own identity comes
-        // from its position in that array.
+        // from its position in that array (`docs/uvr-durability-model.md`
+        // §8.7.2; `docs/uvr-io-obligations.md`, the boot-gate chapter §5).
         members.sort();
         self.id = node_id.clone();
         self.identity = Identity {
@@ -806,8 +846,10 @@ impl NodeRunner {
             }
             return;
         };
-        // A non-empty MAELSTROM_UVR_STATE_DIR selects persisted mode; unset
-        // or empty selects the volatile default with no file I/O.
+        // A non-empty MAELSTROM_UVR_STATE_DIR selects persisted mode; unset or
+        // empty selects the volatile default with no file I/O
+        // (`docs/uvr-io-obligations.md`, the boot-gate chapter §2;
+        // `docs/uvr-durability-model.md` §7).
         self.store = match std::env::var("MAELSTROM_UVR_STATE_DIR") {
             Ok(dir) if !dir.is_empty() => match Store::open(std::path::Path::new(&dir), &node_id) {
                 Ok(store) => Some(store),
@@ -816,7 +858,9 @@ impl NodeRunner {
                     format!("the state dir {dir} is unusable: {reason}"),
                 ),
             },
-            // Volatile default: no store is opened and no file is touched.
+            // Volatile default: no store is opened and no file is touched
+            // (`docs/uvr-io-obligations.md`, the boot-gate chapter §2;
+            // `docs/uvr-durability-model.md` §7).
             _ => None,
         };
         let genesis_order = (0..members.len())
@@ -846,7 +890,8 @@ impl NodeRunner {
                 // boot-gate chapter §5).
                 let own = genesis_order[index].node;
                 // UVR_C_ABI selects the C ABI core for the
-                // uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host demo.
+                // uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host demo
+                // (`docs/uvr-durability-model.md` §12).
                 #[cfg(feature = "c-abi")]
                 if std::env::var_os("UVR_C_ABI").is_some() {
                     match core_abi::provision(own, &genesis_order, knobs) {
@@ -887,7 +932,9 @@ impl NodeRunner {
             }
             Some(gate) => match boot(gate) {
                 Ok(BootOutcome::First(first)) => {
-                    // First life starts under a host-drawn identity.
+                    // First life starts under a host-drawn identity
+                    // (`docs/uvr-io-obligations.md`, the boot-gate chapter
+                    // §5).
                     let own = genesis_order[index].node;
                     match Node::provision(
                         own,
@@ -927,7 +974,8 @@ impl NodeRunner {
                 Err((_, BootError::Store(reason))) => {
                     // A torn or corrupt file is a crash artifact: answer the
                     // init request with `error` and exit nonzero so Jepsen
-                    // restarts the node.
+                    // restarts the node (`docs/uvr-io-obligations.md`, the
+                    // boot-gate chapter §2 and §3).
                     self.refuse_node(
                         message,
                         format!("the persisted state is unreadable: {reason}"),
@@ -936,14 +984,17 @@ impl NodeRunner {
             },
         }
 
-        // Create the state file on first life; volatile mode writes nothing.
+        // Create the state file on first life; volatile mode writes nothing
+        // (`docs/uvr-io-obligations.md`, the boot-gate chapter §2 and §3;
+        // `docs/uvr-durability-model.md` §7).
         if let Err(reason) = self.write_state() {
             self.refuse_node(message, format!("the state file is unwritable: {reason}"));
         }
         if let Some(msg_id) = message.msg_id() {
             self.reply(&message.src, msg_id, serde_json::json!({"type": "init_ok"}));
         }
-        // Answer init before the first protocol emission.
+        // Answer init before the first protocol emission
+        // (`docs/uvr-durability-model.md` §7).
         if let Some((system, old)) = self.announce {
             self.drive(Input::Reincarnate { system, old });
         }
@@ -1108,16 +1159,18 @@ impl NodeRunner {
                 self.identity.known.insert(own, Identity::system(index));
                 self.announce = Some((Identity::system(index), Some(crashed_identity)));
                 self.session = Some(session);
-                // Markers stay as read; runtime persistence writes the
-                // running state beneath them.
+                // Markers stay as read; runtime persistence writes the running
+                // state beneath them (`docs/uvr-io-obligations.md`, the
+                // boot-gate chapter §3).
                 self.copies = Some(state.copies);
             }
             Err(reason) => self.refuse_node(message, format!("reincarnate refused: {reason:?}")),
         }
     }
 
-    /// Rebuilds the journal, overlap table and application state for a
-    /// reopen. Returns `None` after refusing an unreadable history.
+    /// Rebuilds the journal, overlap table and application state for a reopen
+    /// (`docs/uvr-durability-model.md` §4, §8.7.1 and §11.1). Returns `None`
+    /// after refusing an unreadable history.
     fn rebuild(
         &mut self,
         state: &NodeState,
@@ -1150,9 +1203,10 @@ impl NodeRunner {
                 self.refuse_node(message, reason);
             }
         };
-        // Replay the persisted history up to the applied frontier; this KV
-        // service is replay-safe (src/maelstrom-host/kv.rs) and the core
-        // re-emits committed-but-unapplied upcalls itself.
+        // Replay the persisted history up to the applied frontier
+        // (`docs/uvr-durability-model.md` §4 and §11.1); this KV service is
+        // replay-safe (src/maelstrom-host/kv.rs) and the core re-emits
+        // committed-but-unapplied upcalls itself.
         for entry in &state.entries {
             if entry.slot > state.progress.applied {
                 break;
@@ -1165,7 +1219,9 @@ impl NodeRunner {
     }
 
     /// Refuses to start: logs the reason, answers the init request with
-    /// `error` and exits nonzero so Jepsen restarts the node. Never panics.
+    /// `error` and exits nonzero so Jepsen restarts the node
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2 and §3).
+    /// Never panics.
     fn refuse_node(&mut self, message: &Incoming, why: String) -> ! {
         eprintln!("uvr-init: node {} refuses to start: {why}", self.id);
         if let Some(msg_id) = message.msg_id() {
@@ -1196,8 +1252,9 @@ impl NodeRunner {
     }
 
     /// Snapshots the running state and writes it through the active store:
-    /// the first life creates the file, otherwise the store commits the
-    /// delta.
+    /// the first life creates the file, otherwise the store commits the delta
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2 and §3;
+    /// `docs/uvr-durability-model.md` §7).
     fn write_state(&mut self) -> Result<(), String> {
         let Some(replica) = &self.replica else {
             return Ok(());
@@ -1235,10 +1292,12 @@ impl NodeRunner {
             return;
         }
         let Some(mut session) = self.session.take() else {
-            // No marker session: volatile mode, so EOF is just exit.
+            // No marker session: volatile mode, so EOF is just exit
+            // (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
             return;
         };
-        // Stage the running state beneath both marker rounds.
+        // Stage the running state beneath both marker rounds
+        // (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
         let Some(replica) = self.replica.as_ref() else {
             self.session = Some(session);
             return;
@@ -1271,7 +1330,8 @@ impl NodeRunner {
         }
     }
 
-    /// Handles a decoded VRR peer message and drives it into the replica.
+    /// Handles a decoded VRR peer message and drives it into the replica
+    /// (`docs/uvr-durability-model.md` §6; `paper/paper.tex`).
     fn on_peer(&mut self, message: &Incoming) {
         let Some(wire) = message
             .field("wire")
@@ -1334,7 +1394,7 @@ impl NodeRunner {
         });
     }
 
-    /// Handles a client KV request.
+    /// Handles a client KV request (`docs/uvr-durability-model.md` §11.1).
     fn on_client(&mut self, message: &Incoming) {
         let Some(msg_id) = message.msg_id() else {
             eprintln!("client op without msg_id");
@@ -1354,8 +1414,8 @@ impl NodeRunner {
         self.submit(client_id, msg_id, &message.body, waiter);
     }
 
-    /// Handles a client operation forwarded by a peer that believes this
-    /// node leads.
+    /// Handles a client operation forwarded by a peer that believes this node
+    /// leads (`docs/uvr-durability-model.md` §1.2).
     fn on_proxy(&mut self, message: &Incoming) {
         let Some(client) = message.field("client").and_then(Value::as_str) else {
             eprintln!("proxy without a client");
@@ -1469,7 +1529,7 @@ impl NodeRunner {
             Err(rejection) => {
                 // `plan` refused before anything appended: the operation
                 // never entered the log, so a definite failure is the honest
-                // answer.
+                // answer (`docs/uvr-durability-model.md` §4 and §7).
                 self.waiting.remove(&(client_id, request_num));
                 eprintln!("proposal refused: {rejection:?}");
                 self.refuse(&waiter, "request refused by primary");
@@ -1478,8 +1538,8 @@ impl NodeRunner {
     }
 
     /// Handles a membership verb addressed by a client. The verb names its
-    /// target by `node_id`; a backup forwards once to the primary, like the
-    /// KV path.
+    /// target by `node_id`; a backup forwards once to the primary, like the KV
+    /// path (`docs/uvr-durability-model.md` §8.7.1 and §8.7.2).
     fn on_membership(&mut self, message: &Incoming) {
         let Some(msg_id) = message.msg_id() else {
             eprintln!("membership verb without msg_id");
@@ -1494,8 +1554,8 @@ impl NodeRunner {
 
     /// Submits one membership verb after host pre-gates and, at the primary,
     /// turns it into `Input::Reconfigure`. The reply leaves at the era fold
-    /// (`docs/uvr-durability-model.md` §8.7.1), not at proposal time; an
-    /// uncommitted establishing operation leaves the request unanswered.
+    /// (`docs/uvr-durability-model.md` §8.7.1 and §8.7.2), not at proposal
+    /// time; an uncommitted establishing operation leaves it unanswered.
     fn submit_membership(&mut self, kind: &str, request: &Value, waiter: Waiter) {
         let Some(target) = request.get("node_id").and_then(Value::as_str) else {
             self.membership_error(
@@ -1506,7 +1566,8 @@ impl NodeRunner {
             return;
         };
         // Seed the identity association from the configuration: persisted
-        // peers have no transport map until their process reports in.
+        // peers have no transport map until their process reports in
+        // (`docs/uvr-protocols.md`, the reincarnation chapter §6).
         for member in self
             .replica
             .as_ref()
@@ -1557,8 +1618,9 @@ impl NodeRunner {
         }
         let replica = self.replica.as_ref().expect("leads() held a live replica");
         // A join appends a learner at the end of the succession sequence:
-        // position <= len() is the fold's R11 precondition, and len() of
-        // the current configuration is the only position that appends.
+        // position <= len() is the fold's R11 precondition, and len() of the
+        // current configuration is the only position that appends
+        // (`docs/uvr-protocols.md`, the reconfiguration-rules chapter R11).
         let position = replica.config().current().config.len();
         let operation = match kind {
             "join" => SystemOperation::Join {
@@ -1647,7 +1709,8 @@ impl NodeRunner {
     }
 
     /// Answers a membership refusal with a Maelstrom error carrying the
-    /// core's diagnostic and the current configuration view.
+    /// core's diagnostic and the current configuration view
+    /// (`docs/uvr-durability-model.md` §8.7.1).
     fn membership_error(&mut self, waiter: &Waiter, code: u32, text: String) {
         let body = serde_json::json!({
             "type": "error",
@@ -1733,7 +1796,8 @@ impl NodeRunner {
     }
 
     /// Reconstructs the transport attribution of configured peers from the
-    /// replicated system-to-identity association.
+    /// replicated system-to-identity association
+    /// (`docs/uvr-protocols.md`, the reincarnation chapter §6).
     fn observe_membership(&mut self) {
         let members = self
             .replica
@@ -1759,8 +1823,8 @@ impl NodeRunner {
         }
     }
 
-    /// Drives one host tick and re-announces a bumped identity until it
-    /// votes again.
+    /// Drives one host tick and re-announces a bumped identity until it votes
+    /// again (`docs/uvr-protocols.md`, the reincarnation chapter §8).
     fn on_tick(&mut self) {
         let Some(_replica) = &self.replica else {
             return;
@@ -1791,8 +1855,9 @@ impl NodeRunner {
         }
     }
 
-    /// Returns true when this node is the normal primary of its current
-    /// view, the only node a client operation may be proposed to.
+    /// Returns true when this node is the normal primary of its current view,
+    /// the only node a client operation may be proposed to
+    /// (`docs/uvr-durability-model.md` §1.2 and §5).
     fn leads(&self) -> bool {
         match &self.replica {
             Some(replica) => {
@@ -1804,7 +1869,7 @@ impl NodeRunner {
     }
 
     /// Returns the primary of the node's current view from its configuration
-    /// history.
+    /// history (`docs/uvr-durability-model.md` §1.2).
     fn primary(&self) -> Option<NodeId> {
         let replica = self.replica.as_ref()?;
         let current = current(replica.progress());
@@ -1817,7 +1882,7 @@ impl NodeRunner {
 
     /// Steps the replica and routes released effects. Plan rejections here
     /// are normal protocol weather (stale peers, duplicate acknowledgements)
-    /// and are dropped.
+    /// and are dropped (`docs/uvr-durability-model.md` §6.2 and §7).
     fn drive(&mut self, input: Input) {
         if let Ok(effects) = self.step(input) {
             self.route(effects);
@@ -1848,8 +1913,9 @@ impl NodeRunner {
         while let Some(effect) = pending.pop_front() {
             match effect {
                 Effect::Send { to, message, .. } => {
-                    // This single-era cluster routes by recipient; an
-                    // identity outside the roster is dropped loudly.
+                    // This single-era cluster routes by recipient
+                    // (`docs/architecture.md` W1); an identity outside the
+                    // roster is dropped loudly.
                     let peer = self.identity.string_of(to).map(str::to_owned);
                     match peer {
                         Some(peer) => self.send_peer(&peer, &message),
@@ -1864,7 +1930,9 @@ impl NodeRunner {
                     // Every replica executes; only the node holding the
                     // waiter answers. Replay after a reincarnation restore is
                     // safe for this KV service (src/maelstrom-host/kv.rs) and
-                    // finds no waiter.
+                    // finds no waiter (`docs/uvr-protocols.md`, the
+                    // reincarnation chapter §4; `docs/uvr-durability-model.md`
+                    // §11.1).
                     let response = self.execute(operation_id, &payload);
                     if let Some(waiter) = self.waiting.remove(&(operation_id.msb, operation_id.lsb))
                     {
@@ -1887,16 +1955,18 @@ impl NodeRunner {
                 Effect::AdminResponse { .. } => {
                     // This host submits no admin plans, so no verdict should
                     // arrive here; keep the match exhaustive and drop it
-                    // loudly.
+                    // loudly (`docs/architecture.md`, the leader's admin
+                    // ingress; `docs/uvr-protocols.md`, the solver chapter).
                     eprintln!("the bench host renders no admin verdicts");
                 }
             }
         }
     }
 
-    /// Runs one committed entry against the replicated KV service. The
-    /// envelope is cross-checked against the payload, so a mismatched
-    /// envelope cannot execute silently.
+    /// Runs one committed entry against the replicated KV service
+    /// (`docs/uvr-durability-model.md` §4 and §11.1). The envelope is
+    /// cross-checked against the payload, so a mismatched envelope cannot
+    /// execute silently.
     fn execute(&mut self, operation_id: OperationId, payload: &[u8]) -> KvResponse {
         let (client_id, request_num) = (operation_id.msb, operation_id.lsb);
         match serde_json::from_slice::<KvRequest>(payload) {
@@ -1960,7 +2030,7 @@ impl NodeRunner {
     }
 
     /// Answers a definite failure: the operation provably never entered the
-    /// log.
+    /// log (`docs/uvr-durability-model.md` §7).
     fn refuse(&mut self, waiter: &Waiter, text: &str) {
         let body = serde_json::json!({
             "type": "error",
@@ -1971,7 +2041,8 @@ impl NodeRunner {
     }
 
     /// Encodes a VRR message into a Maelstrom `vrr` envelope whose `wire`
-    /// field is the hex-encoded message, then sends it to `peer`.
+    /// field is the hex-encoded message, then sends it to `peer`
+    /// (`docs/architecture.md` W3 and W4).
     fn send_peer(&mut self, peer: &str, message: &Message) {
         let mut bytes = vec![0u8; message.packed_len()];
         match message.pack_into(&mut bytes) {
@@ -2019,7 +2090,7 @@ impl NodeRunner {
 
 /// Mints a fresh opaque identity for a crashed restart by mixing nanoseconds
 /// with the process id and forcing a non-zero bit, so `NodeId::is_lawful`
-/// holds.
+/// holds (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
 fn fresh_identity() -> NodeId {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -2028,7 +2099,8 @@ fn fresh_identity() -> NodeId {
     NodeId(nanos ^ (u128::from(std::process::id()) << 64) ^ (nanos >> 64) | 1)
 }
 
-/// Returns four copies of one marker state for `identity`.
+/// Returns four copies of one marker state for `identity`
+/// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2 and §3).
 fn lifecycle_markers(identity: NodeId, marker: Marker) -> SuperblockCopies {
     SuperblockCopies {
         copies: std::array::from_fn(|_| CopyState { identity, marker }),
@@ -2043,13 +2115,17 @@ struct Gate {
     loaded: std::cell::RefCell<Option<NodeState>>,
 }
 
-/// State written beneath the markers by a marker commit.
+/// State written beneath the markers by a marker commit
+/// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
 enum StagedBeneath {
-    /// Durable state beneath the controlled stop's marker rounds.
+    /// Durable state beneath the controlled stop's marker rounds
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
     State {
-        /// Progress record written beneath the markers.
+        /// Progress record written beneath the markers
+        /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
         progress: crate::replica::PersistedProgress,
-        /// Journal written beneath the markers.
+        /// Journal written beneath the markers
+        /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
         view: <SegmentedBlackboard as Journal>::View,
     },
 }
@@ -2064,12 +2140,14 @@ impl Gate {
         }
     }
 
-    /// Takes the state the boot read for runtime reconstruction.
+    /// Takes the state the boot read for runtime reconstruction
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2).
     fn take_loaded(&self) -> Option<NodeState> {
         self.loaded.borrow_mut().take()
     }
 
-    /// Stages the durable state written beneath the marker rounds.
+    /// Stages the durable state written beneath the marker rounds
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
     fn stage_state(
         &self,
         progress: crate::replica::PersistedProgress,
@@ -2079,7 +2157,8 @@ impl Gate {
     }
 
     /// Writes the running state (progress and journal) through the store
-    /// under the current, unchanged markers.
+    /// under the current, unchanged markers (`docs/uvr-io-obligations.md`,
+    /// the boot-gate chapter §3; `docs/uvr-durability-model.md` §7).
     fn write_through(
         &self,
         write: impl FnOnce(&mut Store) -> Result<(), String>,
@@ -2094,7 +2173,8 @@ impl Gate {
 impl LifecycleStore for Gate {
     type Error = String;
 
-    /// Loads the marker copies and retains the persisted state for rebuild.
+    /// Loads the marker copies and retains the persisted state for rebuild
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2).
     fn read_copies(&mut self) -> Result<Option<SuperblockCopies>, String> {
         let mut slot = self.store.borrow_mut();
         let Some(store) = slot.as_mut() else {
@@ -2111,14 +2191,16 @@ impl LifecycleStore for Gate {
         }
     }
 
-    /// Writes the staged state beneath the new marker copies.
+    /// Writes the staged state beneath the new marker copies
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2 and §3).
     fn commit(&mut self, copies: &SuperblockCopies) -> Result<(), String> {
         let mut slot = self.store.borrow_mut();
         let Some(store) = slot.as_mut() else {
             return Err("a marker commit without a store".into());
         };
         // Read, not consumed: both rounds of the controlled halt write the
-        // same staged state beneath their markers.
+        // same staged state beneath their markers
+        // (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
         let staged = self.staged.borrow();
         let Some(StagedBeneath::State { progress, view }) = staged.as_ref() else {
             return Err("a marker commit with nothing staged beneath it".into());
@@ -2126,7 +2208,8 @@ impl LifecycleStore for Gate {
         store.commit(*copies, *progress, view)
     }
 
-    /// Flushes the store between the two marker rounds.
+    /// Flushes the store between the two marker rounds
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
     fn drain(&mut self) -> Result<(), String> {
         let mut slot = self.store.borrow_mut();
         let Some(store) = slot.as_mut() else {
@@ -2162,7 +2245,8 @@ fn fold_table(
 }
 
 /// Parses a Maelstrom client name such as `c7` into `7`; the host uses the
-/// number as the high word of `OperationId`.
+/// number as the high word of `OperationId` (`docs/uvr-durability-model.md`
+/// §11.1; `docs/architecture.md` B2).
 fn client_number(src: &str) -> Option<u64> {
     src.strip_prefix('c')?.parse().ok()
 }

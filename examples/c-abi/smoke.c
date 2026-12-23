@@ -1,3 +1,9 @@
+/*
+ * C ABI smoke test: drives three in-process Rust replicas through the
+ * ownership-safe C ABI and checks genesis bootstrap, quorum replication and
+ * application at every replica. There is no C unit test framework here; the
+ * Makefile compiles and runs this file with `make test-c-abi-smoke`.
+ */
 #include <stdio.h>
 #include <string.h>
 #include "uvr.h"

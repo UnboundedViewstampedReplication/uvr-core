@@ -1,3 +1,10 @@
+/*
+ * C header for the Rust C ABI of the uvr-core sans-I/O replication core.
+ * It exposes the core for embedding UVR into other languages and runtimes
+ * (`docs/uvr-durability-model.md` §12; `docs/uvr-io-obligations.md`, the
+ * termination chapter). See `src/lib.rs` and the main Rust library code under
+ * `src/`.
+ */
 #ifndef UVR_H
 #define UVR_H
 
@@ -8,7 +15,11 @@
 extern "C" {
 #endif
 
-/* One 128-bit identity, represented in network byte order. */
+/*
+ * One 128-bit identity, represented in network byte order
+ * (`docs/uvr-io-obligations.md`, the boot-gate chapter §5;
+ * `docs/architecture.md` W4).
+ */
 typedef struct { uint8_t bytes[16]; } uvr_id;
 typedef struct { uint64_t msb, lsb; } uvr_operation_id;
 typedef struct { uvr_id system, node; uint32_t weight; } uvr_member;
@@ -49,7 +60,10 @@ typedef struct {
     uvr_bytes payload;
 } uvr_effect;
 
-/* A replica is opaque and single-threaded: the host serialises every call. */
+/*
+ * A replica is opaque and single-threaded: the host serialises every call
+ * (`docs/uvr-durability-model.md` §12).
+ */
 typedef struct uvr_replica uvr_replica;
 
 uvr_replica *uvr_replica_provision(
@@ -57,9 +71,10 @@ uvr_replica *uvr_replica_provision(
     uint64_t primary_timeout, char *error, size_t error_size);
 void uvr_replica_free(uvr_replica *replica);
 
-/* Input and output slices are borrowed only for the duration of the call.
- * uvr_replica_next_effect returns a newly allocated effect or NULL when the
- * queue is empty. uvr_effect_free releases that effect and all its bytes. */
+/* Input and output slices are borrowed only for the duration of the call
+ * (`docs/uvr-durability-model.md` §12). uvr_replica_next_effect returns a
+ * newly allocated effect or NULL when the queue is empty. uvr_effect_free
+ * releases that effect and all its bytes. */
 int uvr_replica_step(uvr_replica *replica, const uvr_input *input);
 uvr_effect *uvr_replica_next_effect(uvr_replica *replica);
 void uvr_effect_free(uvr_effect *effect);
@@ -70,7 +85,8 @@ uvr_id uvr_replica_primary(const uvr_replica *replica);
 uint32_t uvr_replica_status(const uvr_replica *replica);
 uvr_id uvr_replica_own(const uvr_replica *replica);
 
-/* The snapshot has the same C layout as Rust's public ProgressSnapshot. */
+/* The snapshot has the same C layout as Rust's public ProgressSnapshot
+ * (`docs/uvr-durability-model.md` §5). */
 typedef struct {
     uint32_t era, view, retained_era, retained_view, status;
     _Bool faulted;
@@ -78,7 +94,8 @@ typedef struct {
 } uvr_progress;
 uvr_progress uvr_replica_progress(const uvr_replica *replica);
 
-/* Observation is for host persistence and diagnostics, not the peer codec. */
+/* Observation is for host persistence and diagnostics, not the peer codec
+ * (`docs/uvr-durability-model.md` §7; `docs/architecture.md` W3). */
 char *uvr_replica_config_json(const uvr_replica *replica);
 void uvr_string_free(char *text);
 uvr_bytes *uvr_replica_journal(const uvr_replica *replica);
