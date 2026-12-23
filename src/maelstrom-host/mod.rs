@@ -1,152 +1,26 @@
-//! Maelstrom node that runs the unmodified VRR replication core against the
-//! `lin-kv` workload, so Knossos can check the protocol for linearizability
-//! under Maelstrom's partition / kill / pause nemeses.
+//! This demonstrates the UVR replication core under Maelstrom's simulated
+//! network partitions, process kills and pauses, checked for
+//! linearizability with the `lin-kv` workload.
 //!
-//! The core is used as a Rust library ([`crate::replica::Replica`]), planner
-//! architecture: every event becomes a [`crate::replica::TimedInput`], [`crate::replica::Replica::plan`]
-//! computes a transition against the published state and a journal view, and
-//! this host publishes it with [`crate::replica::Replica::publish`] and executes the released
-//! effects. The host owns time, transport, storage and the application,
-//! exactly the split the core is written against.
+//! It uses the sans-I/O replica core ([`crate::replica::Replica`],
+//! [`crate::lifecycle`], [`crate::configuration`], [`crate::ids`]) through
+//! the planner/publish seam ([`crate::replica::Replica::plan`],
+//! [`crate::replica::Replica::publish`], [`crate::replica::TimedInput`]),
+//! the wire codec (`crate::wire`), and the Maelstrom harness in `maelstrom/`.
 //!
-//! Architecture: two producer threads (stdin reader, ticker) feed one
-//! channel; a single core thread owns all state and is the only writer to
-//! stdout, so there is no lock around the replica.
+//! See `paper/paper.tex` for the protocol and `paper/paper_results.tex` for
+//! the Maelstrom results; `docs/uvr-io-obligations.md` (the boot-gate
+//! chapter and the termination chapter) states the host I/O obligations.
 //!
-//! # Durability: two modes, one host
+//! # Two entry points, one host
 //!
-//! The bench host has two durability modes, fixed by the environment at
-//! init:
-//!
-//! - **Volatile, the default.** `MAELSTROM_UVR_STATE_DIR` unset or
-//!   empty: no store at all, no file is opened, written or fsynced, and
-//!   every construction takes the [`crate::effects::Stability::Volatile`] provision path:
-//!   first boot provisions fenced [`crate::progress::Status::Joining`] (the genesis
-//!   ruling, §1.3), and a node becomes [`crate::progress::Status::Normal`]
-//!   only through the bootstrap adoption (the reincarnation chapter §4). A voter whose volatile
-//!   state vanished while retaining authority is unrepresentable in this
-//!   host: a restarted node rejoins fenced, and the next view change
-//!   deposes any stale primary. A kill loses the process's state; the
-//!   survivors inside the fault bound keep serving.
-//! - **Persisted, opt-in.** `MAELSTROM_UVR_STATE_DIR` set: the state dir
-//!   is the persistence home, and the write-through barrier and the
-//!   marker machine below govern it. The state file carries exactly
-//!   what the core considers durable: the §5 persisted progress record,
-//!   the journal's retained history, and the boot-gate chapter §2 four-superblock
-//!   identity the marker machine transitions. A kill loses at most the
-//!   in-flight input; every effect the client or a peer ever observed
-//!   rests on a file the host fsynced first.
-//!
-//! # The persisted mode's write-through (§7)
-//!
-//! In both modes the node runs [`crate::effects::Stability::Volatile`], the core's
-//! statement that effects release at `publish`. In the persisted mode the
-//! host enforces the durability ordering itself, between publish and
-//! observability: after every published transition the host rewrites the
-//! node's state file (temp file, fsync, atomic rename, fsync of the
-//! directory, the §7 [`crate::effects::Stability::Forced`] barrier shape) and only then routes any
-//! released effect.
-//!
-//! The stability handshake stays [`crate::effects::Stability::Volatile`] because it is the only level
-//! whose contract this host can discharge honestly: every other level parks
-//! each transition behind an [`crate::effects::Effect::Persist`] intent, and the parked
-//! transition, the would-be durable state the host would have to write,
-//! is not observable through the core's public surface (the plan's candidate
-//! and journal mutation are consumed by `publish`; PublishOutcome::Parked
-//! releases only the intent's revision and ranges). A host outside the
-//! crate cannot build the state it would be confirming, so the core's
-//! parked protocol cannot be selected without confirming a barrier the host
-//! cannot actually build. The honest equivalent is the host-side barrier
-//! above: same ordering, enforced where the effects become observable.
-//! (Reported core limitation, not papered over.)
-//!
-//! # The marker machine (the persisted mode's restart discipline)
-//!
-//! In the persisted mode the state dir is the persistence home, and the
-//! state file's four superblock copies are the core's marker transition
-//! machine, the host invents no rule, it writes the markers exactly
-//! where the machine puts them (the write-through below carries them
-//! untouched in between):
-//!
-//! - **A clean stop (stdin EOF):** [`crate::lifecycle::SuperblockCopies::begin_stop`]
-//!   writes [`crate::lifecycle::Marker::Stopping`] 4x, durable; the host then drains, flushes the
-//!   WALs and grids, this store's one state file its own WAL and grid,
-//!   so the drain is the file's fsync, strictly between the marker
-//!   writes; [`crate::lifecycle::SuperblockCopies::finish_stop`] writes [`crate::lifecycle::Marker::Stopped`] 4x. The
-//!   marker order is the drain's proof: a [`crate::lifecycle::Marker::Stopped`] copy vouches for the
-//!   state under it.
-//! - **A clean restart.** A boot whose read (the lifecycle
-//!   gate's classification) sees 2-of-4 [`crate::lifecycle::Marker::Stopped`] has the transition's
-//!   proof, the drain completed, no amnesiac risk, so the node
-//!   continues under the same identity; the
-//!   [`crate::lifecycle::Vouched`] token the classification mints is the only
-//!   same-identity resume.
-//! - **A resurrect.** A crash, a torn marker
-//!   set, or death mid-join, means the identity is dead: the host mints
-//!   a fresh identity, the gate's `Bumped` pair names the replacement,
-//!   and the host reopens through [`crate::replica::Replica::reincarnate`],
-//!   reporting `Input::Reincarnate { old }`,
-//!   from which point the core's reincarnation machinery owns the
-//!   restart: the announcement (the reincarnation chapter §4), the leader's forced weight
-//!   sequence (the reincarnation chapter §5, one era per batch), and the re-announce this host
-//!   re-drives on every tick until the identity is a voting member
-//!   again (the reincarnation chapter §8).
-//!
-//! Torn or corrupt state files are crash artifacts, not inputs: the host
-//! refuses the reopen by name (the core's [`crate::replica::LifecycleRefusal`] path),
-//! answers `error`, and exits nonzero so Jepsen restarts the node. Never
-//! a panic.
-//!
-//! # Identity mapping (host-side, transparent to Maelstrom)
-//!
-//! The core's [`crate::ids::NodeId`] is 128 opaque host-assigned bits. The
-//! roster position names the host identifier and the Maelstrom node
-//! string stays fixed across reincarnations. The host maps between them
-//! ([`Identity`]): it records each process's current identity and the
-//! system each observed identity belongs to. A `Reincarnation(old, new)`
-//! announcement remaps the sender's transport id onto the announced new
-//! identity (§6's attribution rule, enforced host-side). Before a peer's
-//! process reports in, its durable configuration member supplies the
-//! current identity and system association.
-//!
-//! # Time (S4)
-//!
-//! The core reads no clock; the host owns time. This host's clock is a
-//! single `u64` counter, bumped once per driven input and carried as
-//! [`crate::replica::TimedInput::at`].
-//!
-//! # Membership verbs (§8.7)
-//!
-//! Four Maelstrom message kinds drive cluster making through the core's
-//! public [`crate::replica::Input::Reconfigure`] path, the §8.7.2 pre-proposal gates are
-//! the core's, and every core refusal becomes a named Maelstrom `error`,
-//! never a crash:
-//!
-//! - `join {node_id}`, admit an already-running bench node at weight 0
-//!   ([`crate::configuration::SystemOperation::Join`], stop-the-world). The bench roster is fixed
-//!   by `node_ids`, so a join naming an id outside the roster is refused by
-//!   the host (`malformed-request`, code 12) before the core is touched; a
-//!   join of a member the configuration already holds is refused by the
-//!   fold itself.
-//! - `promote {node_id}`, one weight step toward voting
-//!   ([`crate::configuration::SystemOperation::Increment`]); takes the §8.7.6 pivot when one
-//!   exists for this leader, and falls back to stop-the-world when the
-//!   leader is non-pivotal, a latency outcome, not an error.
-//! - `demote {node_id}`, one weight step down ([`crate::configuration::SystemOperation::Decrement`],
-//!   stop-the-world).
-//! - `leave {node_id}`, remove a weight-0 member ([`crate::configuration::SystemOperation::Leave`],
-//!   stop-the-world); the canonical departure is `demote` to 0 then `leave`
-//!   of the same node.
-//!
-//! A verb is a client RPC like any other: a node that does not lead
-//! forwards it once, exactly as the lin-kv path does. The reply is not the
-//! proposal's: it leaves when the establishing operation COMMITS and the
-//! era folds on this node (§8.7.1), and every reply, `*_ok` or `error`,
-//! echoes the node's current configuration view: the established era, the
-//! current view, and the member order with weights. A refusal is definite
-//! (the gates run before the proposal; the operation never entered the
-//! log); a verb whose establishing operation dies uncommitted in a view
-//! change gets no reply at all, which is the honest indeterminate.
+//! The host runs as a Rust binary (`src/bin/maelstrom-lin-kv/main.rs`) and
+//! through the C ABI in the
+//! `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration
+//! (`src/c-abi-seam.rs`, `include/uvr.h`, `examples/c-abi/maelstrom.c`).
+//! The ABI is plain C, so a Java, Python, C++ or C99 host can embed the same
+//! node; the two entry points serve that embedding demonstration and the
+//! Maelstrom fault-injection test.
 
 mod kv;
 mod proto;
@@ -183,20 +57,14 @@ use store::{NodeState, Store};
 #[cfg(feature = "c-abi")]
 use std::ffi::{CStr, c_char, c_int};
 
-/// Scheduler granularity. Everything below is expressed in ticks.
+/// One Maelstrom clock tick is 100 ms; every timeout is counted in ticks.
 const TICK: Duration = Duration::from_millis(100);
-/// Ticks of primary silence a [`crate::progress::Status::Normal`] backup tolerates before fencing into
-/// the next view (W5: the knob is host policy, uniform across the cluster).
-/// With client traffic flowing, the primary's [`crate::wire::Tag::Prepare`]/[`crate::wire::Tag::Commit`] stream is
-/// the activity evidence and suspicion never fires; the knob only decides
-/// how quickly a genuinely dead primary is deposed. A [`crate::lifecycle::Marker::Resuming`] node,
-/// the marker machine's clean-reopen boot, suspects through the same
-/// knob like any backup (the core's plan-tick ruling), so the host arms
-/// no first fence of its own.
+/// Heartbeats suppress replica timeouts: a backup suspects a silent primary
+/// after this many ticks. The knob is host policy, uniform across the
+/// cluster (`docs/architecture.md` W5, `docs/uvr-durability-model.md` §6.1).
 const PRIMARY_TIMEOUT_TICKS: u64 = 25;
 
-/// The replica this host runs: the default journal and the default quorum
-/// strategy, exactly as the test harness provisions them.
+/// The replica this host runs: the default journal and quorum strategy.
 type Node = Replica<SegmentedBlackboard, WeightedMajority>;
 
 enum Event {
@@ -205,6 +73,9 @@ enum Event {
     Eof,
 }
 
+/// C ABI entry points called by the C99 line pump
+/// (`examples/c-abi/maelstrom.c`) for the
+/// `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration.
 #[cfg(feature = "c-abi")]
 mod launcher {
     use super::*;
@@ -217,6 +88,7 @@ mod launcher {
         f(host.get_or_insert_with(NodeRunner::default));
     }
 
+    /// Feeds one JSON line from the C99 host into the Maelstrom host.
     #[unsafe(no_mangle)]
     pub extern "C" fn uvr_host_line(line: *const c_char) -> c_int {
         if line.is_null() {
@@ -235,18 +107,21 @@ mod launcher {
         }
     }
 
+    /// Advances the host clock by one tick; the C99 host polls every 100 ms.
     #[unsafe(no_mangle)]
     pub extern "C" fn uvr_host_tick() {
         with_host(NodeRunner::on_tick);
     }
 
+    /// Handles stdin EOF: performs a clean stop when persistence is active,
+    /// otherwise exits.
     #[unsafe(no_mangle)]
     pub extern "C" fn uvr_host_eof() {
         with_host(NodeRunner::clean_shutdown);
     }
 }
 
-/// Run the original Rust Maelstrom process.
+/// Runs the Maelstrom node over stdin/stdout.
 pub fn run() {
     let (sender, receiver) = mpsc::channel();
 
@@ -284,13 +159,10 @@ pub fn run() {
         match event {
             Event::Message(message) => node.on_message(message),
             Event::Tick => node.on_tick(),
-            // A clean stop (persisted mode):
-            // the markers walk `Stopping` → drain → `Stopped`, so the
-            // next init under the same state dir reopens cleanly under
-            // the same identity.
-            // A kill leaves the markers unchanged: the next init
-            // resurrects. The volatile
-            // mode has nothing to stop; EOF is just exit.
+            // A clean stop: markers walk Stopping -> drain -> Stopped so
+            // the next init reopens under the same identity. A kill leaves
+            // them unchanged and the next init resurrects. Volatile mode has
+            // nothing to stop, so EOF is just exit.
             Event::Eof => {
                 node.clean_shutdown();
                 return;
@@ -299,6 +171,9 @@ pub fn run() {
     }
 }
 
+/// The replica under test: either the in-process Rust core or the C ABI
+/// handle used by the
+/// `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration.
 enum Core {
     Rust(Box<Node>),
     #[cfg(feature = "c-abi")]
@@ -307,10 +182,12 @@ enum Core {
 
 unsafe impl Send for Core {}
 
+/// Converts a progress snapshot into the packed current ballot.
 fn current(snapshot: crate::progress::ProgressSnapshot) -> crate::ids::Ballot {
     crate::ids::Ballot::from_parts(Era::new(snapshot.era), crate::ids::View::new(snapshot.view))
 }
 
+/// Converts a progress snapshot into the host persistence record.
 fn progress_for_host(
     snapshot: crate::progress::ProgressSnapshot,
 ) -> crate::replica::PersistedProgress {
@@ -335,6 +212,9 @@ fn progress_for_host(
     }
 }
 
+/// Adapts host inputs and effects to the C ABI seam
+/// (`src/c-abi-seam.rs`). Enabled by the `c-abi` feature for the
+/// `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration.
 #[cfg(feature = "c-abi")]
 mod core_abi {
     use super::*;
@@ -353,6 +233,7 @@ mod core_abi {
         }
     }
 
+    /// Provisions one C ABI replica over the host roster.
     pub fn provision(
         own: NodeId,
         roster: &[Member],
@@ -384,6 +265,7 @@ mod core_abi {
         }
     }
 
+    /// Translates one host input into a `uvr_input` and steps the C ABI core.
     pub fn step(replica: *mut UvrReplica, input: Input, tick: u64) -> Result<(), String> {
         let input_bytes;
         let (kind, from, operation_id, slot, ballot) = match input {
@@ -472,6 +354,7 @@ mod core_abi {
         }
     }
 
+    /// Drains the C ABI effect queue into host [`Effect`] values.
     pub fn drain(replica: *mut UvrReplica) -> Vec<Effect> {
         let mut result = Vec::new();
         loop {
@@ -507,6 +390,7 @@ mod core_abi {
         result
     }
 
+    /// Rebuilds the configuration overlap table from the C ABI JSON view.
     pub fn config(replica: *mut UvrReplica) -> Arc<crate::configuration::OverlapTable> {
         let text = unsafe { crate::c_abi::uvr_replica_config_json(replica) };
         let text = unsafe { std::ffi::CStr::from_ptr(text) }
@@ -562,6 +446,7 @@ mod core_abi {
         Arc::new(table)
     }
 
+    /// Rebuilds the journal from the C ABI journal buffer.
     pub fn journal(replica: *mut UvrReplica) -> SegmentedBlackboard {
         let bytes = unsafe { crate::c_abi::uvr_replica_journal(replica) };
         let bytes = unsafe { bytes.as_ref() }.expect("journal bytes");
@@ -589,6 +474,8 @@ mod core_abi {
 }
 
 impl Core {
+    /// Returns the core's progress snapshot from either the in-process core
+    /// or the C ABI seam.
     fn progress(&self) -> crate::progress::ProgressSnapshot {
         match self {
             Core::Rust(core) => core.progress().to_snapshot(),
@@ -597,6 +484,8 @@ impl Core {
         }
     }
 
+    /// Returns this replica's core identity, as used for roster attribution
+    /// and primary checks.
     fn own(&self) -> NodeId {
         match self {
             Core::Rust(core) => core.own(),
@@ -607,6 +496,8 @@ impl Core {
         }
     }
 
+    /// Returns the current configuration overlap table used for primary and
+    /// membership lookups.
     fn config(&self) -> Arc<crate::configuration::OverlapTable> {
         match self {
             Core::Rust(core) => Arc::clone(core.progress().config()),
@@ -615,6 +506,8 @@ impl Core {
         }
     }
 
+    /// Returns a copy of the current journal, rebuilt from a view or a C ABI
+    /// buffer.
     fn journal(&self) -> SegmentedBlackboard {
         match self {
             Core::Rust(core) => {
@@ -635,6 +528,8 @@ impl Core {
         }
     }
 
+    /// Steps the core with one input and returns its released effects; the C
+    /// ABI variant drains its effect queue into host effects.
     fn step(&mut self, input: Input, tick: u64) -> Result<Vec<Effect>, PlanRefusal> {
         match self {
             Core::Rust(core) => {
@@ -660,34 +555,32 @@ impl Core {
     }
 }
 
-/// The host-side identity map: a core identity is 128 opaque bits. The
-/// roster position names the host identifier and the Maelstrom node
-/// string stays fixed across reincarnations. The host records which
-/// identity currently belongs to each string.
+/// Maps core identities to Maelstrom node names and system identifiers.
+/// Core identities are 128 opaque bits; the Maelstrom node name stays
+/// fixed across reincarnations while the core identity changes.
 #[derive(Default)]
 struct Identity {
-    /// The sorted genesis roster, fixed by `node_ids` (§8.7.2's genesis
-    /// order); each host identifier names a position in it.
+    /// Sorted genesis roster; a host identifier is its position
+    /// (`docs/uvr-durability-model.md` §8.7.2).
     roster: Vec<String>,
-    /// The current identity attributed to each Maelstrom node string.
+    /// Current core identity attributed to each Maelstrom node name.
     current: HashMap<String, NodeId>,
-    /// The system each Maelstrom node string names.
+    /// System identifier for each Maelstrom node name.
     systems: HashMap<String, HostId>,
-    /// Every identity observed for a system, including evicted lives.
+    /// Every identity observed for each system, including evicted lives.
     known: HashMap<NodeId, HostId>,
 }
 
 impl Identity {
-    /// The host identifier of the node at roster position `index`.
+    /// Returns the system identifier for roster position `index`.
     fn system(index: usize) -> HostId {
         HostId::new(u128::try_from(index).expect("a roster position names a system") + 1)
             .expect("a host identifier is non-zero")
     }
 
-    /// The deterministic genesis identity shared by every process in a
-    /// Maelstrom run. Maelstrom supplies only the roster, so the fixture
-    /// must be reproducible across processes; this is not the host's
-    /// dirty-boot mint, which always draws a fresh identity.
+    /// Returns the deterministic genesis identity shared by every process
+    /// in a Maelstrom run. This is a test fixture, not the fresh identity a
+    /// dirty-boot reopen mints.
     fn genesis(roster: &[String], index: usize) -> NodeId {
         const OFFSET: u128 = 0x6c62_272e_85bb_3af6_7f53_7c4e_19a2_8d31;
         const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_01b3;
@@ -704,7 +597,7 @@ impl Identity {
         if hash == 0 { NodeId(1) } else { NodeId(hash) }
     }
 
-    /// A genesis member at a roster position.
+    /// Builds the genesis member for roster position `index`.
     fn member(roster: &[String], index: usize) -> Member {
         Member {
             system: Self::system(index),
@@ -713,16 +606,13 @@ impl Identity {
         }
     }
 
-    /// Validates a persisted identity against the system association the
-    /// committed membership carries.
+    /// Checks that `id` is lawful and belongs to `system`.
     fn of(&self, id: NodeId, system: HostId) -> Option<NodeId> {
         (id.is_lawful() && self.system_of(id) == Some(system)).then_some(id)
     }
 
-    /// The Maelstrom node string a core identity resolves to: the current
-    /// identity attributed to each roster name, or the persisted genesis
-    /// identity before this process has observed the remap. `None` for an
-    /// identity outside the roster's reach, which the transport drops.
+    /// Resolves a core identity to its Maelstrom node name. Returns `None`
+    /// for an identity outside the roster's reach; the transport drops it.
     fn string_of(&self, id: NodeId) -> Option<&str> {
         if let Some(name) = self
             .current
@@ -741,8 +631,7 @@ impl Identity {
             .map(String::as_str)
     }
 
-    /// The genesis identity persisted for a roster name, when this process
-    /// has observed that roster's durable state.
+    /// Returns the genesis identity observed for a roster name.
     fn genesis_identity(&self, name: &str) -> Option<NodeId> {
         self.known.iter().find_map(|(id, system)| {
             let expected = self.systems.get(name).copied();
@@ -750,7 +639,7 @@ impl Identity {
         })
     }
 
-    /// The durable system associated with an identity.
+    /// Returns the system associated with an identity.
     fn system_of(&self, id: NodeId) -> Option<HostId> {
         self.known.get(&id).copied().or_else(|| {
             self.current.iter().find_map(|(name, current)| {
@@ -761,8 +650,7 @@ impl Identity {
         })
     }
 
-    /// The identity the host's transport attributes an incoming datagram
-    /// to: the identity the sender's process announced for itself.
+    /// Attributes an incoming peer message to the sender's core identity.
     fn attributed(&self, src: &str) -> Option<NodeId> {
         self.current.get(src).copied().or_else(|| {
             self.roster
@@ -777,12 +665,9 @@ impl Identity {
         })
     }
 
-    /// The transport remap a `Reincarnation(old, new)` announcement
-    /// carries (the reincarnation chapter §6): the restarted node announced the pair from its
-    /// transport id, so the transport id now names `new`. Refused when
-    /// the announcement's `old` does not resolve to the sender's own
-    /// transport id, the host does not move another node's traffic on
-    /// the announcer's word.
+    /// Applies the `Reincarnation(old, new)` transport remap and refuses an
+    /// announcement whose `old` is not the sender's own transport id
+    /// (`docs/uvr-protocols.md`, the reincarnation chapter §6).
     fn remap(&mut self, src: &str, system: HostId, new: NodeId) -> bool {
         let index = self.roster.iter().position(|member| member == src);
         if index.is_none_or(|index| Self::system(index) != system) {
@@ -793,14 +678,14 @@ impl Identity {
     }
 }
 
-/// Where the answer to an in-flight operation has to go.
+/// Where the answer to an in-flight operation goes.
 #[derive(Debug, Clone)]
 enum Waiter {
     /// The client asked this node directly.
     Client { node: String, msg_id: u64 },
     /// A peer forwarded the op here because this node is the primary. The
     /// reply goes back the way it came, so every Maelstrom request is
-    /// answered by the node the client actually addressed.
+    /// answered by the node the client addressed.
     Forwarded {
         via: String,
         client: String,
@@ -808,22 +693,20 @@ enum Waiter {
     },
 }
 
-/// A membership verb proposed and accepted, whose answer still waits: the
-/// establishing operation commits only through a quorum, and the era folds
-/// exactly there (§8.7.1). The request names the successor era it watches
-/// and the slot its establishing operation accepted; the reply leaves when
-/// that era's record names that slot.
+/// A membership verb accepted by the primary and waiting for its era to
+/// fold (`docs/uvr-durability-model.md` §8.7.1).
 struct PendingMembership {
-    /// The era the establishing operation establishes once it commits.
+    /// Era the establishing operation creates when it commits.
     watch_era: Era,
-    /// The slot the proposal accepted.
+    /// Slot the proposal accepted.
     slot: Slot,
     /// Where the answer goes.
     waiter: Waiter,
-    /// The reply body's type: the verb's `*_ok`.
+    /// Reply type, for example `promote_ok`.
     reply_kind: String,
 }
 
+/// Per-node Maelstrom host state and message handlers.
 #[derive(Default)]
 struct NodeRunner {
     id: String,
@@ -831,42 +714,35 @@ struct NodeRunner {
     replica: Option<Core>,
     kv: Kv,
     next_msg_id: u64,
-    /// The host clock (S4): bumped once per driven input, carried as
-    /// [`crate::replica::TimedInput::at`].
+    /// Host clock (`docs/architecture.md` S4), bumped once per driven input.
     tick: u64,
-    /// `(client_id, request_num)` of an in-flight op -> where its answer
-    /// goes. The operation identity the core carries opaque (§11.1) is
-    /// exactly this pair, so an [`crate::effects::Effect::Apply`] correlates back to the
-    /// Maelstrom client that is waiting.
+    /// `(client_id, request_num)` of an in-flight operation -> waiter. The
+    /// core returns the same pair on `Effect::Apply`
+    /// (`docs/uvr-durability-model.md` §11.1, `docs/architecture.md` B2).
     waiting: HashMap<(u64, u64), Waiter>,
-    /// Membership verbs proposed but not yet committed: the establishing
-    /// operation's slot and the era to watch for its fold.
+    /// Membership verbs accepted but not yet answered.
     pending: Vec<PendingMembership>,
-    /// The persistence home, when the node opts in:
-    /// `MAELSTROM_UVR_STATE_DIR` set at init. `None` is the volatile
-    /// default, no store, no file I/O; the provision path is the
-    /// historical one, and no write is ever issued. The store moves into
-    /// the boot gate at init and rides inside the marker session for the
-    /// rest of the life; this slot is the pre-boot resting place only.
+    /// Persistence home when `MAELSTROM_UVR_STATE_DIR` is set; `None` is
+    /// the volatile default with no file I/O.
     store: Option<Store>,
-    /// The running marker session, consumed by the clean shutdown's
-    /// two-round halt.
+    /// Running marker session used by the clean stop.
     session: Option<Session<Gate>>,
-    /// The boot-gate chapter §2 four-superblock copies this node carries, written on every
-    /// persist. `None` before the first init completes, and always in
-    /// the volatile mode, which carries no restart model and writes
-    /// nothing.
+    /// Four superblock marker copies written on every persist
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2).
     copies: Option<SuperblockCopies>,
-    /// The old identity of a dirty restart whose bump is announced (§4)
-    /// and re-announced on every tick (§8) until the identity is a voting
-    /// member again. `None` on a fresh provision or a clean reopen.
+    /// Old identity of a dirty restart, announced and re-announced on
+    /// every tick until the node is a voting member again
+    /// (`docs/uvr-protocols.md`, the reincarnation chapter §4 and §8).
     announce: Option<(HostId, Option<NodeId>)>,
 }
 
+// The C ABI replica is single-threaded and only used under the host lock.
 #[cfg(feature = "c-abi")]
 unsafe impl Send for NodeRunner {}
 
 impl NodeRunner {
+    /// Dispatches one decoded Maelstrom message and flushes membership
+    /// replies.
     fn on_message(&mut self, message: Incoming) {
         match message.kind() {
             "init" => self.on_init(&message),
@@ -880,15 +756,11 @@ impl NodeRunner {
         self.flush_membership();
     }
 
-    /// The init handshake: parse the roster, take the durability mode the
-    /// environment selects (volatile default, persisted opt-in), and, in
-    /// the persisted mode, decide the restart (§2): provision a first
-    /// life, or reopen the durable evidence, cleanly
-    /// under the saved identity, or dirty
-    /// under a fresh host identity,
-    /// whose restart the core's reincarnation machinery then owns. A
-    /// state file the host cannot vouch for is the reopen refusal path:
-    /// named, answered `error`, exit nonzero.
+    /// Handles `init`: parses the roster, chooses volatile or persisted mode
+    /// from `MAELSTROM_UVR_STATE_DIR`, and builds the replica. In persisted
+    /// mode the boot gate classifies the marker copies as first life, clean
+    /// reopen or crashed reopen (`docs/uvr-io-obligations.md`, the boot-gate
+    /// chapter §2 and §3).
     fn on_init(&mut self, message: &Incoming) {
         let node_id = message
             .field("node_id")
@@ -905,8 +777,8 @@ impl NodeRunner {
                     .collect()
             })
             .unwrap_or_default();
-        // The genesis order is the sorted membership; the node's own
-        // `NodeId` is its position in that array.
+        // Genesis order is the sorted roster; the node's own identity comes
+        // from its position in that array.
         members.sort();
         self.id = node_id.clone();
         self.identity = Identity {
@@ -934,10 +806,8 @@ impl NodeRunner {
             }
             return;
         };
-        // The mode selection: a set, non-empty `MAELSTROM_UVR_STATE_DIR`
-        // opts the node into the persisted mode; unset or empty is the
-        // volatile default, no store, no file I/O, the provision path
-        // below.
+        // A non-empty MAELSTROM_UVR_STATE_DIR selects persisted mode; unset
+        // or empty selects the volatile default with no file I/O.
         self.store = match std::env::var("MAELSTROM_UVR_STATE_DIR") {
             Ok(dir) if !dir.is_empty() => match Store::open(std::path::Path::new(&dir), &node_id) {
                 Ok(store) => Some(store),
@@ -946,9 +816,7 @@ impl NodeRunner {
                     format!("the state dir {dir} is unusable: {reason}"),
                 ),
             },
-            // Unset or empty: the volatile default. No store is opened and
-            // no file is ever touched; the absent-evidence arm below takes
-            // the historical provision path.
+            // Volatile default: no store is opened and no file is touched.
             _ => None,
         };
         let genesis_order = (0..members.len())
@@ -960,27 +828,25 @@ impl NodeRunner {
 
         let knobs = ViewChangeKnobs {
             primary_timeout: PRIMARY_TIMEOUT_TICKS,
-            // The §13.1 suffix budget: unbounded. The histories this harness
-            // replicates are small, and the budget is a host policy knob (W5),
-            // never a correctness input.
+            // Unbounded suffix budget: these histories are small and the
+            // budget is host policy (docs/uvr-durability-model.md §13.1,
+            // docs/architecture.md W5), never a correctness input.
             view_change_budget: usize::MAX,
         };
 
-        // The boot gate decides on durable evidence, the marker machine's
-        // own ruling, never the host's (§2's superblocks). The volatile
-        // default provisions exactly as the unpersisted host always ran.
+        // Volatile mode has no gate; persisted mode classifies the marker
+        // copies in the boot gate (docs/uvr-io-obligations.md, the boot-gate
+        // chapter §2).
         let gate = self.store.take().map(Gate::new);
         match gate {
             None => {
-                // The volatile default: no store, no markers, the
-                // historical provision path. The identity is the
-                // deterministic genesis one, bitwise-recycled across
-                // boots within a run: a harness shortcut against the
-                // letter of the nonreuse law (uvr-io-obligations §5),
-                // its amnesiac-voter risk discharged by the Joining
-                // fence. The persisted mode draws a fresh identity per
-                // life and is fully lawful.
+                // Volatile mode recycles the deterministic genesis identity
+                // across boots within a run. The Joining fence discharges the
+                // amnesiac-voter risk (docs/uvr-io-obligations.md, the
+                // boot-gate chapter §5).
                 let own = genesis_order[index].node;
+                // UVR_C_ABI selects the C ABI core for the
+                // uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host demo.
                 #[cfg(feature = "c-abi")]
                 if std::env::var_os("UVR_C_ABI").is_some() {
                     match core_abi::provision(own, &genesis_order, knobs) {
@@ -1021,7 +887,7 @@ impl NodeRunner {
             }
             Some(gate) => match boot(gate) {
                 Ok(BootOutcome::First(first)) => {
-                    // The first life starts under a host-drawn identity.
+                    // First life starts under a host-drawn identity.
                     let own = genesis_order[index].node;
                     match Node::provision(
                         own,
@@ -1059,9 +925,9 @@ impl NodeRunner {
                     "the marker set is torn: no identity cohort reaches the open threshold".into(),
                 ),
                 Err((_, BootError::Store(reason))) => {
-                    // A torn or corrupt file is a crash artifact: the
-                    // named refusal path, `error` to the init request,
-                    // nonzero exit so Jepsen restarts the node.
+                    // A torn or corrupt file is a crash artifact: answer the
+                    // init request with `error` and exit nonzero so Jepsen
+                    // restarts the node.
                     self.refuse_node(
                         message,
                         format!("the persisted state is unreadable: {reason}"),
@@ -1070,22 +936,22 @@ impl NodeRunner {
             },
         }
 
-        // Initialise the running state after the read-only boot. The
-        // volatile mode has no file to write.
+        // Create the state file on first life; volatile mode writes nothing.
         if let Err(reason) = self.write_state() {
             self.refuse_node(message, format!("the state file is unwritable: {reason}"));
         }
         if let Some(msg_id) = message.msg_id() {
             self.reply(&message.src, msg_id, serde_json::json!({"type": "init_ok"}));
         }
-        // The handshake completes before the first protocol emission.
+        // Answer init before the first protocol emission.
         if let Some((system, old)) = self.announce {
             self.drive(Input::Reincarnate { system, old });
         }
     }
 
-    /// The clean start: the saved identity continues. The
-    /// [`crate::lifecycle::Vouched`] token constructs the same-identity resume.
+    /// Reopens under the saved identity after a clean stop; the
+    /// [`crate::lifecycle::Vouched`] token proves the drain completed
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
     fn reopen_clean(
         &mut self,
         message: &Incoming,
@@ -1151,10 +1017,8 @@ impl NodeRunner {
         }
     }
 
-    /// The reincarnation: the saved identity is
-    /// dead and the host mints a fresh one.
-    /// The announcement follows immediately. A crash before the seat
-    /// re-reads the old markers and mints another identity.
+    /// Reopens after a crash under a fresh identity and announces the swap
+    /// (`docs/uvr-protocols.md`, the reincarnation chapter §4).
     fn reopen_crashed(
         &mut self,
         message: &Incoming,
@@ -1244,18 +1108,16 @@ impl NodeRunner {
                 self.identity.known.insert(own, Identity::system(index));
                 self.announce = Some((Identity::system(index), Some(crashed_identity)));
                 self.session = Some(session);
-                // The markers stay exactly as read. Runtime persistence
-                // writes the running state beneath them.
+                // Markers stay as read; runtime persistence writes the
+                // running state beneath them.
                 self.copies = Some(state.copies);
             }
             Err(reason) => self.refuse_node(message, format!("reincarnate refused: {reason:?}")),
         }
     }
 
-    /// The shared reconstruction of a later life: the journal rebuilt from
-    /// the persisted history, the overlap table folded at the committed
-    /// frontier, and the application state replayed to the applied
-    /// frontier. `None` is a refusal, already answered.
+    /// Rebuilds the journal, overlap table and application state for a
+    /// reopen. Returns `None` after refusing an unreadable history.
     fn rebuild(
         &mut self,
         state: &NodeState,
@@ -1288,9 +1150,9 @@ impl NodeRunner {
                 self.refuse_node(message, reason);
             }
         };
-        // The application state the applied frontier names is rebuilt from
-        // the persisted history (replay-safe: `kv.rs`); the core re-emits
-        // the committed-but-unapplied upcalls itself.
+        // Replay the persisted history up to the applied frontier; this KV
+        // service is replay-safe (src/maelstrom-host/kv.rs) and the core
+        // re-emits committed-but-unapplied upcalls itself.
         for entry in &state.entries {
             if entry.slot > state.progress.applied {
                 break;
@@ -1302,9 +1164,8 @@ impl NodeRunner {
         Some((journal, table))
     }
 
-    /// A restart this node cannot honestly enter: the named refusal path,
-    /// the diagnostic on stderr, `error` to the init request, nonzero exit
-    /// so Jepsen restarts the node. Never a panic.
+    /// Refuses to start: logs the reason, answers the init request with
+    /// `error` and exits nonzero so Jepsen restarts the node. Never panics.
     fn refuse_node(&mut self, message: &Incoming, why: String) -> ! {
         eprintln!("uvr-init: node {} refuses to start: {why}", self.id);
         if let Some(msg_id) = message.msg_id() {
@@ -1321,12 +1182,9 @@ impl NodeRunner {
         std::process::exit(1);
     }
 
-    /// The write-through barrier: the file carries the state the core just
-    /// published BEFORE any released effect is routed, the invariant that
-    /// makes a kill lose at most the in-flight input (§7). A failure is
-    /// determinate: the node stops (exit nonzero, Jepsen restarts it from
-    /// the last good file) rather than serving on a store it cannot vouch
-    /// for.
+    /// Write-through barrier: persist published state before routing effects
+    /// (`docs/uvr-durability-model.md` §7). A failure stops the node so the
+    /// harness restarts it from the last good file.
     fn persist(&mut self) {
         if self.replica.is_none() {
             return;
@@ -1337,11 +1195,9 @@ impl NodeRunner {
         }
     }
 
-    /// Builds the snapshot and writes it: the first life creates the
-    /// whole file; an armed store commits the delta, the new entries
-    /// append, then the header slot rewrites (the store's own barrier).
-    /// The store rides inside the running session, or in its pre-boot
-    /// resting place, and the write reaches it there.
+    /// Snapshots the running state and writes it through the active store:
+    /// the first life creates the file, otherwise the store commits the
+    /// delta.
     fn write_state(&mut self) -> Result<(), String> {
         let Some(replica) = &self.replica else {
             return Ok(());
@@ -1370,21 +1226,19 @@ impl NodeRunner {
         Ok(())
     }
 
-    /// A clean stop. Any failure is logged, not
-    /// fatal: the markers keep the last honest
-    /// reading and the next init resurrects, never
-    /// a [`crate::lifecycle::Marker::Stopped`] claim the drain did not earn
-    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
-    /// The volatile mode carries no markers; EOF is just exit.
+    /// Marks a clean stop at the boot fence: stages the running state, writes
+    /// the stopping marker, drains, then writes the stopped marker
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §3). Volatile
+    /// mode has no markers, so EOF is just exit.
     fn clean_shutdown(&mut self) {
         if self.replica.is_none() {
             return;
         }
         let Some(mut session) = self.session.take() else {
-            // No marker session: the volatile mode. EOF is just exit.
+            // No marker session: volatile mode, so EOF is just exit.
             return;
         };
-        // Stage the current running state beneath both marker writes.
+        // Stage the running state beneath both marker rounds.
         let Some(replica) = self.replica.as_ref() else {
             self.session = Some(session);
             return;
@@ -1393,10 +1247,10 @@ impl NodeRunner {
         let journal = replica.journal();
         let view = journal.view();
         session.store_mut().stage_state(progress, view);
-        // The two-round halt; a failure at any round leaves the
-        // honest markers on disk and
-        // the next init resurrects, never a `Stopped` claim the
-        // drain did not earn.
+        // Two marker rounds. A failed round leaves the earlier markers in
+        // place, so the next init resurrects rather than claiming a stopped
+        // marker the drain did not earn
+        // (`docs/uvr-io-obligations.md`, the boot-gate chapter §3).
         match session.begin_stop() {
             Ok(halting) => match halting.drain() {
                 Ok(draining) => {
@@ -1417,6 +1271,7 @@ impl NodeRunner {
         }
     }
 
+    /// Handles a decoded VRR peer message and drives it into the replica.
     fn on_peer(&mut self, message: &Incoming) {
         let Some(wire) = message
             .field("wire")
@@ -1433,12 +1288,10 @@ impl NodeRunner {
                 return;
             }
         };
-        // Transport attribution. A `Reincarnation(old, new)` announcement
-        // (§4) is attributed to the identity it names: the announcement's
-        // sender is the transport-attributed restarted node, and the pair
-        // is the transport remap (§6), from here on, the sender's traffic
-        // is attributed to the new identity, and the superseded one's
-        // replies can never regain eligibility.
+        // Reincarnation announcements remap the sender's transport id to
+        // the announced identity (`docs/uvr-protocols.md`, the reincarnation
+        // chapter §4 and §6); other peers are attributed from the
+        // configuration.
         let from = match &decoded.body {
             Body::Reincarnation {
                 system,
@@ -1481,6 +1334,7 @@ impl NodeRunner {
         });
     }
 
+    /// Handles a client KV request.
     fn on_client(&mut self, message: &Incoming) {
         let Some(msg_id) = message.msg_id() else {
             eprintln!("client op without msg_id");
@@ -1500,7 +1354,8 @@ impl NodeRunner {
         self.submit(client_id, msg_id, &message.body, waiter);
     }
 
-    /// A peer forwarded a client op here because it believes this node leads.
+    /// Handles a client operation forwarded by a peer that believes this
+    /// node leads.
     fn on_proxy(&mut self, message: &Incoming) {
         let Some(client) = message.field("client").and_then(Value::as_str) else {
             eprintln!("proxy without a client");
@@ -1577,10 +1432,9 @@ impl NodeRunner {
                         "client_msg_id": msg_id,
                         "op": op,
                     });
-                    // Deliberately no reply here: if the primary never
-                    // answers, the operation is genuinely indeterminate, and
-                    // claiming a definite failure would be a lie to the
-                    // checker.
+                    // Deliberately no reply here: if the primary never answers
+                    // the operation is genuinely indeterminate, and claiming
+                    // a definite failure would lie to the checker.
                     self.send(&primary, body);
                 }
                 _ => self.refuse(&waiter, "not the primary"),
@@ -1597,9 +1451,10 @@ impl NodeRunner {
         };
         self.waiting
             .insert((client_id, request_num), waiter.clone());
-        // The operation identity is the (client, request) pair itself:
-        // assigned by the host, carried opaque by the core (§11.1, B2), and
-        // handed back at `Effect::Apply`, where it finds the waiter.
+        // The operation identity is the `(client, request)` pair itself:
+        // assigned by the host, carried opaque by the core
+        // (`docs/uvr-durability-model.md` §11.1, `docs/architecture.md` B2),
+        // and returned at `Effect::Apply` where it finds the waiter.
         let stepped = self.step(Input::Propose {
             operation: Operation {
                 id: OperationId {
@@ -1613,8 +1468,8 @@ impl NodeRunner {
             Ok(effects) => self.route(effects),
             Err(rejection) => {
                 // `plan` refused before anything appended: the operation
-                // provably never entered the log, so a definite failure is
-                // the honest answer.
+                // never entered the log, so a definite failure is the honest
+                // answer.
                 self.waiting.remove(&(client_id, request_num));
                 eprintln!("proposal refused: {rejection:?}");
                 self.refuse(&waiter, "request refused by primary");
@@ -1622,9 +1477,9 @@ impl NodeRunner {
         }
     }
 
-    /// One membership verb, addressed by a client. The verb targets a node
-    /// by `node_id`; the answering path is the KV path's: the addressed
-    /// node submits, a backup forwards once to the primary.
+    /// Handles a membership verb addressed by a client. The verb names its
+    /// target by `node_id`; a backup forwards once to the primary, like the
+    /// KV path.
     fn on_membership(&mut self, message: &Incoming) {
         let Some(msg_id) = message.msg_id() else {
             eprintln!("membership verb without msg_id");
@@ -1637,18 +1492,10 @@ impl NodeRunner {
         self.submit_membership(message.kind(), &message.body, waiter);
     }
 
-    /// Submits one membership verb, direct or forwarded. The host's own
-    /// pre-gates run before the core is touched: a verb without a
-    /// `node_id`, or naming an id outside the bench roster (fixed by
-    /// `node_ids`), is a definite malformed request. At the primary the
-    /// verb becomes [`crate::replica::Input::Reconfigure`], [`crate::configuration::SystemOperation::Join`]/[`crate::configuration::SystemOperation::Decrement`]/[`crate::configuration::SystemOperation::Leave`] stop
-    /// the world (`pivot: None`), [`crate::configuration::SystemOperation::Increment`] takes the §8.7.6 pivot when
-    /// one exists for this leader. The reply is not the proposal's: it
-    /// leaves at the era fold (§8.7.1), so a primary death or a view
-    /// change that drops the uncommitted establishing operation leaves
-    /// the request unanswered, the honest indeterminate. Every core
-    /// refusal is answered as a named Maelstrom error carrying the
-    /// refusal diagnostic, never a crash.
+    /// Submits one membership verb after host pre-gates and, at the primary,
+    /// turns it into `Input::Reconfigure`. The reply leaves at the era fold
+    /// (`docs/uvr-durability-model.md` §8.7.1), not at proposal time; an
+    /// uncommitted establishing operation leaves the request unanswered.
     fn submit_membership(&mut self, kind: &str, request: &Value, waiter: Waiter) {
         let Some(target) = request.get("node_id").and_then(Value::as_str) else {
             self.membership_error(
@@ -1658,10 +1505,8 @@ impl NodeRunner {
             );
             return;
         };
-        // A peer that gossips a view before it sends a commit still
-        // identifies its sender's current core identity. Persisted peers
-        // have no transport map until their process reports in, so the
-        // system association is reconstructed from the configuration.
+        // Seed the identity association from the configuration: persisted
+        // peers have no transport map until their process reports in.
         for member in self
             .replica
             .as_ref()
@@ -1744,9 +1589,9 @@ impl NodeRunner {
         });
         let stepped = match (&pivot, stepped) {
             (Some(_), Err(PlanRefusal::ReconfigureViewExhausted { .. })) => {
-                // The named `v'` is not representable (§8.7.3 forbids
-                // wraparound); the stop-the-world path names no `v'`,
-                // retry without the pivot.
+                // The named `v'` is not representable
+                // (`docs/uvr-durability-model.md` §8.7.3 forbids wraparound);
+                // retry the stop-the-world path without the pivot.
                 self.step(Input::Reconfigure {
                     op: operation,
                     pivot: None,
@@ -1784,9 +1629,9 @@ impl NodeRunner {
         }
     }
 
-    /// The concrete pivot for this leader under the fold of `operation`,
-    /// when one exists (§8.7.6). A leader with no legal split gets `None`:
-    /// the stop-the-world fallback is a latency outcome, not an error.
+    /// Returns the legal pivot for this leader under `operation`, when one
+    /// exists (`docs/uvr-durability-model.md` §8.7.6); `None` falls back to
+    /// stop-the-world.
     fn pivot_for(&self, operation: &SystemOperation) -> Option<crate::replica::Pivot> {
         let replica = self.replica.as_ref()?;
         let progress = replica.progress();
@@ -1801,9 +1646,8 @@ impl NodeRunner {
         )
     }
 
-    /// A membership refusal: a named Maelstrom error carrying the core's
-    /// refusal diagnostic, echoing the node's current configuration view
-    /// , the same shape the KV path's definite failures answer with.
+    /// Answers a membership refusal with a Maelstrom error carrying the
+    /// core's diagnostic and the current configuration view.
     fn membership_error(&mut self, waiter: &Waiter, code: u32, text: String) {
         let body = serde_json::json!({
             "type": "error",
@@ -1814,13 +1658,10 @@ impl NodeRunner {
         self.answer(waiter, body);
     }
 
-    /// Answers every membership request whose establishing operation has
-    /// committed and folded (§8.7.1): the watched era's record names the
-    /// proposal's slot. Runs after every driven input, because the commit
-    /// cascade rides ordinary peer traffic and ticks. An establishing
-    /// operation a view change replaced never establishes anything here,
-    /// whether it committed elsewhere is unknowable from this node, so
-    /// the request gets no answer and the pending entry is dropped.
+    /// Answers membership requests whose establishing operation committed and
+    /// folded (`docs/uvr-durability-model.md` §8.7.1). Runs after every driven
+    /// input because commits ride peer traffic and ticks; a proposal replaced
+    /// by a view change is dropped without an answer.
     fn flush_membership(&mut self) {
         if self.pending.is_empty() {
             return;
@@ -1861,10 +1702,9 @@ impl NodeRunner {
         }
     }
 
-    /// The node's current configuration view (§8.7.1), read through the
-    /// same public surface the KV path drives: the published progress and
-    /// its overlap table's newest record, the member order in succession
-    /// sequence, each with its weight, with the current view and era.
+    /// Returns the node's current configuration view
+    /// (`docs/uvr-durability-model.md` §8.7.1): current era, view, and
+    /// members with weights.
     fn config_view(&self) -> Value {
         let Some(replica) = self.replica.as_ref() else {
             return serde_json::json!({ "era": 0, "view_era": 0, "view": 0, "members": [] });
@@ -1892,8 +1732,8 @@ impl NodeRunner {
         })
     }
 
-    /// Reconstructs the transport attribution of a configured peer from
-    /// the replicated system-to-identity association.
+    /// Reconstructs the transport attribution of configured peers from the
+    /// replicated system-to-identity association.
     fn observe_membership(&mut self) {
         let members = self
             .replica
@@ -1919,19 +1759,21 @@ impl NodeRunner {
         }
     }
 
+    /// Drives one host tick and re-announces a bumped identity until it
+    /// votes again.
     fn on_tick(&mut self) {
         let Some(_replica) = &self.replica else {
             return;
         };
         self.observe_membership();
 
-        // The tick drives the bootstrap promotion path's decisions and the
-        // view-change suspicion timeout (S4).
+        // Drive bootstrap promotion and the view-change suspicion timeout
+        // (`docs/architecture.md` S4).
         self.drive(Input::Tick);
-        // The §8 re-announce: a bumped identity that is not yet a voting
-        // member re-announces on every tick until the forced sequence
-        // promotes it (or a stable leader exists to finish it). The
-        // announcement is idempotent at the leader (§4).
+        // Re-announce a bumped identity on every tick until the forced
+        // sequence promotes it (`docs/uvr-protocols.md`, the reincarnation
+        // chapter §4 and §8). The leader treats the announcement as
+        // idempotent.
         if let Some((system, old)) = self.announce {
             let voting = self.replica.as_ref().is_some_and(|replica| {
                 replica
@@ -1949,8 +1791,8 @@ impl NodeRunner {
         }
     }
 
-    /// Whether this node is the [`crate::progress::Status::Normal`] primary of its current view, the
-    /// only node a client op may be proposed to (§4).
+    /// Returns true when this node is the normal primary of its current
+    /// view, the only node a client operation may be proposed to.
     fn leads(&self) -> bool {
         match &self.replica {
             Some(replica) => {
@@ -1961,8 +1803,8 @@ impl NodeRunner {
         }
     }
 
-    /// The primary of the node's current view under its own configuration
-    /// history, when the configuration can name one.
+    /// Returns the primary of the node's current view from its configuration
+    /// history.
     fn primary(&self) -> Option<NodeId> {
         let replica = self.replica.as_ref()?;
         let current = current(replica.progress());
@@ -1973,23 +1815,18 @@ impl NodeRunner {
             .primary(current.view())
     }
 
-    /// Steps the replica and routes everything that falls out. Plan
-    /// rejections here are protocol weather (a fenced node refusing a peer
-    /// message, a duplicate acknowledgement), each already named by the
-    /// core; the drop diagnostics live on the observation handle.
+    /// Steps the replica and routes released effects. Plan rejections here
+    /// are normal protocol weather (stale peers, duplicate acknowledgements)
+    /// and are dropped.
     fn drive(&mut self, input: Input) {
         if let Ok(effects) = self.step(input) {
             self.route(effects);
         }
     }
 
-    /// One plan/publish interval (§7, §12), closed by the host's own
-    /// write-through barrier: the published state reaches the state file
-    /// (fsynced) BEFORE the released effects are returned for routing, so
-    /// no effect, a peer datagram, an applied answer to a client, is
-    /// observable before what supports it is durable. [`crate::effects::Stability::Volatile`] always
-    /// publishes; the parked outcome cannot arise at [`crate::effects::Stability::Volatile`]
-    /// and is refused loudly rather than absorbed.
+    /// One plan/publish interval (`docs/uvr-durability-model.md` §7 and §12),
+    /// followed by the host write-through barrier: published state is
+    /// persisted before effects are returned for routing.
     fn step(&mut self, input: Input) -> Result<Vec<Effect>, PlanRefusal> {
         let Some(replica) = &mut self.replica else {
             return Ok(Vec::new());
@@ -2000,21 +1837,19 @@ impl NodeRunner {
         Ok(effects)
     }
 
-    /// Executes released effects, including the [`crate::replica::Input::Applied`] feedback each
-    /// [`crate::effects::Effect::Apply`] cascades into (§11.1): the acknowledgement carries no
-    /// result, the boundary is one-way, and the core never answers a
-    /// proposal (B2), so the waiting client is answered here, at apply
-    /// time, by the host.
+    /// Executes released effects, including the
+    /// [`crate::replica::Input::Applied`] feedback each
+    /// [`crate::effects::Effect::Apply`] cascades into
+    /// (`docs/uvr-durability-model.md` §11.1). The core never answers a
+    /// proposal (`docs/architecture.md` B2), so the waiting client is
+    /// answered here, at apply time.
     fn route(&mut self, effects: Vec<Effect>) {
         let mut pending = VecDeque::from(effects);
         while let Some(effect) = pending.pop_front() {
             match effect {
                 Effect::Send { to, message, .. } => {
-                    // The effect's route era is a transport-visible fact
-                    // (W1) that matters under overlap mode; this cluster
-                    // runs a single era, so routing needs only the
-                    // recipient. A core identity the roster's reach cannot
-                    // resolve is a host defect: dropped, loudly.
+                    // This single-era cluster routes by recipient; an
+                    // identity outside the roster is dropped loudly.
                     let peer = self.identity.string_of(to).map(str::to_owned);
                     match peer {
                         Some(peer) => self.send_peer(&peer, &message),
@@ -2027,9 +1862,9 @@ impl NodeRunner {
                     payload,
                 } => {
                     // Every replica executes; only the node holding the
-                    // waiter answers. Replay after a reincarnation
-                    // restore is safe for this service (see kv.rs), and finds no
-                    // waiter.
+                    // waiter answers. Replay after a reincarnation restore is
+                    // safe for this KV service (src/maelstrom-host/kv.rs) and
+                    // finds no waiter.
                     let response = self.execute(operation_id, &payload);
                     if let Some(waiter) = self.waiting.remove(&(operation_id.msb, operation_id.lsb))
                     {
@@ -2050,20 +1885,18 @@ impl NodeRunner {
                     eprintln!("volatile stability releases no persistence intents")
                 }
                 Effect::AdminResponse { .. } => {
-                    // The admin ingress is the operator CLI's
-                    // (`Input::SubmitPlan`); the bench host submits no
-                    // plans, so no verdict can arrive here. The arm keeps
-                    // the match exhaustive; a verdict that somehow
-                    // arrives is dropped, loudly.
+                    // This host submits no admin plans, so no verdict should
+                    // arrive here; keep the match exhaustive and drop it
+                    // loudly.
                     eprintln!("the bench host renders no admin verdicts");
                 }
             }
         }
     }
 
-    /// Runs one committed entry against the replicated service. The
+    /// Runs one committed entry against the replicated KV service. The
     /// envelope is cross-checked against the payload, so a mismatched
-    /// replication envelope cannot execute silently.
+    /// envelope cannot execute silently.
     fn execute(&mut self, operation_id: OperationId, payload: &[u8]) -> KvResponse {
         let (client_id, request_num) = (operation_id.msb, operation_id.lsb);
         match serde_json::from_slice::<KvRequest>(payload) {
@@ -2083,8 +1916,8 @@ impl NodeRunner {
         }
     }
 
-    /// Routes one answer to whoever is waiting, hopping back through the
-    /// forwarding node when the op arrived by proxy.
+    /// Routes one answer to the waiter, hopping back through the forwarding
+    /// node when the operation arrived by proxy.
     fn answer(&mut self, waiter: &Waiter, body: Value) {
         match waiter {
             Waiter::Client { node, msg_id } => self.reply(&node.clone(), *msg_id, body),
@@ -2104,8 +1937,8 @@ impl NodeRunner {
         }
     }
 
-    /// The primary answered a forwarded op; relay it to the client that
-    /// this node originally accepted the request from.
+    /// Relays a primary's proxy reply to the client that this node accepted
+    /// the request from.
     fn on_proxy_reply(&mut self, message: &Incoming) {
         let Some(client) = message
             .field("client")
@@ -2126,7 +1959,8 @@ impl NodeRunner {
         self.reply(&client, client_msg_id, body);
     }
 
-    /// A definite failure: the operation provably never entered the log.
+    /// Answers a definite failure: the operation provably never entered the
+    /// log.
     fn refuse(&mut self, waiter: &Waiter, text: &str) {
         let body = serde_json::json!({
             "type": "error",
@@ -2136,6 +1970,8 @@ impl NodeRunner {
         self.answer(waiter, body);
     }
 
+    /// Encodes a VRR message into a Maelstrom `vrr` envelope whose `wire`
+    /// field is the hex-encoded message, then sends it to `peer`.
     fn send_peer(&mut self, peer: &str, message: &Message) {
         let mut bytes = vec![0u8; message.packed_len()];
         match message.pack_into(&mut bytes) {
@@ -2147,6 +1983,8 @@ impl NodeRunner {
         }
     }
 
+    /// Adds `in_reply_to` to the body and sends it to `dest`; the outgoing
+    /// `msg_id` is allocated by `send`.
     fn reply(&mut self, dest: &str, in_reply_to: u64, mut body: Value) {
         if let Value::Object(fields) = &mut body {
             fields.insert("in_reply_to".into(), Value::from(in_reply_to));
@@ -2154,6 +1992,8 @@ impl NodeRunner {
         self.send(dest, body);
     }
 
+    /// Allocates the next host `msg_id`, wraps the body in a Maelstrom
+    /// `src`/`dest` envelope, and writes one JSON line to stdout.
     fn send(&mut self, dest: &str, mut body: Value) {
         self.next_msg_id += 1;
         if let Value::Object(fields) = &mut body {
@@ -2177,8 +2017,9 @@ impl NodeRunner {
     }
 }
 
-/// A fresh opaque identity minted by the host for a first or dirty boot.
-/// No relationship to a host identifier or an earlier identity is used.
+/// Mints a fresh opaque identity for a crashed restart by mixing nanoseconds
+/// with the process id and forcing a non-zero bit, so `NodeId::is_lawful`
+/// holds.
 fn fresh_identity() -> NodeId {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -2187,36 +2028,34 @@ fn fresh_identity() -> NodeId {
     NodeId(nanos ^ (u128::from(std::process::id()) << 64) ^ (nanos >> 64) | 1)
 }
 
-/// Four uniform copies of one marker state, the shape every marker
-/// write leaves on disk.
+/// Returns four copies of one marker state for `identity`.
 fn lifecycle_markers(identity: NodeId, marker: Marker) -> SuperblockCopies {
     SuperblockCopies {
         copies: std::array::from_fn(|_| CopyState { identity, marker }),
     }
 }
 
-/// The boot gate's host store: read the durable marker copies and run
-/// the controlled stop. The stop writes state beneath
-/// its marker rounds through the gate's staged snapshot.
+/// Boot-gate host store: loads the marker copies and drives the controlled
+/// stop (`docs/uvr-io-obligations.md`, the boot-gate chapter §2 and §3).
 struct Gate {
     store: std::cell::RefCell<Option<Store>>,
     staged: std::cell::RefCell<Option<StagedBeneath>>,
     loaded: std::cell::RefCell<Option<NodeState>>,
 }
 
-/// What a marker commit writes beneath the markers.
+/// State written beneath the markers by a marker commit.
 enum StagedBeneath {
-    /// The durable state beneath the controlled stop's marker rounds.
+    /// Durable state beneath the controlled stop's marker rounds.
     State {
-        /// The progress record written beneath the markers.
+        /// Progress record written beneath the markers.
         progress: crate::replica::PersistedProgress,
-        /// The journal written beneath the markers.
+        /// Journal written beneath the markers.
         view: <SegmentedBlackboard as Journal>::View,
     },
 }
 
 impl Gate {
-    /// The gate over a freshly opened store.
+    /// Creates the gate over a freshly opened store.
     fn new(store: Store) -> Gate {
         Gate {
             store: std::cell::RefCell::new(Some(store)),
@@ -2225,13 +2064,12 @@ impl Gate {
         }
     }
 
-    /// The state the boot read, taken by the runtime for its
-    /// reconstruction.
+    /// Takes the state the boot read for runtime reconstruction.
     fn take_loaded(&self) -> Option<NodeState> {
         self.loaded.borrow_mut().take()
     }
 
-    /// Stages the durable state a marker rewrite lands over.
+    /// Stages the durable state written beneath the marker rounds.
     fn stage_state(
         &self,
         progress: crate::replica::PersistedProgress,
@@ -2240,9 +2078,8 @@ impl Gate {
         *self.staged.borrow_mut() = Some(StagedBeneath::State { progress, view });
     }
 
-    /// The runtime's write-through: its own durable write (progress and
-    /// journal under the current, unchanged markers) while the gate is
-    /// held by a session.
+    /// Writes the running state (progress and journal) through the store
+    /// under the current, unchanged markers.
     fn write_through(
         &self,
         write: impl FnOnce(&mut Store) -> Result<(), String>,
@@ -2257,6 +2094,7 @@ impl Gate {
 impl LifecycleStore for Gate {
     type Error = String;
 
+    /// Loads the marker copies and retains the persisted state for rebuild.
     fn read_copies(&mut self) -> Result<Option<SuperblockCopies>, String> {
         let mut slot = self.store.borrow_mut();
         let Some(store) = slot.as_mut() else {
@@ -2273,16 +2111,14 @@ impl LifecycleStore for Gate {
         }
     }
 
+    /// Writes the staged state beneath the new marker copies.
     fn commit(&mut self, copies: &SuperblockCopies) -> Result<(), String> {
         let mut slot = self.store.borrow_mut();
         let Some(store) = slot.as_mut() else {
             return Err("a marker commit without a store".into());
         };
-        // The stage is read, not consumed: the controlled halt's two
-        // rounds each write the same staged state beneath their markers
-        // (the drain between them changes nothing the markers vouch
-        // for), so a stage set before round one still stands at round
-        // two.
+        // Read, not consumed: both rounds of the controlled halt write the
+        // same staged state beneath their markers.
         let staged = self.staged.borrow();
         let Some(StagedBeneath::State { progress, view }) = staged.as_ref() else {
             return Err("a marker commit with nothing staged beneath it".into());
@@ -2290,6 +2126,7 @@ impl LifecycleStore for Gate {
         store.commit(*copies, *progress, view)
     }
 
+    /// Flushes the store between the two marker rounds.
     fn drain(&mut self) -> Result<(), String> {
         let mut slot = self.store.borrow_mut();
         let Some(store) = slot.as_mut() else {
@@ -2299,13 +2136,10 @@ impl LifecycleStore for Gate {
     }
 }
 
-/// The overlap table a reopen needs, rebuilt from the persisted journal: the
-/// core folds a committed system operation exactly when the commit frontier
-/// covers it (§8.7.1), so replaying every system entry at or below the
-/// persisted committed frontier, in slot order, reproduces the table, the
-/// construction Node::reopen's own documentation prescribes ("the host
-/// reconstructs it from the journal it also persists"). A fold refusal is
-/// persisted history the core would refuse: the reopen refusal path, named.
+/// Rebuilds the overlap table from the persisted journal up to the committed
+/// frontier (`docs/uvr-durability-model.md` §8.7.1). Replaying system entries
+/// in slot order reproduces the table; a fold refusal is a named reopen
+/// refusal.
 fn fold_table(
     entries: &[LogEntry],
     committed: Slot,
@@ -2327,7 +2161,8 @@ fn fold_table(
     Ok(table)
 }
 
-/// `c7` -> 7. Maelstrom client node IDs are `c` followed by an integer.
+/// Parses a Maelstrom client name such as `c7` into `7`; the host uses the
+/// number as the high word of `OperationId`.
 fn client_number(src: &str) -> Option<u64> {
     src.strip_prefix('c')?.parse().ok()
 }

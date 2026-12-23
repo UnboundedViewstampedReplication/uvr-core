@@ -2,8 +2,11 @@
 //!
 //! Every pointer is borrowed for one call except the opaque replica and the
 //! heap-allocated effect. No Rust callback crosses into C. The C caller owns
-//! serialisation, storage, clocks and transport; this module exposes only
-//! volatile state and the normative wire codec.
+//! serialisation, storage, clocks and transport
+//! (`docs/uvr-io-obligations.md`, the termination chapter;
+//! `docs/architecture.md` S4). This module exposes volatile state
+//! (`docs/uvr-durability-model.md` §7) and the normative wire codec through a
+//! concurrent C ABI (`docs/uvr-durability-model.md` §12).
 
 #![allow(unsafe_code)]
 #![allow(missing_docs)]
@@ -99,7 +102,9 @@ fn copy_bytes(value: &[u8]) -> CBytes {
     }
 }
 
-/// Constructs a volatile, in-memory replica. Returns NULL on invalid input.
+/// Constructs a volatile, in-memory replica (`docs/uvr-durability-model.md`
+/// §7; `docs/architecture.md` S2 and S3). Returns NULL on invalid input and
+/// writes the reason to `error`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_replica_provision(
     own: CId,
@@ -183,8 +188,10 @@ pub unsafe extern "C" fn uvr_replica_free(replica: *mut UvrReplica) {
     }
 }
 
-/// Applies one host input. Returns 0 when planned and published, 1 for a
-/// protocol refusal, and 2 for invalid foreign input or a parked transition.
+/// Applies one host input (`docs/uvr-durability-model.md` §7 and §12;
+/// `docs/architecture.md` S2). Returns 0 when planned and published (or
+/// parked with no effects), and 2 for invalid foreign input or a refused
+/// transition.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *const CInput) -> i32 {
     let Some(replica) = (unsafe { replica.as_mut() }) else {
@@ -366,7 +373,8 @@ pub unsafe extern "C" fn uvr_effect_free(effect: *mut CEffect) {
     }
 }
 
-/// Whether this replica is the normal primary of its current view.
+/// Whether this replica is the normal primary of its current view
+/// (`docs/uvr-durability-model.md` §1.2 and §5).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_replica_is_primary(replica: *const UvrReplica) -> i32 {
     let Some(replica) = (unsafe { replica.as_ref() }) else {
@@ -381,7 +389,9 @@ pub unsafe extern "C" fn uvr_replica_is_primary(replica: *const UvrReplica) -> i
         as i32
 }
 
-/// The current packed ballot.
+/// Returns the current packed ballot: era in the high 32 bits and view in
+/// the low 32, or 0 for a NULL replica (`docs/uvr-durability-model.md` §1.2;
+/// `docs/architecture.md` W1).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_replica_ballot(replica: *const UvrReplica) -> u64 {
     unsafe { replica.as_ref() }
@@ -389,7 +399,8 @@ pub unsafe extern "C" fn uvr_replica_ballot(replica: *const UvrReplica) -> u64 {
         .unwrap_or(0)
 }
 
-/// The current primary's identity, or zero when none exists.
+/// Returns the current primary's identity, or zero when none exists
+/// (`docs/uvr-durability-model.md` §1.2).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_replica_primary(replica: *const UvrReplica) -> CId {
     let Some(replica) = (unsafe { replica.as_ref() }) else {
@@ -404,7 +415,8 @@ pub unsafe extern "C" fn uvr_replica_primary(replica: *const UvrReplica) -> CId 
         .0)
 }
 
-/// The status word used by the core's progress model.
+/// Returns the status word of the core's progress model, or 0 for a NULL
+/// replica (`docs/uvr-durability-model.md` §5).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_replica_status(replica: *const UvrReplica) -> u32 {
     unsafe { replica.as_ref() }
@@ -412,8 +424,10 @@ pub unsafe extern "C" fn uvr_replica_status(replica: *const UvrReplica) -> u32 {
         .unwrap_or(0)
 }
 
-/// JSON rendering of the current committed configuration and its history.
-/// This is host-facing observability only, never a second wire protocol.
+/// JSON rendering of the current committed configuration and its history
+/// (`docs/uvr-durability-model.md` §8.7.1). This is host-facing observability
+/// only, never a second wire protocol (`docs/architecture.md` W3); free the
+/// returned string with `uvr_string_free`.
 #[cfg(feature = "serde")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_replica_config_json(
@@ -456,7 +470,9 @@ pub unsafe extern "C" fn uvr_string_free(text: *mut std::ffi::c_char) {
     }
 }
 
-/// The full current progress record, for the host's observation and persistence.
+/// Returns the full current progress snapshot for host observation and
+/// persistence (`docs/uvr-durability-model.md` §5 and §7); panics on a NULL
+/// replica.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_replica_progress(
     replica: *const UvrReplica,
@@ -467,7 +483,8 @@ pub unsafe extern "C" fn uvr_replica_progress(
     replica.core.progress().to_snapshot()
 }
 
-/// The node's own identity.
+/// Returns the node's own identity, or an all-zero identity for a NULL
+/// replica (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_replica_own(replica: *const UvrReplica) -> CId {
     let Some(replica) = (unsafe { replica.as_ref() }) else {
@@ -476,8 +493,10 @@ pub unsafe extern "C" fn uvr_replica_own(replica: *const UvrReplica) -> CId {
     cid(replica.core.own().0)
 }
 
-/// Packs the in-memory journal for the host's persistence seam. Each entry is
-/// a big-endian u32 length followed by its normative binary encoding.
+/// Packs the in-memory journal for the host's persistence seam
+/// (`docs/uvr-durability-model.md` §4 and §7). Each entry is a big-endian u32
+/// length followed by its normative binary encoding (`docs/architecture.md`
+/// W4); free the returned buffer with `uvr_journal_free`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_replica_journal(replica: *const UvrReplica) -> *mut CBytes {
     let Some(replica) = (unsafe { replica.as_ref() }) else {
