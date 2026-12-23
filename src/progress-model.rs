@@ -218,6 +218,7 @@ pub enum ProgressError {
 /// deliberately absent, it is not POD, and a diagnostic reader that needs it holds
 /// the `Arc<OverlapTable>` it obtained inside the transition interval.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(C)]
 pub struct ProgressSnapshot {
     /// `current.era`.
     pub era: u32,

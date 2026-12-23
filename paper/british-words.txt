@@ -221,6 +221,7 @@ responders
 retransmission
 rrrr
 RSOWSS
+RSM
 RSR
 RTT
 RTTs
