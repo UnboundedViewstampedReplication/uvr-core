@@ -37,7 +37,7 @@
 \thispagestyle{fancy}
 
 \begin{abstract}
-Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where normal client operations run
+Unbounded Viewstamped Replication (UVR) is a consensus algorithm for managing a replicated log where normal client operations run
  uninterrupted during cluster reconfigurations.
 This allows all hosts in a cluster to be security patched while normal client operations run non-stop.
 Traditional strong consistency protocols typically trade off between synchronous disk flushes,
@@ -62,6 +62,13 @@ Viewstamped Replication, Paxos
 \end{IEEEkeywords}
 
 \section{Introduction}
+Distributed systems rely on Replicated State Machines (RSM) to ensure that a service remains available even when some of its hardware fails. The goal of an RSM is to maintain a consistent state across a cluster by agreeing on a linear sequence of operations---a replicated log. If every non-faulty node applies the same log in the same order, they arrive at the same final state.
+
+Achieving this consistency in the presence of crashes requires a consensus protocol. While many such protocols exist, they typically face a fundamental tension between performance and recovery. To ensure safety, they must either force synchronous disk flushes on the critical path of every operation or employ complex recovery mechanisms, such as the exchange of crash vectors, to reconstruct state after a failure.
+
+Furthermore, changing the cluster membership (reconfiguration) often requires a ``stop-the-world'' pause to synchronize state, which disrupts normal client operations. Unbounded Viewstamped Replication (UVR) removes these barriers by introducing a non-stop reconfiguration mechanism and a diskless recovery model that shifts the burden of durability off the critical path.
+
+\section{Related Work}
 Viewstamped Replication introduced by Oki and Liskov, organised 
 primary-copy replication around a primary and a view~\cite{vr}.
 Liskov and Cowling's Viewstamped Replication Revisited (VR) updated the
