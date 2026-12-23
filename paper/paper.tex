@@ -66,7 +66,7 @@ Distributed systems rely on Replicated State Machines (RSM) to ensure that a ser
 
 Achieving this consistency in the presence of crashes requires a consensus protocol. While many such protocols exist, they typically face a fundamental tension between performance and recovery. To ensure safety, they must either force synchronous disk flushes on the critical path of every operation or employ complex recovery mechanisms, such as the exchange of crash vectors, to reconstruct state after a failure.
 
-Furthermore, changing the cluster membership (reconfiguration) often requires a ``stop-the-world'' pause to synchronize state, which disrupts normal client operations. Unbounded Viewstamped Replication (UVR) removes these barriers by introducing a non-stop reconfiguration mechanism and a diskless recovery model that shifts the burden of durability off the critical path.
+Furthermore, changing the cluster membership (reconfiguration) often requires a ``stop-the-world'' pause to synchronise state, which disrupts normal client operations. Unbounded Viewstamped Replication (UVR) removes these barriers by introducing a non-stop reconfiguration mechanism and a diskless recovery model that shifts the burden of durability off the critical path.
 
 \section{Related Work}
 Viewstamped Replication introduced by Oki and Liskov, organised 
