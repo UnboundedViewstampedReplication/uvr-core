@@ -51,6 +51,14 @@ run the same command after the documented bootstrap and library build.
 
 ## Monolithic Maelstrom scaffold
 
+The crate is an intentionally minimal, volatile integer-valued lin-kv
+experiment in `app/src/main.rt`. One compilation unit contains its JSON-line
+host, majority-replicated log, forwarding, primary-timeout view changes and
+in-memory read/write/CAS state. Its private peer datagrams are not the Rust
+implementation's normative binary wire protocol. Persistence, membership
+changes, reincarnation and state transfer are outside this experiment. The
+source has not been compiled or executed.
+
 `rattle/app` contains one Bazel package and one Rattle binary crate. The crate
 uses `#![dialect(Rust)]` and has no Rust subprocess, foreign library or UVR
 transition semantics. Its initial wire scope is newline-delimited JSON on
