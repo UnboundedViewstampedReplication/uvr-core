@@ -83,6 +83,9 @@ pub mod ids;
 // passes, and the [`crate::ingress::Admitted`] capability its handlers
 // require (`-policy`: the decision table is pure arithmetic over the
 // frontiers and the ballots).
+#[cfg(feature = "c-abi")]
+#[path = "c-abi-seam.rs"]
+pub mod c_abi;
 #[path = "ingress-policy.rs"]
 pub mod ingress;
 #[path = "invariant-check.rs"]
@@ -91,6 +94,10 @@ pub mod invariant;
 pub mod journal;
 #[path = "lifecycle-seam.rs"]
 pub mod lifecycle;
+#[cfg(feature = "maelstrom")]
+#[path = "maelstrom-host/mod.rs"]
+#[allow(unsafe_code)]
+pub mod maelstrom_host;
 #[path = "message-model.rs"]
 pub mod message;
 #[path = "observe-facet.rs"]

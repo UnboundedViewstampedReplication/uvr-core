@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use crate::proto::{KvRequest, KvResponse, error};
+use super::proto::{KvRequest, KvResponse, error};
 
 #[derive(Default)]
 pub struct Kv {

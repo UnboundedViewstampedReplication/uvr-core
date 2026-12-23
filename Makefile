@@ -8,6 +8,12 @@
 #   make e2e           # build Docker image and run all Maelstrom tests
 
 BIN        := $(CURDIR)/target/release/maelstrom-lin-kv
+CBIN       := $(CURDIR)/.c-build/maelstrom-c-abi
+HOST       ?= rust
+ifeq ($(HOST),c-abi)
+BIN        := $(CBIN)
+export UVR_C_ABI := 1
+endif
 LEIN       := mise exec -- lein
 SHELL      := /bin/bash
 
@@ -21,7 +27,7 @@ RATE       ?= 20
 INTERVAL   ?= 10
 WORKLOAD   ?= lin-kv
 
-.PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
+.PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all test-rust test-c-abi maelstrom-c-abi test-c-abi-smoke serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
 
 zig-bootstrap:
 	@set -euo pipefail; \
@@ -55,6 +61,10 @@ help:
 	@echo "make check           - fmt, clippy and the Rust test suite"
 	@echo "make build           - release-build the cdylib and the Maelstrom node"
 	@echo "make test-clean      - lin-kv, no faults (plumbing + baseline linearizability)"
+	@echo "make test-rust       - the pure-Rust Maelstrom host"
+	@echo "make maelstrom-c-abi - the C99 line pump over the C ABI core"
+	@echo "make test-c-abi      - alias for maelstrom-c-abi"
+	@echo "make test-c-abi-smoke - C99 drives three Rust replicas directly"
 	@echo "make test-partition  - lin-kv under network partitions"
 	@echo "make test-kill       - lin-kv under process kill/restart"
 	@echo "make test-resurrect  - lin-kv, persisted nodes under kill (in-place reincarnation)"
@@ -86,6 +96,11 @@ hooks:
 
 build:
 	cargo build --release --all-targets --features maelstrom
+ifeq ($(HOST),c-abi)
+	cargo build --release --features maelstrom,c-abi
+	mkdir -p .c-build
+	cc -std=c99 -Wall -Wextra -Werror examples/c-abi/maelstrom.c target/release/libuvr.a -lpthread -ldl -lm -o $(CBIN)
+endif
 
 test:
 	# The Maelstrom adapter binary is feature-gated; the lane must build it.
@@ -134,6 +149,8 @@ check:
 
 # The lanes run the node's volatile default: no state dir, no file I/O.
 # Persistence is opt-in — `MAELSTROM_UVR_STATE_DIR`, set per invocation.
+# The test JVM's heap is stated in maelstrom/project.clj (:jvm-opts),
+# which is where `lein run` reads it.
 define run_maelstrom
 	cd maelstrom && $(LEIN) run test \
 		-w $(WORKLOAD) --bin $(BIN) \
@@ -143,6 +160,19 @@ endef
 
 test-clean: build
 	$(call run_maelstrom,)
+
+test-rust:
+	$(MAKE) test-clean HOST=rust
+
+maelstrom-c-abi:
+	$(MAKE) test-clean HOST=c-abi
+
+test-c-abi: maelstrom-c-abi
+
+test-c-abi-smoke: build
+	cargo build --features c-abi
+	cc -std=c99 -Wall -Wextra -Werror -Iinclude examples/c-abi/smoke.c target/debug/libuvr.a -lpthread -ldl -lm -o .c-build/smoke
+	.c-build/smoke
 
 test-partition: build
 	$(call run_maelstrom,--nemesis partition --nemesis-interval $(INTERVAL))
