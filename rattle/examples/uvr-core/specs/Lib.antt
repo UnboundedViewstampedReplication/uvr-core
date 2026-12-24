@@ -204,6 +204,10 @@ nth [] _ = None
 nth (x ∷ xs) zero = Some x
 nth (x ∷ xs) (suc i) = nth xs i
 
+pub nth-at-length : (es : List Entry) → nth es (length es) ≡ None
+nth-at-length [] = refl
+nth-at-length (x ∷ xs) = nth-at-length xs
+
 -- The list with an entry appended.
 abbrev pub appended : List Entry → Entry → List Entry
 appended [] e = [ e ]
@@ -219,11 +223,13 @@ replaced (x ∷ xs) (suc i) e = x ∷ replaced xs i e
 abbrev pub later : Ballot → Ballot → Bool
 later a b = ltb b.era a.era || (eqb b.era a.era && ltb b.view a.view)
 
--- Whether an existing entry may be replaced: only by a later ballot, or by
--- the same ballot carrying the same value, which is a retransmission.
-abbrev pub replacement_allowed : Option Entry → Ballot → ℕ → Bool
-replacement_allowed None _ _ = false
-replacement_allowed (Some previous) b value = later b previous.at || (same_ballot previous.at b && eqb previous.value value)
+-- Whether an existing entry may be replaced: only by a later ballot above the
+-- commit frontier, or by retransmission of the identical entry.
+abbrev pub replacement_allowed : ℕ → ℕ → Option Entry → Ballot → ℕ → Bool
+replacement_allowed _ _ None _ _ = false
+replacement_allowed committed slot (Some previous) b value =
+  (eqb previous.slot slot && same_ballot previous.at b && eqb previous.value value) ||
+    (ltb committed slot && later b previous.at)
 
 -- A replica's state: the promised ballot and the entries in slot order.
 pub record State : Type 0 where

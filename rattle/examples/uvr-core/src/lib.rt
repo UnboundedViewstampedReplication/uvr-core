@@ -346,7 +346,7 @@ pub fn accept(it: &mut Replica, slot: u64, b: Ballot, value: u64) -> bool
     ensures {
         result ≡ (eqb b.era it.old.promised.era && eqb b.view it.old.promised.view &&
             (eqb slot (length it.old.entries + 1) ||
-                (ltb 0 slot && leb slot (length it.old.entries) && specs.replacement_allowed (specs.nth it.old.entries (slot - 1)) b value)))
+                (ltb 0 slot && leb slot (length it.old.entries) && specs.replacement_allowed it.old.committed slot (specs.nth it.old.entries (slot - 1)) b value)))
     }
     ensures { result ≡ false → it.new ≡ it.old }
     ensures {
@@ -363,6 +363,11 @@ pub fn accept(it: &mut Replica, slot: u64, b: Ballot, value: u64) -> bool
             (previous : Entry) → specs.nth it.old.entries (slot - 1) ≡ Some previous →
             specs.same_ballot previous.at b ≡ true → previous.value ≡ value
     }
+    ensures {
+        result ≡ true → slot ≤ it.old.committed →
+            (previous : Entry) → specs.nth it.old.entries (slot - 1) ≡ Some previous →
+            previous ≡ record { slot = slot; at = b; value = value }
+    }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
 {
     if b.era == it.promised.era && b.view == it.promised.view {
@@ -374,8 +379,9 @@ pub fn accept(it: &mut Replica, slot: u64, b: Ballot, value: u64) -> bool
         if slot > 0 && slot <= length(&it.entries) {
             match nth(&it.entries, slot - 1) {
                 Some(previous) => {
-                    let same = previous.at.era == b.era && previous.at.view == b.view;
-                    if later(b, previous.at) || (same && previous.value == value) {
+                    let same = previous.slot == slot && previous.at.era == b.era &&
+                        previous.at.view == b.view && previous.value == value;
+                    if same || (it.committed < slot && later(b, previous.at)) {
                         it.entries = replaced(&it.entries, slot - 1, e);
                         return true;
                     }
