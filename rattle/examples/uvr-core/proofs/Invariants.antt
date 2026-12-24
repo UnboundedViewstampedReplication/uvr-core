@@ -3,7 +3,7 @@ from RattleGenerated.Prelude use ThisTarget, ℕ, take, length, ◌≤◌, ◌�
 use Rattle.uvr_core.crate.given as given
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleOwnership.References use RefValue
+from RattleOwnership.References use RefValue, MutValue
 from Rattle.uvr_core.contracts use List-Value
 from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-given
 from Rattle.uvr_core.specs use weight_sum as spec_weight_sum
@@ -45,3 +45,6 @@ replaced-size it _ _ = suc (length it.now)
 
 abbrev pub copied-size {𝓁} : given.copied-size-type {𝓁}
 copied-size it = suc (length it.now)
+
+abbrev pub List-impl-Drop-drop-size {𝓁} : (it : List-Value) → ℕ
+List-impl-Drop-drop-size it = length it

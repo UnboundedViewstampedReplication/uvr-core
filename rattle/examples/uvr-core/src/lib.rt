@@ -3,9 +3,10 @@
 //! The sans-I/O UVR core.
 //!
 //! A replica is a pure function from its state and one input to its next
-//! state and its outputs. This first rung holds the vocabulary a history is
-//! written in: ballots, their order, and the single-slot acceptor whose
-//! guards are those of a promise and an acceptance.
+//! state and its outputs. This crate holds the vocabulary a history is
+//! written in (ballots and their order), the configuration and its quorum
+//! family, the immutable list of accepted entries, and the replica's
+//! handlers for a promise and an acceptance.
 
 use core::marker::Model;
 
@@ -26,107 +27,12 @@ pub struct Entry {
     pub value: u64,
 }
 
-/// The single-slot acceptor: the highest ballot it has promised and, if
-/// any, the entry it has accepted.
-#[derive(Drop)]
-pub struct Acceptor {
-    pub promised: Ballot,
-    pub accepted: Option<Entry>,
-}
-
-/// What an input did to the acceptor.
-#[derive(Drop)]
-pub enum Outcome {
-    /// The guard refused the input; the state is unchanged.
-    Refused,
-    /// The ballot was promised and the earlier acceptance, if any, reported.
-    Promised(Option<Entry>),
-    /// The proposal was accepted.
-    Accepted,
-}
-
-/// A fresh acceptor that has promised no ballot and accepted nothing.
-#[total]
-pub fn genesis() -> Acceptor
-    ensures { result.promised.era ≡ 0 × result.promised.view ≡ 0 × result.accepted ≡ None }
-{
-    Acceptor {
-        promised: Ballot { era: 0, view: 0 },
-        accepted: None,
-    }
-}
-
 /// Whether `a` is later than `b`: a later era, or the same era and a later view.
 #[total]
 pub fn later(a: Ballot, b: Ballot) -> bool
-    ensures { result ≡ (ltb b.era a.era || (eqb b.era a.era && ltb b.view a.view)) }
+    ensures { result ≡ specs.later a b }
 {
     b.era < a.era || (b.era == a.era && b.view < a.view)
-}
-
-/// A replica promises `b` when `b` is later than any ballot it has promised,
-/// and reports its acceptance so that the proposer may choose a value.
-#[total]
-pub fn prepare(it: &Acceptor, b: Ballot) -> (Acceptor, Outcome)
-    ensures { result.0.accepted ≡ it.now.accepted }
-    ensures { result.1 ≡ types.Refused → result.0.promised ≡ it.now.promised }
-    ensures { result.1 ≡ types.Promised it.now.accepted → result.0.promised ≡ b }
-{
-    if later(b, it.promised) {
-        let next = Acceptor { promised: b, accepted: it.accepted };
-        (next, Outcome::Promised(it.accepted))
-    } else {
-        (Acceptor { promised: it.promised, accepted: it.accepted }, Outcome::Refused)
-    }
-}
-
-/// A replica accepts a proposal at `b` only if it has promised `b`, and it
-/// never replaces an acceptance at the same ballot.
-#[total]
-pub fn propose(it: &mut Acceptor, b: Ballot, value: u64) -> Outcome
-    ensures { it.new.promised ≡ it.old.promised }
-    ensures { result ≡ types.Accepted → it.new.accepted ≡ some (record { slot = 0; at = b; value = value }) }
-    ensures { result ≡ types.Refused → it.new.accepted ≡ it.old.accepted }
-{
-    if it.promised.era == b.era && it.promised.view == b.view {
-        it.accepted = Some(Entry { slot: 0, at: b, value });
-        Outcome::Accepted
-    } else {
-        Outcome::Refused
-    }
-}
-
-/// A journal of operations in slot order. Slot `i` is `entries[i]`, so the
-/// journal is contiguous by construction: there is no gap to represent.
-#[derive(Drop)]
-pub struct Journal {
-    pub entries: Vec<u64>,
-}
-
-/// An empty journal.
-#[total]
-pub fn empty() -> Journal
-    ensures { result.entries ≡ [] }
-{
-    Journal { entries: Vec::new() }
-}
-
-/// A replica appends an operation only at the first free slot. A proposal
-/// for any other slot is refused and leaves the journal as it was, which is
-/// the cumulative acknowledgement's requirement: an acknowledgement for a
-/// slot vouches for every slot below it.
-#[total]
-pub fn append(it: &mut Journal, slot: u64, op: u64) -> bool
-    ensures { result ≡ true → it.new.entries ≡ it.old.entries ++ [ op ] }
-    ensures { result ≡ false → it.new.entries ≡ it.old.entries }
-    ensures { result ≡ eqb slot (length it.old.entries) }
-{
-    let len: u64 = it.entries.len() as u64;
-    if slot == len {
-        it.entries.push(op);
-        return true;
-    }
-    false
 }
 
 /// A member of a configuration: an identity and a weight.
@@ -207,6 +113,7 @@ pub struct Voted {
 /// An immutable list of entries: a head and, unless the list is empty, the rest.
 /// Its model is the list of the specification.
 #[derive(Drop)]
+#[total]
 pub struct List {
     pub head: Entry,
     pub tail: Option<Box<List>>,
@@ -317,4 +224,79 @@ pub fn copied(it: &List) -> List
         None => nil(),
         Some(tail) => List { head: it.head, tail: Some(Box::new(copied(tail))) },
     }
+}
+
+/// A replica's state for the slots it holds: the ballot it has promised,
+/// which every entry it holds is at or below, and its entries in slot order.
+#[derive(Drop)]
+pub struct Replica {
+    pub promised: Ballot,
+    pub entries: List,
+}
+
+impl Model for Replica {
+    ghost Value = { specs.State };
+    ghost Replica = { λ promised entries. record { promised = promised; entries = entries } };
+}
+
+/// A fresh replica: no ballot promised, no entry.
+#[total]
+pub fn genesis() -> Replica
+    ensures { result ≡ specs.initial }
+{
+    Replica { promised: Ballot { era: 0, view: 0 }, entries: nil() }
+}
+
+/// A replica promises `b` when `b` is later than any ballot it has promised,
+/// and keeps its entries: the proposer may then learn them.
+#[total]
+pub fn prepare(it: &mut Replica, b: Ballot) -> bool
+    requires { length it.old.entries < 2 ^ 64 }
+    ensures { result ≡ specs.later b it.old.promised }
+    ensures { result ≡ true → it.new.promised ≡ b }
+    ensures { result ≡ false → it.new ≡ it.old }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+{
+    if later(b, it.promised) {
+        it.promised = b;
+        true
+    } else {
+        false
+    }
+}
+
+/// A replica accepts a proposal at `b` only at its promised ballot, and only
+/// at a slot it holds or the first free slot. An entry at a slot is replaced
+/// only by one at a later ballot.
+#[total]
+pub fn accept(it: &mut Replica, slot: u64, b: Ballot, value: u64) -> bool
+    requires { length it.old.entries < 2 ^ 64 }
+    ensures {
+        result ≡ (eqb b.era it.old.promised.era && eqb b.view it.old.promised.view && leb slot (length it.old.entries))
+    }
+    ensures { result ≡ false → it.new ≡ it.old }
+    ensures {
+        result ≡ true → slot ≡ length it.old.entries →
+            it.new.entries ≡ specs.appended it.old.entries (record { slot = slot; at = b; value = value })
+    }
+    ensures {
+        result ≡ true → slot < length it.old.entries →
+            it.new.entries ≡ specs.replaced it.old.entries slot (record { slot = slot; at = b; value = value })
+    }
+    ensures { it.new.promised ≡ it.old.promised }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+{
+    if b.era == it.promised.era && b.view == it.promised.view {
+        let e = Entry { slot, at: b, value };
+        if slot == length(&it.entries) {
+            it.entries = appended(&it.entries, e);
+            return true;
+        }
+        if slot < length(&it.entries) {
+            it.entries = replaced(&it.entries, slot, e);
+            return true;
+        }
+        return false;
+    }
+    false
 }

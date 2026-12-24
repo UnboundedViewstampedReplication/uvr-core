@@ -4,7 +4,7 @@ from native.List use get_elem?
 from std.Option use none-ne-some, some, some-injective
 from native.Bool use eqb-eq-true_iff
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌
 from Rattle.uvr_core.types use Ballot, Entry, Member, Voted
 
 -- Whether an identity is among the votes.
@@ -211,3 +211,55 @@ abbrev pub replaced : List Entry → ℕ → Entry → List Entry
 replaced [] _ _ = []
 replaced (x ∷ xs) zero e = e ∷ xs
 replaced (x ∷ xs) (suc i) e = x ∷ replaced xs i e
+
+-- Whether one ballot is later than another: a later era, or the same era and a later view.
+abbrev pub later : Ballot → Ballot → Bool
+later a b = ltb b.era a.era || (eqb b.era a.era && ltb b.view a.view)
+
+-- A replica's state: the promised ballot and the entries in slot order.
+pub record State : Type 0 where
+  pub promised : Ballot
+  pub entries : List Entry
+
+-- The state of a replica that has promised no ballot and holds no entry.
+abbrev pub initial : State
+initial = record { promised = record { era = 0; view = 0 }; entries = [] }
+
+-- Every entry is at a ballot the replica has not promised past.
+abbrev pub sound : Ballot → List Entry → Bool
+sound _ [] = true
+sound b (e ∷ es) = not (later e.at b) && sound b es
+
+-- The ballot order is transitive.
+pub later-trans : (a b c : Ballot) → later a b ≡ true → later b c ≡ true → later a c ≡ true
+later-trans a b c ab bc = grind (ab, bc)
+
+-- No ballot is later than itself.
+pub later-irrefl : (a : Ballot) → later a a ≡ false
+later-irrefl a = grind
+
+-- An entry at a ballot no later than the bound keeps a sound list sound.
+pub sound-appended : (b : Ballot) → (es : List Entry) → (e : Entry) → sound b es ≡ true → later e.at b ≡ false → sound b (appended es e) ≡ true
+sound-appended b [] e sound not-later = grind not-later
+sound-appended b (x ∷ xs) e sound not-later = grind (sound-appended b xs e (grind sound) not-later)
+
+-- A replacement at a ballot no later than the bound keeps a sound list sound.
+pub sound-replaced : (b : Ballot) → (es : List Entry) → (i : ℕ) → (e : Entry) → sound b es ≡ true → later e.at b ≡ false → sound b (replaced es i e) ≡ true
+sound-replaced b [] _ e _ not-later = refl
+sound-replaced b (x ∷ xs) zero e sound not-later = grind (sound, not-later)
+sound-replaced b (x ∷ xs) (suc i) e sound not-later = grind (sound-replaced b xs i e (grind sound) not-later)
+
+-- A replacement keeps the length.
+pub length-replaced : (es : List Entry) → (i : ℕ) → (e : Entry) → length (replaced es i e) ≡ length es
+length-replaced [] _ _ = refl
+length-replaced (x ∷ xs) zero _ = refl
+length-replaced (x ∷ xs) (suc i) e = ap (λ n. suc n) (length-replaced xs i e)
+
+-- A ballot no later than the old one is no later than a fresh one.
+pub not-later-raise : (old fresh at : Ballot) → later fresh old ≡ true → later at old ≡ false → later at fresh ≡ false
+not-later-raise old fresh at fresh-later not-old = grind (later-trans at fresh old, fresh-later, not-old)
+
+-- A sound list stays sound under a later ballot.
+pub sound-raise : (old fresh : Ballot) → (es : List Entry) → later fresh old ≡ true → sound old es ≡ true → sound fresh es ≡ true
+sound-raise old fresh [] _ _ = refl
+sound-raise old fresh (e ∷ es) fresh-later sound = grind (sound-raise old fresh es fresh-later (grind sound), not-later-raise old fresh e.at fresh-later (grind sound))
