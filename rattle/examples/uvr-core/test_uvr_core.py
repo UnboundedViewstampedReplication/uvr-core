@@ -180,6 +180,18 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(written, 8)
         self.assertEqual(int.from_bytes(reply.raw, "little"), 2)
 
+    def test_committed_entry_is_immutable(self):
+        self.assertEqual(self.prepare(1, 1), 1)
+        self.assertEqual(self.accept(1, 1, 1, 42), 1)
+        members = [Member(0, 1), Member(1, 1), Member(2, 1)]
+        frame = (1).to_bytes(8, "little")
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[0, 1]), 1)
+        self.assertEqual(self.one_byte_reply("uvr_apply", frame), 1)
+        self.assertEqual(self.accept(1, 1, 1, 42), 1)
+        self.assertEqual(self.prepare(2, 0), 1)
+        self.assertEqual(self.accept(1, 2, 0, 99), 0)
+        self.assertEqual(self.accept(1, 2, 0, 42), 0)
+
     def test_later_ballot_replaces_uncommitted_entry(self):
         self.assertEqual(self.prepare(1, 1), 1)
         self.assertEqual(self.accept(0, 1, 1, 42), 0)
