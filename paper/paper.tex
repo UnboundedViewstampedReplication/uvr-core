@@ -237,7 +237,16 @@ UVR retains VRR's normal message processing and view-change protocol. The
 material differences are dynamic membership, identity fencing and the
 execution of a reconfiguration schedule. Presenting those differences against
 the complete system model, rather than as isolated optimisations, makes the
-host's obligations explicit~\cite{howard2020}.
+host's obligations explicit~\cite{howard2020}. Howard and Mortier settle the
+Paxos-versus-Raft comparison with an inductive safety argument stated in
+prose~\cite{howard2020}. UVR goes further. Its reconfiguration step, which
+Raft and Paxos each handle by a bounded pipeline or a stop-the-world change,
+is a single fused commit under a stable leader, and that step's safety is a
+theorem checked by Lean 4~\cite{lean4} rather than a sketch. The same model
+drives a second implementation. The sans-I/O core is specified as a Rattle
+component whose proofs are written in AnTT~\cite{rattle-arm64,lucas2026}, so
+that the implementation is verified against the model rather than tested
+against it.
 
 It retains the standard Viewstamped Replication Revisited (VRR) phase-two protocol for both normal client operations and cluster reconfiguration operations.
 It uses the VRR phase-one protocol for leader rotation when a leader crashes.
