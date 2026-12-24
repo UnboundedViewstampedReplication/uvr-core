@@ -5,7 +5,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleOwnership.References use RefValue, MutValue
 from Rattle.uvr_core.contracts use List-Value, Reports-Value
-from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-given, install-given
+from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-given, install-given,
+    member_named-given, distinct_members-given, slot_shaped-given
 from Rattle.uvr_core.specs use weight_sum as spec_weight_sum
 from Rattle.uvr_core.specs use mass
 from Rattle.uvr_core.specs use member_of as member_in
@@ -30,6 +31,15 @@ weight_sum = record {
     now.sum ≡ spec_weight_sum (take now.i now.args.members.now) ×
     ((length now.args.members.now ≤ now.i) → (now.sum ≡ spec_weight_sum now.args.members.now));
 }
+
+abbrev pub member_named-size {𝓁} : given.member_named-size-type {𝓁}
+member_named-size _ members = length members.now
+
+abbrev pub distinct_members-size {𝓁} : given.distinct_members-size-type {𝓁}
+distinct_members-size members = length members.now
+
+abbrev pub slot_shaped-size {𝓁} : given.slot_shaped-size-type {𝓁}
+slot_shaped-size _ entries = length entries.now
 
 abbrev pub length-size {𝓁} : given.length-size-type {𝓁}
 length-size it = length it.now

@@ -6,8 +6,9 @@ additional development lane; it does not run on macOS or alter the Rust test
 suites.
 
 The scenarios cover acceptance guards and identical retransmission,
-committed-and-applied entry finality, duplicate acknowledgement weight, and
-contiguous-prefix commitment. Rust's two genesis slots are removed from the
+committed-and-applied entry finality, duplicate acknowledgement weight,
+configuration distinctness, transfer suffix shape and contiguous-prefix
+commitment. Rust's two genesis slots are removed from the
 reported frontier before comparison with Rattle's initially empty journal.
 The Rattle observation exports report the actual frontiers and held entry;
 the Python driver keeps no shadow protocol state.

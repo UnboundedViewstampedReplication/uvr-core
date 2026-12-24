@@ -10,8 +10,8 @@ from Rattle.uvr_core.crate.needs use prepare-returns-clause-unnamed-7-goal,
     accept-returns-then-later-clause-unnamed-7-goal, accept-returns-then-later-clause-unnamed-8-goal
 from Rattle.uvr_core.crate.needs use member_of-loop-i-preserved-goal, tally-loop-i-preserved-goal, weight_sum-loop-i-preserved-goal,
     tally-add-sum-allowed-goal, weight_sum-add-sum-allowed-goal, is_quorum-mul-allowed-goal,
-    install-concat-entries-requires-goal, install-returns-clause-unnamed-8-goal, install-returns-clause-unnamed-9-goal,
-    start_view-prepare-requires-goal, select-higher_report-requires-goal,
+    install-concat-entries-requires-goal, install-returns-clause-unnamed-9-goal, install-returns-clause-unnamed-10-goal,
+    start_view-returns-clause-unnamed-6-goal, select-higher_report-requires-goal,
     select_suffix-add-allowed-goal, select_suffix-add-else-candidate_is_better-allowed-goal
 from Rattle.uvr_core.specs use later-trans, later-irrefl, sound, sound-raise, length-replaced, sound-appended, sound-replaced, nth-at-length
 from Rattle.uvr_core.specs use
@@ -65,23 +65,30 @@ install-concat-entries-requires known =
   let starts : known.args.base ≤ length known.fields_of-it.entries = grind (known.if-base-old_length, known.length-old_length.ensures.value) in
   grind (length-taken known.fields_of-it.entries known.args.base starts, known.taken-prefix.ensures.value, known.length-old_length.ensures.value)
 
-pub install-returns-clause-unnamed-8 {𝓁} : install-returns-clause-unnamed-8-goal {𝓁}
-install-returns-clause-unnamed-8 known = λ sound-old.
+pub install-returns-clause-unnamed-9 {𝓁} : install-returns-clause-unnamed-9-goal {𝓁}
+install-returns-clause-unnamed-9 known = λ sound-old.
   let sound-fields : sound known.fields_of-it.promised known.fields_of-it.entries ≡ true = grind (sound-old, known.fields_of-it.is) in
   grind (sound-installed known.fields_of-it.promised known.fields_of-it.entries known.args.suffix known.args.base sound-fields (grind (known.sound_entries.ensures.value, known.if-not-sound_entries)), known.concat-entries.ensures.value, known.end-it, known.fields_of-it.is)
 
-pub install-returns-clause-unnamed-9 {𝓁} : install-returns-clause-unnamed-9-goal {𝓁}
-install-returns-clause-unnamed-9 known =
+pub install-returns-clause-unnamed-10 {𝓁} : install-returns-clause-unnamed-10-goal {𝓁}
+install-returns-clause-unnamed-10 known =
   let starts : known.args.base ≤ length known.fields_of-it.entries = grind (known.if-base-old_length, known.length-old_length.ensures.value) in
   let keeps : known.fields_of-it.committed ≤ known.args.base + length known.args.suffix = grind (known.if-add-committed, known.length-suffix_length.ensures.value) in
   λ frontiers-old.
     let frontiers : Frontiers known.fields_of-it.committed known.fields_of-it.applied known.fields_of-it.entries ≡ true = grind (frontiers-old, known.fields_of-it.is) in
     grind (install-frontiers known.fields_of-it.entries known.args.suffix known.args.base known.fields_of-it.committed known.fields_of-it.applied starts keeps frontiers, known.concat-entries.ensures.value, known.end-it, known.fields_of-it.is)
 
-pub start_view-prepare-requires {𝓁} : start_view-prepare-requires-goal {𝓁}
-start_view-prepare-requires known =
-  let starts : known.args.base ≤ length known.args.it.old.entries = grind known.install.ensures.value in
-  grind (length-concat (taken known.args.it.old.entries known.args.base) known.args.suffix, length-taken known.args.it.old.entries known.args.base starts, known.install.ensures.value, known.requires.unnamed-2)
+pub start_view-returns-clause-unnamed-6 {𝓁} : start_view-returns-clause-unnamed-6-goal {𝓁}
+start_view-returns-clause-unnamed-6 known = λ sound-old.
+  elim known.if-install.branch [
+    inl way ↦
+      let raised : sound known.args.b known.copied.result ≡ true =
+        sound-raise known.fields_of-it.promised known.args.b known.copied.result
+          (grind (known.later.ensures.value, known.if-not-later.is))
+          (grind (sound-old, known.fields_of-it.is, known.copied.ensures.value)) in
+      grind (known.install.ensures.unnamed-9 raised, way.it-is, known.end-it) |
+    inr way ↦ grind (sound-old, way.it-is, known.end-it)
+  ]
 
 pub select-higher_report-requires {𝓁} : select-higher_report-requires-goal {𝓁}
 select-higher_report-requires known =
