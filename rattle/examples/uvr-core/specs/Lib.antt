@@ -7,7 +7,7 @@ from native.List use get_elem?
 from std.Option use none-ne-some, some, some-injective
 from native.Bool use eqb-eq-true_iff, ltb-eq-false_iff
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌≢◌, ◌∷◌
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌^◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌≢◌, ◌∷◌
 from Rattle.uvr_core.types use Ballot, Entry, Member, Voted
 
 -- Whether an identity is among the votes.
@@ -50,7 +50,73 @@ pub cases : {A : Type 0} → (b : Bool) → (b ≡ true → A) → (b ≡ false 
 cases true if-true _ = if-true refl
 cases false _ if-false = if-false refl
 
--- A shared member of two sets of votes.
+-- The members of positive weight, in their order.
+abbrev pub positive : List Member → List Member
+positive [] = []
+positive (m ∷ ms) = cond (ltb 0 m.weight) (m ∷ positive ms) (positive ms)
+
+-- How many members hold positive weight.
+abbrev pub positive_count : List Member → ℕ
+positive_count members = length (positive members)
+
+-- The identity of the i-th positive-weight member, counting from zero, or
+-- zero when there is no such member.
+abbrev pub positive_id : List Member → ℕ → ℕ
+positive_id [] _ = 0
+positive_id (m ∷ ms) i = cond (ltb 0 m.weight) (cond (eqb i 0) m.id (positive_id ms (i - 1))) (positive_id ms i)
+
+-- The primary of a view: the positive-weight membership, indexed by the view
+-- modulo its size (the paper's system model).
+abbrev pub leader : List Member → ℕ → ℕ
+leader members view = positive_id members (view % positive_count members)
+
+-- Past the positive-weight members, there is no i-th one.
+pub positive_id-beyond : (members : List Member) → (i : ℕ) → positive_count members ≤ i → positive_id members i ≡ 0
+positive_id-beyond [] i beyond = refl
+positive_id-beyond (m ∷ ms) i beyond =
+  cases (ltb 0 m.weight)
+    (λ is-positive. let expands : positive (m ∷ ms) ≡ m ∷ positive ms = grind is-positive in
+      let reduced : length (m ∷ positive ms) ≤ i = subst (λ l. length l ≤ i) expands beyond in
+      let rest : positive_count ms ≤ i - 1 = omega (reduced , is-positive) in
+      grind (positive_id-beyond ms (i - 1) rest , is-positive))
+    (λ zero-weight. let same : positive_id (m ∷ ms) i ≡ positive_id ms i = grind zero-weight in same ∙ positive_id-beyond ms i (grind (beyond , zero-weight)))
+
+-- The positive-weight member at a place is the one the i-th lookup names
+-- when i is the number of positive-weight members before it.
+pub positive_id-at : (members : List Member) → (k : ℕ) → (m : Member) → get_elem? members k ≡ some m → 0 < m.weight → positive_id members (positive_count (take k members)) ≡ m.id
+positive_id-at [] k m found positive = absurd (none-ne-some m found)
+positive_id-at (x ∷ xs) zero m found positive = grind (some-injective x m found, cases (ltb 0 x.weight))
+positive_id-at (x ∷ xs) (suc k) m found positive =
+  let step = positive_id-at xs k m (grind found) positive in
+  grind (step, cases (ltb 0 x.weight))
+
+-- One member appended adds its weight's worth of positive members.
+pub positive-count-snoc : (l : List Member) → (m : Member) → positive_count (l ++ [ m ]) ≡ positive_count l + cond (ltb 0 m.weight) 1 0
+positive-count-snoc [] m = grind
+positive-count-snoc (x ∷ xs) m = grind (positive-count-snoc xs m)
+
+-- The positive-weight members are no more than the members.
+pub positive-length : (xs : List Member) → length (positive xs) ≤ length xs
+positive-length [] = omega
+positive-length (x ∷ xs) = grind (positive-length xs)
+
+-- Taking past a list's length takes all of it.
+pub take-all-more : {A : Type 0} → (xs : List A) → (k : ℕ) → length xs ≤ k → take k xs ≡ xs
+take-all-more [] k long = grind
+take-all-more (x ∷ xs) zero long = absurd (grind long)
+take-all-more (x ∷ xs) (suc k) long = ap (λ rest. x ∷ rest) (take-all-more xs k (grind long))
+
+-- A prefix is no longer than its bound.
+pub take-length : {A : Type 0} → (xs : List A) → (n : ℕ) → length (take n xs) ≤ n
+take-length [] n = grind
+take-length (x ∷ xs) zero = omega
+take-length (x ∷ xs) (suc n) = grind (take-length xs n)
+
+-- The positive-weight members of a prefix are no more than its places.
+pub positive_count-take : (xs : List Member) → (i : ℕ) → positive_count (take i xs) ≤ i
+positive_count-take xs i = grind (positive-length (take i xs) , take-length xs i)
+
+-- A shared member of two sets of votes.-- A shared member of two sets of votes.
 abbrev pub Shared : List Member → List ℕ → List ℕ → Type 0
 Shared members vs ws = (m : Member) × (member_of m.id vs ≡ true × member_of m.id ws ≡ true)
 
@@ -271,14 +337,20 @@ replacement_allowed (Some previous) b value = later b previous.at || (same_ballo
 
 -- A replica's state: the promised ballot and the entries in slot order.
 pub record State : Type 0 where
+  pub members : List Member
   pub promised : Ballot
   pub entries : List Entry
   pub committed : ℕ
   pub applied : ℕ
 
 -- The state of a replica that has promised no ballot and holds no entry.
+-- A replica of a configuration that has promised no ballot and holds no entry.
+abbrev pub initial_with : List Member → State
+initial_with members = record { members = members; promised = record { era = 0; view = 0 }; entries = []; committed = 0; applied = 0 }
+
+-- The state of a replica of no configuration that has promised no ballot and holds no entry.
 abbrev pub initial : State
-initial = record { promised = record { era = 0; view = 0 }; entries = []; committed = 0; applied = 0 }
+initial = initial_with []
 
 -- Every entry is at a ballot the replica has not promised past.
 abbrev pub sound : Ballot → List Entry → Bool

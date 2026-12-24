@@ -8,7 +8,7 @@ from RattleOwnership.References use RefValue, MutValue
 from Rattle.uvr_core.contracts use List-Value, Reports-Value
 from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-given, install-given
 from Rattle.uvr_core.specs use weight_sum as spec_weight_sum
-from Rattle.uvr_core.specs use mass, ids as spec_ids, all_for as spec_all_for
+from Rattle.uvr_core.specs use mass, ids as spec_ids, all_for as spec_all_for, positive_count as spec_positive_count
 from Rattle.uvr_core.specs use member_of as member_in
 from Rattle.uvr_core.specs use nth
 
@@ -51,6 +51,29 @@ all_for = record {
 
 abbrev pub slotted_from-size {𝓁} : given.slotted_from-size-type {𝓁}
 slotted_from-size _ it = length it.now
+
+-- The count so far is the positive-weight members of the prefix walked, and
+-- of the whole slice once the walk has ended.
+abbrev pub positive_count {𝓁} : given.positive_count-given {𝓁, _}
+positive_count = record {
+  loop-i = λ now. now.count ≡ spec_positive_count (take now.i now.args.members.now) ×
+    ((length now.args.members.now ≤ now.i) → now.count ≡ spec_positive_count now.args.members.now);
+}
+
+-- The index still to skip past is what remains of the wanted index after the
+-- positive-weight members walked so far.
+abbrev pub positive_id {𝓁} : given.positive_id-given {𝓁, _}
+positive_id = record {
+  loop-k = λ now. now.args.i ≡ spec_positive_count (take now.k now.args.members.now) + now.index;
+}
+
+-- The members copied so far are those of the prefix walked, and of the whole
+-- slice once the walk has ended.
+abbrev pub genesis {𝓁} : given.genesis-given {𝓁, _}
+genesis = record {
+  loop-i = λ now. now.owned ≡ take now.i now.args.members.now ×
+    ((length now.args.members.now ≤ now.i) → now.owned ≡ now.args.members.now);
+}
 
 abbrev pub length-size {𝓁} : given.length-size-type {𝓁}
 length-size it = length it.now

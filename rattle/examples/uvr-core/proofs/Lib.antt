@@ -5,15 +5,16 @@ from RattleGenerated.Prelude use inl, inr
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.uvr_core.types use Member, Voted
 from RattleGenerated.Prelude use ℕ, length, true, ◌≤◌, ◌+◌, ◌≡◌
-from Rattle.uvr_core.crate.needs use prepare-returns-clause-unnamed-7-goal, accept-returns-then-slot-add-clause-unnamed-9-goal, accept-returns-then-value-value-clause-unnamed-9-goal,
-    accept-returns-then-slot-add-clause-unnamed-10-goal, accept-returns-then-value-value-clause-unnamed-10-goal
+from Rattle.uvr_core.crate.needs use prepare-returns-clause-unnamed-7-goal, accept-returns-then-slot-add-clause-unnamed-10-goal, accept-returns-then-value-value-clause-unnamed-10-goal,
+    accept-returns-then-slot-add-clause-unnamed-11-goal, accept-returns-then-value-value-clause-unnamed-11-goal
 from Rattle.uvr_core.types use Voted
-from Rattle.uvr_core.crate.needs use backs-returns-then-slot-eq0-goal, ids-loop-i-preserved-goal, all_for-loop-i-preserved-goal,
-    accept-returns-then-slot-add-clause-unnamed-11-goal, accept-returns-then-value-value-clause-unnamed-11-goal, install-returns-clause-unnamed-12-goal,
-    accept-returns-then-slot-add-clause-unnamed-12-goal, accept-returns-then-value-value-clause-unnamed-12-goal, commit-returns-clause-unnamed-8-goal, install-returns-clause-unnamed-13-goal,
+from Rattle.uvr_core.crate.needs use positive_count-add-count-allowed-goal, positive_count-returns-goal, leader-positive_count-requires-goal, accept-positive_count-requires-goal, positive_count-loop-i-preserved-goal, positive_id-loop-k-preserved-goal, genesis-loop-i-preserved-goal, positive_id-returns-then-index-eq0-goal, positive_id-returns-goal, genesis-returns-goal,
+    backs-returns-then-slot-eq0-goal, ids-loop-i-preserved-goal, all_for-loop-i-preserved-goal,
+    accept-returns-then-slot-add-clause-unnamed-12-goal, accept-returns-then-value-value-clause-unnamed-12-goal, install-returns-clause-unnamed-13-goal,
+    accept-returns-then-slot-add-clause-unnamed-13-goal, accept-returns-then-value-value-clause-unnamed-13-goal, commit-returns-clause-unnamed-9-goal, install-returns-clause-unnamed-14-goal,
     member_of-loop-i-preserved-goal, tally-loop-i-preserved-goal, weight_sum-loop-i-preserved-goal,
     tally-add-sum-allowed-goal, weight_sum-add-sum-allowed-goal, is_quorum-mul-allowed-goal,
-    install-concat-entries-requires-goal, install-returns-clause-unnamed-5-goal, install-returns-clause-unnamed-9-goal, install-returns-clause-unnamed-10-goal, install-returns-clause-unnamed-11-goal,
+    install-concat-entries-requires-goal, install-returns-clause-unnamed-10-goal, install-returns-clause-unnamed-11-goal, install-returns-clause-unnamed-12-goal,
     start_view-prepare-requires-goal, select-higher_report-requires-goal,
     select_suffix-add-allowed-goal, select_suffix-add-else-candidate_is_better-allowed-goal
 from Rattle.uvr_core.specs use later-trans, later-irrefl, sound, sound-raise, length-replaced, sound-appended, sound-replaced
@@ -21,8 +22,8 @@ from Rattle.uvr_core.specs use
     found-within, mass-snoc, member_of-snoc, take-all, take-succ, weight_at-elem, weight_sum-snoc,
     length-taken, length-concat, install-frontiers, sound-installed, Frontiers, taken, selected-bounded,
     nth-appended, nth-replaced-other, install-keeps-committed, nth, ids-snoc, all_for-snoc, backed-keeps, cases, backs_at, installed,
-    slotted-appended, slotted-replaced, slotted-installed, Slotted
-from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, cond, eqb, List
+    slotted-appended, slotted-replaced, slotted-installed, Slotted, positive_id-at, positive_id-beyond, positive_count-take, positive-count-snoc, take-all, take-succ, positive_count as specs-positive, positive_id, take-all-more
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌^◌, cond, eqb, List, take
 
 mod proofs ⦃this_target : ThisTarget⦄ where
 
@@ -33,6 +34,52 @@ member_of-loop-i-preserved known = grind (take-all _, take-succ {A = ℕ} known.
 
 -- A vote for no slot backs nothing: the slot-zero branch answers false
 -- before any subtraction.
+-- A count stays below the word: the members walked are fewer than the word.
+pub positive_count-add-count-allowed {𝓁} : positive_count-add-count-allowed-goal {𝓁}
+positive_count-add-count-allowed known = omega (known.loop-i.invariant.0, known.requires known.loop-i.i (omega (known.loop-i.is-between, known.len.ensures.value)))
+
+-- Walking one more member adds its weight's worth of positive members to
+-- the count.
+pub positive_count-loop-i-preserved {𝓁} : positive_count-loop-i-preserved-goal {𝓁}
+positive_count-loop-i-preserved known = grind (take-all {A = Member} _, take-succ {A = Member} known.args.members.now known.loop-i.i known.element-members.value known.element-members.is, positive-count-snoc _ _)
+
+-- The members walked past the index used are the positive ones before it.
+pub positive_id-loop-k-preserved {𝓁} : positive_id-loop-k-preserved-goal {𝓁}
+positive_id-loop-k-preserved known = grind (take-succ {A = Member} known.args.members.now known.loop-k.k known.element-members.value known.element-members.is, positive-count-snoc _ _, known.loop-k.invariant, known.if-weight)
+
+-- One more member copied keeps the copy the prefix.
+pub genesis-loop-i-preserved {𝓁} : genesis-loop-i-preserved-goal {𝓁}
+genesis-loop-i-preserved known = grind (take-all {A = Member} _, take-succ {A = Member} known.args.members.now known.loop-i.i known.element-members.value known.element-members.is, known.push.ensures.value, known.loop-i.invariant)
+
+-- A caller that has the prefix bound on its members hands it to the count.
+pub leader-positive_count-requires {𝓁} : leader-positive_count-requires-goal {𝓁}
+leader-positive_count-requires known = known.requires.unnamed-2
+
+pub accept-positive_count-requires {𝓁} : accept-positive_count-requires-goal {𝓁}
+accept-positive_count-requires known = λ k bound.
+  let old-bound : k ≤ length known.args.it.old.members = grind (bound, known.deref.ensures.value, known.fields_of-it.is) in
+  subst (λ l. specs-positive (take k l) ≤ 2 ^ 64 - 2) (sym known.deref.ensures.value) (subst (λ r. specs-positive (take k r.members) ≤ 2 ^ 64 - 2) known.fields_of-it.is (known.requires.unnamed-2 k old-bound))
+
+pub positive_count-returns {𝓁} : positive_count-returns-goal {𝓁}
+positive_count-returns known = grind (known.loop-i-test, known.loop-i.invariant.1 (omega (known.loop-i-test.is, known.len.ensures.value)), known.len.ensures.value)
+
+-- The positive-weight member found is the wanted one: the index was used up
+-- by the positive-weight members before it.
+pub positive_id-returns-then-index-eq0 {𝓁} : positive_id-returns-then-index-eq0-goal {𝓁}
+positive_id-returns-then-index-eq0 known =
+  let found : specs-positive (take known.loop-k.k known.args.members.now) ≡ known.args.i = grind (known.loop-k.invariant, known.if-index-eq0) in
+  let at-place : positive_id known.args.members.now (specs-positive (take known.loop-k.k known.args.members.now)) ≡ known.element-members.value.id = positive_id-at known.args.members.now known.loop-k.k known.element-members.value known.element-members.is (grind known.if-weight) in
+  sym (subst (λ j. positive_id known.args.members.now j ≡ known.element-members.value.id) found at-place)
+-- Past the last positive-weight member there is none to name.
+pub positive_id-returns {𝓁} : positive_id-returns-goal {𝓁}
+positive_id-returns known =
+  let whole : take known.loop-k.k known.args.members.now ≡ known.args.members.now = take-all-more known.args.members.now known.loop-k.k (omega (known.loop-k-test.is, known.len.ensures.value)) in
+  sym (positive_id-beyond known.args.members.now known.args.i (omega (subst (λ c. known.args.i ≡ c + known.loop-k.index) (ap specs-positive whole) known.loop-k.invariant)))
+
+-- A fresh replica holds the configuration it was built with.
+pub genesis-returns {𝓁} : genesis-returns-goal {𝓁}
+genesis-returns known = grind (known.loop-i.invariant.1 (omega (known.loop-i-test.is, known.len.ensures.value)))
+
 pub backs-returns-then-slot-eq0 {𝓁} : backs-returns-then-slot-eq0-goal {𝓁}
 backs-returns-then-slot-eq0 known = grind (known.if-slot-eq0, known.args.slot)
 
@@ -50,35 +97,35 @@ all_for-loop-i-preserved known = grind (take-all {A = Voted} _, take-succ {A = V
 -- entry below it is kept, so the old votes still back the same entry.
 -- An appended entry is numbered by the slot it was accepted at, which is one
 -- past the list, so a numbered journal stays numbered.
-pub accept-returns-then-slot-add-clause-unnamed-11 {𝓁} : accept-returns-then-slot-add-clause-unnamed-11-goal {𝓁}
-accept-returns-then-slot-add-clause-unnamed-11 known = λ slotted.
+pub accept-returns-then-slot-add-clause-unnamed-12 {𝓁} : accept-returns-then-slot-add-clause-unnamed-12-goal {𝓁}
+accept-returns-then-slot-add-clause-unnamed-12 known = λ slotted.
   let slotted-fields : Slotted known.fields_of-it.entries ≡ true = subst (λ r. Slotted r.entries ≡ true) known.fields_of-it.is slotted in
   let numbered : known.args.slot ≡ length known.fields_of-it.entries + 1 = omega (known.if-slot-add.is, known.length.ensures.value) in
   grind (slotted-appended 1 known.fields_of-it.entries _ slotted-fields numbered, known.appended-entries.ensures.value, known.end-it, known.fields_of-it.is)
 
 -- A replacement carries the slot it was accepted at, the replaced place's own slot.
-pub accept-returns-then-value-value-clause-unnamed-11 {𝓁} : accept-returns-then-value-value-clause-unnamed-11-goal {𝓁}
-accept-returns-then-value-value-clause-unnamed-11 known = λ slotted.
+pub accept-returns-then-value-value-clause-unnamed-12 {𝓁} : accept-returns-then-value-value-clause-unnamed-12-goal {𝓁}
+accept-returns-then-value-value-clause-unnamed-12 known = λ slotted.
   let slotted-fields : Slotted known.fields_of-it.entries ≡ true = subst (λ r. Slotted r.entries ≡ true) known.fields_of-it.is slotted in
   let numbered : known.args.slot ≡ 1 + (known.args.slot - 1) = omega known.sub-then-value-value in
   grind (slotted-replaced 1 known.fields_of-it.entries (known.args.slot - 1) _ slotted-fields numbered, known.replaced-entries.ensures.value, known.end-it, known.fields_of-it.is)
 
 -- A suffix the guard found numbered from its base continues the kept prefix.
-pub install-returns-clause-unnamed-12 {𝓁} : install-returns-clause-unnamed-12-goal {𝓁}
-install-returns-clause-unnamed-12 known = λ slotted.
+pub install-returns-clause-unnamed-13 {𝓁} : install-returns-clause-unnamed-13-goal {𝓁}
+install-returns-clause-unnamed-13 known = λ slotted.
   let slotted-fields : Slotted known.fields_of-it.entries ≡ true = subst (λ r. Slotted r.entries ≡ true) known.fields_of-it.is slotted in
   let starts : known.args.base ≤ length known.fields_of-it.entries = grind (known.if-base-old_length, known.length-old_length.ensures.value) in
   grind (known.if-not-slotted_from.is, known.slotted_from.ensures.value, slotted-installed known.fields_of-it.entries known.args.suffix known.args.base starts slotted-fields (grind (known.if-not-slotted_from.is, known.slotted_from.ensures.value)), known.concat-entries.ensures.value, known.end-it, known.fields_of-it.is)
 
-pub accept-returns-then-slot-add-clause-unnamed-12 {𝓁} : accept-returns-then-slot-add-clause-unnamed-12-goal {𝓁}
-accept-returns-then-slot-add-clause-unnamed-12 known = λ members frontiers backed.
+pub accept-returns-then-slot-add-clause-unnamed-13 {𝓁} : accept-returns-then-slot-add-clause-unnamed-13-goal {𝓁}
+accept-returns-then-slot-add-clause-unnamed-13 known = λ members frontiers backed.
   backed-keeps members known.args.it.old known.args.it.new (grind (known.end-it, known.fields_of-it.is))
     (λ i below. let within : i < length known.fields_of-it.entries = grind (frontiers, below) in
       grind (nth-appended known.fields_of-it.entries _ i within, known.appended-entries.ensures.value, known.end-it, known.fields_of-it.is))
     backed
 
-pub accept-returns-then-value-value-clause-unnamed-12 {𝓁} : accept-returns-then-value-value-clause-unnamed-12-goal {𝓁}
-accept-returns-then-value-value-clause-unnamed-12 known = λ members frontiers backed.
+pub accept-returns-then-value-value-clause-unnamed-13 {𝓁} : accept-returns-then-value-value-clause-unnamed-13-goal {𝓁}
+accept-returns-then-value-value-clause-unnamed-13 known = λ members frontiers backed.
   let below-field : (i : ℕ) → i < known.args.it.old.committed → i < known.fields_of-it.committed = λ i b. subst (λ r. i < r.committed) known.fields_of-it.is b in
   backed-keeps members known.args.it.old known.args.it.new (grind (known.end-it, known.fields_of-it.is))
     (λ i below. let other : i ≢ known.args.slot - 1 = omega (below-field i below, known.if-committed-slot.is) in
@@ -87,8 +134,8 @@ accept-returns-then-value-value-clause-unnamed-12 known = λ members frontiers b
 
 -- Every committed slot stays backed: a commit moves the frontier over a slot
 -- the votes back, and every earlier slot keeps its entry and its backing.
-pub commit-returns-clause-unnamed-8 {𝓁} : commit-returns-clause-unnamed-8-goal {𝓁}
-commit-returns-clause-unnamed-8 known = λ frontiers backed m m1 at-new.
+pub commit-returns-clause-unnamed-9 {𝓁} : commit-returns-clause-unnamed-9-goal {𝓁}
+commit-returns-clause-unnamed-9 known = λ frontiers backed m m1 at-new.
   let entry-new : (k : ℕ) → nth known.args.it.new.entries k ≡ nth known.fields_of-it.entries k = λ k. grind (known.end-it, known.fields_of-it.is) in
   elim known.after-if-slot-add.branch [
     inl way ↦ cases (leb known.args.slot m)
@@ -105,8 +152,8 @@ commit-returns-clause-unnamed-8 known = λ frontiers backed m m1 at-new.
       (λ i below. subst (λ r. nth r.entries i ≡ nth known.args.it.new.entries i) (sym known.fields_of-it.is) (sym (entry-new i))) backed m m1 (grind (known.end-it, known.fields_of-it.is, way.it-committed-is))
   ]
 
-pub install-returns-clause-unnamed-13 {𝓁} : install-returns-clause-unnamed-13-goal {𝓁}
-install-returns-clause-unnamed-13 known = λ members frontiers backed.
+pub install-returns-clause-unnamed-14 {𝓁} : install-returns-clause-unnamed-14-goal {𝓁}
+install-returns-clause-unnamed-14 known = λ members frontiers backed.
   let starts : known.args.base ≤ length known.fields_of-it.entries = grind (known.if-base-old_length, known.length-old_length.ensures.value) in
   let covers : known.fields_of-it.committed ≤ known.args.base + length known.args.suffix = grind (known.if-add-committed.is, known.length-suffix_length.ensures.value) in
   let agrees : (i : ℕ) → known.args.base + i < known.fields_of-it.committed → nth known.fields_of-it.entries (known.args.base + i) ≡ nth known.args.suffix i = λ i below.
@@ -142,25 +189,25 @@ prepare-returns-clause-unnamed-7 known =
     inr way ↦ λ sound. grind way
   ]
 
-pub accept-returns-then-slot-add-clause-unnamed-9 {𝓁} : accept-returns-then-slot-add-clause-unnamed-9-goal {𝓁}
-accept-returns-then-slot-add-clause-unnamed-9 known = grind (sound-appended _ _ _ _ _, later-irrefl known.args.b)
+pub accept-returns-then-slot-add-clause-unnamed-10 {𝓁} : accept-returns-then-slot-add-clause-unnamed-10-goal {𝓁}
+accept-returns-then-slot-add-clause-unnamed-10 known = grind (sound-appended _ _ _ _ _, later-irrefl known.args.b)
 
-pub accept-returns-then-value-value-clause-unnamed-9 {𝓁} : accept-returns-then-value-value-clause-unnamed-9-goal {𝓁}
-accept-returns-then-value-value-clause-unnamed-9 known = grind (sound-replaced _ _ _ _ _, later-irrefl known.args.b)
+pub accept-returns-then-value-value-clause-unnamed-10 {𝓁} : accept-returns-then-value-value-clause-unnamed-10-goal {𝓁}
+accept-returns-then-value-value-clause-unnamed-10 known = grind (sound-replaced _ _ _ _ _, later-irrefl known.args.b)
 
 -- An append at the first free slot leaves every held entry where it was, so
 -- every entry below the commit frontier, which the frontier invariant places
 -- within the list, is kept.
-pub accept-returns-then-slot-add-clause-unnamed-10 {𝓁} : accept-returns-then-slot-add-clause-unnamed-10-goal {𝓁}
-accept-returns-then-slot-add-clause-unnamed-10 known = λ frontiers i below.
+pub accept-returns-then-slot-add-clause-unnamed-11 {𝓁} : accept-returns-then-slot-add-clause-unnamed-11-goal {𝓁}
+accept-returns-then-slot-add-clause-unnamed-11 known = λ frontiers i below.
   let within : i < length known.fields_of-it.entries = grind (frontiers, below) in
   grind (nth-appended known.fields_of-it.entries _ i within, known.appended-entries.ensures.value, known.end-it, known.fields_of-it.is)
 
 -- A replacement above the commit frontier changes one place only. Every
 -- place below the frontier is another place: the frontier is below the
 -- replaced slot, which the new guard requires.
-pub accept-returns-then-value-value-clause-unnamed-10 {𝓁} : accept-returns-then-value-value-clause-unnamed-10-goal {𝓁}
-accept-returns-then-value-value-clause-unnamed-10 known = λ frontiers i below.
+pub accept-returns-then-value-value-clause-unnamed-11 {𝓁} : accept-returns-then-value-value-clause-unnamed-11-goal {𝓁}
+accept-returns-then-value-value-clause-unnamed-11 known = λ frontiers i below.
   let below-field : i < known.fields_of-it.committed = subst (λ r. i < r.committed) known.fields_of-it.is below in
   let other : i ≢ known.args.slot - 1 = omega (below-field, known.if-committed-slot.is) in
   grind (nth-replaced-other known.fields_of-it.entries (known.args.slot - 1) i _ other, known.replaced-entries.ensures.value, known.end-it, known.fields_of-it.is)
@@ -174,24 +221,15 @@ install-concat-entries-requires known =
 -- invariant carries each comparison to the loop's end, and the loop ends
 -- either past the suffix, where no committed place remains, or at the
 -- frontier itself.
-pub install-returns-clause-unnamed-5 {𝓁} : install-returns-clause-unnamed-5-goal {𝓁}
-install-returns-clause-unnamed-5 known = λ _ i below.
-  let below-field : known.args.base + i < known.fields_of-it.committed = subst (λ r. known.args.base + i < r.committed) known.fields_of-it.is below in
-  let found : nth known.fields_of-it.entries (known.args.base + i) ≡ nth known.args.suffix i = elim known.not-then-i-suffix_length.branch [
-    inl way ↦ known.loop-i.invariant.1 i (omega (below-field, known.if-add-committed.is, known.length-suffix_length.ensures.value)) below-field |
-    inr way ↦ known.loop-i.invariant.1 i (omega (below-field, known.if-add-committed.is, way.if-add-committed-then-i-suffix_length.is)) below-field
-  ] in
-  subst (λ r. nth r.entries (known.args.base + i) ≡ nth known.args.suffix i) (sym known.fields_of-it.is) found
-
-pub install-returns-clause-unnamed-9 {𝓁} : install-returns-clause-unnamed-9-goal {𝓁}
-install-returns-clause-unnamed-9 known = λ sound-old.
+pub install-returns-clause-unnamed-10 {𝓁} : install-returns-clause-unnamed-10-goal {𝓁}
+install-returns-clause-unnamed-10 known = λ sound-old.
   let sound-fields : sound known.fields_of-it.promised known.fields_of-it.entries ≡ true = grind (sound-old, known.fields_of-it.is) in
   grind (sound-installed known.fields_of-it.promised known.fields_of-it.entries known.args.suffix known.args.base sound-fields (grind (known.sound_entries.ensures.value, known.if-not-sound_entries)), known.concat-entries.ensures.value, known.end-it, known.fields_of-it.is)
 
 -- Every committed entry survives the installation: below the kept prefix it
 -- is kept as it was, and in the suffix's range the loop found it equal.
-pub install-returns-clause-unnamed-11 {𝓁} : install-returns-clause-unnamed-11-goal {𝓁}
-install-returns-clause-unnamed-11 known =
+pub install-returns-clause-unnamed-12 {𝓁} : install-returns-clause-unnamed-12-goal {𝓁}
+install-returns-clause-unnamed-12 known =
   let starts : known.args.base ≤ length known.fields_of-it.entries = grind (known.if-base-old_length, known.length-old_length.ensures.value) in
   let covers : known.fields_of-it.committed ≤ known.args.base + length known.args.suffix = grind (known.if-add-committed.is, known.length-suffix_length.ensures.value) in
   let agrees : (i : ℕ) → known.args.base + i < known.fields_of-it.committed → nth known.fields_of-it.entries (known.args.base + i) ≡ nth known.args.suffix i = λ i below.
@@ -204,8 +242,8 @@ install-returns-clause-unnamed-11 known =
     grind (install-keeps-committed known.fields_of-it.entries known.args.suffix known.args.base known.fields_of-it.committed starts covers agrees i below-field,
       known.concat-entries.ensures.value, known.end-it, known.fields_of-it.is)
 
-pub install-returns-clause-unnamed-10 {𝓁} : install-returns-clause-unnamed-10-goal {𝓁}
-install-returns-clause-unnamed-10 known =
+pub install-returns-clause-unnamed-11 {𝓁} : install-returns-clause-unnamed-11-goal {𝓁}
+install-returns-clause-unnamed-11 known =
   let starts : known.args.base ≤ length known.fields_of-it.entries = grind (known.if-base-old_length, known.length-old_length.ensures.value) in
   let keeps : known.fields_of-it.committed ≤ known.args.base + length known.args.suffix = grind (known.if-add-committed, known.length-suffix_length.ensures.value) in
   λ frontiers-old.

@@ -162,6 +162,53 @@ pub fn all_for(votes: &[Voted], e: Entry) -> bool
     holds
 }
 
+/// How many members hold positive weight.
+#[total]
+pub fn positive_count(members: &[Member]) -> u64
+    requires { (k : ℕ) → k ≤ length members.now → specs.positive_count (take k members.now) ≤ 2 ^ 64 - 2 }
+    ensures { result ≡ specs.positive_count members.now }
+{
+    let mut count: u64 = 0;
+    for i in 0..members.len() {
+        if 0 < members[i].weight {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// The identity of the i-th positive-weight member, counting from zero; zero
+/// when there is none.
+#[total]
+pub fn positive_id(members: &[Member], i: u64) -> u64
+    ensures { result ≡ specs.positive_id members.now i }
+{
+    let mut index = i;
+    for k in 0..members.len() {
+        if 0 < members[k].weight {
+            if index == 0 {
+                return members[k].id;
+            }
+            index -= 1;
+        }
+    }
+    0
+}
+
+/// The primary of a view: the positive-weight membership indexed by the view
+/// modulo its size. A configuration with no positive-weight member has no
+/// primary; the guard that admits a proposal requires a positive count, so
+/// no sender is its primary.
+#[total]
+pub fn leader(members: &[Member], view: u64) -> u64
+    requires { 0 < specs.positive_count members.now }
+    requires { (k : ℕ) → k ≤ length members.now → specs.positive_count (take k members.now) ≤ 2 ^ 64 - 2 }
+    requires { view < 2 ^ 64 }
+    ensures { result ≡ specs.leader members.now view }
+{
+    positive_id(members, view % positive_count(members))
+}
+
 /// A member's acceptance of a value at a ballot: what a phase-two vote
 /// carries, apart from the slot.
 #[derive(Copy, Clone, Drop)]
@@ -365,6 +412,7 @@ pub fn list_of_slice(entries: &[Entry]) -> List
 /// which every entry it holds is at or below, and its entries in slot order.
 #[derive(Drop)]
 pub struct Replica {
+    pub members: Vec<Member>,
     pub promised: Ballot,
     pub entries: List,
     pub committed: u64,
@@ -373,15 +421,19 @@ pub struct Replica {
 
 impl Model for Replica {
     ghost Value = { specs.State };
-    ghost Replica = { λ promised entries committed applied. record { promised = promised; entries = entries; committed = committed; applied = applied } };
+    ghost Replica = { λ members promised entries committed applied. record { members = members; promised = promised; entries = entries; committed = committed; applied = applied } };
 }
 
-/// A fresh replica: no ballot promised, no entry.
+/// A fresh replica of a configuration: no ballot promised, no entry.
 #[total]
-pub fn genesis() -> Replica
-    ensures { result ≡ specs.initial }
+pub fn genesis(members: &[Member]) -> Replica
+    ensures { result ≡ specs.initial_with members.now }
 {
-    Replica { promised: Ballot { era: 0, view: 0 }, entries: nil(), committed: 0, applied: 0 }
+    let mut owned: Vec<Member> = Vec::new();
+    for i in 0..members.len() {
+        owned.push(members[i]);
+    }
+    Replica { members: owned, promised: Ballot { era: 0, view: 0 }, entries: nil(), committed: 0, applied: 0 }
 }
 
 /// A replica promises `b` when `b` is later than any ballot it has promised,
@@ -410,10 +462,12 @@ pub fn prepare(it: &mut Replica, b: Ballot) -> bool
 /// only by one at a later ballot, and never at or below the commit frontier:
 /// a committed slot is final (the Rust core's `ConflictingEntry` refusal).
 #[total]
-pub fn accept(it: &mut Replica, slot: u64, b: Ballot, value: u64) -> bool
+pub fn accept(it: &mut Replica, from: u64, slot: u64, b: Ballot, value: u64) -> bool
     requires { length it.old.entries < 2 ^ 64 - 1 }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
     ensures {
-        result ≡ (eqb b.era it.old.promised.era && eqb b.view it.old.promised.view &&
+        result ≡ (ltb 0 (specs.positive_count it.old.members) && eqb from (specs.leader it.old.members b.view) &&
+            eqb b.era it.old.promised.era && eqb b.view it.old.promised.view &&
             (eqb slot (length it.old.entries + 1) ||
                 (ltb it.old.committed slot && ltb 0 slot && leb slot (length it.old.entries) && specs.replacement_allowed (specs.nth it.old.entries (slot - 1)) b value)))
     }
@@ -427,6 +481,7 @@ pub fn accept(it: &mut Replica, slot: u64, b: Ballot, value: u64) -> bool
             it.new.entries ≡ specs.replaced it.old.entries (slot - 1) (record { slot = slot; at = b; value = value })
     }
     ensures { it.new.promised ≡ it.old.promised }
+    ensures { it.new.members ≡ it.old.members }
     ensures { it.new.committed ≡ it.old.committed }
     ensures { it.new.applied ≡ it.old.applied }
     ensures {
@@ -439,7 +494,7 @@ pub fn accept(it: &mut Replica, slot: u64, b: Ballot, value: u64) -> bool
     ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
 {
-    if b.era == it.promised.era && b.view == it.promised.view {
+    if 0 < positive_count(&it.members) && from == leader(&it.members, b.view as u64) && b.era == it.promised.era && b.view == it.promised.view {
         let e = Entry { slot, at: b, value };
         if slot == length(&it.entries) + 1 {
             it.entries = appended(&it.entries, e);
@@ -479,6 +534,7 @@ pub fn commit(it: &mut Replica, slot: u64, members: &[Member], votes: &[Voted]) 
     ensures { result ≡ true → it.new.committed ≡ slot }
     ensures { it.new.entries ≡ it.old.entries }
     ensures { it.new.promised ≡ it.old.promised }
+    ensures { it.new.members ≡ it.old.members }
     ensures { it.new.applied ≡ it.old.applied }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members.now it.old → specs.Backed members.now it.new }
@@ -500,6 +556,7 @@ pub fn apply(it: &mut Replica, slot: u64) -> bool
     ensures { result ≡ true → it.new.applied ≡ slot }
     ensures { it.new.entries ≡ it.old.entries }
     ensures { it.new.promised ≡ it.old.promised }
+    ensures { it.new.members ≡ it.old.members }
     ensures { it.new.committed ≡ it.old.committed }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
 {
@@ -525,6 +582,7 @@ pub fn install(it: &mut Replica, base: u64, suffix: List) -> bool
     ensures { result ≡ true → it.old.committed ≤ base + length suffix }
     ensures { result ≡ true → (i : ℕ) → base + i < it.old.committed → specs.nth it.old.entries (base + i) ≡ specs.nth suffix i }
     ensures { it.new.promised ≡ it.old.promised }
+    ensures { it.new.members ≡ it.old.members }
     ensures { it.new.committed ≡ it.old.committed }
     ensures { it.new.applied ≡ it.old.applied }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
@@ -601,6 +659,7 @@ pub fn transfer(it: &mut Replica, source: &List) -> bool
     ensures { result ≡ false → it.new ≡ it.old }
     ensures { result ≡ true → it.new.entries ≡ source.now }
     ensures { it.new.promised ≡ it.old.promised }
+    ensures { it.new.members ≡ it.old.members }
     ensures { it.new.committed ≡ it.old.committed }
     ensures { it.new.applied ≡ it.old.applied }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
@@ -742,7 +801,7 @@ pub enum Input {
     /// A replica is asked to promise a ballot.
     Prepare { ballot: Ballot },
     /// A replica is asked to accept an operation at a slot and ballot.
-    Accept { slot: u64, ballot: Ballot, value: u64 },
+    Accept { from: u64, slot: u64, ballot: Ballot, value: u64 },
 }
 
 /// What the core did with an input.
@@ -761,6 +820,7 @@ pub enum Outcome {
 #[total]
 pub fn transition(it: &mut Replica, input: Input) -> Outcome
     requires { length it.old.entries < 2 ^ 64 - 1 }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
     ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
@@ -774,8 +834,8 @@ pub fn transition(it: &mut Replica, input: Input) -> Outcome
                 Outcome::Refused
             }
         }
-        Input::Accept { slot, ballot, value } => {
-            if accept(it, slot, ballot, value) {
+        Input::Accept { from, slot, ballot, value } => {
+            if accept(it, from, slot, ballot, value) {
                 Outcome::Accepted
             } else {
                 Outcome::Refused
@@ -802,9 +862,9 @@ pub extern "C" fn uvr_replica_align() -> usize
 /// Initialises caller-owned replica storage.
 #[unsafe(no_mangle)]
 #[total]
-pub extern "C" fn uvr_genesis(it: &mut core::mem::ManuallyDrop<Replica>)
+pub extern "C" fn uvr_genesis(it: &mut core::mem::ManuallyDrop<Replica>, members: &[Member])
 {
-    *it = core::mem::ManuallyDrop::new(genesis());
+    *it = core::mem::ManuallyDrop::new(genesis(members));
 }
 
 /// Clears a replica, releasing every entry before the host frees its storage.
@@ -813,7 +873,7 @@ pub extern "C" fn uvr_genesis(it: &mut core::mem::ManuallyDrop<Replica>)
 pub extern "C" fn uvr_clear(it: &mut Replica)
     ensures { it.new ≡ specs.initial }
 {
-    *it = genesis();
+    *it = genesis(&[]);
 }
 
 /// The prepare handler over the C ABI. Its input frame is era and view as
@@ -841,23 +901,27 @@ pub extern "C" fn uvr_prepare(it: &mut Replica, input: &[u8], reply: &mut [u8]) 
 #[total]
 pub extern "C" fn uvr_accept(it: &mut Replica, input: &[u8], reply: &mut [u8]) -> usize
     requires { length it.old.entries < 2 ^ 64 - 1 }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
     ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
 {
-    if input.len() != 24 || reply.len() < 1 {
+    if input.len() != 32 || reply.len() < 1 {
         return 0;
     }
-    let slot = u64::from_le_bytes([
+    let from = u64::from_le_bytes([
         input[0], input[1], input[2], input[3], input[4], input[5], input[6], input[7],
     ]);
-    let era = u32::from_le_bytes([input[8], input[9], input[10], input[11]]);
-    let view = u32::from_le_bytes([input[12], input[13], input[14], input[15]]);
-    let value = u64::from_le_bytes([
-        input[16], input[17], input[18], input[19], input[20], input[21], input[22], input[23],
+    let slot = u64::from_le_bytes([
+        input[8], input[9], input[10], input[11], input[12], input[13], input[14], input[15],
     ]);
-    reply[0] = if accept(it, slot, Ballot { era, view }, value) { 1 } else { 0 };
+    let era = u32::from_le_bytes([input[16], input[17], input[18], input[19]]);
+    let view = u32::from_le_bytes([input[20], input[21], input[22], input[23]]);
+    let value = u64::from_le_bytes([
+        input[24], input[25], input[26], input[27], input[28], input[29], input[30], input[31],
+    ]);
+    reply[0] = if accept(it, from, slot, Ballot { era, view }, value) { 1 } else { 0 };
     1
 }
 

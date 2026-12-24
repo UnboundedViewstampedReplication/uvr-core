@@ -70,7 +70,10 @@ class CoreTests(unittest.TestCase):
         size = self.lib.uvr_replica_size()
         self.state = self.libc.aligned_alloc(align, (size + align - 1) // align * align)
         self.assertTrue(self.state)
-        self.lib.uvr_genesis(self.state)
+        self.lib.uvr_genesis.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+        members = [Member(0, 1), Member(1, 1), Member(2, 1)]
+        member_array = (Member * len(members))(*members)
+        self.lib.uvr_genesis(self.state, member_array, len(members))
 
     def tearDown(self):
         self.lib.uvr_clear(self.state)
@@ -83,15 +86,23 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(written, 1)
         return reply.raw[0]
 
-    def accept(self, slot, era, view, value):
+    def accept(self, slot, era, view, value, sender=None):
+        # The primary of a view is the positive-weight membership indexed by the view.
+        sender = view % 3 if sender is None else sender
         frame = b"".join(
             word.to_bytes(width, "little")
-            for word, width in ((slot, 8), (era, 4), (view, 4), (value, 8))
+            for word, width in ((sender, 8), (slot, 8), (era, 4), (view, 4), (value, 8))
         )
         reply = ctypes.create_string_buffer(1)
         written = self.lib.uvr_accept(self.state, frame, len(frame), reply, 1)
         self.assertEqual(written, 1)
         return reply.raw[0]
+
+    def test_prepare_from_a_non_primary_is_refused(self):
+        self.assertEqual(self.prepare(1, 1), 1)
+        # Member 2 is not the primary of view 1 (1 mod 3).
+        self.assertEqual(self.accept(1, 1, 1, 42, sender=2), 0)
+        self.assertEqual(self.accept(1, 1, 1, 42), 1)
 
     def test_promise_floor(self):
         self.assertEqual(self.prepare(1, 1), 1)
