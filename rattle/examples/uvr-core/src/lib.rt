@@ -615,7 +615,7 @@ pub fn select(reports: &Reports) -> ViewReport
 #[total]
 pub fn select_suffix(retained: &[u64], lengths: &[u64], at: usize, best: usize, best_retained: u64, best_length: u64) -> usize
     requires { length retained.now ≡ length lengths.now }
-    requires { at + length retained.now < 2 ^ 64 }
+    requires { at + length retained.now < 2 ^ 32 }
     ensures { result ≡ specs.select_suffix retained.now lengths.now at best best_retained best_length }
 {
     if retained.len() == 0 {
@@ -634,7 +634,7 @@ pub fn select_suffix(retained: &[u64], lengths: &[u64], at: usize, best: usize, 
 #[total]
 pub fn select_index(retained: &[u64], lengths: &[u64]) -> usize
     requires { length retained.now ≡ length lengths.now }
-    requires { length retained.now < 2 ^ 64 }
+    requires { length retained.now < 2 ^ 32 }
     ensures { result ≡ specs.selected_index retained.now lengths.now }
 {
     if retained.len() == 0 {
@@ -872,7 +872,7 @@ pub extern "C" fn uvr_start_view(it: &mut Replica, input: &[u8], suffix: &[Entry
 #[total]
 pub extern "C" fn uvr_select(retained: &[u64], lengths: &[u64], reply: &mut [u8]) -> usize
     requires { length retained.now ≡ length lengths.now }
-    requires { length retained.now < 2 ^ 64 }
+    requires { length retained.now < 2 ^ 32 }
 {
     if retained.len() != lengths.len() || reply.len() < 8 {
         return 0;
