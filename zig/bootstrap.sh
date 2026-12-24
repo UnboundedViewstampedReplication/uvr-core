@@ -13,8 +13,10 @@ if [[ ! -d "$SRC/src" || ! -x "$SRC/zig/zig/zig" ]]; then
   [[ "$OS" == "Linux" ]] && OS="linux"
   [[ "$ARCH" == "arm64" && "$OS" == "linux" ]] && ARCH="aarch64"
   
+  # Use specific pinned tag for reproducibility
+  TAG="2026.12.23-cae383d"
   ARTIFACT="tbio-toolchain-${ARCH}-${OS}.tar.gz"
-  URL="https://github.com/UnboundedViewstampedReplication/tbio-core/releases/latest/download/${ARTIFACT}"
+  URL="https://github.com/UnboundedViewstampedReplication/tbio-core/releases/download/${TAG}/${ARTIFACT}"
   
   printf 'fetching tbio-core toolchain %s from %s\n' "$ARTIFACT" "$URL"
   curl -fL "$URL" -o toolchain.tar.gz
