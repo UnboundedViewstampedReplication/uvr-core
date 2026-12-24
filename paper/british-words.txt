@@ -9,6 +9,11 @@ addressability
 affordances
 Alagappan
 Albarghouthi
+Anthropic
+anthropic
+ARM64
+AnTT
+antt
 Arpaci
 artifact
 arXiv
@@ -140,6 +145,8 @@ llll
 LLM
 LLMs
 LogProvenance
+Lucas
+lucas
 loopback
 lrr
 lrrrr
@@ -185,6 +192,7 @@ OpenZFS
 osdi
 ousterhout
 packetisation
+parasxos
 Paxos
 Paxos's
 pdfauthor
