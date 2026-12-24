@@ -363,3 +363,68 @@ NoHigherPromise s b = not (later s.promised b)
 
 pub accept-no-higher : (s : State) → (b : Ballot) → same_ballot b s.promised ≡ true → NoHigherPromise s b ≡ true
 accept-no-higher s b same = grind (same, later-irrefl b)
+
+-- The first n entries of a list.
+abbrev pub taken : List Entry → ℕ → List Entry
+taken [] _ = []
+taken (x ∷ xs) zero = []
+taken (x ∷ xs) (suc n) = x ∷ taken xs n
+
+-- One list of entries after another.
+abbrev pub concat : List Entry → List Entry → List Entry
+concat [] ys = ys
+concat (x ∷ xs) ys = x ∷ concat xs ys
+
+-- View-change installation: the entries below base stay, the suffix replaces
+-- the rest. This is Lean's ViewChange.install on the concrete journal.
+abbrev pub installed : List Entry → ℕ → List Entry → List Entry
+installed entries base suffix = concat (taken entries base) suffix
+
+-- Taking at most the whole length has exactly that many entries.
+pub length-taken : (es : List Entry) → (n : ℕ) → n ≤ length es → length (taken es n) ≡ n
+length-taken [] n bound = grind bound
+length-taken (x ∷ xs) zero bound = refl
+length-taken (x ∷ xs) (suc n) bound = ap (λ k. suc k) (length-taken xs n (grind bound))
+
+-- Concatenation adds lengths.
+pub length-concat : (xs ys : List Entry) → length (concat xs ys) ≡ length xs + length ys
+length-concat [] ys = omega
+length-concat (x ∷ xs) ys = grind (length-concat xs ys)
+
+-- Lookup below the kept prefix is unchanged.
+pub nth-taken : (es : List Entry) → (n i : ℕ) → (e : Entry) → i < n → nth es i ≡ Some e → nth (taken es n) i ≡ Some e
+nth-taken [] n i e below found = absurd (none-ne-some e found)
+nth-taken (x ∷ xs) zero i e below found = absurd (grind below)
+nth-taken (x ∷ xs) (suc n) zero e below found = found
+nth-taken (x ∷ xs) (suc n) (suc i) e below found = nth-taken xs n i e (grind below) found
+
+-- Lookup in the first part of a concatenation is unchanged.
+pub nth-concat-left : (xs ys : List Entry) → (i : ℕ) → (e : Entry) → i < length xs → nth xs i ≡ Some e → nth (concat xs ys) i ≡ Some e
+nth-concat-left [] ys i e below found = absurd (grind below)
+nth-concat-left (x ∷ xs) ys zero e below found = found
+nth-concat-left (x ∷ xs) ys (suc i) e below found = nth-concat-left xs ys i e (grind below) found
+
+-- Lookup past the first part of a concatenation is the second part.
+pub nth-concat-right : (xs ys : List Entry) → (i : ℕ) → nth (concat xs ys) (length xs + i) ≡ nth ys i
+nth-concat-right [] ys i = grind
+nth-concat-right (x ∷ xs) ys i = grind (nth-concat-right xs ys i)
+
+-- Installation keeps every entry below base.
+pub install-keeps-below : (es suffix : List Entry) → (base i : ℕ) → (e : Entry) → base ≤ length es → i < base → nth es i ≡ Some e → nth (installed es base suffix) i ≡ Some e
+install-keeps-below es suffix base i e starts below found =
+  nth-concat-left (taken es base) suffix i e (subst (λ n. i < n) (sym (length-taken es base starts)) below) (nth-taken es base i e below found)
+
+-- Installation takes every entry of the suffix.
+pub install-takes-suffix : (es suffix : List Entry) → (base i : ℕ) → base ≤ length es → nth (installed es base suffix) (base + i) ≡ nth suffix i
+install-takes-suffix es suffix base i starts =
+  subst (λ n. nth (installed es base suffix) (n + i) ≡ nth suffix i) (length-taken es base starts) (nth-concat-right (taken es base) suffix i)
+
+-- The journal frontiers: application is below commitment, which is below
+-- the entries physically held.
+abbrev pub Frontiers : ℕ → ℕ → List Entry → Bool
+Frontiers committed applied entries = leb applied committed && leb committed (length entries)
+
+-- A sufficiently long install preserves the journal frontiers.
+pub install-frontiers : (es suffix : List Entry) → (base committed applied : ℕ) → base ≤ length es → committed ≤ base + length suffix → Frontiers committed applied es ≡ true → Frontiers committed applied (installed es base suffix) ≡ true
+install-frontiers es suffix base committed applied starts keeps frontiers =
+  grind (frontiers, length-concat (taken es base) suffix, length-taken es base starts)
