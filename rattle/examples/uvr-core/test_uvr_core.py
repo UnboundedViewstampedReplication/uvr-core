@@ -19,7 +19,7 @@ class Entry(ctypes.Structure):
 
 
 class Member(ctypes.Structure):
-    _fields_ = [("id", ctypes.c_uint64), ("weight", ctypes.c_uint64)]
+    _fields_ = [("system", ctypes.c_uint64), ("node", ctypes.c_uint64), ("weight", ctypes.c_uint64)]
 
 
 class Voted(ctypes.Structure):
@@ -87,7 +87,7 @@ class CoreTests(unittest.TestCase):
         self.state = self.libc.aligned_alloc(align, (size + align - 1) // align * align)
         self.assertTrue(self.state)
         self.lib.uvr_genesis.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint64]
-        members = [Member(0, 1), Member(1, 1), Member(2, 1)]
+        members = [Member(1, 0, 1), Member(2, 1, 1), Member(3, 2, 1)]
         member_array = (Member * len(members))(*members)
         self.lib.uvr_genesis(self.state, member_array, len(members), 0)
 
@@ -172,7 +172,7 @@ class CoreTests(unittest.TestCase):
     def test_commit_and_apply_frontiers(self):
         self.assertEqual(self.prepare(1, 1), 1)
         self.assertEqual(self.accept(1, 1, 1, 42), 1)
-        members = [Member(0, 1), Member(1, 1), Member(2, 1)]
+        members = [Member(1, 0, 1), Member(2, 1, 1), Member(3, 2, 1)]
         frame = (1).to_bytes(8, "little")
         at = Ballot(1, 1)
         self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[voted(0, 1, at, 42)]), 0)
@@ -186,11 +186,11 @@ class CoreTests(unittest.TestCase):
     def test_duplicate_configuration_member_cannot_make_a_majority(self):
         self.assertEqual(self.prepare(1, 1), 1)
         self.assertEqual(self.accept(1, 1, 1, 42), 1)
-        duplicated = [Member(0, 1), Member(0, 1), Member(2, 1)]
+        duplicated = [Member(1, 0, 1), Member(1, 0, 1), Member(3, 2, 1)]
         frame = (1).to_bytes(8, "little")
         at = Ballot(1, 1)
         self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=duplicated, votes=[voted(0, 1, at, 42)]), 0)
-        members = [Member(0, 1), Member(1, 1), Member(2, 1)]
+        members = [Member(1, 0, 1), Member(2, 1, 1), Member(3, 2, 1)]
         self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[voted(0, 1, at, 42), voted(1, 1, at, 42)]), 1)
 
     def test_transfer_empty_into_fresh_state(self):

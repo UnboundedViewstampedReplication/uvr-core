@@ -23,19 +23,19 @@ member_of v (x ∷ xs) = eqb x v || member_of v xs
 -- Whether an identity is among the members.
 abbrev pub member_named : ℕ → List Member → Bool
 member_named _ [] = false
-member_named v (m ∷ ms) = eqb m.id v || member_named v ms
+member_named v (m ∷ ms) = eqb m.node v || member_named v ms
 
 -- Whether no two members share an identity.
 abbrev pub distinct_members : List Member → Bool
 distinct_members [] = true
-distinct_members (m ∷ ms) = not (member_named m.id ms) && distinct_members ms
+distinct_members (m ∷ ms) = not (member_named m.node ms) && distinct_members ms
 
 -- The mass of the members that voted. A member's weight counts once if
 -- any vote carries its identity, whatever the number of such votes, so a
 -- repeated vote weighs nothing more.
 abbrev pub mass : List Member → List ℕ → ℕ
 mass [] _ = 0
-mass (m ∷ ms) votes = cond (member_of m.id votes) m.weight 0 + mass ms votes
+mass (m ∷ ms) votes = cond (member_of m.node votes) m.weight 0 + mass ms votes
 
 -- The total weight of the members that voted.
 abbrev pub total : List Member → List ℕ → ℕ
@@ -79,7 +79,7 @@ positive_count members = length (positive members)
 -- zero when there is no such member.
 abbrev pub positive_id : List Member → ℕ → ℕ
 positive_id [] _ = 0
-positive_id (m ∷ ms) i = cond (ltb 0 m.weight) (cond (eqb i 0) m.id (positive_id ms (i - 1))) (positive_id ms i)
+positive_id (m ∷ ms) i = cond (ltb 0 m.weight) (cond (eqb i 0) m.node (positive_id ms (i - 1))) (positive_id ms i)
 
 -- The primary of a view: the positive-weight membership, indexed by the view
 -- modulo its size (the paper's system model). This is the prior art for a
@@ -102,7 +102,7 @@ positive_id-beyond (m ∷ ms) i beyond =
 
 -- The positive-weight member at a place is the one the i-th lookup names
 -- when i is the number of positive-weight members before it.
-pub positive_id-at : (members : List Member) → (k : ℕ) → (m : Member) → get_elem? members k ≡ some m → 0 < m.weight → positive_id members (positive_count (take k members)) ≡ m.id
+pub positive_id-at : (members : List Member) → (k : ℕ) → (m : Member) → get_elem? members k ≡ some m → 0 < m.weight → positive_id members (positive_count (take k members)) ≡ m.node
 positive_id-at [] k m found positive = absurd (none-ne-some m found)
 positive_id-at (x ∷ xs) zero m found positive = grind (some-injective x m found, cases (ltb 0 x.weight))
 positive_id-at (x ∷ xs) (suc k) m found positive =
@@ -137,18 +137,18 @@ positive_count-take xs i = grind (positive-length (take i xs) , take-length xs i
 
 -- A shared member of two sets of votes.-- A shared member of two sets of votes.
 abbrev pub Shared : List Member → List ℕ → List ℕ → Type 0
-Shared members vs ws = (m : Member) × (member_of m.id vs ≡ true × member_of m.id ws ≡ true)
+Shared members vs ws = (m : Member) × (member_of m.node vs ≡ true × member_of m.node ws ≡ true)
 
 -- One member that voted in both sets is shared.
-pub overlap-both : (m : Member) → (ms : List Member) → (vs ws : List ℕ) → member_of m.id vs ≡ true → member_of m.id ws ≡ true → Shared (m ∷ ms) vs ws
+pub overlap-both : (m : Member) → (ms : List Member) → (vs ws : List ℕ) → member_of m.node vs ≡ true → member_of m.node ws ≡ true → Shared (m ∷ ms) vs ws
 overlap-both m _ _ _ a b = (m, (a, b))
 
 -- Where the two masses together outweigh the whole, the votes share a member.
 pub overlap-from : (members : List Member) → (vs ws : List ℕ) → weight_sum members < mass members vs + mass members ws → Shared members vs ws
 overlap-from [] _ _ whole = absurd omega
 overlap-from (m ∷ ms) vs ws whole =
-  cases (member_of m.id vs) (λ a.
-    cases (member_of m.id ws)
+  cases (member_of m.node vs) (λ a.
+    cases (member_of m.node ws)
       (λ b. overlap-both m ms vs ws a b)
       (λ b. overlap-from ms vs ws (grind (a, b, whole))))
     (λ a. overlap-from ms vs ws (grind (a, whole)))
@@ -192,9 +192,9 @@ found-within (x' ∷ xs) (suc i) x found = omega (found-within xs i x found)
 
 -- A prefix of the members extended by one member has the mass of the
 -- prefix and, if that member voted, the member's weight.
-pub mass-snoc : (l : List Member) → (m : Member) → (votes : List ℕ) → mass (l ++ [ m ]) votes ≡ mass l votes + cond (member_of m.id votes) m.weight 0
+pub mass-snoc : (l : List Member) → (m : Member) → (votes : List ℕ) → mass (l ++ [ m ]) votes ≡ mass l votes + cond (member_of m.node votes) m.weight 0
 mass-snoc [] _ _ = omega
-mass-snoc (x ∷ xs) m votes = ap (λ s. cond (member_of x.id votes) x.weight 0 + s) (mass-snoc xs m votes) ∙ omega
+mass-snoc (x ∷ xs) m votes = ap (λ s. cond (member_of x.node votes) x.weight 0 + s) (mass-snoc xs m votes) ∙ omega
 
 -- Membership in a prefix extended by one vote is that vote or the prefix.
 pub member_of-snoc : (v : ℕ) → (l : List ℕ) → (x : ℕ) → member_of v (l ++ [ x ]) ≡ eqb x v || member_of v l
@@ -307,10 +307,10 @@ ids-member-split (v ∷ votes) id found =
 pub choices-agree : (members : List Member) → (first second : List Voted) → one_ballot (first ++ second) → (b1 b2 : Ballot) → is_choice members first b1 ≡ true → is_choice members second b2 ≡ true → b1.era ≡ b2.era × b1.view ≡ b2.view
 choices-agree members first second one b1 b2 first-most second-most =
   let shared = overlap members (ids first) (ids second) (grind first-most) (grind second-most) in
-  let in-first : member_of shared.0.id (ids first) ≡ true = shared.1.0 in
-  let in-second : member_of shared.0.id (ids second) ≡ true = shared.1.1 in
-  let x = ids-member first shared.0.id in-first in
-  let y = ids-member second shared.0.id in-second in
+  let in-first : member_of shared.0.node (ids first) ≡ true = shared.1.0 in
+  let in-second : member_of shared.0.node (ids second) ≡ true = shared.1.1 in
+  let x = ids-member first shared.0.node in-first in
+  let y = ids-member second shared.0.node in-second in
   let x-at-b1 = all_at-then first (one_ballot-left first second one) b1 x.0 (grind first-most) (ap (λ n. member_of n (ids first)) x.1 ∙ in-first) in
   let y-at-b2 = all_at-then second (one_ballot-right first second one) b2 y.0 (grind second-most) (ap (λ n. member_of n (ids second)) y.1 ∙ in-second) in
   let x-in-first : member_of x.0.id (ids first) ≡ true = ap (λ n. member_of n (ids first)) x.1 ∙ in-first in
@@ -369,6 +369,7 @@ replacement_allowed (Some previous) b value = later b previous.at || (same_ballo
 pub record State : Type 0 where
   pub members : List Member
   pub promised : Ballot
+  pub retained : Ballot
   pub entries : List Entry
   pub committed : ℕ
   pub applied : ℕ
@@ -377,7 +378,7 @@ pub record State : Type 0 where
 -- The state of a replica that has promised no ballot and holds no entry.
 -- A replica of a configuration that has promised no ballot and holds no entry.
 abbrev pub initial_with : List Member → ℕ → State
-initial_with members self_id = record { members = members; promised = record { era = 0; view = 0 }; entries = []; committed = 0; applied = 0; self_id = self_id }
+initial_with members self_id = record { members = members; promised = record { era = 0; view = 0 }; retained = record { era = 0; view = 0 }; entries = []; committed = 0; applied = 0; self_id = self_id }
 
 -- The state of a replica of no configuration that has promised no ballot and holds no entry.
 abbrev pub initial : State

@@ -90,8 +90,8 @@ positive_count-returns known = grind (known.loop-i-test, known.loop-i.invariant.
 pub positive_id-returns-then-index-eq0 {𝓁} : positive_id-returns-then-index-eq0-goal {𝓁}
 positive_id-returns-then-index-eq0 known =
   let found : specs-positive (take known.loop-k.k known.args.members.now) ≡ known.args.i = grind (known.loop-k.invariant, known.if-index-eq0) in
-  let at-place : positive_id known.args.members.now (specs-positive (take known.loop-k.k known.args.members.now)) ≡ known.element-members.value.id = positive_id-at known.args.members.now known.loop-k.k known.element-members.value known.element-members.is (grind known.if-weight) in
-  sym (subst (λ j. positive_id known.args.members.now j ≡ known.element-members.value.id) found at-place)
+  let at-place : positive_id known.args.members.now (specs-positive (take known.loop-k.k known.args.members.now)) ≡ known.element-members.value.node = positive_id-at known.args.members.now known.loop-k.k known.element-members.value known.element-members.is (grind known.if-weight) in
+  sym (subst (λ j. positive_id known.args.members.now j ≡ known.element-members.value.node) found at-place)
 -- Past the last positive-weight member there is none to name.
 pub positive_id-returns {𝓁} : positive_id-returns-goal {𝓁}
 positive_id-returns known =

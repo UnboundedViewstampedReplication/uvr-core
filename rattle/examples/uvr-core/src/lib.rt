@@ -25,6 +25,13 @@ static HEAP: Heap = Heap;
 ghost { from std.Option use some };
 ghost { from Rattle.uvr_core.types use Entry, Member };
 
+pub type NodeId = u64;
+pub type Slot = u64;
+pub type Tick = u64;
+pub type Era = u32;
+pub type View = u32;
+pub type HostId = u64;
+
 /// A ballot names an era and a view within it.
 /// Glossary §1.4 G7, Ballot order.
 ///
@@ -45,6 +52,129 @@ pub struct Ballot {
 pub struct Operation {
     pub id: u64,
     pub payload: u64,
+}
+
+/// A replicated system (membership/reconfiguration) operation.
+#[derive(Clone, Drop)]
+pub enum SystemOperation {
+    Void,
+    Init { order: Vec<Member> },
+    Increment(NodeId),
+    Decrement(NodeId),
+    Double,
+    Halve,
+    Join { system: HostId, node: NodeId, position: u32 },
+    Leave(NodeId),
+    Batch(Vec<SystemOperation>),
+    Nominate { from: View, offset: u32 },
+}
+
+/// The payload of an accepted log entry: a client operation or a system operation.
+#[derive(Clone, Drop)]
+pub enum EntryPayload {
+    Client(Operation),
+    System(SystemOperation),
+}
+
+/// One accepted log entry in a transferred suffix.
+#[derive(Clone, Drop)]
+pub struct LogEntry {
+    pub slot: Slot,
+    pub era: Era,
+    pub payload: EntryPayload,
+}
+
+/// Evidence kind carried by a view-change report.
+#[derive(Copy, Clone, Drop)]
+pub enum EvidenceKind {
+    Ordinary,
+    Planned,
+}
+
+/// Proof that a sender may speak for an era.
+#[derive(Clone, Drop)]
+pub struct EraProof {
+    pub op: SystemOperation,
+    pub committed_at: Slot,
+}
+
+/// The closed semantic message vocabulary of the public boundary.
+#[derive(Drop)]
+pub enum Message {
+    Prepare { ballot: Ballot },
+    Accept { slot: Slot, ballot: Ballot, value: EntryPayload },
+    PrepareOk { slot: Slot, ballot: Ballot },
+    Commit { slot: Slot, ballot: Ballot },
+    StartViewChange { ballot: Ballot },
+    DoViewChange {
+        retained: Ballot,
+        accepted: Slot,
+        committed: Slot,
+        suffix: Vec<LogEntry>,
+        evidence: EvidenceKind,
+        era_proof: EraProof,
+    },
+    StartView {
+        ballot: Ballot,
+        suffix: Vec<LogEntry>,
+        accepted: Slot,
+        committed: Slot,
+        era_proof: EraProof,
+    },
+    Install { base: Slot, suffix: Vec<LogEntry> },
+    Transfer { source: Vec<LogEntry> },
+}
+
+/// An ordered external output of a transition.
+#[derive(Drop)]
+pub enum Output {
+    Send { to: NodeId, era: Era, message: Message },
+    Apply { slot: Slot, operation: Operation },
+}
+
+/// One logical history write required before publication.
+#[derive(Clone, Drop)]
+pub enum HistoryWrite {
+    Accepted { entry: LogEntry },
+    Suffix { base: Slot, suffix: Vec<LogEntry> },
+}
+
+/// One durable progress record.
+#[derive(Copy, Clone, Drop)]
+pub struct ProgressRecord {
+    pub promised: Ballot,
+    pub committed: Slot,
+    pub applied: Slot,
+}
+
+/// The logical durability intent of a transition.
+#[derive(Drop)]
+pub enum PersistenceIntent {
+    Unchanged,
+    Changes { progress: Option<ProgressRecord>, history: Vec<HistoryWrite> },
+}
+
+/// Named refusal reasons for illegal inputs.
+#[derive(Copy, Clone, Drop)]
+pub enum Refusal {
+    StaleBallot,
+    NoVoters,
+    NotPrimary,
+    BallotNotPromised,
+    SlotNotNext,
+    CommittedSlot,
+    ConflictingEntry,
+    NotDistinctMembers,
+    CommitSlotNotNext,
+    NotChoice,
+    NotNextApplied,
+    BeyondCommitted,
+    InstallRefused,
+    StartViewRefused,
+    TransferRefused,
+    InvalidProposal,
+    StaleViewChange,
+    CheckpointBeyondApplied,
 }
 
 /// An entry accepted at a slot, at a ballot.
@@ -72,7 +202,8 @@ pub fn later(a: Ballot, b: Ballot) -> bool
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
 pub struct Member {
-    pub id: u64,
+    pub system: HostId,
+    pub node: NodeId,
     pub weight: u64,
 }
 
@@ -102,7 +233,7 @@ pub fn tally(members: &[Member], votes: &[u64]) -> u64
 {
     let mut sum: u64 = 0;
     for i in 0..members.len() {
-        if member_of(members[i].id, votes) {
+        if member_of(members[i].node, votes) {
             sum += members[i].weight;
         }
     }
@@ -208,7 +339,7 @@ pub fn member_named(v: u64, members: &[Member]) -> bool
     if members.len() == 0 {
         false
     } else {
-        members[0].id == v || member_named(v, &members[1..])
+        members[0].node == v || member_named(v, &members[1..])
     }
 }
 
@@ -221,7 +352,7 @@ pub fn distinct_members(members: &[Member]) -> bool
     if members.len() == 0 {
         true
     } else {
-        !member_named(members[0].id, &members[1..]) && distinct_members(&members[1..])
+        !member_named(members[0].node, &members[1..]) && distinct_members(&members[1..])
     }
 }
 
@@ -252,7 +383,7 @@ pub fn positive_id(members: &[Member], i: u64) -> u64
     for k in 0..members.len() {
         if 0 < members[k].weight {
             if index == 0 {
-                return members[k].id;
+                return members[k].node;
             }
             index -= 1;
         }
@@ -515,6 +646,7 @@ pub fn list_of_slice(entries: &[Entry]) -> List
 pub struct Replica {
     pub members: Vec<Member>,
     pub promised: Ballot,
+    pub retained: Ballot,
     pub entries: List,
     pub committed: u64,
     pub applied: u64,
@@ -523,7 +655,7 @@ pub struct Replica {
 
 impl Model for Replica {
     ghost Value = { specs.State };
-    ghost Replica = { λ members promised entries committed applied self_id. record { members = members; promised = promised; entries = entries; committed = committed; applied = applied; self_id = self_id } };
+    ghost Replica = { λ members promised retained entries committed applied self_id. record { members = members; promised = promised; retained = retained; entries = entries; committed = committed; applied = applied; self_id = self_id } };
 }
 
 /// A fresh replica of a configuration: no ballot promised, no entry.
@@ -536,7 +668,7 @@ pub fn genesis(members: &[Member], self_id: u64) -> Replica
     for i in 0..members.len() {
         owned.push(members[i]);
     }
-    Replica { members: owned, promised: Ballot { era: 0, view: 0 }, entries: nil(), committed: 0, applied: 0, self_id }
+    Replica { members: owned, promised: Ballot { era: 0, view: 0 }, retained: Ballot { era: 0, view: 0 }, entries: nil(), committed: 0, applied: 0, self_id }
 }
 
 /// A replica promises `b` when `b` is later than any ballot it has promised,
@@ -760,6 +892,7 @@ pub fn start_view(it: &mut Replica, b: Ballot, base: u64, suffix: List) -> bool
     let mut candidate = Replica {
         members: clone_members(&it.members),
         promised: b,
+        retained: b,
         entries: copied(&it.entries),
         committed: it.committed,
         applied: it.applied,
