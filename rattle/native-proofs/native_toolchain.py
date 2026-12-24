@@ -25,13 +25,10 @@ def main() -> int:
         data = json.loads(project.read_text())
         mounts = data.get("mounts", {})
         for name, where in list(mounts.items()):
-            if name == "RattleGenerated":
-                mounts[name] = str(generated)
-                count += 1
-            elif not Path(where).is_absolute():
+            if not Path(where).is_absolute():
                 mounts[name] = str((project.parent / where).resolve())
         project.write_text(json.dumps(data, indent=1) + "\n")
-    print(f"native toolchain: {count} generated-library mounts, at {toolchain}")
+    print(f"native toolchain: at {toolchain}")
     return 0
 
 

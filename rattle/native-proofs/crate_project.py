@@ -9,7 +9,6 @@ specifications and proofs as its modules, and mounts every library of the
 compiler's own project (bootstrap/proof/antt-project.json), by absolute path.
 """
 import json
-import re
 import shutil
 import sys
 from pathlib import Path
@@ -34,39 +33,49 @@ def main() -> int:
         "text": "antt/lib/native-text",
     }.items():
         mounts[name] = str((rattle_root / where).resolve())
-    static_generated = project / "static-generated.iantt"
-    if static_generated.exists():
-        mounts["RattleGenerated"] = str(static_generated)
+    # No longer mounting generated interfaces as libraries; they go to --interfaces.
     module_files = sorted((project / "modules").glob("*.iantt"))
-    for file in module_files:
-        mounts[file.stem] = str(file.resolve())
-    core_specs = project / "core-specs"
-    shutil.rmtree(core_specs, ignore_errors=True)
-    shutil.copytree(rattle_root / "library" / "core" / "specs", core_specs / "src")
-    for source in (core_specs / "src").rglob("*.antt"):
-        source.write_text(source.read_text().replace("Rattle.core.types", "Rattle-core-contracts"))
-    specification_mounts = mounts | {"Rattle.core.specs": "."}
-    json.dump(
-        {"name": "RattleCoreSpecs", "mounts": specification_mounts,
-         "native-extensions": ["nat", "char", "string"]},
-        (core_specs / "antt-project.json").open("w"), indent=1)
-    mounts["Rattle.core.specs"] = str(core_specs)
     needs = next((file.stem for file in module_files if file.stem.endswith("-crate-needs")), None)
     compiler_name = needs.removeprefix("Rattle-").removesuffix("-crate-needs") if needs else crate.name.replace("-", "_")
+    module_files = sorted((project / "modules").glob("*.iantt"))
+    # A `Name.iantt` file under src/ is the interface of <library>.Name, one
+    # segment per folder (antt-elab interface.rs, standing_in). The first
+    # segment of the module's path is the library; interface files are placed
+    # by their module path and no `mod` line names them.
+    for file in module_files:
+        if "'" in file.name or file.stem.count(".") < 1:
+            continue
+        root, _, rest = file.stem.partition(".")
+        library = project / "libs" / root
+        target = library / "src" / Path(*rest.split("."))
+        target = target.with_suffix(".iantt")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(file.read_bytes())
+        mounts[root] = str(library)
+    for library in sorted((project / "libs").iterdir()):
+        (library / "antt-project.json").write_text(
+            json.dumps({"name": library.name, "mounts": {}, "native-extensions": ["nat", "char", "string"]},
+                       indent=1)
+        )
+        for parent in [library / "src", *[p for p in (library / "src").rglob("*") if p.is_dir()]]:
+            modules = sorted(
+                set(m.stem for m in parent.iterdir()
+                    if (m.is_file() and m.suffix == ".iantt") or m.is_dir()) - {"Lib"}
+            )
+            if modules:
+                (parent / "Lib.antt").write_text(
+                    "\n".join(f"pub mod {m}" for m in modules) + "\n"
+                )
+    mounts.pop("Rattle.core.types", None)
+    mounts.pop("Rattle.core.specs", None)
+    module_files = sorted((project / "modules").glob("*.iantt"))
     shutil.rmtree(project / "src", ignore_errors=True)
     (project / "src").mkdir(parents=True, exist_ok=True)
     root = []
     for folder in ("specs", "proofs"):
         for file in sorted((crate / folder).glob("*.antt")):
             module = folder if file.stem == "Lib" else f"{folder}_{file.stem.lower()}"
-            source = file.read_text().replace(
-                f"Rattle.{compiler_name}.", f"Rattle-{compiler_name}-"
-            ).replace("Rattle.core.types", "Rattle-core-contracts")
-            source = re.sub(
-                rf"Rattle-{re.escape(compiler_name)}[A-Za-z0-9_.-]*",
-                lambda match: match.group(0).replace(".", "-"),
-                source,
-            )
+            source = file.read_text().replace("Rattle.core.types", "Rattle.core.contracts")
             (project / "src" / f"{module}.antt").write_text(source)
             root.append(f"pub mod {module}")
     (project / "src" / "Lib.antt").write_text("\n".join(root) + "\n")
