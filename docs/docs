@@ -44,11 +44,14 @@ pages = {
     "uvr-host-compliance.md": "uvr-host-compliance.md",
     "uvr-application-protocol.md": "uvr-application-protocol.md",
     "clients.md": "clients.md",
+    "testing.md": "testing.md",
 }
 
 rewrites = {
     # A chapter that lives on the site keeps a relative link into the book.
     "](docs/uvr-protocols.md)": "](uvr-protocols/)",
+    "](docs/testing.md)": "](testing/)",
+    "](../tests/README.md)": f"]({REPO}/blob/main/tests/README.md)",
     # Repository material outside the published set links to GitHub.
     "](formal/README.md)": f"]({REPO}/blob/main/formal/uvr-tla/README.md)",
 }
