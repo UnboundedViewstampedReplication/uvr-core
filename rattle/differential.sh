@@ -11,6 +11,7 @@ CORE=/home/consensussolutions.guest/rattle-aarch64/rattle/bazel-bin/examples/uvr
 JAR=/home/consensussolutions.guest/maelstrom.jar
 
 make linux-build
+limactl shell rattle -- bash -lc 'cd /home/consensussolutions.guest/rattle-aarch64/rattle && bazel build //examples/uvr-core:uvr_core_lib'
 if [ ! -f maelstrom/target/maelstrom-0.2.5-SNAPSHOT-standalone.jar ]; then
     (cd maelstrom && mise exec -- lein uberjar)
 fi
@@ -22,7 +23,7 @@ limactl shell rattle -- bash -lc "
     set -e
     rm -rf '$VM_DIR'
     cd /home/consensussolutions.guest
-    git clone rattle-differential.bundle -b rattle uvr-core
+    git clone rattle-differential.bundle uvr-core
     cd '$VM_DIR'
     export RUSTFLAGS='-D warnings'
     cargo build --features maelstrom --bin maelstrom-lin-kv
