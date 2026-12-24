@@ -34,6 +34,13 @@ use serde_json::{Value, json};
 /// file compiles: the feature that gates the file gates the bin target.
 const BINARY: &str = env!("CARGO_BIN_EXE_maelstrom-lin-kv");
 
+/// The same recorded transport can drive the Rattle differential host.
+fn binary() -> PathBuf {
+    std::env::var_os("UVR_MAELSTROM_BINARY")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(BINARY))
+}
+
 /// How long a node may take to answer before the transport is declared
 /// broken. The bootstrap fires on the first tick (100 ms), so this is
 /// generous.
@@ -67,7 +74,7 @@ impl Node {
     // `Drop` kills and waits the child; see `spawn`.
     #[allow(clippy::zombie_processes)]
     fn spawn_with(state_dir: Option<&str>) -> Node {
-        let mut command = Command::new(BINARY);
+        let mut command = Command::new(binary());
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
         match state_dir {
             Some(dir) => {
@@ -75,7 +82,11 @@ impl Node {
                 command.stderr(Stdio::piped());
             }
             None => {
-                command.stderr(Stdio::null());
+                if std::env::var_os("UVR_MAELSTROM_DEBUG").is_some() {
+                    command.stderr(Stdio::inherit());
+                } else {
+                    command.stderr(Stdio::null());
+                }
             }
         }
         Node::start(command, state_dir.is_some())
@@ -84,7 +95,7 @@ impl Node {
     // `Drop` kills and waits the child; see `spawn`.
     #[allow(clippy::zombie_processes)]
     fn spawn_volatile(tmp: &Path) -> Node {
-        let mut command = Command::new(BINARY);
+        let mut command = Command::new(binary());
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
         // The volatile default, made observable: no state dir reaches the
         // child (an inherited one is removed), and the system temp root the

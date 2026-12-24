@@ -24,6 +24,8 @@
 
 mod kv;
 mod proto;
+#[cfg(rattle_enabled)]
+mod rattle;
 mod store;
 
 use std::collections::{HashMap, VecDeque};
@@ -182,7 +184,10 @@ pub fn run() {
 /// `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration
 /// (`docs/uvr-durability-model.md` §12).
 enum Core {
+    #[allow(dead_code)]
     Rust(Box<Node>),
+    #[cfg(rattle_enabled)]
+    Rattle(Box<Node>, rattle::RattleReplica),
     #[cfg(feature = "c-abi")]
     C(*mut crate::c_abi::UvrReplica),
 }
@@ -491,11 +496,25 @@ mod core_abi {
 }
 
 impl Core {
+    fn from_rust(core: Box<Node>) -> Self {
+        #[cfg(rattle_enabled)]
+        {
+            return Self::Rattle(
+                core,
+                rattle::RattleReplica::new().expect("Rattle core allocation"),
+            );
+        }
+        #[cfg(not(rattle_enabled))]
+        Self::Rust(core)
+    }
+
     /// Returns the core's progress snapshot from either the in-process core
     /// or the C ABI seam (`docs/uvr-durability-model.md` §5).
     fn progress(&self) -> crate::progress::ProgressSnapshot {
         match self {
             Core::Rust(core) => core.progress().to_snapshot(),
+            #[cfg(rattle_enabled)]
+            Core::Rattle(core, _) => core.progress().to_snapshot(),
             #[cfg(feature = "c-abi")]
             Core::C(core) => unsafe { crate::c_abi::uvr_replica_progress(*core) },
         }
@@ -507,6 +526,8 @@ impl Core {
     fn own(&self) -> NodeId {
         match self {
             Core::Rust(core) => core.own(),
+            #[cfg(rattle_enabled)]
+            Core::Rattle(core, _) => core.own(),
             #[cfg(feature = "c-abi")]
             Core::C(core) => NodeId(u128::from_be_bytes(
                 unsafe { crate::c_abi::uvr_replica_own(*core) }.0,
@@ -519,6 +540,8 @@ impl Core {
     fn config(&self) -> Arc<crate::configuration::OverlapTable> {
         match self {
             Core::Rust(core) => Arc::clone(core.progress().config()),
+            #[cfg(rattle_enabled)]
+            Core::Rattle(core, _) => Arc::clone(core.progress().config()),
             #[cfg(feature = "c-abi")]
             Core::C(core) => core_abi::config(*core),
         }
@@ -529,6 +552,20 @@ impl Core {
     fn journal(&self) -> SegmentedBlackboard {
         match self {
             Core::Rust(core) => {
+                let view = core.journal().view();
+                let mut journal = SegmentedBlackboard::new();
+                let entries = (1..=view.accepted().unwrap_or(Slot::NONE).0)
+                    .filter_map(|slot| view.get(Slot(slot)).cloned())
+                    .collect::<Vec<_>>();
+                if let Some(first) = entries.first() {
+                    journal
+                        .install_suffix(first.slot, &entries)
+                        .expect("journal clone");
+                }
+                journal
+            }
+            #[cfg(rattle_enabled)]
+            Core::Rattle(core, _) => {
                 let view = core.journal().view();
                 let mut journal = SegmentedBlackboard::new();
                 let entries = (1..=view.accepted().unwrap_or(Slot::NONE).0)
@@ -564,6 +601,22 @@ impl Core {
                     Ok(PublishOutcome::Published { effects, .. }) => Ok(effects),
                     _ => Ok(Vec::new()),
                 }
+            }
+            #[cfg(rattle_enabled)]
+            Core::Rattle(core, shadow) => {
+                let planned = core.plan(
+                    &TimedInput {
+                        at: Tick(tick),
+                        event: input,
+                    },
+                    &core.journal().view(),
+                )?;
+                let effects = match core.publish(planned) {
+                    Ok(PublishOutcome::Published { effects, .. }) => effects,
+                    _ => Vec::new(),
+                };
+                shadow.sync(core)?;
+                Ok(effects)
             }
             #[cfg(feature = "c-abi")]
             Core::C(core) => {
@@ -923,7 +976,7 @@ impl NodeRunner {
                         );
                         self.identity.known.insert(own, Identity::system(index));
                         self.identity.current.insert(node_id.clone(), own);
-                        self.replica = Some(Core::Rust(Box::new(replica)));
+                        self.replica = Some(Core::from_rust(Box::new(replica)));
                     }
                     Err(reason) => {
                         self.refuse_node(message, format!("provision refused: {reason:?}"))
@@ -952,7 +1005,7 @@ impl NodeRunner {
                             let session = first.start(own);
                             self.identity.known.insert(own, Identity::system(index));
                             self.identity.current.insert(node_id.clone(), own);
-                            self.replica = Some(Core::Rust(Box::new(replica)));
+                            self.replica = Some(Core::from_rust(Box::new(replica)));
                             self.session = Some(session);
                             self.copies = Some(lifecycle_markers(own, Marker::Joining));
                         }
@@ -1060,7 +1113,7 @@ impl NodeRunner {
                     "uvr-init: node {} reopens cleanly (the stopped quorum proved the drain; identity {})",
                     self.id, own
                 );
-                self.replica = Some(Core::Rust(Box::new(replica)));
+                self.replica = Some(Core::from_rust(Box::new(replica)));
                 self.session = Some(session);
                 self.copies = Some(state.copies);
             }
@@ -1152,7 +1205,7 @@ impl NodeRunner {
                     "uvr-init: node {} reopens dirty under a fresh identity: {} -> {}",
                     self.id, crashed_identity, own
                 );
-                self.replica = Some(Core::Rust(Box::new(replica)));
+                self.replica = Some(Core::from_rust(Box::new(replica)));
                 self.identity
                     .known
                     .insert(crashed_identity, Identity::system(index));

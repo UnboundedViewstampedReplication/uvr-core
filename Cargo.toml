@@ -49,6 +49,11 @@ name = "maelstrom-c-abi"
 path = "src/bin/maelstrom-c-abi.rs"
 required-features = ["maelstrom", "c-abi"]
 
+[[bin]]
+name = "maelstrom-rattle-kv"
+path = "src/bin/maelstrom-rattle-kv.rs"
+required-features = ["rattle-core"]
+
 # The reconfiguration solver as the administrator's offline tool: given a
 # current and a target configuration file, it prints the legal operation
 # path as a per-slot plan (era and view each slot establishes, riders
@@ -103,6 +108,8 @@ trace = []
 default = []
 serde = ["dep:serde", "dep:serde_json"]
 maelstrom = ["serde", "dep:serde_json"]
+# The Maelstrom differential shadow driving the proved Rattle core.
+rattle-core = ["maelstrom"]
 c-abi = []
 
 # Build-time tooling for `cargo test`, not a consumer's supply chain: nothing here
