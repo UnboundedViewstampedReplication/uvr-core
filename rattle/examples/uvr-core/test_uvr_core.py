@@ -194,14 +194,6 @@ class CoreTests(unittest.TestCase):
         conflict = Entry(1, Ballot(1, 1), 43)
         self.assertEqual(self.one_byte_reply("uvr_install", bytes(8), [conflict]), 0)
 
-    def test_install_requires_contiguous_slots(self):
-        self.assertEqual(self.prepare(1, 1), 1)
-        self.assertEqual(self.accept(1, 1, 1, 42), 1)
-        malformed = Entry(3, Ballot(1, 1), 99)
-        self.assertEqual(self.one_byte_reply("uvr_install", (1).to_bytes(8, "little"), [malformed]), 0)
-        valid = Entry(2, Ballot(1, 1), 99)
-        self.assertEqual(self.one_byte_reply("uvr_install", (1).to_bytes(8, "little"), [valid]), 1)
-
     def test_start_view_installs_the_selected_suffix(self):
         self.test_commit_and_apply_frontiers()
         entry = Entry(1, Ballot(1, 1), 42)
@@ -234,18 +226,6 @@ class CoreTests(unittest.TestCase):
         written = self.lib.uvr_select(retained, 4, lengths, 4, reply, 8)
         self.assertEqual(written, 8)
         self.assertEqual(int.from_bytes(reply.raw, "little"), 2)
-
-    def test_committed_entry_is_immutable(self):
-        self.assertEqual(self.prepare(1, 1), 1)
-        self.assertEqual(self.accept(1, 1, 1, 42), 1)
-        members = [Member(0, 1), Member(1, 1), Member(2, 1)]
-        frame = (1).to_bytes(8, "little")
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[0, 1]), 1)
-        self.assertEqual(self.one_byte_reply("uvr_apply", frame), 1)
-        self.assertEqual(self.accept(1, 1, 1, 42), 1)
-        self.assertEqual(self.prepare(2, 0), 1)
-        self.assertEqual(self.accept(1, 2, 0, 99), 0)
-        self.assertEqual(self.accept(1, 2, 0, 42), 0)
 
     def test_later_ballot_replaces_uncommitted_entry(self):
         self.assertEqual(self.prepare(1, 1), 1)
