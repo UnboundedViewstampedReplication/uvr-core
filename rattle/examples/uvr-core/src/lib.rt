@@ -17,71 +17,11 @@ static HEAP: Heap = Heap;
 ghost { from std.Option use some };
 ghost { from Rattle.uvr_core.types use Entry, Member };
 
-pub type NodeId = u64;
-pub type Slot = u64;
-pub type Tick = u64;
-pub type Era = u32;
-
-#[derive(Copy, Clone, Drop)]
-pub struct Operation {
-    pub id: u64,
-    pub payload: u64,
-}
-
-#[derive(Drop)]
-pub enum Message {
-    Prepare { ballot: Ballot },
-    Accept { slot: Slot, ballot: Ballot, value: u64 },
-    Commit { slot: Slot, votes: Vec<Voted> },
-    Install { base: Slot, suffix: List },
-    StartView { ballot: Ballot, base: Slot, suffix: List },
-    Transfer { source: List },
-}
-
-#[derive(Drop)]
-pub enum Output {
-    Send { to: NodeId, era: Era, message: Message },
-    Apply { slot: Slot, operation: Operation },
-}
-
-#[derive(Drop)]
-pub struct HistoryWrite {
-    pub entry: Entry,
-}
-
-#[derive(Copy, Clone, Drop)]
-pub struct ProgressRecord {
-    pub promised: Ballot,
-    pub committed: Slot,
-    pub applied: Slot,
-}
-
-#[derive(Drop)]
-pub enum PersistenceIntent {
-    Unchanged,
-    Changes {
-        progress: Option<ProgressRecord>,
-        history: Vec<HistoryWrite>,
-    },
-}
-
-#[derive(Drop)]
-pub enum Refusal {
-    InvalidBallot,
-    InvalidSlot,
-    InvalidLeader,
-    ConflictingEntry,
-    InvalidSuffix,
-    IncoherentTransfer,
-    InvalidBallotForSlot,
-    InvalidEra,
-}
-
 /// A ballot names an era and a view within it.
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
 pub struct Ballot {
-    pub era: Era,
+    pub era: u32,
     pub view: u32,
 }
 
@@ -906,30 +846,21 @@ pub fn select_index(retained: &[u64], lengths: &[u64]) -> usize
 /// The inputs of the sans-I/O core: one protocol message at a time.
 #[derive(Drop)]
 pub enum Input {
-    /// A host-originated proposal.
-    Propose { operation: Operation },
-    /// A semantic message received from a peer.
-    Receive { from: NodeId, message: Message },
-    /// A host-supplied tick.
-    Tick { at: Tick },
-    /// A host-originated request for view change.
-    RequestViewChange { target: Ballot },
-    /// A host-originated report that an operation was applied.
-    Applied { slot: Slot },
-    /// A host-originated report that a checkpoint was created.
-    Checkpointed { through: Slot },
+    /// A replica is asked to promise a ballot.
+    Prepare { ballot: Ballot },
+    /// A replica is asked to accept an operation at a slot and ballot.
+    Accept { from: u64, slot: u64, ballot: Ballot, value: u64 },
 }
 
 /// What the core did with an input.
 #[derive(Drop)]
 pub enum Outcome {
     /// The guard refused the input; the state is unchanged.
-    Rejected(Refusal),
-    /// The transition was accepted.
-    Accepted {
-        persistence: PersistenceIntent,
-        outputs: Vec<Output>,
-    },
+    Refused,
+    /// The ballot was promised.
+    Promised,
+    /// The operation was accepted.
+    Accepted,
 }
 
 /// The public transition of the sans-I/O core. Each input is one guarded
@@ -943,7 +874,22 @@ pub fn transition(it: &mut Replica, input: Input) -> Outcome
     ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
 {
-    Outcome::Rejected(Refusal::InvalidBallot)
+    match input {
+        Input::Prepare { ballot } => {
+            if prepare(it, ballot) {
+                Outcome::Promised
+            } else {
+                Outcome::Refused
+            }
+        }
+        Input::Accept { from, slot, ballot, value } => {
+            if accept(it, from, slot, ballot, value) {
+                Outcome::Accepted
+            } else {
+                Outcome::Refused
+            }
+        }
+    }
 }
 
 /// The bytes and alignment a foreign host reserves for an opaque replica.
