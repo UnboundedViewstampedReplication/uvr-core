@@ -11,6 +11,7 @@
 use core::marker::Model;
 
 ghost { from std.Option use some };
+ghost { from Rattle.uvr_core.types use Entry };
 
 /// A ballot names an era and a view within it.
 #[derive(Copy, Clone, Drop)]
@@ -272,7 +273,8 @@ pub fn prepare(it: &mut Replica, b: Ballot) -> bool
 pub fn accept(it: &mut Replica, slot: u64, b: Ballot, value: u64) -> bool
     requires { length it.old.entries < 2 ^ 64 }
     ensures {
-        result ≡ (eqb b.era it.old.promised.era && eqb b.view it.old.promised.view && leb slot (length it.old.entries))
+        result ≡ (eqb b.era it.old.promised.era && eqb b.view it.old.promised.view && leb slot (length it.old.entries) &&
+            (eqb slot (length it.old.entries) || specs.replacement_allowed (specs.nth it.old.entries slot) b value))
     }
     ensures { result ≡ false → it.new ≡ it.old }
     ensures {
@@ -284,6 +286,11 @@ pub fn accept(it: &mut Replica, slot: u64, b: Ballot, value: u64) -> bool
             it.new.entries ≡ specs.replaced it.old.entries slot (record { slot = slot; at = b; value = value })
     }
     ensures { it.new.promised ≡ it.old.promised }
+    ensures {
+        result ≡ true → slot < length it.old.entries →
+            (previous : Entry) → specs.nth it.old.entries slot ≡ Some previous →
+            specs.same_ballot previous.at b ≡ true → previous.value ≡ value
+    }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
 {
     if b.era == it.promised.era && b.view == it.promised.view {
@@ -293,8 +300,17 @@ pub fn accept(it: &mut Replica, slot: u64, b: Ballot, value: u64) -> bool
             return true;
         }
         if slot < length(&it.entries) {
-            it.entries = replaced(&it.entries, slot, e);
-            return true;
+            match nth(&it.entries, slot) {
+                Some(previous) => {
+                    let same = previous.at.era == b.era && previous.at.view == b.view;
+                    if later(b, previous.at) || (same && previous.value == value) {
+                        it.entries = replaced(&it.entries, slot, e);
+                        return true;
+                    }
+                    return false;
+                }
+                None => false,
+            };
         }
         return false;
     }

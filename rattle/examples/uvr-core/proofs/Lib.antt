@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use inl, inr
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.uvr_core.types use Member
 from RattleGenerated.Prelude use ℕ, length
-from Rattle.uvr_core.crate.needs use prepare-returns-clause-unnamed-4-goal, accept-returns-then-slot-length-clause-unnamed-6-goal, accept-returns-then-slot-length-2-clause-unnamed-6-goal
+from Rattle.uvr_core.crate.needs use prepare-returns-clause-unnamed-4-goal, accept-returns-then-slot-length-clause-unnamed-7-goal, accept-returns-then-value-value-clause-unnamed-7-goal
 from Rattle.uvr_core.crate.needs use member_of-loop-i-preserved-goal, tally-loop-i-preserved-goal, weight_sum-loop-i-preserved-goal,
     tally-add-sum-allowed-goal, weight_sum-add-sum-allowed-goal, is_quorum-mul-allowed-goal
 from Rattle.uvr_core.specs use later-trans, later-irrefl, sound, sound-raise, length-replaced, sound-appended, sound-replaced
@@ -40,9 +40,9 @@ prepare-returns-clause-unnamed-4 known =
     inr way ↦ λ sound. grind way
   ]
 
-pub accept-returns-then-slot-length-clause-unnamed-6 {𝓁} : accept-returns-then-slot-length-clause-unnamed-6-goal {𝓁}
-accept-returns-then-slot-length-clause-unnamed-6 known = grind (sound-appended _ _ _ _ _, later-irrefl known.args.b)
+pub accept-returns-then-slot-length-clause-unnamed-7 {𝓁} : accept-returns-then-slot-length-clause-unnamed-7-goal {𝓁}
+accept-returns-then-slot-length-clause-unnamed-7 known = grind (sound-appended _ _ _ _ _, later-irrefl known.args.b)
 
-pub accept-returns-then-slot-length-2-clause-unnamed-6 {𝓁} : accept-returns-then-slot-length-2-clause-unnamed-6-goal {𝓁}
-accept-returns-then-slot-length-2-clause-unnamed-6 known = grind (sound-replaced _ _ _ _ _, later-irrefl known.args.b)
+pub accept-returns-then-value-value-clause-unnamed-7 {𝓁} : accept-returns-then-value-value-clause-unnamed-7-goal {𝓁}
+accept-returns-then-value-value-clause-unnamed-7 known = grind (sound-replaced _ _ _ _ _, later-irrefl known.args.b)
 
