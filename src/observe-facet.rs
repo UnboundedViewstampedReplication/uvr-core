@@ -134,9 +134,10 @@ pub enum Diagnostic {
         slot: Slot,
     },
     /// A [`crate::wire::Tag::Prepare`] past the accepted frontier's successor, or a view-change
-    /// offer the node cannot verify against its own journal: a gap. Dropped.
-    /// The fetch half of the ruling (§10, §13.1 step 5) rides the same
-    /// transition: a [`crate::wire::Tag::GetState`] for the missing range goes to the sender,
+    /// offer the node cannot verify against its own journal: a gap under the
+    /// contiguous-prefix rule (`docs/architecture.md`). Dropped, and no
+    /// acknowledgement is sent for a slot the node does not hold. The fetch
+    /// rides the same transition: a [`crate::wire::Tag::GetState`] for the missing range goes to the sender,
     /// and the installed chunks re-run the stalled ruling.
     GapDetected {
         /// The first slot the node could not accept or verify: the
@@ -167,7 +168,7 @@ pub enum Diagnostic {
     /// exceeds the covered range, or an empty chunk claims more remains
     /// (§13.1's shape rule). Dropped whole.
     MalformedTransfer,
-    /// A [`crate::wire::Tag::GetState`] the node cannot serve (§10, §13.1 step 5): it is not
+    /// A [`crate::wire::Tag::GetState`] the node cannot serve (§10): it is not
     /// [`crate::progress::Status::Normal`] in the requested view, the requested base is ahead of its
     /// frontier, or its journal no longer holds the base (S1). The
     /// requester's fetch stays open; another answer closes the gap.

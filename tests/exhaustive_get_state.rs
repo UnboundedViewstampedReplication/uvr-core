@@ -1,5 +1,5 @@
 //! Exhaustive per-message properties: the [`uvr::wire::Tag::GetState`] a node serves (§4, §10,
-//! §13.1 step 5).
+//! §10).
 //!
 //! One message over the cross product of the dimensions the handler branches
 //! on: the requester's membership against the responder's committed

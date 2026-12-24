@@ -85,7 +85,7 @@ fn play_a_isolated_backup_reincarnated_witness_heal_and_slot_order_commit() {
 
     // The slot-4/5 prepares to n(0) are lost; the heal delivers nothing
     // stale. The next proposal (slot 6) is n(0)'s first sight of the
-    // stream: past its frontier, so the contiguity gap rule drops it and
+    // stream: past its frontier, so the contiguous-prefix rule drops it and
     // opens the fetch, the walk's "requests retransmission".
     h.drop_held();
     h.heal();

@@ -125,8 +125,8 @@ impl HeaderSlotRole {
 /// | [`crate::wire::Tag::DoViewChange`] | `Frontier` | the accepted frontier of the reported history (§9.1) |
 /// | [`crate::wire::Tag::StartView`] | `Frontier` | the accepted frontier of the installed history (§9.1) |
 /// | [`crate::wire::Tag::PlannedViewChange`] | `Absent` | like [`crate::wire::Tag::StartViewChange`], and must not fence (§8.7.7) |
-/// | [`crate::wire::Tag::GetState`] | `Frontier` | the requester's accepted frontier; the fetch resumes one past it (§4, §13.1 step 5) |
-/// | [`crate::wire::Tag::NewState`] | `Frontier` | the last slot the chunk covers; `more` on a partial answer resumes from the requester's cursor (§4, §13.1 step 5) |
+/// | [`crate::wire::Tag::GetState`] | `Frontier` | the requester's accepted frontier; the fetch resumes one past it (§4, §10) |
+/// | [`crate::wire::Tag::NewState`] | `Frontier` | the last slot the chunk covers; `more` on a partial answer resumes from the requester's cursor (§4, §10) |
 /// | `Reincarnation` | `Absent` | names two identities, no history claim (`docs/uvr-protocols.md`, the reincarnation chapter §4) |
 /// | [`crate::wire::Tag::Fuse`] | `Operation` | `first_slot`, the slot of the first packed op, carrying that slot's ballot; each subsequent op occupies `first_slot + i` at its own ballot (`docs/uvr-fuse.md` §1) |
 /// | [`crate::wire::Tag::FuseOk`] | `Operation` | the last accepted slot of the batch (`docs/uvr-fuse.md` §3) |

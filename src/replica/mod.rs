@@ -67,10 +67,10 @@
 //! local slot is the view-change path's one deliberate fault-on-peer-input: silent
 //! repair would hide a safety breach, so the node declares
 //! [`crate::ids::Fault::IllegalTransition`]. A suffix the recipient cannot construct
-//! history from is a named gap, [`crate::observe::Diagnostic::GapDetected`], never a
-//! fault, whose fetch half (§10, §13.1 step 5) rides the same
-//! transition: a [`crate::wire::Tag::GetState`] for the missing range, and the installed
-//! chunks re-run the stalled ruling.
+//! history from is a named gap under the contiguous-prefix rule,
+//! [`crate::observe::Diagnostic::GapDetected`], never a fault; its fetch, a
+//! [`crate::wire::Tag::GetState`] for the missing range, rides the same transition,
+//! and the installed chunks re-run the stalled ruling.
 //!
 //! # The application boundary (§11.1, B2)
 //!
@@ -713,9 +713,10 @@ pub struct PlannedTransition {
 ///
 /// A slot installed by a view change (§9.1) gets its record re-seeded from
 /// the entry alone, and a [`crate::wire::Tag::PrepareOk`] for a HIGHER slot can vouch for this
-/// one: acceptance is prefix-contiguous, so an acknowledgement vouches for
-/// every lower uncommitted slot (VRR-2012 §4's cumulative acknowledgement),
-/// without the record, an installed tail could never commit.
+/// one: acceptance is a contiguous prefix (the contiguous-prefix rule), so
+/// an acknowledgement vouches for every lower uncommitted slot (VRR-2012
+/// §4's cumulative acknowledgement), without the record, an installed tail
+/// could never commit.
 #[derive(Clone, PartialEq, Eq, Debug)]
 struct Proposal {
     /// The distinct [`crate::wire::Tag::PrepareOk`] senders recorded so far.
@@ -761,7 +762,7 @@ struct ViewChangeVolatile {
     /// The selected history, once an evidence quorum holds and the ranking
     /// rule (§1.3) has run, and the reporter whose history was selected,
     /// which an unconstructible selection fetches the missing range from
-    /// (§13.1 step 5).
+    /// (the contiguous-prefix rule).
     selected: Option<(NodeId, Evidence)>,
 }
 
@@ -779,7 +780,7 @@ enum ViewChangeUpdate {
     Clear,
 }
 
-/// The volatile state-transfer cursor (§10, §13.1 step 5): the one open
+/// The volatile state-transfer cursor (§10): the one open
 /// fetch, the view it rides, the responder it asked, and the first slot
 /// it still needs. A [`crate::wire::Tag::NewState`] is protocol-qualified evidence only while
 /// it answers this record; anything else is a named drop, never a fault.
@@ -813,13 +814,14 @@ enum TransferUpdate {
     Clear,
 }
 
-/// A gap-ruled [`crate::wire::Tag::StartView`] offer awaiting its fetch (§13.1 step 5): the
-/// completing ruling could not be constructed when the offer arrived, so
+/// A [`crate::wire::Tag::StartView`] offer refused under the contiguous-prefix rule
+/// and awaiting its fetch: the suffix began past the node's frontier when the
+/// offer arrived, so
 /// the offer is retained whole and the ruling re-runs on an ordinary tick
 /// once state transfer has supplied the missing range. Volatile, exactly
 /// like the fetch cursor:
 /// a crash discards the offer and the reopened node re-fetches under a
-/// fresh ruling; a fresh gap ruling replaces an older offer wholesale.
+/// fresh ruling; a fresh refusal replaces an older offer wholesale.
 #[derive(Clone, Debug)]
 struct StalledStartView {
     /// The primary that offered the history.
@@ -829,13 +831,13 @@ struct StalledStartView {
 }
 
 /// The stalled-offer half of [`Bookkeeping`]: what a transition does to
-/// the retained gap-ruled [`crate::wire::Tag::StartView`].
+/// the retained, refused [`crate::wire::Tag::StartView`] offer.
 #[derive(Clone, Debug, Default)]
 enum StalledUpdate {
     /// The retained offer is untouched.
     #[default]
     Unchanged,
-    /// Retain (or replace) the gap-ruled offer.
+    /// Retain (or replace) the refused offer.
     Set(StalledStartView),
     /// The ruling completed: nothing awaits a re-drive.
     Clear,
@@ -942,7 +944,8 @@ enum WinOutcome {
     /// Boxed: the variant dwarfs the gap report.
     Installed(Box<PlannedTransition>),
     /// The selected history cannot be constructed from the collected
-    /// evidence (§13.1 step 5): the missing range must be fetched
+    /// evidence: its suffix begins past the node's frontier (the
+    /// contiguous-prefix rule), so the missing range must be fetched
     /// by state transfer (§10) before [`crate::wire::Tag::StartView`]. The effects the attempt had already
     /// accumulated (its own [`crate::wire::Tag::StartViewChange`]/[`crate::wire::Tag::DoViewChange`]) still
     /// release.
@@ -1054,9 +1057,9 @@ impl PlannedTransition {
         self
     }
 
-    /// Attaches the fetch half of a gap ruling (§13.1 step 5): the
+    /// Attaches the fetch half of a contiguous-prefix refusal: the
     /// [`crate::wire::Tag::GetState`] joins the transition's effects and the cursor joins its
-    /// bookkeeping, so one serialized interval both rules and asks.
+    /// bookkeeping, so one serialized interval both refuses and fetches.
     fn with_fetch(mut self, effect: Effect, fetch: TransferVolatile) -> PlannedTransition {
         self.effects.push(effect);
         self.bookkeeping.transfer = TransferUpdate::Set(fetch);
@@ -1092,8 +1095,8 @@ impl PlannedTransition {
         self
     }
 
-    /// Retains a gap-ruled [`crate::wire::Tag::StartView`] offer for the tick re-drive
-    /// (§13.1 step 5): the ruling re-runs once state transfer has
+    /// Retains a [`crate::wire::Tag::StartView`] offer refused under the
+    /// contiguous-prefix rule for the tick re-drive: the ruling re-runs once state transfer has
     /// supplied the missing range.
     fn with_stalled_offer(mut self, from: NodeId, message: Message) -> PlannedTransition {
         self.bookkeeping.stalled = StalledUpdate::Set(StalledStartView { from, message });
@@ -1192,12 +1195,12 @@ pub struct Replica<J: Journal, Q: QuorumStrategy> {
     /// The in-flight view-change attempt, if any. Volatile, the
     /// VRR-2012 fence exchange is volatile by design (§9.3).
     view_change: Option<ViewChangeVolatile>,
-    /// The one open state-transfer fetch, if any (§10, §13.1 step 5).
+    /// The one open state-transfer fetch, if any (§10).
     /// Volatile, a crash discards it; the reopened node re-fetches under
     /// a fresh ruling.
     transfer: Option<TransferVolatile>,
-    /// The gap-ruled [`crate::wire::Tag::StartView`] offer awaiting its fetch, if any
-    /// (§13.1 step 5). Volatile, exactly like the cursor.
+    /// The [`crate::wire::Tag::StartView`] offer refused under the contiguous-prefix
+    /// rule and awaiting its fetch, if any. Volatile, exactly like the cursor.
     stalled: Option<StalledStartView>,
     /// The non-stop overlap transition in flight, if any (§8.7.7), live
     /// only at the pivot leader. Volatile: a crash discards the machine
@@ -1799,8 +1802,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 .ok_or(PlanRefusal::Progress(ProgressError::ViewSuccessor))?;
             return self.enter_view_change(journal, target, HashSet::new(), at, InputKind::Tick);
         }
-        // §13.1 step 5: a gap-ruled `StartView` re-runs its ruling on an
-        // ordinary tick once state transfer has supplied the missing
+        // The contiguous-prefix rule: a refused `StartView` offer re-runs its
+        // ruling on an ordinary tick once state transfer has supplied the missing
         // range, the retained offer is replanned exactly as delivered,
         // so the install keeps its peer-message kind and every guard of
         // the delivery path re-fires. A still-unconstructible suffix
@@ -1847,8 +1850,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 );
             }
         }
-        // §13.1 step 5: the new primary's stalled WIN re-runs on an
-        // ordinary tick once state transfer has supplied the missing
+        // The contiguous-prefix rule: the new primary's stalled WIN re-runs on
+        // an ordinary tick once state transfer has supplied the missing
         // range, the kept attempt's selection is re-driven through the
         // ordinary pipeline, so a now-constructible history installs and
         // broadcasts `StartView`. The precheck keeps an ordinary tick
@@ -3263,7 +3266,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
 /// honest new primary computes the same selection from the same evidence.
 /// The winning sender rides along: an unconstructible selection fetches
 /// the missing range from the reporter whose history was selected
-/// (§13.1 step 5).
+/// (the contiguous-prefix rule, `docs/architecture.md`).
 fn select_history(evidence: &HashMap<NodeId, Evidence>) -> (NodeId, Evidence) {
     let mut best: Option<(NodeId, &Evidence)> = None;
     for (&sender, member) in evidence {

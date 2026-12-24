@@ -153,7 +153,7 @@ fn run_case(v: Rel, offer: Offer) {
             assert!(named && matches!(outcome, StepOutcome::Published { .. }), "{diagnostic:?}");
             assert!(sent.len() == 1 && sent[0].0 == sender && sent[0].1.header.tag == Tag::GetState
                 && matches!(&sent[0].1.body, Body::GetState { from: Slot(x) } if *x == 3)
-                && after.view == before.view, "the gap ruling fetches: {sent:?}");
+                && after.view == before.view, "the contiguous-prefix rule fetches: {sent:?}");
         }
         Route::Conflict => {
             let declared = matches!(outcome, StepOutcome::PublishRefused(

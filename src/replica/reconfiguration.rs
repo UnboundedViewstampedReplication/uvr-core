@@ -957,8 +957,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// light: every verification that matters re-fires at the [`crate::wire::Tag::StartView`]
     /// install. A recipient whose table does not yet record the successor
     /// era opens a fetch toward the leader for the range past its
-    /// frontier, the suffix fallback (§13.1 step 5 applied to the
-    /// overlap): the establishing operation arrives by ordinary state
+    /// frontier, the suffix fallback (the contiguous-prefix rule applied
+    /// to the overlap): the establishing operation arrives by ordinary state
     /// transfer under the CURRENT view, the commit frontier walks it, and
     /// the era folds, which is what makes the leader's later
     /// `StartView(v')` evaluable here. The leader serves that fetch

@@ -20,7 +20,7 @@
 //! `replica`, `ingress`, `plan`, `solve`, `timeout`, `conformance`, plus
 //! `tbio_lifecycle` and `maelstrom_host` under their features; the C ABI seam
 //! is `c_abi` (`src/c-abi-seam.rs`). `replica` splits into `normal` (§4),
-//! `view_change` (§9), `transfer` (§13.1 step 5), `reincarnation`
+//! `view_change` (§9), `transfer` (§4, §10), `reincarnation`
 //! (§10, §6.1) and `reconfiguration` (§8.7.1–§8.7.8)
 //! (`docs/uvr-durability-model.md`).
 

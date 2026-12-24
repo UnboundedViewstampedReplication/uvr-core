@@ -1,5 +1,5 @@
 //! Exhaustive per-message properties: the [`uvr::wire::Tag::NewState`] chunk a node installs
-//! (§4, §10, §13.1 step 5).
+//! (§4, §10).
 //!
 //! One message over the cross product of the dimensions the handler branches
 //! on: the sender against the fetch's responder, the chunk's view against the

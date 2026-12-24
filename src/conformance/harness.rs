@@ -47,7 +47,7 @@
 //! operation:
 //! [`crate::wire::Tag::Prepare`]/[`crate::wire::Tag::PrepareOk`]/[`crate::wire::Tag::Commit`], the Propose/Apply/Applied boundary
 //! (§11.1), the bootstrap from the fenced [`crate::progress::Status::Joining`] genesis state, view
-//! change, recovery (§6.1), state transfer (§10, §13.1 step 5), the
+//! change, recovery (§6.1), state transfer (§4, §10), the
 //! checkpoint frontier and the lazy reclamation it authorizes (§4, §11,
 //! S1), and the host-forced view change (§14.2).
 //!
@@ -1468,7 +1468,7 @@ impl Harness {
     /// carries no result: the boundary is one-way, propose to apply, and the
     /// core never answers a proposal (B2). The echo application records
     /// every execution in slot order, the core does not deduplicate, so
-    /// neither does the log the safety checker's contiguity rule rules on.
+    /// neither does the log the safety checker's contiguous-prefix rule rules on.
     pub fn execute_apply_effects(&mut self, id: NodeId) -> Vec<ApplyOutcome> {
         let index = self.index_of(id);
         let pending = match self.nodes[index].as_mut() {
