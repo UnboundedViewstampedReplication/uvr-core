@@ -161,3 +161,33 @@ pub fn tally(members: &[Member], votes: &[u64]) -> u64
     }
     sum
 }
+
+/// The whole voting mass of a configuration.
+#[total]
+pub fn weight_sum(members: &[Member]) -> u64
+    requires { (i : ℕ) → i < length members.now → specs.weight_at members.now i < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length members.now → specs.weight_sum (take k members.now) ≤ 2 ^ 64 - 2 ^ 32 }
+    ensures { result ≡ specs.weight_sum members.now }
+{
+    let mut sum: u64 = 0;
+    for i in 0..members.len() {
+        sum += members[i].weight;
+    }
+    sum
+}
+
+/// Whether the votes are a strict weighted majority of the configuration:
+/// twice their mass exceeds the whole mass. This is the quorum family of
+/// both phases, so a quorum is never a number of members.
+#[total]
+pub fn is_quorum(members: &[Member], votes: &[u64]) -> bool
+    requires { (i : ℕ) → i < length members.now → specs.weight_at members.now i < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length members.now → specs.weight_sum (take k members.now) ≤ 2 ^ 64 - 2 ^ 32 }
+    requires { (v : ℕ) → specs.weight_of members.now v < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length votes.now → specs.total members.now (take k votes.now) ≤ 2 ^ 63 - 2 ^ 32 }
+    ensures { result ≡ specs.is_majority members.now votes.now }
+{
+    let whole: u64 = weight_sum(members);
+    let part: u64 = tally(members, votes);
+    whole < 2 * part
+}

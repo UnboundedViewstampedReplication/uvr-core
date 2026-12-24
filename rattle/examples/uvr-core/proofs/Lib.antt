@@ -1,9 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.uvr_core.types use Member
-from RattleGenerated.Prelude use ℕ
-from Rattle.uvr_core.crate.needs use tally-loop-i-preserved-goal, weight_of-loop-i-preserved-goal
-from Rattle.uvr_core.specs use counted-snoc, take-all, take-succ, through-snoc
+from RattleGenerated.Prelude use ℕ, length
+from Rattle.uvr_core.crate.needs use tally-loop-i-preserved-goal, weight_of-loop-i-preserved-goal, weight_sum-loop-i-preserved-goal,
+    weight_sum-add-sum-allowed-goal, is_quorum-mul-allowed-goal
+from Rattle.uvr_core.specs use
+    counted-snoc, take-all, take-succ, through-snoc, found-within, weight_at-elem, weight_sum-snoc
 
 mod proofs ⦃this_target : ThisTarget⦄ where
 
@@ -14,3 +16,12 @@ tally-loop-i-preserved known = grind (take-all _, take-succ {A = ℕ} known.args
 
 pub weight_of-loop-i-preserved {𝓁} : weight_of-loop-i-preserved-goal {𝓁}
 weight_of-loop-i-preserved known = grind (take-all _, take-succ {A = Member} known.args.members.now known.loop-i.i known.element-members.value known.element-members.is, through-snoc _ _ _ _)
+
+pub weight_sum-loop-i-preserved {𝓁} : weight_sum-loop-i-preserved-goal {𝓁}
+weight_sum-loop-i-preserved known = grind (take-all _, take-succ {A = Member} known.args.members.now known.loop-i.i known.element-members.value known.element-members.is, weight_sum-snoc _ _)
+
+pub weight_sum-add-sum-allowed {𝓁} : weight_sum-add-sum-allowed-goal {𝓁}
+weight_sum-add-sum-allowed known = grind (known.requires.unnamed-2 known.loop-i.i (omega (known.loop-i.is-between, known.len.ensures.value)), known.requires.unnamed-1 known.loop-i.i (found-within {A = Member} known.args.members.now known.loop-i.i known.element-members.value known.element-members.is), weight_at-elem known.args.members.now known.loop-i.i known.element-members.value known.element-members.is)
+
+pub is_quorum-mul-allowed {𝓁} : is_quorum-mul-allowed-goal {𝓁}
+is_quorum-mul-allowed known = grind (take-all _, known.requires.unnamed-4 (length known.args.votes.now) omega, known.tally-part.ensures.value)

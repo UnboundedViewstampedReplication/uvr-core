@@ -1,9 +1,9 @@
 from Prim.Native.Nat use suc, zero
-from std.Path use refl, ap, subst, sym
+from std.Path use refl, ap, subst, sym, ◌∙◌
 from native.List use get_elem?
 from std.Option use none-ne-some, some, some-injective
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌∷◌
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌∷◌
 from Rattle.uvr_core.types use Member
 
 -- The weight a fold over the members has for `v`, starting from `acc`. Each
@@ -50,3 +50,35 @@ through-snoc (x ∷ xs) m v acc = through-snoc xs m v (cond (eqb x.id v) x.weigh
 pub counted-snoc : (members : List Member) → (vs : List ℕ) → (v acc : ℕ) → counted members (vs ++ [ v ]) acc ≡ counted members vs acc + weight_of members v
 counted-snoc _ [] _ _ = refl
 counted-snoc members (x ∷ xs) v acc = counted-snoc members xs v (acc + weight_of members x)
+
+-- The whole voting mass of a configuration.
+abbrev pub weight_sum : List Member → ℕ
+weight_sum [] = 0
+weight_sum (m ∷ ms) = m.weight + weight_sum ms
+
+-- A strict weighted majority: twice the votes' mass exceeds the whole mass.
+abbrev pub is_majority : List Member → List ℕ → Bool
+is_majority members votes = ltb (weight_sum members) (2 * total members votes)
+
+-- The weight of the member at a place of the configuration, or zero.
+abbrev pub weight_at : List Member → ℕ → ℕ
+weight_at (m ∷ _) zero = m.weight
+weight_at (_ ∷ ms) (suc i) = weight_at ms i
+weight_at [] _ = 0
+
+-- The mass of a prefix extended by one member adds that member's weight last.
+pub weight_sum-snoc : (l : List Member) → (m : Member) → weight_sum (l ++ [ m ]) ≡ weight_sum l + m.weight
+weight_sum-snoc [] _ = omega
+weight_sum-snoc (x ∷ xs) m = ap (λ s. x.weight + s) (weight_sum-snoc xs m) ∙ omega
+
+-- The weight at a place is the weight of the member there.
+pub weight_at-elem : (xs : List Member) → (i : ℕ) → (m : Member) → get_elem? xs i ≡ some m → weight_at xs i ≡ m.weight
+weight_at-elem [] i m found = absurd (none-ne-some m found)
+weight_at-elem (x ∷ xs) zero m found = ap (λ y. y.weight) (some-injective x m found)
+weight_at-elem (x ∷ xs) (suc i) m found = weight_at-elem xs i m found
+
+-- An element found at a place puts that place within the list.
+pub found-within : {A : Type 0} → (xs : List A) → (i : ℕ) → (x : A) → get_elem? xs i ≡ some x → i < length xs
+found-within [] i x found = absurd (none-ne-some x found)
+found-within (x' ∷ xs) zero x found = omega
+found-within (x' ∷ xs) (suc i) x found = omega (found-within xs i x found)
