@@ -529,8 +529,8 @@ fn a_prepare_from_the_non_primary_of_its_named_view_is_a_named_drop() {
     h.assert_safety();
 }
 
-/// An out-of-order [`uvr::wire::Tag::Prepare`] is a gap: dropped, reported as `GapDetected`,
-/// never faulted, and the fetch half of the ruling (§13.1 step 5) rides
+/// An out-of-order [`uvr::wire::Tag::Prepare`] breaks the contiguous prefix a `PrepareOk`
+/// vouches for: dropped, reported as `GapDetected`, never faulted, and the fetch rides
 /// the same transition, asking the primary for the missing range. The
 /// missing [`uvr::wire::Tag::Prepare`] closes the gap; the re-offered slot then completes
 /// the chain. The re-offer stands in for the primary's retransmit.

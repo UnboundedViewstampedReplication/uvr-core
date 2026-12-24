@@ -11,8 +11,9 @@
 //! committed local slot is this path's one deliberate fault-on-peer-input:
 //! silent repair would hide a safety breach, so the node declares
 //! [`crate::ids::Fault::IllegalTransition`]. A suffix the recipient cannot construct
-//! history from is a named gap, [`crate::observe::Diagnostic::GapDetected`], never a fault
-//! , whose fetch half (§10, §13.1 step 5) rides the same transition.
+//! history from is a named gap under the contiguous-prefix rule,
+//! [`crate::observe::Diagnostic::GapDetected`], never a fault; its fetch, a
+//! [`crate::wire::Tag::GetState`] for the missing range, rides the same transition.
 
 use super::reconfiguration::CommitFold;
 use super::*;
@@ -165,7 +166,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                     kind,
                 )? {
                     WinOutcome::Installed(plan) => return Ok(*plan),
-                    // §13.1 step 5: the selected history cannot be
+                    // The contiguous-prefix rule: the selected history cannot be
                     // constructed from the collected evidence, fetch the
                     // missing range from the reporter whose history was
                     // selected, stamped with the TARGET view from the gap
@@ -188,7 +189,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                                 ..Bookkeeping::default()
                             })
                             .with_diagnostic(Diagnostic::GapDetected { expected, got });
-                        // Open the fetch once: the gap ruling's first
+                        // Open the fetch once: the contiguous-prefix rule's first
                         // insufficient outcome asks the selected reporter
                         // for the missing range. A later insufficient
                         // outcome, a duplicate evidence delivery, or the
@@ -428,9 +429,9 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// installs the offered history, provided it can VERIFY it: the suffix
     /// must reach back to a slot the node can check (its frontier, or a
     /// shared slot whose entry agrees). A suffix that starts past the
-    /// node's frontier is a gap, named [`crate::observe::Diagnostic::GapDetected`], kept
-    /// fenced, never faulted; the fetch half of the ruling (§13.1 step 5)
-    /// rides the same transition and the installed chunks repair the
+    /// node's frontier is a gap under the contiguous-prefix rule, named
+    /// [`crate::observe::Diagnostic::GapDetected`], kept fenced, never faulted; the
+    /// fetch rides the same transition and the installed chunks repair the
     /// journal for the next offer.
     /// A suffix that CONFLICTS at a committed local slot is the view-change
     /// path's one deliberate fault-on-peer-input: an honest evidence quorum
@@ -456,7 +457,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             // A `StartView` one era past the current is the overlap
             // transition's offer arriving before the establishing
             // operation did (§8.7.7, a reordering): the ruling is the
-            // gap ruling's (§13.1 step 5), retain the offer, fetch the
+            // contiguous-prefix rule's, retain the offer, fetch the
             // missing range from the new primary under the CURRENT view,
             // and re-run the ruling on an ordinary tick once the range
             // has folded the era that makes the offer evaluable.
@@ -574,8 +575,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             SuffixCheck::Install(mutation) => mutation,
             SuffixCheck::Gap { expected, got } => {
                 let plan = self.drop_plan(Diagnostic::GapDetected { expected, got }, kind)?;
-                // §13.1 step 5: the recipient cannot construct the offered
-                // history, fetch the missing range from the new primary.
+                // The contiguous-prefix rule: the offered history begins past
+                // the node's frontier, fetch the missing range from the new primary.
                 // The node stays fenced; the retained offer re-runs the
                 // ruling on an ordinary tick once the range has arrived.
                 let (effect, fetch) = self.fetch(header.view, from, expected);
@@ -625,7 +626,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             .with_bookkeeping(Bookkeeping {
                 view_change: ViewChangeUpdate::Clear,
                 // The install answers any offer the node held open: a
-                // stalled gap ruling for this view is the one now
+                // stalled contiguous-prefix refusal for this view is the one now
                 // completing, and an older view's is dead state.
                 stalled: StalledUpdate::Clear,
                 // An adopted view supersedes any planned overlap

@@ -153,6 +153,11 @@ Init ==
  * Normal operation: Propose -> Prepare -> PrepareOk -> Commit.  PrepareOk is
  * cumulative, matching src/replica/normal.rs: an acknowledgement for n also
  * covers every earlier accepted slot.
+ * ReceivePrepare therefore requires m.slot = Len(logs[r]) + 1 (the
+ * contiguous-prefix rule, docs/architecture.md): a replica with a hole must
+ * not acknowledge a later slot, because its acknowledgement vouches for the
+ * hole, and a quorum of such replicas would let the primary commit a slot
+ * no replica but itself holds.
  *****************************************************************************)
 Propose(p, command) ==
     /\ status[p] = Normal

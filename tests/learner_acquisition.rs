@@ -455,7 +455,7 @@ fn the_serving_gate_still_refuses_a_non_member() {
 /// between the retained offer and the answering chunk. The establishing
 /// fan-out reaches members only, so the learner's first sight of its
 /// admitting era is the fence's [`uvr::wire::Tag::StartView`], one or more eras past its boot
-/// table, retained with a fetch (§13.1 step 5). Live, the primary keeps
+/// table, retained with a fetch (the contiguous-prefix rule). Live, the primary keeps
 /// committing while the fetch is in flight, so the answering chunk's
 /// committed frontier runs past the offer's, and the acquisition that takes
 /// the chunk's frontier whole strands the offer forever: the retained

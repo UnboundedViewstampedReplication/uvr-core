@@ -512,8 +512,8 @@ fn bounded_suffix_rules_section_13_1() {
     // Complete the change: n1 is the winner (its own history). n2 sits on
     // n1's side of the partition, but n2 is missing history below the
     // suffix base: slot 3 is unverifiable (base 4 > accepted + 1 = 3).
-    // GapDetected, no fault, no adoption, and the fetch half of the
-    // ruling (§13.1 step 5) asks the new primary for the missing range.
+    // GapDetected, no fault, no adoption, and the contiguous-prefix rule's
+    // fetch asks the new primary for the missing range.
     h.deliver_tag(n(1), Tag::StartViewChange); // n2's fence completes n1's fence quorum
     h.deliver_tag(n(1), Tag::DoViewChange); // n1 wins and broadcasts StartView
     assert_eq!(status_of(&h, n(1)), Status::Normal);

@@ -1172,8 +1172,11 @@ accepted-but-uncommitted stretch), a differing entry at a held slot is
 refused as `Diagnostic::ConflictingEntry`, and content whose journal
 support is missing is refused as `PlanRefusal::JournalEntryUnavailable`,
 a refusal of the planned transition rather than a drop diagnostic. A slot
-past the accepted frontier's successor is a gap, `Diagnostic::GapDetected`,
-with the fetch riding the same transition.
+past the accepted frontier's successor is a gap under the contiguous-prefix
+rule (`docs/architecture.md`): the replica's `PrepareOk` vouches
+cumulatively for every slot it holds, so a replica with a hole sends no
+acknowledgement. `Diagnostic::GapDetected`, with the fetch riding the same
+transition.
 
 Within a role, then, nothing outside the admitted alphabet can move the
 tracked state: a foreign sender never reaches a handler, a lower ballot

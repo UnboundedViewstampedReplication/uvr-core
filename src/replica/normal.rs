@@ -124,14 +124,18 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// piggybacked committed frontier is taken on every accepted or
     /// re-acknowledged [`crate::wire::Tag::Prepare`] (§13.3).
     ///
-    /// The gap rule (§13.1 step 5): a [`crate::wire::Tag::Prepare`] past the accepted
-    /// frontier's successor is dropped and reported as
-    /// [`crate::observe::Diagnostic::GapDetected`], and the fetch half of the ruling rides
-    /// the same transition, a [`crate::wire::Tag::GetState`] for the missing range goes to
-    /// the primary. The host obligation rides with it (`docs/architecture.md`,
-    /// the contiguity gap rule): a host detects `slot > local frontier` at its
-    /// boundary and treats the epoch as stalled until state transfer repairs
-    /// the log; an era change is the lawful repair.
+    /// The contiguous-prefix rule (`docs/architecture.md`): a replica's
+    /// accepted history is the contiguous prefix `1..accepted`, because its
+    /// [`crate::wire::Tag::PrepareOk`] for slot `k` vouches for every slot at or below
+    /// `k` (VRR-2012 §4's cumulative acknowledgement, which `plan_prepare_ok`
+    /// counts). A [`crate::wire::Tag::Prepare`] whose slot is not `accepted + 1` is
+    /// dropped and reported as [`crate::observe::Diagnostic::GapDetected`]; a replica
+    /// with a hole sends no acknowledgement it cannot vouch for, and the
+    /// fetch rides the same transition, a [`crate::wire::Tag::GetState`] for the
+    /// missing range goes to the primary. The host obligation rides with it: a
+    /// host detects `slot > local frontier` at its boundary and treats the
+    /// epoch as stalled until state transfer repairs the log; an era change
+    /// is the lawful repair.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::replica) fn plan_prepare(
         &self,
@@ -243,8 +247,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                     return Err(PlanRefusal::JournalEntryUnavailable { slot });
                 }
                 // The commit frontier would split an establishing
-                // batch (`docs/uvr-fuse.md`): refused by name, the
-                // gap rule's fetch is the repair.
+                // batch (`docs/uvr-fuse.md`): refused by name; the fetch
+                // (the contiguous-prefix rule) is the repair.
                 Err(CommitFold::SplitBatch) => {
                     return self.drop_plan(Diagnostic::FuseRefusal, kind);
                 }
@@ -280,8 +284,9 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 },
                 kind,
             )?;
-            // §13.1 step 5: the fetch half of the gap ruling, ask the
-            // primary for the missing range.
+            // The contiguous-prefix rule: a replica lacking a slot sends
+            // no acknowledgement past it. Ask the primary for the missing
+            // range.
             let (effect, fetch) = self.fetch(current, from, next);
             return Ok(plan.with_fetch(effect, fetch));
         }
@@ -307,8 +312,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 return Err(PlanRefusal::JournalEntryUnavailable { slot });
             }
             // The commit frontier would split an establishing batch
-            // (`docs/uvr-fuse.md`): refused by name, the gap rule's
-            // fetch is the repair.
+            // (`docs/uvr-fuse.md`): refused by name; the fetch (the
+            // contiguous-prefix rule) is the repair.
             Err(CommitFold::SplitBatch) => {
                 return self.drop_plan(Diagnostic::FuseRefusal, kind);
             }
@@ -503,11 +508,12 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         if proposal.oks.contains(&from) {
             return self.drop_plan(Diagnostic::DuplicatePrepareOk { slot, sender: from }, kind);
         }
-        // Acceptance is prefix-contiguous, so this acknowledgement vouches
-        // for every lower uncommitted slot (VRR-2012 §4's cumulative
-        // acknowledgement): the vote is recorded against every outstanding
-        // slot up to the acknowledged one, including slots a view change
-        // installed, whose records the new primary re-seeded.
+        // Acceptance is a contiguous prefix (the contiguous-prefix rule),
+        // so this acknowledgement vouches for every lower uncommitted slot
+        // (VRR-2012 §4's cumulative acknowledgement): the vote is recorded
+        // against every outstanding slot up to the acknowledged one, including
+        // slots a view change installed, whose records the new primary
+        // re-seeded.
         let mut oks: Vec<(Slot, NodeId)> = Vec::new();
         let mut covered = self.progress.committed();
         while let Some(next) = covered.next() {

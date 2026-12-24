@@ -134,14 +134,36 @@ once. Maturities are never mixed in one unit of work: scaffolding for a spike
 and the core of a platform carry different obligations and do not belong in the
 same change.
 
-## The contiguity gap rule
+## The contiguous-prefix rule
 
-Normal operation's contiguity guard (§13.1 step 5) drops a `Prepare` whose slot is
-past the accepted frontier's successor and publishes `Diagnostic::GapDetected` on the
-observation; the fetch half of the ruling, a `GetState` for the missing range,
-rides the same transition. A `Commit` carries a frontier, not a slot: it is clamped
-to the local accepted frontier and never claims what the journal does not record
-(§5 invariant 2), so a gap can never enter through the commit path.
+A replica's accepted history is a contiguous prefix `1..accepted`. Every handler that
+accepts an entry is bound by it: a `Prepare` whose slot is not `accepted + 1` is
+refused whole, nothing is appended, `Diagnostic::GapDetected` is published on the
+observation, and a `GetState` for the missing range rides the same transition. The
+same refusal governs a `NewState` chunk and a `StartView` suffix that begins past the
+replica's frontier.
+
+**Why the rule exists.** A `PrepareOk` for slot `k` is cumulative (VRR-2012 §4): the
+primary counts it as an acknowledgement of every outstanding slot at or below `k`.
+That count is honest only if the sender holds `1..k` contiguously. Suppose a replica
+lost the `Prepare` for slot `n` and accepted `n + 1` anyway: its `PrepareOk(n + 1)`
+would vouch for an entry it does not hold. If a quorum of replicas had all lost
+`Prepare(n)`, the primary would commit `n` while no replica but itself held it, and
+the committed operation would be lost if the primary crashed. The rule removes that
+execution: a replica with a hole sends no acknowledgement until the fetch has filled
+it. In the Lean model the rule is invisible, because the model's history is global
+and acceptance is per slot; the prefix is an invariant of a replica's local state,
+not of the protocol's facts.
+
+**What the rule is not.** It does not block catch-up or reconfiguration: the replica
+fetches the missing range and then accepts normally, and a reconfiguration operation
+is an ordinary entry it fetches like any other. A replica that has not accepted a
+configuration's establishing operation is simply absent from that configuration's
+quorums, which is the quorum rule, not this one.
+
+A `Commit` carries a frontier, not a slot: it is clamped to the local accepted frontier
+and never claims what the journal does not record (§5 invariant 2), so a hole can
+never enter through the commit path.
 
 Host obligation at the sans-I/O boundary: a host detects `slot > local frontier` at
 its boundary and treats the epoch as stalled until state transfer repairs the log;
@@ -783,7 +805,7 @@ passed at construction, is an amendment to this record, not a quiet addition.
 **Consequence.** The Diagnostic record holds only the latest transition's
 outcome: two rapid drops overwrite each other, and a host that never polls it
 sees nothing. The host's stall-detection obligation is stated with the
-contiguity gap rule above.
+contiguous-prefix rule above.
 
 ### Process & hygiene
 

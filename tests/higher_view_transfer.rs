@@ -1,8 +1,8 @@
-//! Protocol suite for the qualified transfer path (§10, §13.1 step 5) and
+//! Protocol suite for the qualified transfer path (§10) and
 //! the higher-view signal (§10, §13.4).
 //!
 //! Spec sections: §10 (higher-view messages: proof of staleness vs.
-//! installation evidence), §13.1 step 5 (the recipient that cannot
+//! installation evidence), the contiguous-prefix rule (the recipient that cannot
 //! construct the offered history fetches it and re-runs the ruling),
 //! §13.4 (the bare header is a hint, never evidence), §6.1 (recovery
 //! completion through the same suffix ruling), W4/W5 (the transport
@@ -445,7 +445,7 @@ fn chunked_transfer_resumes_from_cursor_and_tolerates_reordering() {
     h.heal();
 
     // The laggard meets the newest Prepare first: a gap it cannot close
-    // locally, and the gap now fetches (§13.1 step 5).
+    // locally, and the gap now fetches (the contiguous-prefix rule).
     let newest = Message {
         header: Header {
             tag: Tag::Prepare,

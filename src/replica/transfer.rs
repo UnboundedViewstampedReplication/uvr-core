@@ -25,7 +25,8 @@ use super::*;
 use crate::trace;
 
 impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
-    /// The fetch half of a gap ruling (§10, §13.1 step 5): a [`crate::wire::Tag::GetState`]
+    /// The fetch half of a contiguous-prefix refusal (`docs/architecture.md`,
+    /// the contiguous-prefix rule): a [`crate::wire::Tag::GetState`]
     /// for `from` onward under `view`, addressed to `to`, and the volatile
     /// cursor the answering [`crate::wire::Tag::NewState`] chunks install against. The header
     /// slot is the requester's accepted frontier, the slot the fetch
@@ -86,7 +87,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         }
     }
 
-    /// A [`crate::wire::Tag::GetState`] (§10, §13.1 step 5): stream the requested range back
+    /// A [`crate::wire::Tag::GetState`] (§4, §10): stream the requested range back
     /// in budget-bounded chunks (W5). Serving is read-only retransmission
     /// of durable journal content: it never mutates the responder and
     /// cannot alter committed state, so a node is never fenced with
@@ -227,7 +228,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         Ok(self.candidate_plan(candidate, JournalMutation::None, effects, kind, false))
     }
 
-    /// A [`crate::wire::Tag::NewState`] chunk (§10, §13.1 step 5): history the node actively
+    /// A [`crate::wire::Tag::NewState`] chunk (§4, §10): history the node actively
     /// fetched, installed through the same suffix ruling as the
     /// view-change and state-transfer paths, contiguity against the local
     /// journal, no committed-slot conflict (the one deliberate fault),
@@ -421,8 +422,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             self.progress.status()
         );
         // The §10 learner acquisition's take: the answering chunk's
-        // committed frontier, CAPPED by a retained gap-ruled offer's own
-        // committed frontier (§13.1 step 5). The offer is the node's own
+        // committed frontier, CAPPED by a retained refused offer's own
+        // committed frontier (the contiguous-prefix rule). The offer is the node's own
         // knowledge of a committed selection; its staleness gate refuses
         // an offer that claims less than the node durably holds, so an
         // acquisition that runs past it, live, the responder keeps

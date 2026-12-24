@@ -119,7 +119,7 @@ pub enum Body {
         from: Slot,
     },
     /// One chunk of the history stream answering [`Body::GetState`] (§4,
-    /// §13.1 step 5). Sizing is the host's packetization decision (W5):
+    /// §10). Sizing is the host's packetization decision (W5):
     /// a partial answer is well-formed, and `more` is the cursor that
     /// resumes it.
     NewState {

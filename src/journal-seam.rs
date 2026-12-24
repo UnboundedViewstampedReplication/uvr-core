@@ -403,7 +403,7 @@ impl BlackboardPanel {
 /// whose early slots it has let go of, which is this type plus
 /// [`SegmentedBlackboard::reclaim_through`], not a different construction, so
 /// `accepted()` returning `None` means "no history" without ambiguity, and the
-/// contiguity rule has one starting point rather than two.
+/// contiguous-prefix rule has one starting point rather than two.
 #[derive(Debug)]
 pub struct SegmentedBlackboard {
     /// Sealed slabs, in slot order. A `Vec`, not a deque: reclamation drains a prefix
