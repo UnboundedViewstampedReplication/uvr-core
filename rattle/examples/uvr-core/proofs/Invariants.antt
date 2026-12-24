@@ -58,6 +58,9 @@ reports_length-size reports = length reports.now
 abbrev pub select-size {𝓁} : given.select-size-type {𝓁}
 select-size reports = length reports.now
 
+abbrev pub list_of_slice-size {𝓁} : given.list_of_slice-size-type {𝓁}
+list_of_slice-size entries = length entries.now
+
 abbrev pub taken-size {𝓁} : given.taken-size-type {𝓁}
 taken-size it _ = length it.now
 

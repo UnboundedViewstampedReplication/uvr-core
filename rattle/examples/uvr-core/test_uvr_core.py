@@ -6,6 +6,18 @@ import pathlib
 import unittest
 
 
+class Ballot(ctypes.Structure):
+    _fields_ = [("era", ctypes.c_uint32), ("view", ctypes.c_uint32)]
+
+
+class Entry(ctypes.Structure):
+    _fields_ = [("slot", ctypes.c_uint64), ("at", Ballot), ("value", ctypes.c_uint64)]
+
+
+class Member(ctypes.Structure):
+    _fields_ = [("id", ctypes.c_uint64), ("weight", ctypes.c_uint64)]
+
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 LIBRARY = ROOT / "bazel-bin/examples/uvr-core/uvr_core_lib"
 
@@ -33,6 +45,17 @@ class CoreTests(unittest.TestCase):
             ctypes.c_size_t,
         ]
         self.lib.uvr_accept.restype = ctypes.c_size_t
+        for name in ("uvr_transfer", "uvr_install", "uvr_start_view"):
+            getattr(self.lib, name).restype = ctypes.c_size_t
+        self.lib.uvr_apply.restype = ctypes.c_size_t
+        self.lib.uvr_commit.restype = ctypes.c_size_t
+        slice5 = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t]
+        self.lib.uvr_transfer.argtypes = slice5
+        self.lib.uvr_apply.argtypes = slice5
+        slice7 = slice5 + [ctypes.c_void_p, ctypes.c_size_t]
+        self.lib.uvr_install.argtypes = slice7
+        self.lib.uvr_start_view.argtypes = slice7
+        self.lib.uvr_commit.argtypes = slice7 + [ctypes.c_void_p, ctypes.c_size_t]
         self.libc = ctypes.CDLL(None)
         self.libc.aligned_alloc.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
         self.libc.aligned_alloc.restype = ctypes.c_void_p
@@ -90,6 +113,62 @@ class CoreTests(unittest.TestCase):
         valid = (1).to_bytes(4, "little") + (1).to_bytes(4, "little")
         self.assertEqual(self.lib.uvr_prepare(self.state, valid, len(valid), reply, 0), 0)
         self.assertEqual(self.prepare(1, 1), 1)
+
+    @staticmethod
+    def pointer(value):
+        return ctypes.c_void_p(ctypes.addressof(value))
+
+    def one_byte_reply(self, name, frame, entries=(), members=None, votes=None):
+        reply = ctypes.create_string_buffer(1)
+        entry_array = (Entry * len(entries))(*entries)
+        args = [self.state, frame, len(frame)]
+        if name == "uvr_transfer":
+            args = [self.state]
+        if name in ("uvr_transfer", "uvr_install", "uvr_start_view"):
+            args += [entry_array, len(entries)]
+        if name == "uvr_commit":
+            member_array = (Member * len(members))(*members)
+            vote_array = (ctypes.c_uint64 * len(votes))(*votes)
+            args += [member_array, len(members), vote_array, len(votes)]
+        args += [reply, 1]
+        written = getattr(self.lib, name)(*args)
+        self.assertEqual(written, 1)
+        return reply.raw[0]
+
+    def test_commit_and_apply_frontiers(self):
+        self.assertEqual(self.prepare(1, 1), 1)
+        self.assertEqual(self.accept(1, 1, 1, 42), 1)
+        members = [Member(0, 1), Member(1, 1), Member(2, 1)]
+        frame = (1).to_bytes(8, "little")
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[0]), 0)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[0, 1]), 1)
+        self.assertEqual(self.one_byte_reply("uvr_apply", frame), 1)
+        self.assertEqual(self.one_byte_reply("uvr_apply", frame), 0)
+
+    def test_transfer_empty_into_fresh_state(self):
+        self.assertEqual(self.one_byte_reply("uvr_transfer", b"", []), 1)
+
+    def test_transfer_before_commit(self):
+        self.assertEqual(self.prepare(1, 1), 1)
+        self.assertEqual(self.accept(1, 1, 1, 42), 1)
+        entry = Entry(1, Ballot(1, 1), 42)
+        self.assertEqual(self.one_byte_reply("uvr_transfer", b"", [entry]), 1)
+
+    def test_install_and_transfer_retain_commitment(self):
+        self.test_commit_and_apply_frontiers()
+        entry = Entry(1, Ballot(1, 1), 42)
+        self.assertEqual(self.one_byte_reply("uvr_transfer", b"", [entry]), 1)
+        self.assertEqual(self.one_byte_reply("uvr_transfer", b"", []), 0)
+        self.assertEqual(self.one_byte_reply("uvr_install", bytes(8), [entry]), 1)
+        conflict = Entry(1, Ballot(1, 1), 43)
+        self.assertEqual(self.one_byte_reply("uvr_install", bytes(8), [conflict]), 0)
+
+    def test_start_view_installs_the_selected_suffix(self):
+        self.test_commit_and_apply_frontiers()
+        entry = Entry(1, Ballot(1, 1), 42)
+        frame = (2).to_bytes(4, "little") + (0).to_bytes(4, "little") + bytes(8)
+        self.assertEqual(self.one_byte_reply("uvr_start_view", frame, [entry]), 1)
+        self.assertEqual(self.one_byte_reply("uvr_start_view", frame, [entry]), 0)
 
     def test_later_ballot_replaces_uncommitted_entry(self):
         self.assertEqual(self.prepare(1, 1), 1)

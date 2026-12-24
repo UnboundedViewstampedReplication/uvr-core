@@ -19,6 +19,7 @@ ghost { from Rattle.uvr_core.types use Entry };
 
 /// A ballot names an era and a view within it.
 #[derive(Copy, Clone, Drop)]
+#[repr(C)]
 pub struct Ballot {
     pub era: u32,
     pub view: u32,
@@ -26,6 +27,7 @@ pub struct Ballot {
 
 /// An entry accepted at a slot, at a ballot.
 #[derive(Copy, Clone, Drop)]
+#[repr(C)]
 pub struct Entry {
     pub slot: u64,
     pub at: Ballot,
@@ -42,6 +44,7 @@ pub fn later(a: Ballot, b: Ballot) -> bool
 
 /// A member of a configuration: an identity and a weight.
 #[derive(Copy, Clone, Drop)]
+#[repr(C)]
 pub struct Member {
     pub id: u64,
     pub weight: u64,
@@ -274,6 +277,19 @@ pub fn sound_entries(b: Ballot, entries: &List) -> bool
     match &entries.tail {
         None => true,
         Some(tail) => !later(entries.head.at, b) && sound_entries(b, tail),
+    }
+}
+
+/// A list from a packed entry slice.
+#[total]
+pub fn list_of_slice(entries: &[Entry]) -> List
+    requires { length entries.now < 2 ^ 64 }
+    ensures { result ≡ entries.now }
+{
+    if entries.len() == 0 {
+        nil()
+    } else {
+        cons(entries[0], list_of_slice(&entries[1..]))
     }
 }
 
@@ -710,5 +726,109 @@ pub extern "C" fn uvr_accept(it: &mut Replica, input: &[u8], reply: &mut [u8]) -
         input[16], input[17], input[18], input[19], input[20], input[21], input[22], input[23],
     ]);
     reply[0] = if accept(it, slot, Ballot { era, view }, value) { 1 } else { 0 };
+    1
+}
+
+/// State transfer over the C ABI. The source is a packed entry slice; the
+/// reply is one byte, one installed and zero refused.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn uvr_transfer(it: &mut Replica, source: &[Entry], reply: &mut [u8]) -> usize
+    requires { length it.old.entries < 2 ^ 64 - 1 }
+    requires { length source.now < 2 ^ 64 }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
+{
+    if reply.len() < 1 {
+        return 0;
+    }
+    reply[0] = if transfer(it, &list_of_slice(source)) { 1 } else { 0 };
+    1
+}
+
+/// Installs a packed suffix at the little-endian base in an eight-byte frame.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn uvr_install(it: &mut Replica, input: &[u8], suffix: &[Entry], reply: &mut [u8]) -> usize
+    requires { length it.old.entries < 2 ^ 64 - 1 }
+    requires { length suffix.now < 2 ^ 64 }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
+{
+    if input.len() != 8 || reply.len() < 1 {
+        return 0;
+    }
+    let base = u64::from_le_bytes([
+        input[0], input[1], input[2], input[3], input[4], input[5], input[6], input[7],
+    ]);
+    let suffix = list_of_slice(suffix);
+    let Some(_total) = base.checked_add(length(&suffix)) else {
+        return 0;
+    };
+    reply[0] = if install(it, base, suffix) { 1 } else { 0 };
+    1
+}
+
+/// Applies the next committed slot named by an eight-byte frame.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn uvr_apply(it: &mut Replica, input: &[u8], reply: &mut [u8]) -> usize
+    requires { it.old.applied < 2 ^ 64 - 1 }
+{
+    if input.len() != 8 || reply.len() < 1 {
+        return 0;
+    }
+    let slot = u64::from_le_bytes([
+        input[0], input[1], input[2], input[3], input[4], input[5], input[6], input[7],
+    ]);
+    reply[0] = if apply(it, slot) { 1 } else { 0 };
+    1
+}
+
+/// Commits the next slot named by an eight-byte frame, given the
+/// configuration and vote frames.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn uvr_commit(it: &mut Replica, input: &[u8], members: &[Member], votes: &[u64], reply: &mut [u8]) -> usize
+    requires { it.old.committed < 2 ^ 64 - 1 }
+    requires { length it.old.entries < 2 ^ 64 }
+    requires { (i : ℕ) → i < length members.now → specs.weight_at members.now i < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length members.now → specs.weight_sum (take k members.now) ≤ 2 ^ 64 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length members.now → specs.mass (take k members.now) votes.now ≤ 2 ^ 63 - 2 ^ 32 }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
+{
+    if input.len() != 8 || reply.len() < 1 {
+        return 0;
+    }
+    let slot = u64::from_le_bytes([
+        input[0], input[1], input[2], input[3], input[4], input[5], input[6], input[7],
+    ]);
+    reply[0] = if commit(it, slot, members, votes) { 1 } else { 0 };
+    1
+}
+
+/// Adopts a view. The frame is era and view as u32s and base as a u64,
+/// little-endian; the suffix is a packed entry frame.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn uvr_start_view(it: &mut Replica, input: &[u8], suffix: &[Entry], reply: &mut [u8]) -> usize
+    requires { length it.old.entries < 2 ^ 64 - 1 }
+    requires { length suffix.now < 2 ^ 64 }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
+{
+    if input.len() != 16 || reply.len() < 1 {
+        return 0;
+    }
+    let era = u32::from_le_bytes([input[0], input[1], input[2], input[3]]);
+    let view = u32::from_le_bytes([input[4], input[5], input[6], input[7]]);
+    let base = u64::from_le_bytes([
+        input[8], input[9], input[10], input[11], input[12], input[13], input[14], input[15],
+    ]);
+    let suffix = list_of_slice(suffix);
+    let Some(_total) = base.checked_add(length(&suffix)) else {
+        return 0;
+    };
+    reply[0] = if start_view(it, Ballot { era, view }, base, suffix) { 1 } else { 0 };
     1
 }
