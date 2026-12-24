@@ -51,14 +51,15 @@ Only if the leader crashes does the leadership change through the standard VR ph
 Both Raft and (multi-)Paxos rely upon writes to stable storage on the quorum voting path.
 UVR is ``diskless'' as it writes a boot fence marker upon start up that is overwritten upon clean shutdown so that a node crash can be detected to initiate reincarnation.
 The accompanying artefacts include a Rust implementation of UVR with an embeddable reconfiguration solver,
-a formal specification written in Lean, and a Maelstrom fault injection harness.
+which forms the basis for future production work, a formal specification written in Lean 4 with its safety theorem checked,
+a Maelstrom fault injection harness, and a specification of the same core as a Rattle component with proofs in AnTT.
 A demonstration application is discussed as a complete working example.
 \end{abstract}
 
 \begin{IEEEkeywords}
 consensus, strong consistency, crash-stop reincarnation, diskless recovery,
 reconfiguration, state machine replication, leader overlap, fault tolerance,
-Viewstamped Replication, Paxos
+Viewstamped Replication, Paxos, formal verification, Lean 4, Rattle
 \end{IEEEkeywords}
 
 \section{Introduction}

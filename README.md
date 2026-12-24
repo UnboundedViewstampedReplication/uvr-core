@@ -110,7 +110,10 @@ repository of the [organisation](https://github.com/orgs/UnboundedViewstampedRep
   linearisability under partitions, crashes and pauses.
 - **Rattle specification.** `rattle/` vendors
   [rattle-aarch64](https://github.com/UnboundedViewstampedReplication/rattle-aarch64)
-  (Apache 2.0, a fork of anthropics/rattle) and holds the `uvr-core` crate
+  (Apache 2.0, a fork of [anthropics/rattle](https://github.com/anthropics/rattle)).
+  Upstream is the first research preview of Rattle, released on 17 December
+  2026; the fork is pinned to that release (commit `3237c149`). It is a
+  research preview and is not for production use. The `uvr-core` crate is
   under `rattle/examples/`. `docs/rattle-core-rfc.md` specifies the core
   as a Rattle component with proofs in AnTT;
   `docs/rattle-proof-loop.md` describes the proof loop. The approach
@@ -153,8 +156,9 @@ The authors of this project would like to thank  [TigerBeetle](https://github.co
 This project also uses the following open-source tools for testing and validation:
 
 - **[Rattle](https://github.com/anthropics/rattle)**, a dependently typed
-  language for verified programs, and its proof assistant AnTT, used here
-  through the ARM64 fork. Apache License 2.0.
+  language for verified programs, first released as a research preview on
+  17 December 2026, and its proof assistant AnTT, used here through the
+  ARM64 fork. Apache License 2.0.
 
 - **[Maelstrom](https://github.com/jepsen-io/maelstrom)**, a workbench for learning
   distributed systems by writing your own, created by [Kyle Kingsbury](https://jepsen.io)

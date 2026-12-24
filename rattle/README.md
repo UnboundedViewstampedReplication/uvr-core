@@ -1,7 +1,12 @@
 # Rattle experimental layout
 
 The upstream Rattle source is pinned as the git submodule
-`rattle/vendor/rattle`. This directory is the local integration boundary. It
+`rattle/vendor/rattle`. Upstream is the first research preview of Rattle,
+released on 17 December 2026 as the single commit `3237c149` on
+`anthropics/rattle`. The pinned fork commit is `d2b5618`, tagged
+`v0.1.0-arm64-preview.1`, which adds the ARM64 Linux port on top of that
+release. Rattle and AnTT are research previews and are not for production
+use. This directory is the local integration boundary. It
 does not contain a port of UVR.
 
 ## Toolchain requirements
