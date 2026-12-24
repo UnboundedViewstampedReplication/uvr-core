@@ -379,8 +379,9 @@ pub fn accept(it: &mut Replica, slot: u64, b: Ballot, value: u64) -> bool
         if slot > 0 && slot <= length(&it.entries) {
             match nth(&it.entries, slot - 1) {
                 Some(previous) => {
-                    let same = previous.at.era == b.era && previous.at.view == b.view;
-                    if (same && previous.value == value) || (it.committed < slot && later(b, previous.at)) {
+                    let same = previous.slot == slot && previous.at.era == b.era &&
+                        previous.at.view == b.view && previous.value == value;
+                    if same || (it.committed < slot && later(b, previous.at)) {
                         it.entries = replaced(&it.entries, slot - 1, e);
                         return true;
                     }
