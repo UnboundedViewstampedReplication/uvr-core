@@ -872,6 +872,57 @@ pub extern "C" fn uvr_start_view(it: &mut Replica, input: &[u8], suffix: &[Entry
     1
 }
 
+/// Writes the committed and applied frontiers as two little-endian u64s.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn uvr_frontiers(it: &Replica, reply: &mut [u8]) -> usize
+{
+    if reply.len() < 16 {
+        return 0;
+    }
+    let committed = it.committed.to_le_bytes();
+    let applied = it.applied.to_le_bytes();
+    for i in 0..8 {
+        reply[i] = committed[i];
+        reply[8 + i] = applied[i];
+    }
+    16
+}
+
+/// Writes one held entry as slot, era, view and value, little-endian.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn uvr_entry(it: &Replica, input: &[u8], reply: &mut [u8]) -> usize
+{
+    if input.len() != 8 || reply.len() < 24 {
+        return 0;
+    }
+    let slot = u64::from_le_bytes([
+        input[0], input[1], input[2], input[3], input[4], input[5], input[6], input[7],
+    ]);
+    if slot == 0 {
+        return 0;
+    }
+    match nth(&it.entries, slot - 1) {
+        None => 0,
+        Some(entry) => {
+            let slot_bytes = entry.slot.to_le_bytes();
+            let era = entry.at.era.to_le_bytes();
+            let view = entry.at.view.to_le_bytes();
+            let value = entry.value.to_le_bytes();
+            for i in 0..8 {
+                reply[i] = slot_bytes[i];
+                reply[16 + i] = value[i];
+            }
+            for i in 0..4 {
+                reply[8 + i] = era[i];
+                reply[12 + i] = view[i];
+            }
+            24
+        }
+    }
+}
+
 /// Selects a report index from its retained-view and journal-length frames.
 /// The reply is the index as an eight-byte little-endian word.
 #[unsafe(no_mangle)]
