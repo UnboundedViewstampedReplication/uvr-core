@@ -15,6 +15,14 @@ abbrev pub member_of : ℕ → List ℕ → Bool
 member_of _ [] = false
 member_of v (x ∷ xs) = eqb x v || member_of v xs
 
+abbrev pub member_named : ℕ → List Member → Bool
+member_named _ [] = false
+member_named v (m ∷ ms) = eqb m.id v || member_named v ms
+
+abbrev pub distinct_members : List Member → Bool
+distinct_members [] = true
+distinct_members (m ∷ ms) = not (member_named m.id ms) && distinct_members ms
+
 -- The mass of the members that voted. A member's weight counts once if
 -- any vote carries its identity, whatever the number of such votes, so a
 -- repeated vote weighs nothing more.
@@ -207,6 +215,11 @@ nth (x ∷ xs) (suc i) = nth xs i
 pub nth-at-length : (es : List Entry) → nth es (length es) ≡ None
 nth-at-length [] = refl
 nth-at-length (x ∷ xs) = nth-at-length xs
+
+-- A suffix carries the slot of every position it supplies.
+abbrev pub slot_shaped : ℕ → List Entry → Bool
+slot_shaped _ [] = true
+slot_shaped base (e ∷ es) = eqb e.slot (base + 1) && slot_shaped (base + 1) es
 
 -- The list with an entry appended.
 abbrev pub appended : List Entry → Entry → List Entry

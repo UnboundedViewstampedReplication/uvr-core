@@ -85,10 +85,30 @@ def conflicting_prepare(message):
     return bytes(changed)
 
 
-class RustWorld:
-    """Three Rust replicas driven through the public C ABI."""
+def operation_entry(slot, payload, era=1):
+    return (slot.to_bytes(8, "big") + era.to_bytes(4, "big") + b"\x01" +
+            bytes(16) + len(payload).to_bytes(4, "big") + payload)
 
-    def __init__(self, library, count=3):
+
+def message(tag, view, slot, body):
+    return (tag.to_bytes(4, "big") + view.to_bytes(8, "big") + slot.to_bytes(8, "big") +
+            bytes([tag]) + body)
+
+
+def prepare_message(view, slot, payload, committed=2):
+    return message(2, view, slot, operation_entry(slot, payload) + committed.to_bytes(8, "big"))
+
+
+def new_state_message(view, entries, through, committed=2):
+    body = (len(entries).to_bytes(4, "big") + b"".join(entries) +
+            through.to_bytes(8, "big") + committed.to_bytes(8, "big") + b"\x00")
+    return message(10, view, through, body)
+
+
+class RustWorld:
+    """Rust replicas driven through the public C ABI."""
+
+    def __init__(self, library, count=3, duplicate=False):
         self.lib = ctypes.CDLL(str(library))
         self.lib.uvr_replica_provision.argtypes = [
             CId, ctypes.POINTER(CMember), ctypes.c_size_t, ctypes.c_uint64,
@@ -106,7 +126,8 @@ class RustWorld:
         self.lib.uvr_replica_journal.argtypes = [ctypes.c_void_p]
         self.lib.uvr_replica_journal.restype = ctypes.POINTER(CBytes)
         self.lib.uvr_journal_free.argtypes = [ctypes.POINTER(CBytes)]
-        members = (CMember * count)(*[CMember(cid(1), cid(n), 1) for n in range(count)])
+        ids = [0, 0, *range(2, count)] if duplicate else list(range(count))
+        members = (CMember * count)(*[CMember(cid(1), cid(n), 1) for n in ids])
         self.nodes = []
         for n in range(count):
             error = ctypes.create_string_buffer(256)
@@ -200,7 +221,7 @@ class RattleWorld:
         self.lib.uvr_genesis.argtypes = [ctypes.c_void_p]
         self.lib.uvr_clear.argtypes = [ctypes.c_void_p]
         five = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t]
-        for name in ("uvr_prepare", "uvr_accept", "uvr_apply"):
+        for name in ("uvr_prepare", "uvr_accept", "uvr_apply", "uvr_transfer"):
             getattr(self.lib, name).argtypes = five
             getattr(self.lib, name).restype = ctypes.c_size_t
         self.lib.uvr_commit.argtypes = five + [ctypes.c_void_p, ctypes.c_size_t]
@@ -242,8 +263,14 @@ class RattleWorld:
                          ((slot, 8), (era, 4), (view, 4), (value, 8)))
         return self.call("uvr_accept", frame)
 
-    def commit(self, slot, votes):
-        members = [Member(n, 1) for n in range(self.count)]
+    def transfer(self, entries):
+        reply = ctypes.create_string_buffer(1)
+        source = (Entry * len(entries))(*entries)
+        assert self.lib.uvr_transfer(self.state, source, len(entries), reply, 1) == 1
+        return reply.raw[0]
+
+    def commit(self, slot, votes, members=None):
+        members = [Member(n, 1) for n in range(self.count)] if members is None else members
         return self.call("uvr_commit", slot.to_bytes(8, "little"), members, votes)
 
     def apply(self, slot):
@@ -267,8 +294,8 @@ class ComparisonTests(unittest.TestCase):
         cls.rust_library = root / "target/debug/libuvr.so"
         cls.rattle_library = root / "rattle/bazel-bin/examples/uvr-core/uvr_core_lib"
 
-    def rust(self, count=3):
-        world = RustWorld(self.rust_library, count)
+    def rust(self, count=3, duplicate=False):
+        world = RustWorld(self.rust_library, count, duplicate)
         self.addCleanup(world.close)
         return world
 
@@ -333,6 +360,36 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(rattle.accept(1, 42), 1)
         self.assertEqual(rattle.commit(1, [0, 1, 1]), 0)
         self.assertEqual(rust_committed, rattle.progress()[0])
+
+    def test_duplicate_configuration_member_cannot_make_a_majority(self):
+        with self.assertRaises(RuntimeError):
+            self.rust(duplicate=True)
+
+        rattle = self.rattle()
+        self.assertEqual(rattle.prepare(), 1)
+        self.assertEqual(rattle.accept(1, 42), 1)
+        duplicated = [Member(0, 1), Member(0, 1), Member(2, 1)]
+        self.assertEqual(rattle.commit(1, [0], duplicated), 0)
+        self.assertEqual(rattle.progress(), (0, 0))
+
+    def test_transfer_requires_contiguous_slots(self):
+        rust = self.rust()
+        higher = prepare_message((1 << 32) | 1, 3, b"A")
+        fetch = rust.deliver(0, higher, sender=1)
+        self.assertTrue(any(message_tag(reply) == 9 for _, _, reply in fetch))
+        malformed = new_state_message((1 << 32) | 1, [operation_entry(4, b"A")], 4)
+        rust.deliver(0, malformed, sender=1)
+        malformed_frontier = rust.progress(0).accepted - 2
+        valid = new_state_message((1 << 32) | 1, [operation_entry(3, b"A")], 3)
+        rust.deliver(0, valid, sender=1)
+        valid_frontier = rust.progress(0).accepted - 2
+
+        rattle = self.rattle()
+        self.assertEqual(rattle.prepare(), 1)
+        malformed_result = rattle.transfer([Entry(2, Ballot(1, 0), 65)])
+        valid_result = rattle.transfer([Entry(1, Ballot(1, 0), 65)])
+        self.assertEqual((malformed_frontier, valid_frontier), (malformed_result, valid_result))
+        self.assertEqual((malformed_frontier, valid_frontier), (0, 1))
 
     def test_commit_is_a_contiguous_prefix(self):
         rust = self.rust()

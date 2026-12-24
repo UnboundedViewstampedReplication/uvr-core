@@ -64,6 +64,30 @@ pub fn member_of(v: u64, votes: &[u64]) -> bool
     found
 }
 
+/// Whether a member identity occurs in a configuration suffix.
+#[total]
+pub fn member_named(v: u64, members: &[Member]) -> bool
+    ensures { result ≡ specs.member_named v members.now }
+{
+    if members.len() == 0 {
+        false
+    } else {
+        members[0].id == v || member_named(v, &members[1..])
+    }
+}
+
+/// Whether every configuration member has a distinct identity.
+#[total]
+pub fn distinct_members(members: &[Member]) -> bool
+    ensures { result ≡ specs.distinct_members members.now }
+{
+    if members.len() == 0 {
+        true
+    } else {
+        !member_named(members[0].id, &members[1..]) && distinct_members(&members[1..])
+    }
+}
+
 /// The mass of the members that voted. A member's weight counts once if any
 /// vote carries its identity, so a repeated vote weighs nothing more.
 #[total]
@@ -103,8 +127,11 @@ pub fn is_quorum(members: &[Member], votes: &[u64]) -> bool
     requires { (i : ℕ) → i < length members.now → specs.weight_at members.now i < 2 ^ 32 }
     requires { (k : ℕ) → k ≤ length members.now → specs.weight_sum (take k members.now) ≤ 2 ^ 64 - 2 ^ 32 }
     requires { (k : ℕ) → k ≤ length members.now → specs.mass (take k members.now) votes.now ≤ 2 ^ 63 - 2 ^ 32 }
-    ensures { result ≡ specs.is_majority members.now votes.now }
+    ensures { result ≡ (specs.distinct_members members.now && specs.is_majority members.now votes.now) }
 {
+    if !distinct_members(members) {
+        return false;
+    }
     let whole: u64 = weight_sum(members);
     let part: u64 = tally(members, votes);
     whole < 2 * part
@@ -280,6 +307,18 @@ pub fn sound_entries(b: Ballot, entries: &List) -> bool
     }
 }
 
+/// Whether every suffix entry carries the slot of the position it supplies.
+#[total]
+pub fn slot_shaped(base: u64, entries: &List) -> bool
+    requires { base + length entries.now < 2 ^ 64 }
+    ensures { result ≡ specs.slot_shaped base entries.now }
+{
+    match &entries.tail {
+        None => true,
+        Some(tail) => entries.head.slot == base + 1 && slot_shaped(base + 1, tail),
+    }
+}
+
 /// A list from a packed entry slice.
 #[total]
 pub fn list_of_slice(entries: &[Entry]) -> List
@@ -405,7 +444,10 @@ pub fn commit(it: &mut Replica, slot: u64, members: &[Member], votes: &[u64]) ->
     requires { (i : ℕ) → i < length members.now → specs.weight_at members.now i < 2 ^ 32 }
     requires { (k : ℕ) → k ≤ length members.now → specs.weight_sum (take k members.now) ≤ 2 ^ 64 - 2 ^ 32 }
     requires { (k : ℕ) → k ≤ length members.now → specs.mass (take k members.now) votes.now ≤ 2 ^ 63 - 2 ^ 32 }
-    ensures { result ≡ (eqb slot (it.old.committed + 1) && leb slot (length it.old.entries) && specs.is_majority members.now votes.now) }
+    ensures {
+        result ≡ (eqb slot (it.old.committed + 1) && leb slot (length it.old.entries) &&
+            specs.distinct_members members.now && specs.is_majority members.now votes.now)
+    }
     ensures { result ≡ false → it.new ≡ it.old }
     ensures { result ≡ true → it.new.committed ≡ slot }
     ensures { it.new.entries ≡ it.old.entries }
@@ -456,12 +498,14 @@ pub fn install(it: &mut Replica, base: u64, suffix: List) -> bool
     ensures { it.new.promised ≡ it.old.promised }
     ensures { it.new.committed ≡ it.old.committed }
     ensures { it.new.applied ≡ it.old.applied }
+    ensures { result ≡ true → specs.slot_shaped base suffix ≡ true }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
 {
     let old_length = length(&it.entries);
     let suffix_length = length(&suffix);
-    if base > old_length || base + suffix_length < it.committed || !sound_entries(it.promised, &suffix) {
+    if base > old_length || base + suffix_length < it.committed || !sound_entries(it.promised, &suffix) ||
+        !slot_shaped(base, &suffix) {
         return false;
     }
     let mut i: u64 = 0;
@@ -501,10 +545,18 @@ pub fn start_view(it: &mut Replica, b: Ballot, base: u64, suffix: List) -> bool
     if !later(b, it.promised) {
         return false;
     }
-    if install(it, base, suffix) {
-        return prepare(it, b);
+    let mut candidate = Replica {
+        promised: b,
+        entries: copied(&it.entries),
+        committed: it.committed,
+        applied: it.applied,
+    };
+    if install(&mut candidate, base, suffix) {
+        *it = candidate;
+        true
+    } else {
+        false
     }
-    false
 }
 
 /// Installs a state-transfer image as the whole journal. The same install
