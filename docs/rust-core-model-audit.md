@@ -191,7 +191,9 @@ history:
    `PlannedViewChange`, the evidence ranking, history selection).
 2. **State transfer** (`GetState`, `NewState`, chunking, the gap fetch).
 3. **Reincarnation and recovery** (`Reincarnation`, `GossipRequest`, boot
-   fences, the tick-driven genesis promotion).
+   fences, the tick-driven genesis promotion). Crash detection is a host
+   obligation. The core is sans-I/O and diskless on its critical path, and the
+   model states nothing about it by design (section 7).
 
 The local obligations of the first two are stated and proved on a replica's
 own state: `UVR.Core.Journal` (the contiguous prefix behind a cumulative
@@ -243,8 +245,8 @@ evidence matches the fact, and each states a premise the Rattle core carries.
 | Grade | Rule | Rust enforcement | Model |
 | --- | --- | --- | --- |
 | --- | --- | --- | --- | --- |
-| 1 | The sender is the primary of the view it names | `ingress::guard`, `Diagnostic::SenderNotPrimary` | Implicit: `proposed i b` is a global fact and the model has no sender; the code's evidence for it is the header view and `primary(view)` | Refinement; the obligation "a backup accepts only a proposal the view's primary sent" should be stated where the `acceptance` guard is read |
-| 1 | An entry's era is the view's era or its successor | `Diagnostic::EraDiscipline` | Partial: `promisedTopology` and `choiceEpoch` bound promise and choice eras; acceptance has no entry-era bound | Open, low: state the bound on `accepted` the way `promisedTopology` bounds promises |
+| 1 | The sender is the primary of the view it names | `ingress::guard`, `Diagnostic::SenderNotPrimary` | Covered by the system model. The model and the code assume a non-Byzantine cluster on authenticated, integrity-protected channels, so a message's sender is who it says it is. The check reads the model's `proposed i b` from the header view and `primary(view)` | Ruling, section 7 |
+| 1 | An entry's era is the view's era or its successor | `Diagnostic::EraDiscipline` | Present. An accepted ballot's era is at most its slot's era (`UVR.Core.Commit.accepted_era_le`, axiom-free): an acceptance follows a proposal, a proposal rests on a quorum's promises, and every promise at a slot is bounded by that slot's era, which the applied operations fix. The code's window is this bound read at the boundary | Covered |
 | 2 | One value per ballot at an acceptor | `Diagnostic::ConflictingEntry` | Present: `value i b` is a function and `acceptance` records the ballot only | Covered |
 | 2 | Votes come from distinct, weighted members | `DuplicatePrepareOk`, `UnknownSender`, weight-0 learners | Present: `q a` is a predicate over acceptors, so a member counts once or not at all | Covered |
 | 2 | A ballot at or below the floor takes no promise and no acceptance | `ingress::guard` less/equal/greater; the acceptor's promised ballot | Present for the concrete acceptor (`Acceptor.promise`, `Acceptor.accept`) and as `freeLe`/`boundLe` on `acceptance` | Covered |
@@ -260,3 +262,56 @@ The Rattle core proves the local obligations of `UVR.Core.Journal`,
 `UVR.Core.Commit` and `UVR.Core.ViewChange` as invariants of its own state,
 with the same premises. Ballot changes are inputs until the global history
 gains a guarded view-change transition.
+
+## 7. Rulings
+
+These settle the open questions of this audit. Each is a property of the
+system as it is, not a task.
+
+**The phase-one promise is a transition of the model.** A replica adopts a
+new ballot on the reports of a quorum, and the new primary may then propose.
+The model gains a guarded step for it. Its quorum is the phase-one quorum
+family of the new ballot's era, which is what makes the third quorum overlap
+(`QII_e` with `QI_{e+1}`) the view-change protocol's requirement, as the paper
+states. The reports themselves are the existing promise steps.
+
+**The premises of the selection theorem are obligations of the port.** That
+reports of one view agree on their common prefix, that an accepted slot
+survives an install, and that a primary's counted acknowledgements imply the
+history's acceptances are each to be proved from the definitions already in
+the model, or carried as named premises of the Rattle handlers.
+
+**Recovery and crash detection are the host's.** The core is sans-I/O and
+diskless on its critical path. How a host detects a crash, by a boot fence
+written to a superblock or by any other means, does not enter the model or
+the core. The code states this at the boundary and changes nothing else.
+
+**The system model is non-Byzantine.** Messages arrive on authenticated,
+integrity-protected channels (the reference host uses TLS~1.3 with a shared
+key and AES-GCM), so a message is from the identity it names and is unmodified.
+The model's `proposed i b` is a fact of the history, and the code's check of the
+sender against the primary of the view is how a replica reads that fact from a
+message. Nothing more is stated or proved.
+
+**The era discipline for acceptances is a theorem.** `accepted_era_le` shows
+that the era of an accepted ballot is at most the era of its slot. The ballot
+$b = (\mathit{era}, \mathit{view})$ at which a slot is accepted therefore carries
+the era the applied operations have established. The code's window is that
+bound.
+
+**Proof replaces crash-on-corruption.** The Rust crate checks invariants after
+each transition and kills the process on a violation (`invariant::legal`,
+`expect`, `unreachable!`). That is what an unproved implementation must do. The
+Rattle core proves each transition preserves the invariant, so the gate, the
+fault state and the aborts have no counterpart there. This is the purpose of
+the port, not a defect of the reference.
+
+**The publication handshake is a style difference, to be reviewed.** The
+Rust crate's plan, publish and confirm steps and its persistence effects
+express the host's durability contract in code. The Rattle core returns a
+candidate state and a persistence intent instead. Whether aligning the Rust
+crate to the Rattle shape is acceptable is an ergonomics question for later.
+
+**The RFC is committed only with a checked Rattle proof.** Until the compiler
+on the target checks a proof, the port's specification stays out of the
+repository's history.
