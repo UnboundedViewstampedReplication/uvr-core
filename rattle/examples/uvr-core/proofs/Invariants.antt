@@ -49,6 +49,20 @@ all_for = record {
     ((length now.args.votes.now ≤ now.i) → now.holds ≡ spec_all_for now.args.votes.now now.args.e);
 }
 
+-- The members copied so far are those of the prefix walked, and of the whole
+-- slice once the walk has ended.
+abbrev pub clone_members {𝓁} : given.clone_members-given {𝓁, _}
+clone_members = record {
+  loop-i = λ now. now.out ≡ take now.i now.args.members.now ×
+    ((length now.args.members.now ≤ now.i) → now.out ≡ now.args.members.now);
+}
+
+abbrev pub member_named-size {𝓁} : given.member_named-size-type {𝓁}
+member_named-size _ members = length members.now
+
+abbrev pub distinct_members-size {𝓁} : given.distinct_members-size-type {𝓁}
+distinct_members-size members = length members.now
+
 abbrev pub slotted_from-size {𝓁} : given.slotted_from-size-type {𝓁}
 slotted_from-size _ it = length it.now
 

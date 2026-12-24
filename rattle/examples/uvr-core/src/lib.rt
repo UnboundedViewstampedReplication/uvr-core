@@ -162,6 +162,30 @@ pub fn all_for(votes: &[Voted], e: Entry) -> bool
     holds
 }
 
+/// Whether an identity is among the members.
+#[total]
+pub fn member_named(v: u64, members: &[Member]) -> bool
+    ensures { result ≡ specs.member_named v members.now }
+{
+    if members.len() == 0 {
+        false
+    } else {
+        members[0].id == v || member_named(v, &members[1..])
+    }
+}
+
+/// Whether no two members share an identity.
+#[total]
+pub fn distinct_members(members: &[Member]) -> bool
+    ensures { result ≡ specs.distinct_members members.now }
+{
+    if members.len() == 0 {
+        true
+    } else {
+        !member_named(members[0].id, &members[1..]) && distinct_members(&members[1..])
+    }
+}
+
 /// How many members hold positive weight.
 #[total]
 pub fn positive_count(members: &[Member]) -> u64
@@ -335,7 +359,19 @@ pub fn copied(it: &List) -> List
     }
 }
 
-/// Whether two entries are identical.
+/// A copy of the members.
+#[total]
+pub fn clone_members(members: &[Member]) -> Vec<Member>
+    ensures { result ≡ members.now }
+{
+    let mut out: Vec<Member> = Vec::new();
+    for i in 0..members.len() {
+        out.push(members[i]);
+    }
+    out
+}
+
+/// The identity at a place of the list, or none./// Whether two entries are identical.
 #[total]
 pub fn same_entry(a: Entry, b: Entry) -> bool
     ensures { result ≡ (eqb a.slot b.slot && (eqb a.at.era b.at.era && (eqb a.at.view b.at.view && eqb a.value b.value))) }
@@ -529,7 +565,7 @@ pub fn commit(it: &mut Replica, slot: u64, members: &[Member], votes: &[Voted]) 
     requires { (i : ℕ) → i < length members.now → specs.weight_at members.now i < 2 ^ 32 }
     requires { (k : ℕ) → k ≤ length members.now → specs.weight_sum (take k members.now) ≤ 2 ^ 64 - 2 ^ 32 }
     requires { (k : ℕ) → k ≤ length members.now → specs.mass (take k members.now) (specs.ids votes.now) ≤ 2 ^ 63 - 2 ^ 32 }
-    ensures { result ≡ (eqb slot (it.old.committed + 1) && leb slot (length it.old.entries) && specs.backs_at members.now votes.now (specs.nth it.old.entries (slot - 1))) }
+    ensures { result ≡ (eqb slot (it.old.committed + 1) && leb slot (length it.old.entries) && specs.distinct_members members.now && specs.backs_at members.now votes.now (specs.nth it.old.entries (slot - 1))) }
     ensures { result ≡ false → it.new ≡ it.old }
     ensures { result ≡ true → it.new.committed ≡ slot }
     ensures { it.new.entries ≡ it.old.entries }
@@ -539,6 +575,9 @@ pub fn commit(it: &mut Replica, slot: u64, members: &[Member], votes: &[Voted]) 
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members.now it.old → specs.Backed members.now it.new }
 {
+    if !distinct_members(members) {
+        return false;
+    }
     if slot == it.committed + 1 && slot <= length(&it.entries) && backs(members, votes, &it.entries, slot) {
         it.committed = slot;
         true
@@ -643,10 +682,19 @@ pub fn start_view(it: &mut Replica, b: Ballot, base: u64, suffix: List) -> bool
     if !later(b, it.promised) {
         return false;
     }
-    if install(it, base, suffix) {
-        return prepare(it, b);
+    let mut candidate = Replica {
+        members: clone_members(&it.members),
+        promised: b,
+        entries: copied(&it.entries),
+        committed: it.committed,
+        applied: it.applied,
+    };
+    if install(&mut candidate, base, suffix) {
+        *it = candidate;
+        true
+    } else {
+        false
     }
-    false
 }
 
 /// Installs a state-transfer image as the whole journal. The same install

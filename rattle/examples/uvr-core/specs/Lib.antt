@@ -15,6 +15,16 @@ abbrev pub member_of : ℕ → List ℕ → Bool
 member_of _ [] = false
 member_of v (x ∷ xs) = eqb x v || member_of v xs
 
+-- Whether an identity is among the members.
+abbrev pub member_named : ℕ → List Member → Bool
+member_named _ [] = false
+member_named v (m ∷ ms) = eqb m.id v || member_named v ms
+
+-- Whether no two members share an identity.
+abbrev pub distinct_members : List Member → Bool
+distinct_members [] = true
+distinct_members (m ∷ ms) = not (member_named m.id ms) && distinct_members ms
+
 -- The mass of the members that voted. A member's weight counts once if
 -- any vote carries its identity, whatever the number of such votes, so a
 -- repeated vote weighs nothing more.

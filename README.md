@@ -117,7 +117,7 @@ repository of the [organisation](https://github.com/orgs/UnboundedViewstampedRep
   under `rattle/examples/`. `docs/rattle-core-rfc.md` specifies the core
   as a Rattle component with proofs in AnTT;
   `docs/rattle-proof-loop.md` describes the proof loop. The approach
-  follows Lucas et al., Anthropic, Oct. 2026.
+  follows [Lucas et al., Oct. 2026](https://www.anthropic.com/research/formal-verification).
 - **UPaxos.** [upaxos-membership](https://github.com/UnboundedViewstampedReplication/upaxos-membership),
   Turner's reconfiguration work that UVR builds on.
 - **Boot fence.** [tbio-core](https://github.com/UnboundedViewstampedReplication/tbio-core),
@@ -156,9 +156,10 @@ The authors of this project would like to thank  [TigerBeetle](https://github.co
 This project also uses the following open-source tools for testing and validation:
 
 - **[Rattle](https://github.com/anthropics/rattle)**, a dependently typed
-  language for verified programs, first released as a research preview on
-  17 December 2026, and its proof assistant AnTT, used here through the
-  ARM64 fork. Apache License 2.0.
+  language for verified programs, and its proof assistant AnTT, created by
+  [Keane Lucas, Aengus Lynch, and colleagues](https://www.anthropic.com/research/formal-verification)
+  (Lucas et al., Oct. 2026), first released as a research preview on
+  17 December 2026 and used here through the ARM64 fork. Apache License 2.0.
 
 - **[Maelstrom](https://github.com/jepsen-io/maelstrom)**, a workbench for learning
   distributed systems by writing your own, created by [Kyle Kingsbury](https://jepsen.io)

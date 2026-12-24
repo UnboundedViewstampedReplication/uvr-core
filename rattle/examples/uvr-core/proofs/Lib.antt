@@ -8,20 +8,21 @@ from RattleGenerated.Prelude use ℕ, length, true, ◌≤◌, ◌+◌, ◌≡�
 from Rattle.uvr_core.crate.needs use prepare-returns-clause-unnamed-7-goal, accept-returns-then-slot-add-clause-unnamed-10-goal, accept-returns-then-value-value-clause-unnamed-10-goal,
     accept-returns-then-slot-add-clause-unnamed-11-goal, accept-returns-then-value-value-clause-unnamed-11-goal
 from Rattle.uvr_core.types use Voted
-from Rattle.uvr_core.crate.needs use positive_count-add-count-allowed-goal, positive_count-returns-goal, leader-positive_count-requires-goal, accept-positive_count-requires-goal, positive_count-loop-i-preserved-goal, positive_id-loop-k-preserved-goal, genesis-loop-i-preserved-goal, positive_id-returns-then-index-eq0-goal, positive_id-returns-goal, genesis-returns-goal,
+from Rattle.uvr_core.crate.needs use clone_members-loop-i-preserved-goal, start_view-returns-clause-unnamed-6-goal,
+    positive_count-add-count-allowed-goal, positive_count-returns-goal, leader-positive_count-requires-goal, accept-positive_count-requires-goal, positive_count-loop-i-preserved-goal, positive_id-loop-k-preserved-goal, genesis-loop-i-preserved-goal, positive_id-returns-then-index-eq0-goal, positive_id-returns-goal, genesis-returns-goal,
     backs-returns-then-slot-eq0-goal, ids-loop-i-preserved-goal, all_for-loop-i-preserved-goal,
     accept-returns-then-slot-add-clause-unnamed-12-goal, accept-returns-then-value-value-clause-unnamed-12-goal, install-returns-clause-unnamed-13-goal,
     accept-returns-then-slot-add-clause-unnamed-13-goal, accept-returns-then-value-value-clause-unnamed-13-goal, commit-returns-clause-unnamed-9-goal, install-returns-clause-unnamed-14-goal,
     member_of-loop-i-preserved-goal, tally-loop-i-preserved-goal, weight_sum-loop-i-preserved-goal,
     tally-add-sum-allowed-goal, weight_sum-add-sum-allowed-goal, is_quorum-mul-allowed-goal,
     install-concat-entries-requires-goal, install-returns-clause-unnamed-10-goal, install-returns-clause-unnamed-11-goal, install-returns-clause-unnamed-12-goal,
-    start_view-prepare-requires-goal, select-higher_report-requires-goal,
+    select-higher_report-requires-goal,
     select_suffix-add-allowed-goal, select_suffix-add-else-candidate_is_better-allowed-goal
 from Rattle.uvr_core.specs use later-trans, later-irrefl, sound, sound-raise, length-replaced, sound-appended, sound-replaced
 from Rattle.uvr_core.specs use
     found-within, mass-snoc, member_of-snoc, take-all, take-succ, weight_at-elem, weight_sum-snoc,
     length-taken, length-concat, install-frontiers, sound-installed, Frontiers, taken, selected-bounded,
-    nth-appended, nth-replaced-other, install-keeps-committed, nth, ids-snoc, all_for-snoc, backed-keeps, cases, backs_at, installed,
+    nth-appended, nth-replaced-other, install-keeps-committed, nth, sound-raise, ids-snoc, all_for-snoc, backed-keeps, cases, backs_at, installed,
     slotted-appended, slotted-replaced, slotted-installed, Slotted, positive_id-at, positive_id-beyond, positive_count-take, positive-count-snoc, take-all, take-succ, positive_count as specs-positive, positive_id, take-all-more
 from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌^◌, cond, eqb, List, take
 
@@ -35,6 +36,24 @@ member_of-loop-i-preserved known = grind (take-all _, take-succ {A = ℕ} known.
 -- A vote for no slot backs nothing: the slot-zero branch answers false
 -- before any subtraction.
 -- A count stays below the word: the members walked are fewer than the word.
+-- One more member copied keeps the copy the prefix.
+pub clone_members-loop-i-preserved {𝓁} : clone_members-loop-i-preserved-goal {𝓁}
+clone_members-loop-i-preserved known = grind (take-all {A = Member} _, take-succ {A = Member} known.args.members.now known.loop-i.i known.element-members.value known.element-members.is, known.push.ensures.value, known.loop-i.invariant)
+
+-- The candidate is already at the new ballot, so a sound journal copied into
+-- it is sound at the new ballot, and installation keeps it so.
+pub start_view-returns-clause-unnamed-6 {𝓁} : start_view-returns-clause-unnamed-6-goal {𝓁}
+start_view-returns-clause-unnamed-6 known = λ sound-old.
+  elim known.if-install.branch [
+    inl way ↦
+      let raised : sound known.args.b known.copied.result ≡ true =
+        sound-raise known.fields_of-it.promised known.args.b known.copied.result
+          (grind (known.later.ensures.value, known.if-not-later.is))
+          (grind (sound-old, known.fields_of-it.is, known.copied.ensures.value)) in
+      grind (known.install.ensures.unnamed-10 raised, way.it-is, known.end-it) |
+    inr way ↦ grind (sound-old, way.it-is, known.end-it)
+  ]
+
 pub positive_count-add-count-allowed {𝓁} : positive_count-add-count-allowed-goal {𝓁}
 positive_count-add-count-allowed known = omega (known.loop-i.invariant.0, known.requires known.loop-i.i (omega (known.loop-i.is-between, known.len.ensures.value)))
 
@@ -249,11 +268,6 @@ install-returns-clause-unnamed-11 known =
   λ frontiers-old.
     let frontiers : Frontiers known.fields_of-it.committed known.fields_of-it.applied known.fields_of-it.entries ≡ true = grind (frontiers-old, known.fields_of-it.is) in
     grind (install-frontiers known.fields_of-it.entries known.args.suffix known.args.base known.fields_of-it.committed known.fields_of-it.applied starts keeps frontiers, known.concat-entries.ensures.value, known.end-it, known.fields_of-it.is)
-
-pub start_view-prepare-requires {𝓁} : start_view-prepare-requires-goal {𝓁}
-start_view-prepare-requires known =
-  let starts : known.args.base ≤ length known.args.it.old.entries = grind known.install.ensures.value in
-  grind (length-concat (taken known.args.it.old.entries known.args.base) known.args.suffix, length-taken known.args.it.old.entries known.args.base starts, known.install.ensures.value, known.requires.unnamed-2)
 
 pub select-higher_report-requires {𝓁} : select-higher_report-requires-goal {𝓁}
 select-higher_report-requires known =
