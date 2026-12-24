@@ -1,2 +1,52 @@
+from Prim.Native.Nat use suc, zero
+from std.Path use refl, ap, subst, sym
+from native.List use get_elem?
+from std.Option use none-ne-some, some, some-injective
 from RattleGenerated.Prelude use
-    Bool, None, Option, Some, [], eqb, false, ltb, pos, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌∷◌
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌∷◌
+from Rattle.uvr_core.types use Member
+
+-- The weight a fold over the members has for `v`, starting from `acc`. Each
+-- member whose identity is `v` replaces what the fold had seen.
+abbrev pub through : List Member → ℕ → ℕ → ℕ
+through [] _ acc = acc
+through (m ∷ ms) v acc = through ms v (cond (eqb m.id v) m.weight acc)
+
+-- The weight of the member `v`, or zero if `v` is not a member.
+abbrev pub weight_of : List Member → ℕ → ℕ
+weight_of members v = through members v 0
+
+-- The total weight of the votes a fold has counted, starting from `acc`.
+abbrev pub counted : List Member → List ℕ → ℕ → ℕ
+counted _ [] acc = acc
+counted members (v ∷ vs) acc = counted members vs (acc + weight_of members v)
+
+-- The total weight of the members that voted.
+abbrev pub total : List Member → List ℕ → ℕ
+total members votes = counted members votes 0
+
+-- Taking a list to its own length takes all of it.
+pub take-all : {A : Type 0} → (xs : List A) → take (length xs) xs ≡ xs
+take-all [] = refl
+take-all (x ∷ xs) = ap (λ rest. x ∷ rest) (take-all xs)
+
+-- Taking one more element extends the prefix by that element.
+pub plus-one : (n : ℕ) → suc n + 1 ≡ suc (n + 1)
+plus-one n = omega
+
+pub take-succ : {A : Type 0} → (xs : List A) → (i : ℕ) → (x : A) → get_elem? xs i ≡ some x → take (i + 1) xs ≡ take i xs ++ [ x ]
+
+take-succ [] i x found = absurd (none-ne-some x found)
+take-succ (x' ∷ xs) zero x found = ap (λ y. [ y ]) (some-injective x' x found)
+take-succ (x' ∷ xs) (suc i) x found =
+  subst (λ k. take k (x' ∷ xs) ≡ x' ∷ (take i xs ++ [ x ])) (sym (plus-one i)) (ap (λ rest. x' ∷ rest) (take-succ xs i x found))
+
+-- A fold over a prefix extended by one member ends with that member.
+pub through-snoc : (l : List Member) → (m : Member) → (v acc : ℕ) → through (l ++ [ m ]) v acc ≡ cond (eqb m.id v) m.weight (through l v acc)
+through-snoc [] _ _ _ = refl
+through-snoc (x ∷ xs) m v acc = through-snoc xs m v (cond (eqb x.id v) x.weight acc)
+
+-- A count over a prefix extended by one vote adds that vote's weight last.
+pub counted-snoc : (members : List Member) → (vs : List ℕ) → (v acc : ℕ) → counted members (vs ++ [ v ]) acc ≡ counted members vs acc + weight_of members v
+counted-snoc _ [] _ _ = refl
+counted-snoc members (x ∷ xs) v acc = counted-snoc members xs v (acc + weight_of members x)

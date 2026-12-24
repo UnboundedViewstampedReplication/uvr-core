@@ -1,6 +1,16 @@
 from RattleGenerated.Prelude use ThisTarget
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.uvr_core.types use Member
+from RattleGenerated.Prelude use ℕ
+from Rattle.uvr_core.crate.needs use tally-loop-i-preserved-goal, weight_of-loop-i-preserved-goal
+from Rattle.uvr_core.specs use counted-snoc, take-all, take-succ, through-snoc
 
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub ruleset default_tactic = (auto)
+
+pub tally-loop-i-preserved {𝓁} : tally-loop-i-preserved-goal {𝓁}
+tally-loop-i-preserved known = grind (take-all _, take-succ {A = ℕ} known.args.votes.now known.loop-i.i known.element-votes.value known.element-votes.is, counted-snoc _ _ _ _)
+
+pub weight_of-loop-i-preserved {𝓁} : weight_of-loop-i-preserved-goal {𝓁}
+weight_of-loop-i-preserved known = grind (take-all _, take-succ {A = Member} known.args.members.now known.loop-i.i known.element-members.value known.element-members.is, through-snoc _ _ _ _)

@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ThisTarget, take, length, ◌≤◌, ◌≡◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.uvr_core.crate.given use tally-given, weight_of-given
+from Rattle.uvr_core.specs use take-all
+from Rattle.uvr_core.specs use total, weight_of as spec_weight_of
+
+abbrev pub weight_of {𝓁} : weight_of-given {𝓁, _}
+weight_of = record {
+  loop-i = λ now.
+    now.w ≡ spec_weight_of (take now.i now.members.now) now.args.v ×
+    ((length now.members.now ≤ now.i) → (now.w ≡ spec_weight_of now.members.now now.args.v));
+}
+
+abbrev pub tally {𝓁} : tally-given {𝓁, _}
+tally = record {
+  loop-i = λ now.
+    now.sum ≡ total now.members.now (take now.i now.args.votes.now) ×
+    ((length now.args.votes.now ≤ now.i) → (now.sum ≡ total now.members.now now.args.votes.now));
+}

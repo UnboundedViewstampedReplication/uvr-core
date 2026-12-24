@@ -125,3 +125,39 @@ pub fn append(it: &mut Journal, slot: u64, op: u64) -> bool
     }
     false
 }
+
+/// A member of a configuration: an identity and a weight.
+#[derive(Copy, Clone, Drop)]
+pub struct Member {
+    pub id: u64,
+    pub weight: u64,
+}
+
+/// The weight of the member `v`, or zero if `v` is not a member.
+#[total]
+pub fn weight_of(members: &[Member], v: u64) -> u64
+    ensures { result ≡ specs.weight_of members.now v }
+{
+    let mut w: u64 = 0;
+    for i in 0..members.len() {
+        if members[i].id == v {
+            w = members[i].weight;
+        }
+    }
+    w
+}
+
+/// The total weight of the members that voted. A vote from a non-member
+/// weighs nothing.
+#[total]
+pub fn tally(members: &[Member], votes: &[u64]) -> u64
+    requires { (v : ℕ) → specs.weight_of members.now v < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length votes.now → specs.total members.now (take k votes.now) ≤ 2 ^ 64 - 2 ^ 32 }
+    ensures { result ≡ specs.total members.now votes.now }
+{
+    let mut sum: u64 = 0;
+    for i in 0..votes.len() {
+        sum += weight_of(members, votes[i]);
+    }
+    sum
+}
