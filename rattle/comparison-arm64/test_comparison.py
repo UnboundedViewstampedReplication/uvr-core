@@ -69,6 +69,10 @@ class Member(ctypes.Structure):
     _fields_ = [("id", ctypes.c_uint64), ("weight", ctypes.c_uint64)]
 
 
+class Voted(ctypes.Structure):
+    _fields_ = [("id", ctypes.c_uint64), ("slot", ctypes.c_uint64), ("at", Ballot), ("value", ctypes.c_uint64)]
+
+
 def id_number(value):
     return int.from_bytes(bytes(value.bytes), "big")
 
@@ -218,7 +222,7 @@ class RattleWorld:
         self.count = count
         self.lib.uvr_replica_size.restype = ctypes.c_size_t
         self.lib.uvr_replica_align.restype = ctypes.c_size_t
-        self.lib.uvr_genesis.argtypes = [ctypes.c_void_p]
+        self.lib.uvr_genesis.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
         self.lib.uvr_clear.argtypes = [ctypes.c_void_p]
         five = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t]
         for name in ("uvr_prepare", "uvr_accept", "uvr_apply", "uvr_transfer"):
@@ -238,7 +242,8 @@ class RattleWorld:
         size = self.lib.uvr_replica_size()
         self.state = self.libc.aligned_alloc(align, (size + align - 1) // align * align)
         assert self.state
-        self.lib.uvr_genesis(self.state)
+        members = (Member * count)(*[Member(n, 1) for n in range(count)])
+        self.lib.uvr_genesis(self.state, members, count)
 
     def close(self):
         self.lib.uvr_clear(self.state)
@@ -249,7 +254,7 @@ class RattleWorld:
         args = [self.state, frame, len(frame)]
         if name == "uvr_commit":
             ms = (Member * len(members))(*members)
-            vs = (ctypes.c_uint64 * len(votes))(*votes)
+            vs = (Voted * len(votes))(*votes)
             args += [ms, len(members), vs, len(votes)]
         args += [reply, 1]
         assert getattr(self.lib, name)(*args) == 1
@@ -258,9 +263,10 @@ class RattleWorld:
     def prepare(self, era=1, view=0):
         return self.call("uvr_prepare", era.to_bytes(4, "little") + view.to_bytes(4, "little"))
 
-    def accept(self, slot, value, era=1, view=0):
+    def accept(self, slot, value, era=1, view=0, sender=None):
+        sender = view % self.count if sender is None else sender
         frame = b"".join(word.to_bytes(width, "little") for word, width in
-                         ((slot, 8), (era, 4), (view, 4), (value, 8)))
+                         ((sender, 8), (slot, 8), (era, 4), (view, 4), (value, 8)))
         return self.call("uvr_accept", frame)
 
     def transfer(self, entries):
@@ -322,6 +328,50 @@ class ComparisonTests(unittest.TestCase):
         rattle_actual = [rattle.accept(1, 42), rattle.accept(1, 43), rattle.accept(1, 42), rattle.accept(3, 7)]
         self.assertEqual(rust_actual, rattle_actual)
 
+    def test_prepare_from_a_non_primary_is_refused(self):
+        rust = self.rust()
+        prepare = next(message for _, to, message in rust.propose(b"A") if to == 1)
+        rust_actual = [
+            int(rust.accepted(rust.deliver(1, prepare, sender=2))),
+            int(rust.accepted(rust.deliver(1, prepare, sender=0))),
+        ]
+
+        rattle = self.rattle()
+        self.assertEqual(rattle.prepare(), 1)
+        rattle_actual = [rattle.accept(1, 65, sender=2), rattle.accept(1, 65, sender=0)]
+        self.assertEqual(rust_actual, rattle_actual)
+        self.assertEqual(rust_actual, [0, 1])
+
+    def test_commit_requires_a_choice_at_the_entry(self):
+        rust = self.rust()
+        prepare = next(message for _, to, message in rust.propose(b"A") if to == 1)
+        acknowledgement = next(message for _, _, message in rust.deliver(1, prepare) if message_tag(message) == 3)
+        wrong_ballot = bytearray(acknowledgement)
+        wrong_ballot[4:12] = ((1 << 32) | 1).to_bytes(8, "big")
+        wrong_slot = bytearray(acknowledgement)
+        wrong_slot[12:20] = (4).to_bytes(8, "big")
+        rust.deliver(0, bytes(wrong_ballot), sender=1)
+        rust.deliver(0, bytes(wrong_slot), sender=1)
+        rust_invalid = rust.progress(0).committed - 2
+        rust.deliver(0, acknowledgement, sender=1)
+        rust_valid = rust.progress(0).committed - 2
+
+        rattle = self.rattle()
+        self.assertEqual(rattle.prepare(), 1)
+        self.assertEqual(rattle.accept(1, 65), 1)
+        at = Ballot(1, 0)
+        wrong_ballot_votes = [Voted(0, 1, Ballot(1, 1), 65), Voted(1, 1, Ballot(1, 1), 65)]
+        wrong_slot_votes = [Voted(0, 2, at, 65), Voted(1, 2, at, 65)]
+        wrong_value_votes = [Voted(0, 1, at, 66), Voted(1, 1, at, 66)]
+        self.assertEqual(rattle.commit(1, wrong_ballot_votes), 0)
+        self.assertEqual(rattle.commit(1, wrong_slot_votes), 0)
+        self.assertEqual(rattle.commit(1, wrong_value_votes), 0)
+        rattle_invalid = rattle.progress()[0]
+        valid_votes = [Voted(0, 1, at, 65), Voted(1, 1, at, 65)]
+        self.assertEqual(rattle.commit(1, valid_votes), 1)
+        self.assertEqual((rust_invalid, rust_valid), (rattle_invalid, rattle.progress()[0]))
+        self.assertEqual((rust_invalid, rust_valid), (0, 1))
+
     def test_committed_and_applied_entry_is_final(self):
         rust = self.rust()
         prepare = next(message for _, to, message in rust.propose(b"A") if to == 1)
@@ -338,7 +388,7 @@ class ComparisonTests(unittest.TestCase):
         rattle = self.rattle()
         self.assertEqual(rattle.prepare(), 1)
         self.assertEqual(rattle.accept(1, 65), 1)
-        self.assertEqual(rattle.commit(1, [0, 1]), 1)
+        self.assertEqual(rattle.commit(1, [Voted(0, 1, Ballot(1, 0), 65), Voted(1, 1, Ballot(1, 0), 65)]), 1)
         self.assertEqual(rattle.apply(1), 1)
         conflict = rattle.accept(1, 66)
         rattle.accept(1, 65)
@@ -358,7 +408,7 @@ class ComparisonTests(unittest.TestCase):
         rattle = self.rattle(5)
         self.assertEqual(rattle.prepare(), 1)
         self.assertEqual(rattle.accept(1, 42), 1)
-        self.assertEqual(rattle.commit(1, [0, 1, 1]), 0)
+        self.assertEqual(rattle.commit(1, [Voted(0, 1, Ballot(1, 0), 42), Voted(1, 1, Ballot(1, 0), 42), Voted(1, 1, Ballot(1, 0), 42)]), 0)
         self.assertEqual(rust_committed, rattle.progress()[0])
 
     def test_duplicate_configuration_member_cannot_make_a_majority(self):
@@ -369,7 +419,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(rattle.prepare(), 1)
         self.assertEqual(rattle.accept(1, 42), 1)
         duplicated = [Member(0, 1), Member(0, 1), Member(2, 1)]
-        self.assertEqual(rattle.commit(1, [0], duplicated), 0)
+        self.assertEqual(rattle.commit(1, [Voted(0, 1, Ballot(1, 0), 42)], duplicated), 0)
         self.assertEqual(rattle.progress(), (0, 0))
 
     def test_transfer_requires_contiguous_slots(self):
@@ -405,9 +455,9 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(rattle.prepare(), 1)
         self.assertEqual(rattle.accept(1, 42), 1)
         self.assertEqual(rattle.accept(2, 43), 1)
-        self.assertEqual(rattle.commit(2, [0, 1]), 0)
-        self.assertEqual(rattle.commit(1, [0, 1]), 1)
-        self.assertEqual(rattle.commit(2, [0, 1]), 1)
+        self.assertEqual(rattle.commit(2, [Voted(0, 2, Ballot(1, 0), 43), Voted(1, 2, Ballot(1, 0), 43)]), 0)
+        self.assertEqual(rattle.commit(1, [Voted(0, 1, Ballot(1, 0), 42), Voted(1, 1, Ballot(1, 0), 42)]), 1)
+        self.assertEqual(rattle.commit(2, [Voted(0, 2, Ballot(1, 0), 43), Voted(1, 2, Ballot(1, 0), 43)]), 1)
         self.assertEqual(rust_frontier, rattle.progress()[0])
         self.assertEqual(rust_frontier, 2)
 

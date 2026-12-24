@@ -6,6 +6,8 @@ describes the present system; git holds the review's history.
 | Formal obligation | Rust mechanism | Public-path evidence |
 | --- | --- | --- |
 | One accepted slot has one operation | `src/replica/normal.rs` requires a held entry to equal a retransmitted proposal and names a conflict | `normal_operation::conflicting_reoffer_for_an_accepted_slot_is_a_named_drop`, `duplicate_prepare_is_idempotent`; `formal_defect_transfer::a_committed_and_applied_entry_cannot_be_overwritten` |
+| A proposal comes from the view's primary | Ingress checks transport-attributed sender identity against the configured primary | `normal_operation` sender-attribution cases; `rattle-comparison-arm64` non-primary scenario |
+| A commit names a choice at the slot | A PrepareOk is tied to the outstanding slot and current view; Rattle votes also carry the slot, ballot and value | `formal_defect_transfer::a_duplicate_acknowledgement_does_not_make_a_majority`; `rattle-comparison-arm64` wrong-ballot, wrong-slot and wrong-value scenario |
 | An acknowledgement covers a contiguous prefix | `src/replica/normal.rs` admits only `accepted + 1`; a gap fetches | `normal_operation::out_of_order_prepare_gap_is_dropped_and_recovered`; `witness_stream_plays` |
 | Commit is a quorum-backed prefix and application follows it | `src/replica/normal.rs`: `commit_cascade_frontier` stops at the first unbacked slot and keeps establishing batches atomic | `normal_operation::commit_cascade_orders_applies`, `commit_lands_on_a_weighted_majority_not_unanimity`; `exhaustive_commit*` |
 | A later commit uses the old entry's own quorum | A cumulative PrepareOk vouches for every earlier slot | `formal_defect_transfer::a_later_commit_carries_the_old_entry_only_with_its_own_quorum` |
@@ -26,9 +28,9 @@ at the integrated boundary, in addition to the public-path regressions.
 
 `rattle/comparison-arm64/run.sh` also builds both committed cores on the Lima
 AArch64 VM and drives their public C ABIs from Python. The scenarios compare
-acceptance and retransmission, committed-and-applied finality, duplicate vote
-weight, configuration distinctness, suffix shape and contiguous-prefix
-commitment. Rattle's read-only exports report the actual entry and frontiers;
+acceptance and retransmission, primary attribution, choice-bound commitment,
+committed-and-applied finality, duplicate vote weight, configuration
+distinctness, suffix shape and contiguous-prefix commitment. Rattle's read-only exports report the actual entry and frontiers;
 the driver does not maintain a shadow protocol state. This is an additional
 Lima lane, not a macOS test dependency.
 
