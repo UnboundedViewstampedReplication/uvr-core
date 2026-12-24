@@ -337,3 +337,29 @@ learned-reaches none reports e is-carried b at-least-b =
   let found : Entry = learned none reports in
   let at-least-greatest : later e.at found.at ≡ false = greatest-at-least none (carried reports) e is-carried in
   later-le-trans found.at e.at b at-least-greatest at-least-b
+
+-- Every acceptance the abstract state holds is below the promised ballot.
+pub sound-nth : (p : Ballot) → (es : List Entry) → (i : ℕ) → (e : Entry) → sound p es ≡ true → nth es i ≡ Some e → later e.at p ≡ false
+sound-nth p [] i e sound found = absurd (none-ne-some e found)
+sound-nth p (x ∷ xs) zero e sound found = grind (sound, found)
+sound-nth p (x ∷ xs) (suc i) e sound found = sound-nth p xs i e (grind sound) found
+
+-- The bound-promise premise of the model: every acceptance this replica
+-- reports is strictly below the new ballot. A free promise is the empty case.
+-- The era bound is a property of the configuration, not of this local state.
+abbrev pub PromiseGuard : State → Ballot → Type 0
+PromiseGuard s b = (i : ℕ) → (e : Entry) → nth s.entries i ≡ Some e → later b e.at ≡ true
+
+-- The concrete promise guard establishes the model's bound-promise guard.
+pub prepare-promise-guard : (s : State) → (b : Ballot) → sound s.promised s.entries ≡ true → later b s.promised ≡ true → PromiseGuard s b
+prepare-promise-guard s b sound-state fresh i e found =
+  let below = sound-nth s.promised s.entries i e sound-state found in
+  grind (below, fresh, later-trans e.at b s.promised, later-asym e.at b)
+
+-- No ballot this replica has promised forbids acceptance at the current
+-- promised ballot. This is the acceptance guard's no-higher-promise premise.
+abbrev pub NoHigherPromise : State → Ballot → Bool
+NoHigherPromise s b = not (later s.promised b)
+
+pub accept-no-higher : (s : State) → (b : Ballot) → same_ballot b s.promised ≡ true → NoHigherPromise s b ≡ true
+accept-no-higher s b same = grind (same, later-irrefl b)
