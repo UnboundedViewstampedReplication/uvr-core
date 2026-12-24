@@ -1,40 +1,43 @@
 from RattleFloats.Support.Numbers use T, ltb→lt
-from std.Path use subst
+from std.Path use refl, ap, sym, subst
 from Prim.Native.Nat use suc, zero
-from std.Path use refl, ap, sym
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, not, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, not, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌, inl, inr, ◌⊎◌
 from Rattle.learn.types use Ballot, Entry, Report
+
+-- The list of reports the code's list models.
+abbrev pub ReportList : Type 0
+ReportList = List Report
 
 -- A head and, unless the list is empty, the rest: the model of the code's list.
 abbrev pub joined : Report → Option (List Report) → List Report
 joined _ None = []
 joined head (Some tail) = head ∷ tail
 
--- Whether the first ballot is later than the second.
+-- Whether the first ballot is later than the second: the library's
+-- lexicographic pair order.
 abbrev pub later : Ballot → Ballot → Bool
 later a b = ltb b.era a.era || (eqb b.era a.era && ltb b.view a.view)
 
 -- The greater of two entries by ballot.
 abbrev pub greater : Entry → Entry → Entry
-greater e best = cond (later e.at best.at) e best
+greater e best = elim (later e.at best.at) [ true ↦ e | false ↦ best ]
 
--- The greatest entry carried by the reports, if there is one.
-abbrev pub spread : Option Entry → Option Entry → Option Entry
-spread None rest = rest
-spread (Some e) None = Some e
-spread (Some e) (Some best) = Some (greater e best)
+-- The bottom entry: no acceptance.
+abbrev pub bottom : Entry
+bottom = record { slot = 0; at = record { era = 0; view = 0 }; value = 0 }
 
--- The greatest entry carried by the reports, if there is one. The head's
--- entry, if any, joins the greatest of the rest.
-abbrev pub greatest_of : List Report → Option Entry
-greatest_of [] = None
-greatest_of (r ∷ rs) = spread r.highest (greatest_of rs)
+-- The head's entry joins the greatest of the rest.
+abbrev pub spread : Option Entry → Entry → Entry
+spread None best = best
+spread (Some e) best = greater e best
 
--- The list of reports the code's list models.
-abbrev pub ReportList : Type 0
-ReportList = List Report
+-- The greatest entry carried by the reports, or the bottom entry if none.
+abbrev pub greatest_of : Entry → List Report → Entry
+greatest_of none [] = none
+greatest_of none (r ∷ rs) = spread r.highest (greatest_of none rs)
 
+-- Whether the head's entry is a given entry.
 abbrev pub spread_is : Option Entry → Entry → Bool
 spread_is None _ = false
 spread_is (Some x) e = eqb x.slot e.slot && (eqb x.at.era e.at.era && eqb x.at.view e.at.view) && eqb x.value e.value
@@ -44,38 +47,55 @@ abbrev pub carried : Entry → List Report → Bool
 carried _ [] = false
 carried e (r ∷ rs) = spread_is r.highest e || carried e rs
 
--- No ballot is later than itself.
-pub later-irrefl : (a : Ballot) → later a a ≡ false
-later-irrefl a = grind
-
--- No ballot is both later than another and later than it.
-pub later-asym : (a b : Ballot) → later a b ≡ true → later b a ≡ false
-later-asym a b ab = grind ab
-
--- The Boolean order says what the arithmetic says.
-pub ltb-true : (a b : ℕ) → ltb a b ≡ true → a < b
-ltb-true a b found = ltb→lt a b (subst T (sym found) tt)
-
--- The ballot order is transitive.
-pub later-trans : (a b c : Ballot) → later a b ≡ true → later b c ≡ true → later a c ≡ true
-later-trans a b c ab bc = grind (ab, bc)
-
--- No later than is transitive.
-pub later-le-trans : (low high higher : Ballot) → later high low ≡ false → later higher high ≡ false → later higher low ≡ false
-later-le-trans low high higher high-low higher-high = grind (ltb-true, later-trans _ _ _, later-asym _ _)
-
 -- A decision on a Boolean gives its case and its proof.
 pub cases : {A : Type 0} → (b : Bool) → (b ≡ true → A) → (b ≡ false → A) → A
 cases true if-true _ = if-true refl
 cases false _ if-false = if-false refl
 
--- The head's entry, when there is one, is at least the greatest of the rest.
-pub spread-at-least : (head : Option Entry) → (rest : Option Entry) → (some : Entry) → (e : Entry) → spread_is head e ≡ true → spread head rest ≡ Some some → later some.at e.at ≡ false
-spread-at-least None rest some e is-head is-spread = absurd (grind is-head)
-spread-at-least (Some x) None some e is-head is-spread = grind (is-spread, is-head)
-spread-at-least (Some x) (Some best) some e is-head is-spread = grind (is-spread, is-head, later-asym _ _, ltb-true)
+-- The order laws of the ballots. They are the library's lexicographic pair
+-- order, and the learning theorem takes them as premises rather than
+-- proving them again.
+pub record Order : Type 0 where
+  pub irrefl : (a : Ballot) → later a a ≡ false
+  pub asym : (a b : Ballot) → later a b ≡ true → later b a ≡ false
+  pub le-trans : (low high higher : Ballot) → later high low ≡ false → later higher high ≡ false → later higher low ≡ false
+
+-- The greater is the first when it is later, the second otherwise.
+pub greater-eq-later : (e best : Entry) → later e.at best.at ≡ true → greater e best ≡ e
+greater-eq-later e best is-later = grind is-later
+
+pub greater-eq-not-later : (e best : Entry) → later e.at best.at ≡ false → greater e best ≡ best
+greater-eq-not-later e best not-later = grind not-later
+
+-- The greater of two entries is at least the second.
+pub greater-at-least : (order : Order) → (x best e : Entry) → later e.at best.at ≡ false → later e.at (greater x best).at ≡ false
+greater-at-least order x best e e-below = cases (later x.at best.at)
+  (λ x-later. subst (λ g. later e.at g.at ≡ false) (sym (greater-eq-later x best x-later)) (order.le-trans x.at best.at e.at (order.asym x.at best.at x-later) e-below))
+  (λ x-not-later. subst (λ g. later e.at g.at ≡ false) (sym (greater-eq-not-later x best x-not-later)) e-below)
+
+-- The greater of an entry and another is at least the first.
+pub greater-ge : (order : Order) → (e best : Entry) → later e.at (greater e best).at ≡ false
+greater-ge order e best = cases (later e.at best.at)
+  (λ is-later. subst (λ g. later e.at g.at ≡ false) (sym (greater-eq-later e best is-later)) (order.irrefl e.at))
+  (λ not-later. subst (λ g. later e.at g.at ≡ false) (sym (greater-eq-not-later e best not-later)) not-later)
+
+-- Joining the head with the greatest of the rest keeps the rest's greatest.
+pub spread-rest : (order : Order) → (head : Option Entry) → (best e : Entry) → later e.at best.at ≡ false → later e.at (spread head best).at ≡ false
+spread-rest order None best e e-below = e-below
+spread-rest order (Some x) best e e-below = greater-at-least order x best e e-below
+
+-- A head that carries an entry is that entry.
+pub spread_is-eq : (x e : Entry) → spread_is (Some x) e ≡ true → x ≡ e
+spread_is-eq x e is-head = grind is-head
+
+-- Joining the head with the rest is at least the head's entry.
+pub spread-head : (order : Order) → (head : Option Entry) → (best e : Entry) → spread_is head e ≡ true → later e.at (spread head best).at ≡ false
+spread-head order None best e is-head = absurd (grind is-head)
+spread-head order (Some x) best e is-head = grind (is-head, spread_is-eq x e is-head, greater-ge order e best)
 
 -- The greatest of the reports' entries is at least any entry they carry.
-pub learned-at-least : (rs : List Report) → (e : Entry) → carried e rs ≡ true → (some-e : Entry) → greatest_of rs ≡ Some some-e → later e.at some-e.at ≡ false
-learned-at-least [] e carried-e _ _ = absurd (grind carried-e)
-learned-at-least (r ∷ rs) e carried-e some-e is-some = cases (carried e rs) (λ in-rest. grind (learned-at-least rs e in-rest, later-le-trans _ _ _, later-asym _ _, ltb-true)) (λ not-in-rest. spread-at-least r.highest (greatest_of rs) some-e e (grind (carried-e, not-in-rest)) is-some)
+pub learned-at-least : (order : Order) → (none : Entry) → (rs : List Report) → (e : Entry) → carried e rs ≡ true → later e.at (greatest_of none rs).at ≡ false
+learned-at-least order none [] e carried-e = absurd (grind carried-e)
+learned-at-least order none (r ∷ rs) e carried-e = cases (carried e rs)
+  (λ in-rest. spread-rest order r.highest (greatest_of none rs) e (learned-at-least order none rs e in-rest))
+  (λ not-in-rest. spread-head order r.highest (greatest_of none rs) e (grind (carried-e, not-in-rest)))

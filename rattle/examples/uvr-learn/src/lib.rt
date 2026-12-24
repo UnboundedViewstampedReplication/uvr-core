@@ -76,21 +76,26 @@ pub fn greater(e: Entry, best: Entry) -> Entry
     if later(e.at, best.at) { e } else { best }
 }
 
-/// The greatest entry carried by the reports, if there is one. The value the
-/// proposer must propose is this entry's value.
+/// The bottom entry: no acceptance.
 #[total]
-pub fn greatest_of(reports: &Reports) -> Option<Entry>
-    ensures { result ≡ specs.greatest_of reports.now }
+pub fn bottom() -> Entry
+    ensures { result ≡ specs.bottom }
+{
+    Entry { slot: 0, at: Ballot { era: 0, view: 0 }, value: 0 }
+}
+
+/// The greatest entry carried by the reports, or the bottom entry if there
+/// are none. The value the proposer must propose is this entry's value.
+#[total]
+pub fn greatest_of(reports: &Reports) -> Entry
+    ensures { result ≡ specs.greatest_of specs.bottom reports.now }
 {
     match &reports.tail {
-        None => None,
+        None => bottom(),
         Some(tail) => {
             let mut best = greatest_of(tail);
             if let Some(e) = reports.head.highest {
-                best = Some(match best {
-                    None => e,
-                    Some(b) => greater(e, b),
-                });
+                best = greater(e, best);
             }
             best
         }
