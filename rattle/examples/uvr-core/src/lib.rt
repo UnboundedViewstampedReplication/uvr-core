@@ -7,6 +7,14 @@
 //! written in (ballots and their order), the configuration and its quorum
 //! family, the immutable list of accepted entries, and the replica's
 //! handlers for a promise and an acceptance.
+//!
+//! Canonical protocol terms live in `docs/uvr-durability-model.md §1.4`.
+//! Comments below cite their stable glossary item and paper terminology.
+//! G1 defines non-Byzantine crash-stop. G2 defines the network.
+//! Era and nomination vocabulary is G5, G6, G9 and G16.
+//! Reconfiguration and certificate vocabulary is G27, G28, G29, G30, G31 and G32.
+//! Reincarnation and witness acquisition is G33, G34 and G35.
+//! Lifecycle persistence is G36 and G37.
 
 use core::marker::Model;
 use std::alloc::Heap;
@@ -18,6 +26,11 @@ ghost { from std.Option use some };
 ghost { from Rattle.uvr_core.types use Entry, Member };
 
 /// A ballot names an era and a view within it.
+/// Glossary §1.4 G7, Ballot order.
+///
+/// ```text
+/// b = (era, view)
+/// ```
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
 pub struct Ballot {
@@ -26,6 +39,7 @@ pub struct Ballot {
 }
 
 /// An entry accepted at a slot, at a ballot.
+/// Glossary §1.4 G10, Phase-two acceptance, and G25, Contiguous journal prefix.
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
 pub struct Entry {
@@ -35,6 +49,7 @@ pub struct Entry {
 }
 
 /// Whether `a` is later than `b`: a later era, or the same era and a later view.
+/// Glossary §1.4 G7, Ballot order.
 #[total]
 pub fn later(a: Ballot, b: Ballot) -> bool
     ensures { result ≡ specs.later a b }
@@ -43,6 +58,8 @@ pub fn later(a: Ballot, b: Ballot) -> bool
 }
 
 /// A member of a configuration: an identity and a weight.
+/// Glossary §1.4 G4, Configuration and voting weight.
+/// Weight zero is G20, Zero-weight standby.
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
 pub struct Member {
@@ -51,6 +68,7 @@ pub struct Member {
 }
 
 /// Whether an identity is among the votes.
+/// Glossary §1.4 G23, Choice evidence.
 #[total]
 pub fn member_of(v: u64, votes: &[u64]) -> bool
     ensures { result ≡ specs.member_of v votes.now }
@@ -66,6 +84,7 @@ pub fn member_of(v: u64, votes: &[u64]) -> bool
 
 /// The mass of the members that voted. A member's weight counts once if any
 /// vote carries its identity, so a repeated vote weighs nothing more.
+/// Glossary §1.4 G19, Strict weighted majority, and G23, Choice evidence.
 #[total]
 pub fn tally(members: &[Member], votes: &[u64]) -> u64
     requires { (i : ℕ) → i < length members.now → specs.weight_at members.now i < 2 ^ 32 }
@@ -82,6 +101,7 @@ pub fn tally(members: &[Member], votes: &[u64]) -> u64
 }
 
 /// The whole voting mass of a configuration.
+/// Glossary §1.4 G19, Strict weighted majority.
 #[total]
 pub fn weight_sum(members: &[Member]) -> u64
     requires { (i : ℕ) → i < length members.now → specs.weight_at members.now i < 2 ^ 32 }
@@ -98,6 +118,11 @@ pub fn weight_sum(members: &[Member]) -> u64
 /// Whether the votes are a strict weighted majority of the configuration:
 /// twice their mass exceeds the whole mass. This is the quorum family of
 /// both phases, so a quorum is never a number of members.
+/// Glossary §1.4 G19, Strict weighted majority.
+///
+/// ```text
+/// 2 * Σ(n ∈ q) w_e(n) > Σ_n w_e(n)
+/// ```
 #[total]
 pub fn is_quorum(members: &[Member], votes: &[u64]) -> bool
     requires { (i : ℕ) → i < length members.now → specs.weight_at members.now i < 2 ^ 32 }
@@ -114,6 +139,7 @@ pub fn is_quorum(members: &[Member], votes: &[u64]) -> bool
 /// majority of the configuration, every vote at that entry's ballot and
 /// carrying its value. A vote for another slot's entry, or at another
 /// ballot, backs nothing.
+/// Glossary §1.4 G23, Choice evidence, and G17, Quorum families.
 #[total]
 pub fn backs(members: &[Member], votes: &[Voted], entries: &List, slot: u64) -> bool
     requires { length entries.now < 2 ^ 64 }
@@ -137,6 +163,7 @@ pub fn backs(members: &[Member], votes: &[Voted], entries: &List, slot: u64) -> 
 }
 
 /// The identities of the votes.
+/// Glossary §1.4 G23, Choice evidence.
 #[total]
 pub fn ids(votes: &[Voted]) -> Vec<u64>
     ensures { result ≡ specs.ids votes.now }
@@ -149,6 +176,7 @@ pub fn ids(votes: &[Voted]) -> Vec<u64>
 }
 
 /// Whether every vote carries one entry's ballot and value.
+/// Glossary §1.4 G23, Choice evidence. One ballot and value are required.
 #[total]
 pub fn all_for(votes: &[Voted], e: Entry) -> bool
     ensures { result ≡ specs.all_for votes.now e }
@@ -163,6 +191,7 @@ pub fn all_for(votes: &[Voted], e: Entry) -> bool
 }
 
 /// Whether an identity is among the members.
+/// Glossary §1.4 G4, Configuration and voting weight.
 #[total]
 pub fn member_named(v: u64, members: &[Member]) -> bool
     ensures { result ≡ specs.member_named v members.now }
@@ -175,6 +204,7 @@ pub fn member_named(v: u64, members: &[Member]) -> bool
 }
 
 /// Whether no two members share an identity.
+/// Glossary §1.4 G3, Logical identity, and G23, Choice evidence.
 #[total]
 pub fn distinct_members(members: &[Member]) -> bool
     ensures { result ≡ specs.distinct_members members.now }
@@ -187,6 +217,7 @@ pub fn distinct_members(members: &[Member]) -> bool
 }
 
 /// How many members hold positive weight.
+/// Glossary §1.4 G8, Primary selection, and G20, Zero-weight standby.
 #[total]
 pub fn positive_count(members: &[Member]) -> u64
     requires { (k : ℕ) → k ≤ length members.now → specs.positive_count (take k members.now) ≤ 2 ^ 64 - 2 }
@@ -203,6 +234,7 @@ pub fn positive_count(members: &[Member]) -> u64
 
 /// The identity of the i-th positive-weight member, counting from zero; zero
 /// when there is none.
+/// Glossary §1.4 G8, Primary selection.
 #[total]
 pub fn positive_id(members: &[Member], i: u64) -> u64
     ensures { result ≡ specs.positive_id members.now i }
@@ -222,7 +254,13 @@ pub fn positive_id(members: &[Member], i: u64) -> u64
 /// The primary of a view: the positive-weight membership indexed by the view
 /// modulo its size. A configuration with no positive-weight member has no
 /// primary; the guard that admits a proposal requires a positive count, so
-/// no sender is its primary.
+/// no sender is its primary. This deterministic selection is the prior art
+/// for a replica's `self_id == leader(members, view)` leadership test.
+/// Glossary §1.4 G8, Primary selection.
+///
+/// ```text
+/// ℓ(v) = voters[v mod |voters|]
+/// ```
 #[total]
 pub fn leader(members: &[Member], view: u64) -> u64
     requires { 0 < specs.positive_count members.now }
@@ -235,6 +273,7 @@ pub fn leader(members: &[Member], view: u64) -> u64
 
 /// A member's acceptance of a value at a ballot: what a phase-two vote
 /// carries, apart from the slot.
+/// Glossary §1.4 G10, Phase-two acceptance, and G23, Choice evidence.
 #[derive(Copy, Clone, Drop)]
 pub struct Voted {
     pub id: u64,
@@ -245,6 +284,7 @@ pub struct Voted {
 
 /// An immutable list of entries: a head and, unless the list is empty, the rest.
 /// Its model is the list of the specification.
+/// Glossary §1.4 G25, Contiguous journal prefix.
 #[derive(Drop)]
 #[total]
 pub struct List {
@@ -301,6 +341,7 @@ pub fn length(it: &List) -> u64
 }
 
 /// The entry at a place of the list, or none.
+/// Glossary §1.4 G25, Contiguous journal prefix.
 #[total]
 pub fn nth(it: &List, i: u64) -> Option<Entry>
     ensures { result ≡ specs.nth it.now i }
@@ -318,6 +359,7 @@ pub fn nth(it: &List, i: u64) -> Option<Entry>
 }
 
 /// The list with an entry appended.
+/// Glossary §1.4 G10, Phase-two acceptance, and G25, Contiguous journal prefix.
 #[total]
 pub fn appended(it: &List, e: Entry) -> List
     requires { length it.now < 2 ^ 64 }
@@ -330,6 +372,7 @@ pub fn appended(it: &List, e: Entry) -> List
 }
 
 /// The list with the entry at a place replaced, if there is one.
+/// Glossary §1.4 G21, Promise fence, and G26, Committed finality.
 #[total]
 pub fn replaced(it: &List, i: u64, e: Entry) -> List
     requires { length it.now < 2 ^ 64 }
@@ -348,6 +391,7 @@ pub fn replaced(it: &List, i: u64, e: Entry) -> List
 }
 
 /// A copy of a list, equal to it.
+/// Glossary §1.4 G25, Contiguous journal prefix.
 #[total]
 pub fn copied(it: &List) -> List
     requires { length it.now < 2 ^ 64 }
@@ -360,6 +404,7 @@ pub fn copied(it: &List) -> List
 }
 
 /// A copy of the members.
+/// Glossary §1.4 G4, Configuration and voting weight.
 #[total]
 pub fn clone_members(members: &[Member]) -> Vec<Member>
     ensures { result ≡ members.now }
@@ -372,6 +417,8 @@ pub fn clone_members(members: &[Member]) -> Vec<Member>
 }
 
 /// The identity at a place of the list, or none./// Whether two entries are identical.
+/// Glossary §1.4 G2, Authenticated asynchronous network, and G26, Committed finality.
+/// Exact sameness makes retransmission idempotent.
 #[total]
 pub fn same_entry(a: Entry, b: Entry) -> bool
     ensures { result ≡ (eqb a.slot b.slot && (eqb a.at.era b.at.era && (eqb a.at.view b.at.view && eqb a.value b.value))) }
@@ -380,6 +427,7 @@ pub fn same_entry(a: Entry, b: Entry) -> bool
 }
 
 /// The first n entries of a list.
+/// Glossary §1.4 G25, Contiguous journal prefix.
 #[total]
 pub fn taken(it: &List, n: u64) -> List
     requires { length it.now < 2 ^ 64 }
@@ -395,6 +443,7 @@ pub fn taken(it: &List, n: u64) -> List
 }
 
 /// One list after another, copying the first and consuming the second.
+/// Glossary §1.4 G25, Contiguous journal prefix.
 #[total]
 pub fn concat(first: &List, second: List) -> List
     requires { length first.now < 2 ^ 64 }
@@ -408,6 +457,7 @@ pub fn concat(first: &List, second: List) -> List
 
 /// Whether every entry of a list is numbered by its place, counting the first
 /// entry's slot from `first`.
+/// Glossary §1.4 G25, Contiguous journal prefix.
 #[total]
 pub fn slotted_from(first: u64, entries: &List) -> bool
     requires { length entries.now < 2 ^ 64 }
@@ -421,6 +471,7 @@ pub fn slotted_from(first: u64, entries: &List) -> bool
 }
 
 /// Whether every entry is at or below a ballot.
+/// Glossary §1.4 G21, Promise fence.
 #[total]
 pub fn sound_entries(b: Ballot, entries: &List) -> bool
     ensures { result ≡ specs.sound b entries.now }
@@ -432,6 +483,7 @@ pub fn sound_entries(b: Ballot, entries: &List) -> bool
 }
 
 /// A list from a packed entry slice.
+/// Glossary §1.4 G25, Contiguous journal prefix.
 #[total]
 pub fn list_of_slice(entries: &[Entry]) -> List
     requires { length entries.now < 2 ^ 64 }
@@ -446,6 +498,9 @@ pub fn list_of_slice(entries: &[Entry]) -> List
 
 /// A replica's state for the slots it holds: the ballot it has promised,
 /// which every entry it holds is at or below, and its entries in slot order.
+/// The public boundary identifies this replica by its `NodeId` (RFC §5.5);
+/// its leadership test is `self_id == leader(members, view)`.
+/// Glossary §1.4 G3, Logical identity, G8, Primary selection and G25, Contiguous journal prefix.
 #[derive(Drop)]
 pub struct Replica {
     pub members: Vec<Member>,
@@ -461,6 +516,7 @@ impl Model for Replica {
 }
 
 /// A fresh replica of a configuration: no ballot promised, no entry.
+/// Glossary §1.4 G4, Configuration and voting weight, and G38, Sans-I/O outcome.
 #[total]
 pub fn genesis(members: &[Member]) -> Replica
     ensures { result ≡ specs.initial_with members.now }
@@ -474,6 +530,7 @@ pub fn genesis(members: &[Member]) -> Replica
 
 /// A replica promises `b` when `b` is later than any ballot it has promised,
 /// and keeps its entries: the proposer may then learn them.
+/// Glossary §1.4 G11, Phase-one view change, and G21, Promise fence.
 #[total]
 pub fn prepare(it: &mut Replica, b: Ballot) -> bool
     requires { length it.old.entries < 2 ^ 64 }
@@ -497,6 +554,9 @@ pub fn prepare(it: &mut Replica, b: Ballot) -> bool
 /// at a slot it holds or the first free slot. An entry at a slot is replaced
 /// only by one at a later ballot, and never at or below the commit frontier:
 /// a committed slot is final (the Rust core's `ConflictingEntry` refusal).
+/// Primary attribution uses the same selection: `from` must equal
+/// `leader(members, b.view)`, so acceptance comes only from the view's primary.
+/// Glossary §1.4 G8, Primary selection, G10, Phase-two acceptance and G26, Committed finality.
 #[total]
 pub fn accept(it: &mut Replica, from: u64, slot: u64, b: Ballot, value: u64) -> bool
     requires { length it.old.entries < 2 ^ 64 - 1 }
@@ -558,6 +618,7 @@ pub fn accept(it: &mut Replica, from: u64, slot: u64, b: Ballot, value: u64) -> 
 /// accepted exactly the entry the replica holds there: every vote at the
 /// entry's ballot and carrying its value. Commitment advances one slot at a
 /// time, so a cascade is a finite sequence of these steps.
+/// Glossary §1.4 G14, Commit frontier, G23, Choice evidence and G25, Contiguous journal prefix.
 #[total]
 pub fn commit(it: &mut Replica, slot: u64, members: &[Member], votes: &[Voted]) -> bool
     requires { it.old.committed < 2 ^ 64 - 1 }
@@ -587,6 +648,7 @@ pub fn commit(it: &mut Replica, slot: u64, members: &[Member], votes: &[Voted]) 
 }
 
 /// Applies the next committed slot. Application never passes commitment.
+/// Glossary §1.4 G15, Applied frontier.
 #[total]
 pub fn apply(it: &mut Replica, slot: u64) -> bool
     requires { it.old.applied < 2 ^ 64 - 1 }
@@ -610,6 +672,7 @@ pub fn apply(it: &mut Replica, slot: u64) -> bool
 /// Installs a view-change suffix at `base`: entries below base stay and the
 /// suffix replaces the rest. The guard is Lean's Installable predicate,
 /// including agreement at every committed slot in the overlap.
+/// Glossary §1.4 G12, Retained-view selection, G13, Contiguous history installation and G26, Committed finality.
 #[total]
 pub fn install(it: &mut Replica, base: u64, suffix: List) -> bool
     requires { length it.old.entries < 2 ^ 64 - 1 }
@@ -663,6 +726,7 @@ pub fn install(it: &mut Replica, base: u64, suffix: List) -> bool
 /// Selection is the quorum-ranked history of Lean's ViewChange.Selected; its
 /// agreement premises are the phase-one theorem, not local bookkeeping. The
 /// transition is atomic: a refusal changes nothing.
+/// Glossary §1.4 G11, Phase-one view change, G12, Retained-view selection and G13, Contiguous history installation.
 #[total]
 pub fn start_view(it: &mut Replica, b: Ballot, base: u64, suffix: List) -> bool
     requires { length it.old.entries < 2 ^ 64 - 1 }
@@ -700,6 +764,7 @@ pub fn start_view(it: &mut Replica, b: Ballot, base: u64, suffix: List) -> bool
 /// Installs a state-transfer image as the whole journal. The same install
 /// guard applies: the image must retain every committed entry and agree with
 /// any committed overlap. A refused transfer changes nothing.
+/// Glossary §1.4 G13, Contiguous history installation, and G25, Contiguous journal prefix.
 #[total]
 pub fn transfer(it: &mut Replica, source: &List) -> bool
     requires { length it.old.entries < 2 ^ 64 - 1 }
@@ -721,6 +786,7 @@ pub fn transfer(it: &mut Replica, source: &List) -> bool
 
 /// One replica's report in a view change: the view its journal was retained
 /// in, and the journal itself.
+/// Glossary §1.4 G12, Retained-view selection, and G22, Greatest reported vote.
 #[derive(Drop)]
 pub struct ViewReport {
     pub retained: u64,
@@ -733,6 +799,7 @@ impl Model for ViewReport {
 }
 
 /// An immutable list of view-change reports.
+/// Glossary §1.4 G11, Phase-one view change, and G22, Greatest reported vote.
 #[derive(Drop)]
 #[total]
 pub struct Reports {
@@ -746,6 +813,7 @@ impl Model for Reports {
     ghost Reports = { λ head tail. specs.report_joined head tail };
 }
 
+/// Glossary §1.4 G11, Phase-one view change.
 #[total]
 pub fn reports_nil() -> Reports
     ensures { result ≡ [] }
@@ -753,6 +821,7 @@ pub fn reports_nil() -> Reports
     Reports { head: ViewReport { retained: 0, entries: nil() }, tail: None }
 }
 
+/// Glossary §1.4 G11, Phase-one view change.
 #[total]
 pub fn reports_cons(head: ViewReport, tail: Reports) -> Reports
     ensures { result ≡ head ∷ tail }
@@ -760,6 +829,7 @@ pub fn reports_cons(head: ViewReport, tail: Reports) -> Reports
     Reports { head, tail: Some(Box::new(tail)) }
 }
 
+/// Glossary §1.4 G11, Phase-one view change.
 #[total]
 pub fn reports_length(reports: &Reports) -> u64
     requires { length reports.now < 2 ^ 64 }
@@ -772,6 +842,7 @@ pub fn reports_length(reports: &Reports) -> u64
 }
 
 /// The phase-one ranking rule: retained view first, then journal length.
+/// Glossary §1.4 G12, Retained-view selection.
 #[total]
 pub fn higher_report(a: &ViewReport, b: &ViewReport) -> bool
     requires { length a.now.entries < 2 ^ 64 }
@@ -783,6 +854,7 @@ pub fn higher_report(a: &ViewReport, b: &ViewReport) -> bool
     b.retained < a.retained || (b.retained == a.retained && b_length < a_length)
 }
 
+/// Glossary §1.4 G12, Retained-view selection.
 #[total]
 pub fn copy_report(report: &ViewReport) -> ViewReport
     requires { length report.now.entries < 2 ^ 64 }
@@ -792,6 +864,7 @@ pub fn copy_report(report: &ViewReport) -> ViewReport
 }
 
 /// Selects the report no other report outranks.
+/// Glossary §1.4 G12, Retained-view selection, and G22, Greatest reported vote.
 #[total]
 pub fn select(reports: &Reports) -> ViewReport
     requires { specs.bounded_reports reports.now ≡ true }
@@ -812,6 +885,7 @@ pub fn select(reports: &Reports) -> ViewReport
 
 /// Selects among report ranks, carrying the current best index and the next
 /// index through the remaining suffixes.
+/// Glossary §1.4 G12, Retained-view selection.
 #[total]
 pub fn select_suffix(retained: &[u64], lengths: &[u64], at: usize, best: usize, best_retained: u64, best_length: u64) -> usize
     requires { length retained.now ≡ length lengths.now }
@@ -831,6 +905,7 @@ pub fn select_suffix(retained: &[u64], lengths: &[u64], at: usize, best: usize, 
 }
 
 /// The index of the report no other report outranks, zero for no reports.
+/// Glossary §1.4 G12, Retained-view selection.
 #[total]
 pub fn select_index(retained: &[u64], lengths: &[u64]) -> usize
     requires { length retained.now ≡ length lengths.now }
@@ -844,6 +919,7 @@ pub fn select_index(retained: &[u64], lengths: &[u64]) -> usize
 }
 
 /// The inputs of the sans-I/O core: one protocol message at a time.
+/// Glossary §1.4 G38, Sans-I/O outcome, and G40, Termination is not liveness.
 #[derive(Drop)]
 pub enum Input {
     /// A replica is asked to promise a ballot.
@@ -853,6 +929,7 @@ pub enum Input {
 }
 
 /// What the core did with an input.
+/// Glossary §1.4 G38, Sans-I/O outcome, and G39, Atomic refusal.
 #[derive(Drop)]
 pub enum Outcome {
     /// The guard refused the input; the state is unchanged.
@@ -865,6 +942,7 @@ pub enum Outcome {
 
 /// The public transition of the sans-I/O core. Each input is one guarded
 /// step of the model, or a refusal that changes nothing.
+/// Glossary §1.4 G38, Sans-I/O outcome, G39, Atomic refusal and G40, Termination is not liveness.
 #[total]
 pub fn transition(it: &mut Replica, input: Input) -> Outcome
     requires { length it.old.entries < 2 ^ 64 - 1 }

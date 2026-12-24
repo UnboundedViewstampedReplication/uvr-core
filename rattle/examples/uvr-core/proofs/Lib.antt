@@ -1,3 +1,6 @@
+-- These checked contracts implement the vocabulary in
+-- `docs/uvr-durability-model.md §1.4`. In particular, G19–G26 cover quorum
+-- evidence, the promise fence, learning, choices, journal order and finality.
 from native.Bool use leb-eq-true_iff, leb-eq-false_iff, leb
 from RattleGenerated.Prelude use ThisTarget
 from std.Path use ◌∙◌, sym, ap, subst

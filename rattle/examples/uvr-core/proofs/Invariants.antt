@@ -1,3 +1,6 @@
+-- These invariant proofs use `docs/uvr-durability-model.md §1.4`.
+-- G14 and G15 define the frontiers. G21 defines the promise fence.
+-- G25 defines journal order. G26 defines committed finality.
 from Prim.Native.Nat use suc
 from RattleGenerated.Prelude use ThisTarget, ℕ, take, length, ◌≤◌, ◌≡◌, ◌-◌
 from RattleGenerated.Prelude use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌

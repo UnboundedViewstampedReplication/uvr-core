@@ -42,6 +42,7 @@ weight_sum [] = 0
 weight_sum (m ∷ ms) = m.weight + weight_sum ms
 
 -- A strict weighted majority: twice the votes' mass exceeds the whole mass.
+-- Glossary §1.4 G19, Strict weighted majority.
 abbrev pub is_majority : List Member → List ℕ → Bool
 is_majority members votes = ltb (weight_sum members) (2 * mass members votes)
 
@@ -76,7 +77,10 @@ positive_id [] _ = 0
 positive_id (m ∷ ms) i = cond (ltb 0 m.weight) (cond (eqb i 0) m.id (positive_id ms (i - 1))) (positive_id ms i)
 
 -- The primary of a view: the positive-weight membership, indexed by the view
--- modulo its size (the paper's system model).
+-- modulo its size (the paper's system model). This is the prior art for a
+-- replica's leadership test: with the `NodeId` supplied by RFC §5.5's
+-- `initialise`, the replica is primary exactly when
+-- `self_id = leader members view`.
 abbrev pub leader : List Member → ℕ → ℕ
 leader members view = positive_id members (view % positive_count members)
 
@@ -145,6 +149,7 @@ overlap-from (m ∷ ms) vs ws whole =
     (λ a. overlap-from ms vs ws (grind (a, whole)))
 
 -- Two strict majorities of one configuration share a member.
+-- Glossary §1.4 G18, Required quorum overlap.
 pub overlap : (members : List Member) → (vs ws : List ℕ) → weight_sum members < 2 * mass members vs → weight_sum members < 2 * mass members ws → Shared members vs ws
 overlap members vs ws own-most other-most = overlap-from members vs ws (overlap-core _ _ _ own-most other-most)
 
@@ -198,6 +203,7 @@ ids [] = []
 ids (v ∷ vs) = v.id ∷ ids vs
 
 -- Whether two ballots are the same.
+-- Glossary §1.4 G7, Ballot order.
 abbrev pub same_ballot : Ballot → Ballot → Bool
 same_ballot a b = eqb a.era b.era && eqb a.view b.view
 
@@ -207,6 +213,7 @@ all_at [] _ = true
 all_at (v ∷ vs) b = same_ballot v.at b && all_at vs b
 
 -- A choice at a slot: a strict majority of votes, every one at one ballot.
+-- Glossary §1.4 G23, Choice evidence.
 abbrev pub is_choice : List Member → List Voted → Ballot → Bool
 is_choice members votes b = is_majority members (ids votes) && all_at votes b
 
@@ -219,6 +226,7 @@ all_for (v ∷ vs) e = same_ballot v.at e.at && (eqb v.value e.value && (eqb v.s
 -- vote at the entry's ballot and carrying its value. This is Lean's
 -- `quorumSound` and `voted` together: a phase-two quorum of the slot's
 -- configuration whose members accepted this slot at one ballot.
+-- Glossary §1.4 G23, Choice evidence.
 abbrev pub backs : List Member → List Voted → Entry → Bool
 backs members votes e = is_majority members (ids votes) && all_for votes e
 
@@ -288,6 +296,9 @@ ids-member-split (v ∷ votes) id found =
       (v ∷ rest.0 , rest.1 , rest.2 , (grind rest.3.0 , rest.3.1)))
 
 -- Two choices at one slot, by members each of whom votes at one ballot, are at the same ballot.
+-- Glossary §1.4 G24, Era-indexed agreement.
+-- The joined-list one-ballot premise is local proof vocabulary, not a
+-- protocol-wide invariant across lawful later ballots.
 pub choices-agree : (members : List Member) → (first second : List Voted) → one_ballot (first ++ second) → (b1 b2 : Ballot) → is_choice members first b1 ≡ true → is_choice members second b2 ≡ true → b1.era ≡ b2.era × b1.view ≡ b2.view
 choices-agree members first second one b1 b2 first-most second-most =
   let shared = overlap members (ids first) (ids second) (grind first-most) (grind second-most) in
@@ -310,6 +321,7 @@ joined _ None = []
 joined head (Some tail) = head ∷ tail
 
 -- The list of entries the code's list models.
+-- Glossary §1.4 G25, Contiguous journal prefix.
 abbrev pub EntryList : Type 0
 EntryList = List Entry
 
@@ -336,16 +348,19 @@ replaced (x ∷ xs) zero e = e ∷ xs
 replaced (x ∷ xs) (suc i) e = x ∷ replaced xs i e
 
 -- Whether one ballot is later than another: a later era, or the same era and a later view.
+-- Glossary §1.4 G7, Ballot order.
 abbrev pub later : Ballot → Ballot → Bool
 later a b = ltb b.era a.era || (eqb b.era a.era && ltb b.view a.view)
 
 -- Whether an existing entry may be replaced: only by a later ballot, or by
 -- the same ballot carrying the same value, which is a retransmission.
+-- Glossary §1.4 G21, Promise fence, and G26, Committed finality.
 abbrev pub replacement_allowed : Option Entry → Ballot → ℕ → Bool
 replacement_allowed None _ _ = false
 replacement_allowed (Some previous) b value = later b previous.at || (same_ballot previous.at b && eqb previous.value value)
 
 -- A replica's state: the promised ballot and the entries in slot order.
+-- Glossary §1.4 G3, Logical identity, G14, Commit frontier and G15, Applied frontier.
 pub record State : Type 0 where
   pub members : List Member
   pub promised : Ballot
@@ -363,6 +378,7 @@ abbrev pub initial : State
 initial = initial_with []
 
 -- Every entry is at a ballot the replica has not promised past.
+-- Glossary §1.4 G21, Promise fence.
 abbrev pub sound : Ballot → List Entry → Bool
 sound _ [] = true
 sound b (e ∷ es) = not (later e.at b) && sound b es
@@ -413,6 +429,7 @@ pub later-le-trans : (low high higher : Ballot) → later high low ≡ false →
 later-le-trans low high higher high-low higher-high = grind (ltb-true, later-trans _ _ _, later-asym _ _)
 
 -- A phase-one report: a member's highest acceptance at the slot, if any.
+-- Glossary §1.4 G11, Phase-one view change, and G22, Greatest reported vote.
 pub record Report : Type 0 where
   pub id : ℕ
   pub highest : Option Entry
@@ -433,11 +450,13 @@ greater e best = cond (later e.at best.at) e best
 
 -- The greatest of a starting entry and a list by ballot. Each step carries
 -- the greater so far into the rest.
+-- Glossary §1.4 G22, Greatest reported vote.
 abbrev pub greatest : Entry → List Entry → Entry
 greatest best [] = best
 greatest best (e ∷ es) = greatest (greater e best) es
 
 -- The entry a proposer learns from the reports: the greatest reported.
+-- Glossary §1.4 G22, Greatest reported vote.
 abbrev pub learned : Entry → List Report → Entry
 learned none reports = greatest none (carried reports)
 
@@ -526,6 +545,7 @@ slotted_from _ [] = true
 slotted_from first (e ∷ es) = eqb e.slot first && slotted_from (suc first) es
 
 -- A journal whose first entry is slot one and every later entry the next slot.
+-- Glossary §1.4 G25, Contiguous journal prefix.
 abbrev pub Slotted : List Entry → Bool
 Slotted entries = slotted_from 1 entries
 
@@ -607,6 +627,7 @@ install-takes-suffix es suffix base i starts =
 
 -- The journal frontiers: application is below commitment, which is below
 -- the entries physically held.
+-- Glossary §1.4 G14, Commit frontier, and G15, Applied frontier.
 abbrev pub Frontiers : ℕ → ℕ → List Entry → Bool
 Frontiers committed applied entries = leb applied committed && leb committed (length entries)
 
@@ -618,6 +639,7 @@ entry_at s m = nth s.entries (m - 1)
 -- entry the state holds there. Lean's `ChosenPrefix` ties the committed
 -- prefix to the global history's choices; on the concrete state the
 -- evidence is the votes themselves, carried as this invariant.
+-- Glossary §1.4 G14, Commit frontier, and G23, Choice evidence.
 abbrev pub Backed : List Member → State → Type 0
 Backed members s = (m : ℕ) → 1 ≤ m → m ≤ s.committed → (votes : List Voted) × (backs_at members votes (entry_at s m) ≡ true)
 
@@ -703,6 +725,7 @@ install-at-eq es suffix base i starts agrees =
 -- enforces it for every accepted slot, and the install guard for every
 -- installed slot. It is stated once, as a proposition, and every handler
 -- that can change the entries proves it.
+-- Glossary §1.4 G26, Committed finality.
 abbrev pub KeepsCommitted : State → State → Type 0
 KeepsCommitted old new = (i : ℕ) → i < old.committed → nth old.entries i ≡ nth new.entries i
 
@@ -739,6 +762,7 @@ bounded_reports [] = true
 bounded_reports (r ∷ rs) = ltb (length r.entries) (2 ^ 64) && bounded_reports rs
 
 -- Lean's Ranked: retained view first, then journal length.
+-- Glossary §1.4 G12, Retained-view selection.
 abbrev pub higher_report : ViewReportValue → ViewReportValue → Bool
 higher_report a b = ltb b.retained a.retained || (eqb b.retained a.retained && ltb (length b.entries) (length a.entries))
 
@@ -749,6 +773,7 @@ abbrev pub greater_report : ViewReportValue → ViewReportValue → ViewReportVa
 greater_report r best = elim (higher_report r best) [ true ↦ r | false ↦ best ]
 
 -- The selected report: bottom for none, otherwise the greatest by Ranked.
+-- Glossary §1.4 G12, Retained-view selection.
 abbrev pub selected : List ViewReportValue → ViewReportValue
 selected [] = bottom_report
 selected (r ∷ rs) = greater_report r (selected rs)

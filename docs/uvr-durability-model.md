@@ -80,6 +80,55 @@ applied <= committed <= accepted
 
 The existing code represents these values as `executed_slot`, `commit_slot`, and `slot` respectively.
 
+### 1.4 Protocol glossary
+
+This is the canonical vocabulary for code references. A code comment cites
+`docs/uvr-durability-model.md §1.4`, the item number and the term. The wording
+and equations follow `paper/paper.tex`.
+
+| Item | Term | Meaning | Paper reference |
+|---|---|---|---|
+| G1 | Non-Byzantine crash-stop | Processes do not forge behaviour. A crashed process stops until it resumes under the lifecycle rules. | System Model, Assumptions |
+| G2 | Authenticated asynchronous network | Messages may be lost, delayed, duplicated or reordered. Authentication and integrity checks reject corruption and outsiders. | System Model, Assumptions |
+| G3 | Logical identity | A logical identity names one incarnation. It is distinct from its physical host and is never reused. | System Model; Processes, State and Identity |
+| G4 | Configuration and voting weight | An era has a finite ordered set of logical identities with nonnegative integer voting weights. | System Model; Dynamic Membership |
+| G5 | Era | An era indexes configuration history. Each committed configuration transition advances it by one. | System Model; Dynamic Membership |
+| G6 | View | A view identifies a leadership term. It may advance by more than one. | System Model; Holding the Leader |
+| G7 | Ballot order | A ballot is `b = (era, view)`. Ballots are ordered lexicographically with era first. | System Model; Conditional Agreement Theorem |
+| G8 | Primary selection | `ℓ(v) = voters[v mod \|voters\|]` over the ordered positive-weight membership. | System Model; Holding the Leader |
+| G9 | Nomination rider | A committed rider selects the least positive view offset that retains the serving leader across an era boundary. | Holding the Leader: The View Increment |
+| G10 | Phase-two acceptance | The ordinary `Prepare` path accepts an operation under the leader's ballot and the replica's promise. | The UVR Protocol; One Message Step per Iteration |
+| G11 | Phase-one view change | `StartViewChange`, `DoViewChange` and `StartView` fence an old view and select a new primary's history. | The UVR Protocol |
+| G12 | Retained-view selection | Candidate histories rank by retained view and then by length. The selected history contains every committed entry. | The UVR Protocol; §1.3 above |
+| G13 | Contiguous history installation | `StartView` and transfer supply a needed suffix. A frontier never advances over a missing slot. | The UVR Protocol |
+| G14 | Commit frontier | The highest slot known to be fixed by phase-two quorum evidence. | The UVR Protocol; §1.3 above |
+| G15 | Applied frontier | The highest committed slot incorporated into local application state. Upcalls occur in slot order. | The UVR Protocol; §1.3 above |
+| G16 | Eras follow the log | A slot's committed prefix fixes its era. The bounds are `e(b) ≤ e(i) ≤ e(b) + 1` for a chosen ballot. | Quorums Across Eras, Eras follow the log |
+| G17 | Quorum families | `QI_e` and `QII_e` are the phase-one and phase-two families of era `e`. An actual quorum is a member of one family. | Quorums Across Eras |
+| G18 | Required quorum overlap | Same-era and adjacent-era quorums intersect. View change also requires `QII_e` to meet `QI_(e+1)`. | Quorums Across Eras, equations `same` and `adjacent` |
+| G19 | Strict weighted majority | `2 * Σ(n ∈ q) w_e(n) > Σ_n w_e(n)`. Each identity contributes its weight once. | Quorums Across Eras, equation `majority` |
+| G20 | Zero-weight standby | A zero-weight identity observes or receives history but contributes no voting mass. | Dynamic Membership; Join Announcements and Witnesses |
+| G21 | Promise fence | A promise at a ballot excludes acceptance at lower ballots. Acceptance can itself raise the promise floor. | Conditional Agreement Theorem; Why the Stream Is Safe |
+| G22 | Greatest reported vote | Phase-one reports retain the greatest earlier acceptance. A proposal learns and carries its value. | Conditional Agreement Theorem |
+| G23 | Choice evidence | A choice carries a nonempty phase-two quorum whose members accepted one ballot and value at the slot. | Conditional Agreement Theorem |
+| G24 | Era-indexed agreement | Two values chosen for one slot are equal under the stated order, quorum and history invariants. | Conditional Agreement Theorem |
+| G25 | Contiguous journal prefix | Slots form one consecutive logical history. Acceptance of a tail implies possession of its earlier range. | The UVR Protocol; Telescoping to the Head and the Tail |
+| G26 | Committed finality | A committed entry is fixed. Later ballots and retransmissions cannot replace it with another value. | The UVR Protocol; Conditional Agreement Theorem |
+| G27 | Reconfiguration command alphabet | `JOIN`, `LEAVE`, `INCREMENT`, `DECREMENT`, `DOUBLE` and `HALVE` are replicated operations applied by the configuration fold. | Dynamic Membership, Table `commands` |
+| G28 | Exact positive scaling | `DOUBLE` and `HALVE` scale every weight exactly and preserve the strict-majority family. | Dynamic Membership; Quorums Across Eras |
+| G29 | Unit-mass boundary | A safe unit-edit boundary changes total per-node absolute weight by at most one. Zero-weight membership edits move no voting mass. | Quorums Across Eras; The Solver |
+| G30 | Solver certificate | The solver emits a finite schedule whose whole fold can be replayed and checked before proposal. | The Solver: Constructing a Certificate |
+| G31 | Repetitive construct | `{P}` holds before entry. `{P ∧ B} S {P}` holds for each body step. `{P ∧ ¬B}` holds at exit. | Reconfiguration as a Repetitive Construct |
+| G32 | Head-tail telescoping | A fused envelope has a head guard, per-slot folds and a tail promise. Contiguous quorum evidence telescopes over the range. | Telescoping to the Head and the Tail |
+| G33 | Crash-stop-reincarnation | A dirty stop retires the old identity. A fresh identity acquires voting authority only through committed reconfiguration. | The UVR Protocol; Processes, State and Identity |
+| G34 | Join announcement | A fresh identity requests admission and committed configuration evidence. The announcement is not a consensus round. | Join Announcements and Witnesses |
+| G35 | Join-witness stream | The leader streams the contiguous suffix through the ordinary accept path. A witness never votes. | Join Announcements and Witnesses |
+| G36 | Lifecycle superblock | Redundant durable records classify clean and dirty stops. They are outside the agreement critical path. | Processes, State and Identity |
+| G37 | Clean-stop boot fence | A clean stop records identity, era and view. A boot without a valid clean record mints a fresh identity. | Processes, State and Identity |
+| G38 | Sans-I/O outcome | A pure transition returns candidate state, persistence intent and ordered effects. It performs no host effect itself. | One Message Step per Iteration; The Host's Obligations |
+| G39 | Atomic refusal | An illegal or stale input has an explicit refusal. It applies no partial prefix and emits no dependent output. | Dynamic Membership; One Message Step per Iteration |
+| G40 | Termination is not liveness | A finite transition derivation says nothing about eventual network progress. Preservation and termination remain separate obligations. | The Repetitive Construct; System Model |
+
 ## 2. Baseline failure and quorum model
 
 This section states the simple-majority model implemented by the present core. Section 8 generalises the proof obligations to quorum families, voting weights, and even-sized configurations.
