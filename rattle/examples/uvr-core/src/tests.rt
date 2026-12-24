@@ -1,0 +1,58 @@
+use crate::{accept, all_for, appended, client_entry, client_voted, copied, genesis, nth, same_payload, same_system, Ballot, BatchOperation, ClientEntry, ClientVoted, Entry, EntryPayload, Member, Operation, SystemOperation, Voted};
+
+#[test]
+fn system_payload_survives_acceptance_lookup_and_copy() {
+    let members = [Member { system: crate::HostId { value: 1 }, node: 0, weight: 1 }];
+    let mut replica = genesis(&members, 0);
+    assert!(crate::prepare(&mut replica, Ballot { era: 1, view: 0 }));
+    let payload = EntryPayload::System(SystemOperation::Increment(7));
+    assert!(accept(&mut replica, 0, 1, Ballot { era: 1, view: 0 }, payload.clone()));
+    let held = nth(&replica.entries, 0).unwrap();
+    assert!(same_payload(&held.payload, &payload));
+    let copy = copied(&replica.entries);
+    let changed = appended(&copy, Entry { slot: 2, at: Ballot { era: 1, view: 0 }, payload: EntryPayload::Client(Operation { id: 9, payload: 10 }) });
+    assert!(same_payload(&nth(&copy, 0).unwrap().payload, &payload));
+    assert!(nth(&changed, 0).unwrap().slot == 1);
+}
+
+#[test]
+fn batch_system_payloads_compare_structurally() {
+    let left = SystemOperation::Batch(vec![BatchOperation::Increment(3)]);
+    let same = SystemOperation::Batch(vec![BatchOperation::Increment(3)]);
+    let different = SystemOperation::Batch(vec![BatchOperation::Increment(4)]);
+    assert!(same_system(&left, &same));
+    assert!(!same_system(&left, &different));
+    let mut independent = left.clone();
+    if let SystemOperation::Batch(values) = &mut independent {
+        values.push(BatchOperation::Halve);
+    }
+    assert!(same_system(&left, &same));
+    assert!(!same_system(&left, &independent));
+}
+
+#[test]
+fn system_vote_matching_uses_the_whole_payload() {
+    let at = Ballot { era: 3, view: 4 };
+    let entry = Entry { slot: 5, at, payload: EntryPayload::System(SystemOperation::Increment(6)) };
+    let matching = Voted { id: 7, slot: 5, at, payload: EntryPayload::System(SystemOperation::Increment(6)) };
+    let conflicting = Voted { id: 7, slot: 5, at, payload: EntryPayload::System(SystemOperation::Increment(8)) };
+    assert!(all_for(&[matching.clone()], &entry));
+    assert!(!all_for(&[conflicting], &entry));
+}
+
+#[test]
+fn client_boundary_conversions_preserve_payloads() {
+    let entry = client_entry(ClientEntry {
+        slot: 4,
+        at: Ballot { era: 2, view: 3 },
+        value: Operation { id: 5, payload: 6 },
+    });
+    assert!(same_payload(&entry.payload, &EntryPayload::Client(Operation { id: 5, payload: 6 })));
+    let vote = client_voted(ClientVoted {
+        id: 7,
+        slot: 4,
+        at: Ballot { era: 2, view: 3 },
+        value: Operation { id: 5, payload: 6 },
+    });
+    assert!(same_payload(&vote.payload, &entry.payload));
+}

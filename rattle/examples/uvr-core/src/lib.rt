@@ -23,7 +23,8 @@ use std::alloc::Heap;
 static HEAP: Heap = Heap;
 
 ghost { from std.Option use some };
-ghost { from Rattle.uvr_core.types use Entry, Member };
+ghost { from Rattle.uvr_core.types use Client, Entry, Member };
+ghost { from Rattle.uvr_core.specs use same_payload };
 
 pub type NodeId = u64;
 pub type Slot = u64;
@@ -63,6 +64,19 @@ pub struct Operation {
     pub payload: u64,
 }
 
+/// A configuration change permitted inside a batch. Nested batches and
+/// genesis operations are not representable.
+#[derive(Clone, Drop)]
+pub enum BatchOperation {
+    Increment(NodeId),
+    Decrement(NodeId),
+    Double,
+    Halve,
+    Join { system: HostId, node: NodeId, position: u32 },
+    Leave(NodeId),
+    Nominate { from: View, offset: u32 },
+}
+
 /// A replicated system (membership/reconfiguration) operation.
 #[derive(Clone, Drop)]
 pub enum SystemOperation {
@@ -74,12 +88,13 @@ pub enum SystemOperation {
     Halve,
     Join { system: HostId, node: NodeId, position: u32 },
     Leave(NodeId),
-    Batch(Vec<SystemOperation>),
+    Batch(Vec<BatchOperation>),
     Nominate { from: View, offset: u32 },
 }
 
 /// The payload of an accepted log entry: a client operation or a system operation.
 #[derive(Clone, Drop)]
+#[total]
 pub enum EntryPayload {
     Client(Operation),
     System(SystemOperation),
@@ -222,12 +237,12 @@ pub enum Refusal {
 
 /// An entry accepted at a slot, at a ballot.
 /// Glossary §1.4 G10, Phase-two acceptance, and G25, Contiguous journal prefix.
-#[derive(Copy, Clone, Drop)]
-#[repr(C)]
+#[derive(Clone, Drop)]
+#[total]
 pub struct Entry {
     pub slot: u64,
     pub at: Ballot,
-    pub value: Operation,
+    pub payload: EntryPayload,
 }
 
 /// Whether `a` is later than `b`: a later era, or the same era and a later view.
@@ -340,7 +355,7 @@ pub fn backs(members: &[Member], votes: &[Voted], entries: &List, slot: u64) -> 
             if !is_quorum(members, &ids(votes)) {
                 return false;
             }
-            all_for(votes, entry)
+            all_for(votes, &entry)
         }
     }
 }
@@ -358,15 +373,99 @@ pub fn ids(votes: &[Voted]) -> Vec<u64>
     out
 }
 
-/// Whether every vote carries one entry's ballot and value.
+/// Whether two payloads are structurally identical.
+#[total]
+pub fn same_payload(a: &EntryPayload, b: &EntryPayload) -> bool
+    ensures { result ≡ specs.same_payload a.now b.now }
+{
+    match (a, b) {
+        (EntryPayload::Client(left), EntryPayload::Client(right)) => left.id == right.id && left.payload == right.payload,
+        (EntryPayload::System(left), EntryPayload::System(right)) => same_system(left, right),
+        _ => false,
+    }
+}
+
+/// Whether two configuration operations are structurally identical.
+#[total]
+pub fn same_system(a: &SystemOperation, b: &SystemOperation) -> bool
+    ensures { result ≡ specs.same_system a.now b.now }
+{
+    match (a, b) {
+        (SystemOperation::Void, SystemOperation::Void) => true,
+        (SystemOperation::Double, SystemOperation::Double) => true,
+        (SystemOperation::Halve, SystemOperation::Halve) => true,
+        (SystemOperation::Increment(x), SystemOperation::Increment(y))
+        | (SystemOperation::Decrement(x), SystemOperation::Decrement(y))
+        | (SystemOperation::Leave(x), SystemOperation::Leave(y)) => x == y,
+        (SystemOperation::Join { system: x, node: y, position: z }, SystemOperation::Join { system: a, node: b, position: c }) => {
+            x.value == a.value && y == b && z == c
+        }
+        (SystemOperation::Nominate { from: x, offset: y }, SystemOperation::Nominate { from: a, offset: b }) => x == a && y == b,
+        (SystemOperation::Init { order: x }, SystemOperation::Init { order: y }) => same_members(x, y),
+        (SystemOperation::Batch(x), SystemOperation::Batch(y)) => same_batch_operations(x, y),
+        _ => false,
+    }
+}
+
+#[total]
+pub fn same_members(a: &[Member], b: &[Member]) -> bool
+    ensures { result ≡ specs.same_members a.now b.now }
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut holds = true;
+    for i in 0..a.len() {
+        if a[i].system.value != b[i].system.value || a[i].node != b[i].node || a[i].weight != b[i].weight {
+            holds = false;
+        }
+    }
+    holds
+}
+
+#[total]
+pub fn same_batch(a: &BatchOperation, b: &BatchOperation) -> bool
+    ensures { result ≡ specs.same_batch a.now b.now }
+{
+    match (a, b) {
+        (BatchOperation::Increment(x), BatchOperation::Increment(y))
+        | (BatchOperation::Decrement(x), BatchOperation::Decrement(y))
+        | (BatchOperation::Leave(x), BatchOperation::Leave(y)) => x == y,
+        (BatchOperation::Double, BatchOperation::Double) => true,
+        (BatchOperation::Halve, BatchOperation::Halve) => true,
+        (BatchOperation::Join { system: x, node: y, position: z }, BatchOperation::Join { system: a, node: b, position: c }) => {
+            x.value == a.value && y == b && z == c
+        }
+        (BatchOperation::Nominate { from: x, offset: y }, BatchOperation::Nominate { from: a, offset: b }) => x == a && y == b,
+        _ => false,
+    }
+}
+
+#[total]
+pub fn same_batch_operations(a: &[BatchOperation], b: &[BatchOperation]) -> bool
+    ensures { result ≡ specs.same_batch_operations a.now b.now }
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut holds = true;
+    for i in 0..a.len() {
+        if !same_batch(&a[i], &b[i]) {
+            holds = false;
+        }
+    }
+    holds
+}
+
+/// Whether every vote carries one entry's ballot and payload.
 /// Glossary §1.4 G23, Choice evidence. One ballot and value are required.
 #[total]
-pub fn all_for(votes: &[Voted], e: Entry) -> bool
-    ensures { result ≡ specs.all_for votes.now e }
+pub fn all_for(votes: &[Voted], e: &Entry) -> bool
+    ensures { result ≡ specs.all_for votes.now e.now }
 {
     let mut holds = true;
     for i in 0..votes.len() {
-        if votes[i].at.era != e.at.era || votes[i].at.view != e.at.view || votes[i].value.id != e.value.id || votes[i].value.payload != e.value.payload || votes[i].slot != e.slot {
+        if votes[i].at.era != e.at.era || votes[i].at.view != e.at.view || votes[i].slot != e.slot || !same_payload(&votes[i].payload, &e.payload) {
             holds = false;
         }
     }
@@ -454,16 +553,51 @@ pub fn leader(members: &[Member], view: u64) -> u64
     positive_id(members, view % positive_count(members))
 }
 
-/// A member's acceptance of a value at a ballot: what a phase-two vote
-/// carries, apart from the slot.
-/// Glossary §1.4 G10, Phase-two acceptance, and G23, Choice evidence.
+/// A client entry in the foreign interface. The owned journal entry is not
+/// passed across the C ABI.
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
+pub struct ClientEntry {
+    pub slot: u64,
+    pub at: Ballot,
+    pub value: Operation,
+}
+
+/// A member's acceptance of a value at a ballot: what a phase-two vote
+/// carries, apart from the slot.
+#[derive(Clone, Drop)]
+#[total]
 pub struct Voted {
     pub id: u64,
     pub slot: u64,
     pub at: Ballot,
+    pub payload: EntryPayload,
+}
+
+/// A client vote in the foreign interface.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct ClientVoted {
+    pub id: u64,
+    pub slot: u64,
+    pub at: Ballot,
     pub value: Operation,
+}
+
+/// Converts a client entry at the foreign boundary into an owned journal entry.
+#[total]
+pub fn client_entry(entry: ClientEntry) -> Entry
+    ensures { result ≡ record { slot = entry.slot; at = entry.at; payload = Client entry.value } }
+{
+    Entry { slot: entry.slot, at: entry.at, payload: EntryPayload::Client(entry.value) }
+}
+
+/// Converts a client vote at the foreign boundary into an owned vote.
+#[total]
+pub fn client_voted(vote: ClientVoted) -> Voted
+    ensures { result ≡ record { id = vote.id; slot = vote.slot; at = vote.at; payload = Client vote.value } }
+{
+    Voted { id: vote.id, slot: vote.slot, at: vote.at, payload: EntryPayload::Client(vote.value) }
 }
 
 /// An immutable list of entries: a head and, unless the list is empty, the rest.
@@ -488,7 +622,7 @@ pub fn nil() -> List
     ensures { result ≡ [] }
 {
     List {
-        head: Entry { slot: 0, at: Ballot { era: 0, view: 0 }, value: Operation { id: 0, payload: 0 } },
+        head: Entry { slot: 0, at: Ballot { era: 0, view: 0 }, payload: EntryPayload::Client(Operation { id: 0, payload: 0 }) },
         tail: None,
     }
 }
@@ -534,7 +668,7 @@ pub fn nth(it: &List, i: u64) -> Option<Entry>
         None => None,
         Some(tail) => {
             if i == 0 {
-                Some(it.head)
+                Some(it.head.clone())
             } else {
                 nth(tail, i - 1)
             }
@@ -551,7 +685,7 @@ pub fn appended(it: &List, e: Entry) -> List
 {
     match &it.tail {
         None => cons(e, nil()),
-        Some(tail) => List { head: it.head, tail: Some(Box::new(appended(tail, e))) },
+        Some(tail) => List { head: it.head.clone(), tail: Some(Box::new(appended(tail, e))) },
     }
 }
 
@@ -568,7 +702,7 @@ pub fn replaced(it: &List, i: u64, e: Entry) -> List
             if i == 0 {
                 List { head: e, tail: Some(Box::new(copied(tail))) }
             } else {
-                List { head: it.head, tail: Some(Box::new(replaced(tail, i - 1, e))) }
+                List { head: it.head.clone(), tail: Some(Box::new(replaced(tail, i - 1, e))) }
             }
         }
     }
@@ -583,7 +717,7 @@ pub fn copied(it: &List) -> List
 {
     match &it.tail {
         None => nil(),
-        Some(tail) => List { head: it.head, tail: Some(Box::new(copied(tail))) },
+        Some(tail) => List { head: it.head.clone(), tail: Some(Box::new(copied(tail))) },
     }
 }
 
@@ -604,10 +738,10 @@ pub fn clone_members(members: &[Member]) -> Vec<Member>
 /// Glossary §1.4 G2, Authenticated asynchronous network, and G26, Committed finality.
 /// Exact sameness makes retransmission idempotent.
 #[total]
-pub fn same_entry(a: Entry, b: Entry) -> bool
-    ensures { result ≡ (eqb a.slot b.slot && (eqb a.at.era b.at.era && (eqb a.at.view b.at.view && (eqb a.value.id b.value.id && eqb a.value.payload b.value.payload)))) }
+pub fn same_entry(a: &Entry, b: &Entry) -> bool
+    ensures { result ≡ (eqb a.now.slot b.now.slot && (eqb a.now.at.era b.now.at.era && (eqb a.now.at.view b.now.at.view && same_payload a.now.payload b.now.payload))) }
 {
-    a.slot == b.slot && a.at.era == b.at.era && a.at.view == b.at.view && a.value.id == b.value.id && a.value.payload == b.value.payload
+    a.slot == b.slot && a.at.era == b.at.era && a.at.view == b.at.view && same_payload(&a.payload, &b.payload)
 }
 
 /// The first n entries of a list.
@@ -622,7 +756,7 @@ pub fn taken(it: &List, n: u64) -> List
     }
     match &it.tail {
         None => nil(),
-        Some(tail) => cons(it.head, taken(tail, n - 1)),
+        Some(tail) => cons(it.head.clone(), taken(tail, n - 1)),
     }
 }
 
@@ -635,7 +769,7 @@ pub fn concat(first: &List, second: List) -> List
 {
     match &first.tail {
         None => second,
-        Some(tail) => List { head: first.head, tail: Some(Box::new(concat(tail, second))) },
+        Some(tail) => List { head: first.head.clone(), tail: Some(Box::new(concat(tail, second))) },
     }
 }
 
@@ -676,7 +810,7 @@ pub fn list_of_slice(entries: &[Entry]) -> List
     if entries.len() == 0 {
         nil()
     } else {
-        cons(entries[0], list_of_slice(&entries[1..]))
+        cons(entries[0].clone(), list_of_slice(&entries[1..]))
     }
 }
 
@@ -744,7 +878,7 @@ pub fn prepare(it: &mut Replica, b: Ballot) -> bool
 /// `leader(members, b.view)`, so acceptance comes only from the view's primary.
 /// Glossary §1.4 G8, Primary selection, G10, Phase-two acceptance and G26, Committed finality.
 #[total]
-pub fn accept(it: &mut Replica, from: u64, slot: u64, b: Ballot, value: Operation) -> bool
+pub fn accept(it: &mut Replica, from: u64, slot: u64, b: Ballot, value: EntryPayload) -> bool
     requires { length it.old.entries < 2 ^ 64 - 1 }
     requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
     ensures {
@@ -756,11 +890,11 @@ pub fn accept(it: &mut Replica, from: u64, slot: u64, b: Ballot, value: Operatio
     ensures { result ≡ false → it.new ≡ it.old }
     ensures {
         result ≡ true → slot ≡ length it.old.entries + 1 →
-            it.new.entries ≡ specs.appended it.old.entries (record { slot = slot; at = b; value = value })
+            it.new.entries ≡ specs.appended it.old.entries (record { slot = slot; at = b; payload = value })
     }
     ensures {
         result ≡ true → it.old.committed < slot → slot ≤ length it.old.entries →
-            it.new.entries ≡ specs.replaced it.old.entries (slot - 1) (record { slot = slot; at = b; value = value })
+            it.new.entries ≡ specs.replaced it.old.entries (slot - 1) (record { slot = slot; at = b; payload = value })
     }
     ensures { it.new.promised ≡ it.old.promised }
     ensures { it.new.members ≡ it.old.members }
@@ -769,7 +903,7 @@ pub fn accept(it: &mut Replica, from: u64, slot: u64, b: Ballot, value: Operatio
     ensures {
         result ≡ true → 0 < slot → slot ≤ length it.old.entries →
             (previous : Entry) → specs.nth it.old.entries (slot - 1) ≡ Some previous →
-            specs.same_ballot previous.at b ≡ true → previous.value ≡ value
+            specs.same_ballot previous.at b ≡ true → previous.payload ≡ value
     }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
@@ -777,7 +911,7 @@ pub fn accept(it: &mut Replica, from: u64, slot: u64, b: Ballot, value: Operatio
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
 {
     if 0 < positive_count(&it.members) && from == leader(&it.members, b.view as u64) && b.era == it.promised.era && b.view == it.promised.view {
-        let e = Entry { slot, at: b, value };
+        let e = Entry { slot, at: b, payload: value.clone() };
         if slot == length(&it.entries) + 1 {
             it.entries = appended(&it.entries, e);
             return true;
@@ -786,7 +920,7 @@ pub fn accept(it: &mut Replica, from: u64, slot: u64, b: Ballot, value: Operatio
             match nth(&it.entries, slot - 1) {
                 Some(previous) => {
                     let same = previous.at.era == b.era && previous.at.view == b.view;
-                    if later(b, previous.at) || (same && previous.value.id == value.id && previous.value.payload == value.payload) {
+                    if later(b, previous.at) || (same && same_payload(&previous.payload, &value)) {
                         it.entries = replaced(&it.entries, slot - 1, e);
                         return true;
                     }
@@ -895,7 +1029,7 @@ pub fn install(it: &mut Replica, base: u64, suffix: List) -> bool
     while i < suffix_length && base + i < it.committed {
         match (nth(&it.entries, base + i), nth(&suffix, i)) {
             (Some(local), Some(remote)) => {
-                if !same_entry(local, remote) {
+                if !same_entry(&local, &remote) {
                     return false;
                 }
             }
@@ -1109,11 +1243,12 @@ pub fn select_index(retained: &[u64], lengths: &[u64]) -> usize
 /// The inputs of the sans-I/O core: one protocol message at a time.
 /// Glossary §1.4 G38, Sans-I/O outcome, and G40, Termination is not liveness.
 #[derive(Drop)]
+#[total]
 pub enum Input {
     /// A replica is asked to promise a ballot.
     Prepare { ballot: Ballot },
     /// A replica is asked to accept an operation at a slot and ballot.
-    Accept { from: u64, slot: u64, ballot: Ballot, value: Operation },
+    Accept { from: u64, slot: u64, ballot: Ballot, value: EntryPayload },
 }
 
 /// What the core did with an input.
@@ -1240,15 +1375,28 @@ pub extern "C" fn uvr_accept(it: &mut Replica, input: &[u8], reply: &mut [u8]) -
     let payload = u64::from_le_bytes([
         input[32], input[33], input[34], input[35], input[36], input[37], input[38], input[39],
     ]);
-    reply[0] = if accept(it, from, slot, Ballot { era, view }, Operation { id, payload }) { 1 } else { 0 };
+    reply[0] = if accept(it, from, slot, Ballot { era, view }, EntryPayload::Client(Operation { id, payload })) { 1 } else { 0 };
     1
 }
 
-/// State transfer over the C ABI. The source is a packed entry slice; the
+/// Converts a packed client entry slice to the journal list.
+#[total]
+fn client_entries(source: &[ClientEntry]) -> List
+    requires { length source.now < 2 ^ 64 }
+    ensures { length result ≡ length source.now }
+{
+    if source.len() == 0 {
+        nil()
+    } else {
+        cons(client_entry(source[0]), client_entries(&source[1..]))
+    }
+}
+
+/// State transfer over the C ABI. The source is a packed client entry slice; the
 /// reply is one byte, one installed and zero refused.
 #[unsafe(no_mangle)]
 #[total]
-pub extern "C" fn uvr_transfer(it: &mut Replica, source: &[Entry], reply: &mut [u8]) -> usize
+pub extern "C" fn uvr_transfer(it: &mut Replica, source: &[ClientEntry], reply: &mut [u8]) -> usize
     requires { length it.old.entries < 2 ^ 64 - 1 }
     requires { length source.now < 2 ^ 64 }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
@@ -1260,14 +1408,15 @@ pub extern "C" fn uvr_transfer(it: &mut Replica, source: &[Entry], reply: &mut [
     if reply.len() < 1 {
         return 0;
     }
-    reply[0] = if transfer(it, &list_of_slice(source)) { 1 } else { 0 };
+    let entries = client_entries(source);
+    reply[0] = if transfer(it, &entries) { 1 } else { 0 };
     1
 }
 
 /// Installs a packed suffix at the little-endian base in an eight-byte frame.
 #[unsafe(no_mangle)]
 #[total]
-pub extern "C" fn uvr_install(it: &mut Replica, input: &[u8], suffix: &[Entry], reply: &mut [u8]) -> usize
+pub extern "C" fn uvr_install(it: &mut Replica, input: &[u8], suffix: &[ClientEntry], reply: &mut [u8]) -> usize
     requires { length it.old.entries < 2 ^ 64 - 1 }
     requires { length suffix.now < 2 ^ 64 }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
@@ -1282,7 +1431,7 @@ pub extern "C" fn uvr_install(it: &mut Replica, input: &[u8], suffix: &[Entry], 
     let base = u64::from_le_bytes([
         input[0], input[1], input[2], input[3], input[4], input[5], input[6], input[7],
     ]);
-    let suffix = list_of_slice(suffix);
+    let suffix = client_entries(suffix);
     let Some(_total) = base.checked_add(length(&suffix)) else {
         return 0;
     };
@@ -1306,16 +1455,28 @@ pub extern "C" fn uvr_apply(it: &mut Replica, input: &[u8], reply: &mut [u8]) ->
     1
 }
 
+/// Converts packed client votes to owned journal votes.
+#[total]
+fn client_votes(votes: &[ClientVoted]) -> Vec<Voted>
+    ensures { specs.ids result ≡ specs.client_ids votes.now }
+{
+    let mut out: Vec<Voted> = Vec::new();
+    for i in 0..votes.len() {
+        out.push(client_voted(votes[i]));
+    }
+    out
+}
+
 /// Commits the next slot named by an eight-byte frame, given the
 /// configuration and vote frames.
 #[unsafe(no_mangle)]
 #[total]
-pub extern "C" fn uvr_commit(it: &mut Replica, input: &[u8], members: &[Member], votes: &[Voted], reply: &mut [u8]) -> usize
+pub extern "C" fn uvr_commit(it: &mut Replica, input: &[u8], members: &[Member], votes: &[ClientVoted], reply: &mut [u8]) -> usize
     requires { it.old.committed < 2 ^ 64 - 1 }
     requires { length it.old.entries < 2 ^ 64 }
     requires { (i : ℕ) → i < length members.now → specs.weight_at members.now i < 2 ^ 32 }
     requires { (k : ℕ) → k ≤ length members.now → specs.weight_sum (take k members.now) ≤ 2 ^ 64 - 2 ^ 32 }
-    requires { (k : ℕ) → k ≤ length members.now → specs.mass (take k members.now) (specs.ids votes.now) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length members.now → specs.mass (take k members.now) (specs.client_ids votes.now) ≤ 2 ^ 63 - 2 ^ 32 }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
 {
     if input.len() != 8 || reply.len() < 1 {
@@ -1324,7 +1485,8 @@ pub extern "C" fn uvr_commit(it: &mut Replica, input: &[u8], members: &[Member],
     let slot = u64::from_le_bytes([
         input[0], input[1], input[2], input[3], input[4], input[5], input[6], input[7],
     ]);
-    reply[0] = if commit(it, slot, members, votes) { 1 } else { 0 };
+    let owned_votes = client_votes(votes);
+    reply[0] = if commit(it, slot, members, &owned_votes) { 1 } else { 0 };
     1
 }
 
@@ -1332,7 +1494,7 @@ pub extern "C" fn uvr_commit(it: &mut Replica, input: &[u8], members: &[Member],
 /// little-endian; the suffix is a packed entry frame.
 #[unsafe(no_mangle)]
 #[total]
-pub extern "C" fn uvr_start_view(it: &mut Replica, input: &[u8], suffix: &[Entry], reply: &mut [u8]) -> usize
+pub extern "C" fn uvr_start_view(it: &mut Replica, input: &[u8], suffix: &[ClientEntry], reply: &mut [u8]) -> usize
     requires { length it.old.entries < 2 ^ 64 - 1 }
     requires { length suffix.now < 2 ^ 64 }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
@@ -1349,7 +1511,7 @@ pub extern "C" fn uvr_start_view(it: &mut Replica, input: &[u8], suffix: &[Entry
     let base = u64::from_le_bytes([
         input[8], input[9], input[10], input[11], input[12], input[13], input[14], input[15],
     ]);
-    let suffix = list_of_slice(suffix);
+    let suffix = client_entries(suffix);
     let Some(_total) = base.checked_add(length(&suffix)) else {
         return 0;
     };
@@ -1390,23 +1552,26 @@ pub extern "C" fn uvr_entry(it: &Replica, input: &[u8], reply: &mut [u8]) -> usi
     }
     match nth(&it.entries, slot - 1) {
         None => 0,
-        Some(entry) => {
-            let slot_bytes = entry.slot.to_le_bytes();
-            let era = entry.at.era.to_le_bytes();
-            let view = entry.at.view.to_le_bytes();
-            let id = entry.value.id.to_le_bytes();
-            let payload = entry.value.payload.to_le_bytes();
-            for i in 0..8 {
-                reply[i] = slot_bytes[i];
-                reply[16 + i] = id[i];
-                reply[24 + i] = payload[i];
+        Some(entry) => match &entry.payload {
+            EntryPayload::Client(operation) => {
+                let slot_bytes = entry.slot.to_le_bytes();
+                let era = entry.at.era.to_le_bytes();
+                let view = entry.at.view.to_le_bytes();
+                let id = operation.id.to_le_bytes();
+                let payload = operation.payload.to_le_bytes();
+                for i in 0..8 {
+                    reply[i] = slot_bytes[i];
+                    reply[16 + i] = id[i];
+                    reply[24 + i] = payload[i];
+                }
+                for i in 0..4 {
+                    reply[8 + i] = era[i];
+                    reply[12 + i] = view[i];
+                }
+                32
             }
-            for i in 0..4 {
-                reply[8 + i] = era[i];
-                reply[12 + i] = view[i];
-            }
-            32
-        }
+            EntryPayload::System(_) => 0,
+        },
     }
 }
 

@@ -5,17 +5,20 @@ from native.Bool use leb-eq-true_iff, leb-eq-false_iff, leb
 from RattleGenerated.Prelude use ThisTarget
 from std.Path use ◌∙◌, sym, ap, subst
 from RattleGenerated.Prelude use inl, inr
-from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.uvr_core.types use Member, Voted
+from Rattle.core.specs.Lemmas.Auto use with_exact_clones
+from Rattle.uvr_core.types use Member, Voted, ClientVoted, BatchOperation
 from RattleGenerated.Prelude use ℕ, length, true, ◌≤◌, ◌+◌, ◌≡◌
-from Rattle.uvr_core.crate.needs use prepare-returns-clause-unnamed-7-goal, accept-returns-then-slot-add-clause-unnamed-10-goal, accept-returns-then-payload-payload-clause-unnamed-10-goal,
-    accept-returns-then-slot-add-clause-unnamed-11-goal, accept-returns-then-payload-payload-clause-unnamed-11-goal
+from Rattle.uvr_core.crate.needs use prepare-returns-clause-unnamed-7-goal, accept-returns-then-slot-add-clause-unnamed-10-goal, accept-returns-then-same_payload-clause-unnamed-10-goal,
+    accept-returns-then-slot-add-clause-unnamed-11-goal, accept-returns-then-same_payload-clause-unnamed-11-goal
 from Rattle.uvr_core.types use Voted
 from Rattle.uvr_core.crate.needs use clone_members-loop-i-preserved-goal, start_view-returns-clause-unnamed-6-goal,
     positive_count-add-count-allowed-goal, positive_count-returns-goal, leader-positive_count-requires-goal, accept-positive_count-requires-goal, positive_count-loop-i-preserved-goal, positive_id-loop-k-preserved-goal, genesis-loop-i-preserved-goal, positive_id-returns-then-index-eq0-goal, positive_id-returns-goal, genesis-returns-goal,
-    backs-returns-then-slot-eq0-goal, ids-loop-i-preserved-goal, all_for-loop-i-preserved-goal,
-    accept-returns-then-slot-add-clause-unnamed-12-goal, accept-returns-then-payload-payload-clause-unnamed-12-goal, install-returns-clause-unnamed-13-goal,
-    accept-returns-then-slot-add-clause-unnamed-13-goal, accept-returns-then-payload-payload-clause-unnamed-13-goal, commit-returns-clause-unnamed-9-goal, install-returns-clause-unnamed-14-goal,
+    backs-returns-then-slot-eq0-goal, ids-loop-i-preserved-goal, all_for-loop-i-preserved-goal, client_votes-loop-i-preserved-goal, same_members-loop-i-preserved-goal, same_batch_operations-loop-i-preserved-goal,
+    same_system-returns-goal, same_members-returns-then-len-len-goal, same_batch_operations-returns-then-len-len-goal,
+    same_members-returns-goal, same_batch_operations-returns-goal, install-loop-i-preserved-goal,
+    accept-returns-then-same_payload-clause-unnamed-9-goal,
+    accept-returns-then-slot-add-clause-unnamed-12-goal, accept-returns-then-same_payload-clause-unnamed-12-goal, install-returns-clause-unnamed-13-goal,
+    accept-returns-then-slot-add-clause-unnamed-13-goal, accept-returns-then-same_payload-clause-unnamed-13-goal, commit-returns-clause-unnamed-9-goal, install-returns-clause-unnamed-14-goal,
     member_of-loop-i-preserved-goal, tally-loop-i-preserved-goal, weight_sum-loop-i-preserved-goal,
     tally-add-sum-allowed-goal, weight_sum-add-sum-allowed-goal, is_quorum-mul-allowed-goal,
     install-concat-entries-requires-goal, install-returns-clause-unnamed-10-goal, install-returns-clause-unnamed-11-goal, install-returns-clause-unnamed-12-goal,
@@ -27,11 +30,13 @@ from Rattle.uvr_core.specs use
     length-taken, length-concat, install-frontiers, sound-installed, Frontiers, taken, selected-bounded,
     nth-appended, nth-replaced-other, install-keeps-committed, nth, sound-raise, ids-snoc, all_for-snoc, backed-keeps, cases, backs_at, installed,
     slotted-appended, slotted-replaced, slotted-installed, Slotted, positive_id-at, positive_id-beyond, positive_count-take, positive-count-snoc, take-all, take-succ, positive_count as specs-positive, positive_id, take-all-more
+from Rattle.uvr_core.specs use client_ids, client_ids-snoc, same_members, same_members-snoc, same_members-different-length, same_batch_operations, same_batch_operations-snoc, same_batch_operations-different-length
+from Rattle.uvr_core.specs use same_payload-eq, same_entry-eq
 from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌^◌, cond, eqb, List, take
 
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-pub ruleset default_tactic = (auto)
+pub ruleset default_tactic = (with_exact_clones)
 
 pub member_of-loop-i-preserved {𝓁} : member_of-loop-i-preserved-goal {𝓁}
 member_of-loop-i-preserved known = grind (take-all _, take-succ {A = ℕ} known.args.votes.now known.loop-i.i known.element-votes.value known.element-votes.is, member_of-snoc _ _ _, known.if-votes-v)
@@ -112,6 +117,36 @@ ids-loop-i-preserved known = grind (take-all {A = Voted} _, take-succ {A = Voted
 
 -- Walking one more vote keeps the flag saying whether every vote so far is
 -- for the entry.
+pub same_system-returns {𝓁} : same_system-returns-goal {𝓁}
+same_system-returns known = grind
+
+pub same_members-returns-then-len-len {𝓁} : same_members-returns-then-len-len-goal {𝓁}
+same_members-returns-then-len-len known =
+  let different : length known.args.a.now ≢ length known.args.b.now =
+    λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value) in
+  grind (same_members-different-length known.args.a.now known.args.b.now different)
+
+pub same_members-returns {𝓁} : same_members-returns-goal {𝓁}
+same_members-returns known = grind (take-all-more known.args.a.now known.loop-i.i (omega (known.loop-i-test.is, known.len-3.ensures.value)), take-all-more known.args.b.now known.loop-i.i (omega (known.loop-i-test.is, known.if-len-len, known.len-3.ensures.value)), known.loop-i.invariant)
+
+pub same_batch_operations-returns-then-len-len {𝓁} : same_batch_operations-returns-then-len-len-goal {𝓁}
+same_batch_operations-returns-then-len-len known =
+  let different : length known.args.a.now ≢ length known.args.b.now =
+    λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value) in
+  grind (same_batch_operations-different-length known.args.a.now known.args.b.now different)
+
+pub same_batch_operations-returns {𝓁} : same_batch_operations-returns-goal {𝓁}
+same_batch_operations-returns known = grind (take-all-more known.args.a.now known.loop-i.i (omega (known.loop-i-test.is, known.len-3.ensures.value)), take-all-more known.args.b.now known.loop-i.i (omega (known.loop-i-test.is, known.if-len-len, known.len-3.ensures.value)), known.loop-i.invariant)
+
+pub same_members-loop-i-preserved {𝓁} : same_members-loop-i-preserved-goal {𝓁}
+same_members-loop-i-preserved known = grind (take-all {A = Member} _, take-succ {A = Member} known.args.a.now known.loop-i.i known.element-a.value known.element-a.is, take-all {A = Member} _, take-succ {A = Member} known.args.b.now known.loop-i.i known.element-b.value known.element-b.is, same_members-snoc _ _ _ _, known.loop-i.invariant)
+
+pub same_batch_operations-loop-i-preserved {𝓁} : same_batch_operations-loop-i-preserved-goal {𝓁}
+same_batch_operations-loop-i-preserved known = grind (take-all {A = BatchOperation} _, take-succ {A = BatchOperation} known.args.a.now known.loop-i.i known.element-a.value known.element-a.is, take-all {A = BatchOperation} _, take-succ {A = BatchOperation} known.args.b.now known.loop-i.i known.element-b.value known.element-b.is, same_batch_operations-snoc _ _ _ _, known.loop-i.invariant)
+
+pub client_votes-loop-i-preserved {𝓁} : client_votes-loop-i-preserved-goal {𝓁}
+client_votes-loop-i-preserved known = grind (take-all {A = ClientVoted} _, take-succ {A = ClientVoted} known.args.votes.now known.loop-i.i known.element-votes.value known.element-votes.is, ids-snoc _ _, client_ids-snoc _ _, known.push.ensures.value, known.loop-i.invariant, known.loop-i-test)
+
 pub all_for-loop-i-preserved {𝓁} : all_for-loop-i-preserved-goal {𝓁}
 all_for-loop-i-preserved known = grind (take-all {A = Voted} _, take-succ {A = Voted} known.args.votes.now known.loop-i.i known.element-votes.value known.element-votes.is, all_for-snoc _ _ _, known.after-if-era-era, known.loop-i.invariant, known.loop-i-test)
 
@@ -126,10 +161,10 @@ accept-returns-then-slot-add-clause-unnamed-12 known = λ slotted.
   grind (slotted-appended 1 known.fields_of-it.entries _ slotted-fields numbered, known.appended-entries.ensures.value, known.end-it, known.fields_of-it.is)
 
 -- A replacement carries the slot it was accepted at, the replaced place's own slot.
-pub accept-returns-then-payload-payload-clause-unnamed-12 {𝓁} : accept-returns-then-payload-payload-clause-unnamed-12-goal {𝓁}
-accept-returns-then-payload-payload-clause-unnamed-12 known = λ slotted.
+pub accept-returns-then-same_payload-clause-unnamed-12 {𝓁} : accept-returns-then-same_payload-clause-unnamed-12-goal {𝓁}
+accept-returns-then-same_payload-clause-unnamed-12 known = λ slotted.
   let slotted-fields : Slotted known.fields_of-it.entries ≡ true = subst (λ r. Slotted r.entries ≡ true) known.fields_of-it.is slotted in
-  let numbered : known.args.slot ≡ 1 + (known.args.slot - 1) = omega known.sub-then-payload-payload in
+  let numbered : known.args.slot ≡ 1 + (known.args.slot - 1) = omega known.sub-then-same_payload in
   grind (slotted-replaced 1 known.fields_of-it.entries (known.args.slot - 1) _ slotted-fields numbered, known.replaced-entries.ensures.value, known.end-it, known.fields_of-it.is)
 
 -- A suffix the guard found numbered from its base continues the kept prefix.
@@ -146,8 +181,8 @@ accept-returns-then-slot-add-clause-unnamed-13 known = λ members frontiers back
       grind (nth-appended known.fields_of-it.entries _ i within, known.appended-entries.ensures.value, known.end-it, known.fields_of-it.is))
     backed
 
-pub accept-returns-then-payload-payload-clause-unnamed-13 {𝓁} : accept-returns-then-payload-payload-clause-unnamed-13-goal {𝓁}
-accept-returns-then-payload-payload-clause-unnamed-13 known = λ members frontiers backed.
+pub accept-returns-then-same_payload-clause-unnamed-13 {𝓁} : accept-returns-then-same_payload-clause-unnamed-13-goal {𝓁}
+accept-returns-then-same_payload-clause-unnamed-13 known = λ members frontiers backed.
   let below-field : (i : ℕ) → i < known.args.it.old.committed → i < known.fields_of-it.committed = λ i b. subst (λ r. i < r.committed) known.fields_of-it.is b in
   backed-keeps members known.args.it.old known.args.it.new (grind (known.end-it, known.fields_of-it.is))
     (λ i below. let other : i ≢ known.args.slot - 1 = omega (below-field i below, known.if-committed-slot.is) in
@@ -211,11 +246,25 @@ prepare-returns-clause-unnamed-7 known =
     inr way ↦ λ sound. grind way
   ]
 
+pub accept-returns-then-same_payload-clause-unnamed-9 {𝓁} : accept-returns-then-same_payload-clause-unnamed-9-goal {𝓁}
+accept-returns-then-same_payload-clause-unnamed-9 known = λ _ _ _ previous found same-ballot.
+  let previous-is : previous ≡ known.in-Some.field-0 = grind (found, known.in-Some.is, known.nth.ensures.value) in
+  elim known.after-if-later-in-Some.branch [
+    inl way ↦ absurd (grind (way.if-later.is, same-ballot, previous-is, later-irrefl known.args.b)) |
+    inr way ↦ grind (same_payload-eq known.in-Some.field-0.payload known.args.value (sym way.same_payload.ensures.value ∙ way.if-same_payload.is), previous-is)
+  ]
+
+pub install-loop-i-preserved {𝓁} : install-loop-i-preserved-goal {𝓁}
+install-loop-i-preserved known =
+  let entries-same : known.in-Some-2.field-0 ≡ known.in-Some-3.field-0 =
+    same_entry-eq _ _ (grind (known.same_entry.ensures.value, known.if-not-same_entry)) in
+  grind (entries-same, known.loop-i.invariant, known.i.is)
+
 pub accept-returns-then-slot-add-clause-unnamed-10 {𝓁} : accept-returns-then-slot-add-clause-unnamed-10-goal {𝓁}
 accept-returns-then-slot-add-clause-unnamed-10 known = grind (sound-appended _ _ _ _ _, later-irrefl known.args.b)
 
-pub accept-returns-then-payload-payload-clause-unnamed-10 {𝓁} : accept-returns-then-payload-payload-clause-unnamed-10-goal {𝓁}
-accept-returns-then-payload-payload-clause-unnamed-10 known = grind (sound-replaced _ _ _ _ _, later-irrefl known.args.b)
+pub accept-returns-then-same_payload-clause-unnamed-10 {𝓁} : accept-returns-then-same_payload-clause-unnamed-10-goal {𝓁}
+accept-returns-then-same_payload-clause-unnamed-10 known = grind (sound-replaced _ _ _ _ _, later-irrefl known.args.b)
 
 -- An append at the first free slot leaves every held entry where it was, so
 -- every entry below the commit frontier, which the frontier invariant places
@@ -228,8 +277,8 @@ accept-returns-then-slot-add-clause-unnamed-11 known = λ frontiers i below.
 -- A replacement above the commit frontier changes one place only. Every
 -- place below the frontier is another place: the frontier is below the
 -- replaced slot, which the new guard requires.
-pub accept-returns-then-payload-payload-clause-unnamed-11 {𝓁} : accept-returns-then-payload-payload-clause-unnamed-11-goal {𝓁}
-accept-returns-then-payload-payload-clause-unnamed-11 known = λ frontiers i below.
+pub accept-returns-then-same_payload-clause-unnamed-11 {𝓁} : accept-returns-then-same_payload-clause-unnamed-11-goal {𝓁}
+accept-returns-then-same_payload-clause-unnamed-11 known = λ frontiers i below.
   let below-field : i < known.fields_of-it.committed = subst (λ r. i < r.committed) known.fields_of-it.is below in
   let other : i ≢ known.args.slot - 1 = omega (below-field, known.if-committed-slot.is) in
   grind (nth-replaced-other known.fields_of-it.entries (known.args.slot - 1) i _ other, known.replaced-entries.ensures.value, known.end-it, known.fields_of-it.is)

@@ -14,7 +14,7 @@ class Operation(ctypes.Structure):
     _fields_ = [("id", ctypes.c_uint64), ("payload", ctypes.c_uint64)]
 
 
-class Entry(ctypes.Structure):
+class ClientEntry(ctypes.Structure):
     _fields_ = [("slot", ctypes.c_uint64), ("at", Ballot), ("value", Operation)]
 
 
@@ -23,7 +23,7 @@ class Member(ctypes.Structure):
     _fields_ = [("system", ctypes.c_uint64), ("node", ctypes.c_uint64), ("weight", ctypes.c_uint64)]
 
 
-class Voted(ctypes.Structure):
+class ClientVoted(ctypes.Structure):
     _fields_ = [("id", ctypes.c_uint64), ("slot", ctypes.c_uint64), ("at", Ballot), ("value", Operation)]
 
 
@@ -32,11 +32,11 @@ def operation(value, payload=0):
 
 
 def entry(slot, at, value, payload=0):
-    return Entry(slot, at, operation(value, payload))
+    return ClientEntry(slot, at, operation(value, payload))
 
 
 def voted(id, slot, at, value, payload=0):
-    return Voted(id, slot, at, operation(value, payload))
+    return ClientVoted(id, slot, at, operation(value, payload))
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -79,6 +79,11 @@ class CoreTests(unittest.TestCase):
         self.lib.uvr_select.argtypes = [ctypes.c_void_p, ctypes.c_size_t] * 3
         self.lib.uvr_select.restype = ctypes.c_size_t
         self.lib.uvr_commit.argtypes = slice7 + [ctypes.c_void_p, ctypes.c_size_t]
+        self.lib.uvr_entry.argtypes = [
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
+            ctypes.c_void_p, ctypes.c_size_t,
+        ]
+        self.lib.uvr_entry.restype = ctypes.c_size_t
         self.libc = ctypes.CDLL(None)
         self.libc.aligned_alloc.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
         self.libc.aligned_alloc.restype = ctypes.c_void_p
@@ -155,7 +160,7 @@ class CoreTests(unittest.TestCase):
 
     def one_byte_reply(self, name, frame, entries=(), members=None, votes=None):
         reply = ctypes.create_string_buffer(1)
-        entry_array = (Entry * len(entries))(*entries)
+        entry_array = (ClientEntry * len(entries))(*entries)
         args = [self.state, frame, len(frame)]
         if name == "uvr_transfer":
             args = [self.state]
@@ -163,12 +168,33 @@ class CoreTests(unittest.TestCase):
             args += [entry_array, len(entries)]
         if name == "uvr_commit":
             member_array = (Member * len(members))(*members)
-            vote_array = (Voted * len(votes))(*votes)
+            vote_array = (ClientVoted * len(votes))(*votes)
             args += [member_array, len(members), vote_array, len(votes)]
         args += [reply, 1]
         written = getattr(self.lib, name)(*args)
         self.assertEqual(written, 1)
         return reply.raw[0]
+
+    def test_client_entry_frame_preserves_operation(self):
+        self.assertEqual(self.prepare(1, 1), 1)
+        self.assertEqual(self.accept(1, 1, 1, 42, payload=99), 1)
+        frame = (1).to_bytes(8, "little")
+        reply = ctypes.create_string_buffer(32)
+        written = self.lib.uvr_entry(self.state, frame, len(frame), reply, len(reply))
+        self.assertEqual(written, 32)
+        self.assertEqual(int.from_bytes(reply.raw[0:8], "little"), 1)
+        self.assertEqual(int.from_bytes(reply.raw[8:12], "little"), 1)
+        self.assertEqual(int.from_bytes(reply.raw[12:16], "little"), 1)
+        self.assertEqual(int.from_bytes(reply.raw[16:24], "little"), 42)
+        self.assertEqual(int.from_bytes(reply.raw[24:32], "little"), 99)
+        self.assertEqual(self.lib.uvr_entry(self.state, bytes(7), 7, reply, 32), 0)
+
+    def test_malformed_client_conversions_write_nothing(self):
+        reply = ctypes.create_string_buffer(b"\x7f", 1)
+        for length in (0, 7, 39, 41):
+            frame = bytes(length)
+            self.assertEqual(self.lib.uvr_accept(self.state, frame, length, reply, 1), 0)
+            self.assertEqual(reply.raw[0], 0x7f, f"malformed frame length {length}")
 
     def test_commit_and_apply_frontiers(self):
         self.assertEqual(self.prepare(1, 1), 1)

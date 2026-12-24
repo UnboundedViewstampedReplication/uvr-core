@@ -8,18 +8,143 @@ from std.Option use none-ne-some, some, some-injective
 from native.Bool use eqb-eq-true_iff, ltb-eq-false_iff
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌^◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌≢◌, ◌∷◌
-from Rattle.uvr_core.types use Ballot, Entry, HostId, Member, Operation, Voted
+from Rattle.uvr_core.types use Ballot, Batch, BatchOperation, Client, ClientVoted, Decrement, Double, Entry, EntryPayload, Halve, HostId, Increment, Init, Join, Leave, Member, Nominate, Operation, System, SystemOperation, Input, Prepare, Accept, Voted, Void
 
 -- Whether two operations are identical: the same identity and the same opaque
 -- payload.
 abbrev pub same_operation : Operation → Operation → Bool
 same_operation a b = eqb a.id b.id && eqb a.payload b.payload
 
--- Whether an identity is among the votes.
--- A host identifier is its number, and is never zero.
 abbrev pub host : HostId → ℕ
 host h = h.value
 
+-- Structural equality for configuration operations. The mutually recursive
+-- definitions cover a batch's nested operations without truncating its shape.
+abbrev pub same_member : Member → Member → Bool
+same_member a b = eqb (host a.system) (host b.system) && (eqb a.node b.node && eqb a.weight b.weight)
+
+abbrev pub same_members : List Member → List Member → Bool
+same_members [] [] = true
+same_members (a ∷ ra) (b ∷ rb) = same_member a b && same_members ra rb
+same_members _ _ = false
+
+pub same_members-eq : (a b : List Member) → same_members a b ≡ true → a ≡ b
+same_members-eq [] [] same = refl
+same_members-eq (x ∷ xs) (y ∷ ys) same = grind (same_members-eq xs ys (grind same))
+same_members-eq _ _ same = absurd (grind same)
+
+pub same_members-different-length : (a b : List Member) → length a ≢ length b → same_members a b ≡ false
+same_members-different-length [] [] different = absurd (different refl)
+same_members-different-length [] (y ∷ ys) different = grind
+same_members-different-length (x ∷ xs) [] different = grind
+same_members-different-length (x ∷ xs) (y ∷ ys) different =
+  grind (same_members-different-length xs ys (λ same. different (grind same)))
+
+pub same_members-snoc : (l r : List Member) → (a b : Member) → same_members (l ++ [ a ]) (r ++ [ b ]) ≡ (same_members l r && same_member a b)
+same_members-snoc [] [] a b = grind
+same_members-snoc [] (y ∷ ys) a b = grind
+same_members-snoc (x ∷ xs) [] a b = grind
+same_members-snoc (x ∷ xs) (y ∷ ys) a b = grind (same_members-snoc xs ys a b)
+
+-- Structural equality for the non-recursive operations permitted in a batch.
+abbrev pub same_batch : BatchOperation → BatchOperation → Bool
+same_batch (BatchOperation.Increment a) (BatchOperation.Increment b) = eqb a b
+same_batch (BatchOperation.Decrement a) (BatchOperation.Decrement b) = eqb a b
+same_batch BatchOperation.Double BatchOperation.Double = true
+same_batch BatchOperation.Halve BatchOperation.Halve = true
+same_batch (BatchOperation.Join a b c) (BatchOperation.Join x y z) = eqb (host a) (host x) && (eqb b y && eqb c z)
+same_batch (BatchOperation.Leave a) (BatchOperation.Leave b) = eqb a b
+same_batch (BatchOperation.Nominate a b) (BatchOperation.Nominate x y) = eqb a x && eqb b y
+same_batch _ _ = false
+
+abbrev pub same_batch_operations : List BatchOperation → List BatchOperation → Bool
+same_batch_operations [] [] = true
+same_batch_operations (a ∷ ra) (b ∷ rb) = same_batch a b && same_batch_operations ra rb
+same_batch_operations _ _ = false
+
+pub same_batch_operations-different-length : (a b : List BatchOperation) → length a ≢ length b → same_batch_operations a b ≡ false
+same_batch_operations-different-length [] [] different = absurd (different refl)
+same_batch_operations-different-length [] (y ∷ ys) different = grind
+same_batch_operations-different-length (x ∷ xs) [] different = grind
+same_batch_operations-different-length (x ∷ xs) (y ∷ ys) different =
+  grind (same_batch_operations-different-length xs ys (λ same. different (grind same)))
+
+pub same_batch_operations-snoc : (l r : List BatchOperation) → (a b : BatchOperation) → same_batch_operations (l ++ [ a ]) (r ++ [ b ]) ≡ (same_batch_operations l r && same_batch a b)
+same_batch_operations-snoc [] [] a b = grind
+same_batch_operations-snoc [] (y ∷ ys) a b = grind
+same_batch_operations-snoc (x ∷ xs) [] a b = grind
+same_batch_operations-snoc (x ∷ xs) (y ∷ ys) a b = grind (same_batch_operations-snoc xs ys a b)
+
+abbrev pub same_system : SystemOperation → SystemOperation → Bool
+same_system Void Void = true
+same_system (Init a) (Init b) = same_members a b
+same_system (Increment a) (Increment b) = eqb a b
+same_system (Decrement a) (Decrement b) = eqb a b
+same_system Double Double = true
+same_system Halve Halve = true
+same_system (Join a b c) (Join x y z) = eqb (host a) (host x) && (eqb b y && eqb c z)
+same_system (Leave a) (Leave b) = eqb a b
+same_system (Batch a) (Batch b) = same_batch_operations a b
+same_system (Nominate a b) (Nominate x y) = eqb a x && eqb b y
+same_system _ _ = false
+
+pub same_batch-eq : (a b : BatchOperation) → same_batch a b ≡ true → a ≡ b
+same_batch-eq (BatchOperation.Increment a) (BatchOperation.Increment b) same = grind same
+same_batch-eq (BatchOperation.Decrement a) (BatchOperation.Decrement b) same = grind same
+same_batch-eq BatchOperation.Double BatchOperation.Double same = refl
+same_batch-eq BatchOperation.Halve BatchOperation.Halve same = refl
+same_batch-eq (BatchOperation.Join a b c) (BatchOperation.Join x y z) same = grind same
+same_batch-eq (BatchOperation.Leave a) (BatchOperation.Leave b) same = grind same
+same_batch-eq (BatchOperation.Nominate a b) (BatchOperation.Nominate x y) same = grind same
+same_batch-eq _ _ same = absurd (grind same)
+
+pub same_batch_operations-eq : (a b : List BatchOperation) → same_batch_operations a b ≡ true → a ≡ b
+same_batch_operations-eq [] [] same = refl
+same_batch_operations-eq (x ∷ xs) (y ∷ ys) same = grind (same_batch-eq x y (grind same), same_batch_operations-eq xs ys (grind same))
+same_batch_operations-eq _ _ same = absurd (grind same)
+
+pub same_system-eq : (a b : SystemOperation) → same_system a b ≡ true → a ≡ b
+same_system-eq Void Void same = refl
+same_system-eq (Init a) (Init b) same = grind (same_members-eq a b (grind same))
+same_system-eq (Increment a) (Increment b) same = grind same
+same_system-eq (Decrement a) (Decrement b) same = grind same
+same_system-eq Double Double same = refl
+same_system-eq Halve Halve same = refl
+same_system-eq (Join a b c) (Join x y z) same = grind same
+same_system-eq (Leave a) (Leave b) same = grind same
+same_system-eq (Batch a) (Batch b) same = grind (same_batch_operations-eq a b (grind same))
+same_system-eq (Nominate a b) (Nominate x y) same = grind same
+same_system-eq _ _ same = absurd (grind same)
+
+abbrev pub payload_size : EntryPayload → ℕ
+payload_size (Client _) = 1
+payload_size (System _) = 1
+
+abbrev pub input_size : Input → ℕ
+input_size (Prepare _) = 1
+input_size (Accept _ _ _ value) = 1 + payload_size value
+
+-- Whether two entry payloads are identical.
+abbrev pub same_payload : EntryPayload → EntryPayload → Bool
+same_payload (Client a) (Client b) = same_operation a b
+same_payload (System a) (System b) = same_system a b
+same_payload _ _ = false
+
+pub same_payload-eq : (a b : EntryPayload) → same_payload a b ≡ true → a ≡ b
+same_payload-eq (Client a) (Client b) same = grind same
+same_payload-eq (System a) (System b) same = grind (same_system-eq a b same)
+same_payload-eq _ _ same = absurd (grind same)
+
+-- The identities of client votes at the foreign boundary.
+abbrev pub client_ids : List ClientVoted → List ℕ
+client_ids [] = []
+client_ids (v ∷ vs) = v.id ∷ client_ids vs
+
+pub client_ids-snoc : (l : List ClientVoted) → (v : ClientVoted) → client_ids (l ++ [ v ]) ≡ client_ids l ++ [ v.id ]
+client_ids-snoc [] v = refl
+client_ids-snoc (x ∷ xs) v = ap (λ rest. x.id ∷ rest) (client_ids-snoc xs v) ∙ refl
+
+-- Whether an identity is among the votes.
 abbrev pub member_of : ℕ → List ℕ → Bool
 member_of _ [] = false
 member_of v (x ∷ xs) = eqb x v || member_of v xs
@@ -229,7 +354,7 @@ is_choice members votes b = is_majority members (ids votes) && all_at votes b
 -- Whether every vote carries one entry's ballot and value.
 abbrev pub all_for : List Voted → Entry → Bool
 all_for [] _ = true
-all_for (v ∷ vs) e = same_ballot v.at e.at && (same_operation v.value e.value && (eqb v.slot e.slot && all_for vs e))
+all_for (v ∷ vs) e = same_ballot v.at e.at && (same_payload v.payload e.payload && (eqb v.slot e.slot && all_for vs e))
 
 -- The votes back an entry: a strict majority of the configuration, every
 -- vote at the entry's ballot and carrying its value. This is Lean's
@@ -254,7 +379,7 @@ ids-snoc [] v = refl
 ids-snoc (x ∷ xs) v = ap (λ rest. x.id ∷ rest) (ids-snoc xs v) ∙ refl
 
 -- Whether every vote of a list with one vote appended is for the entry.
-pub all_for-snoc : (l : List Voted) → (v : Voted) → (e : Entry) → all_for (l ++ [ v ]) e ≡ (same_ballot v.at e.at && (same_operation v.value e.value && (eqb v.slot e.slot && all_for l e)))
+pub all_for-snoc : (l : List Voted) → (v : Voted) → (e : Entry) → all_for (l ++ [ v ]) e ≡ (same_ballot v.at e.at && (same_payload v.payload e.payload && (eqb v.slot e.slot && all_for l e)))
 all_for-snoc [] v e = grind
 all_for-snoc (x ∷ xs) v e = grind (all_for-snoc xs v e)
 
@@ -289,7 +414,7 @@ all_at-then (w ∷ votes) one b v all found =
 
 -- A vote that is for an entry carries that entry's value.
 -- A vote of a list that is for an entry carries that entry's slot, ballot and value.
-pub all_for-elem : (votes : List Voted) → (e : Entry) → all_for votes e ≡ true → (w : Voted) → (xs ys : List Voted) → votes ≡ xs ++ (w ∷ ys) → same_ballot w.at e.at ≡ true × (same_operation w.value e.value ≡ true × eqb w.slot e.slot ≡ true)
+pub all_for-elem : (votes : List Voted) → (e : Entry) → all_for votes e ≡ true → (w : Voted) → (xs ys : List Voted) → votes ≡ xs ++ (w ∷ ys) → same_ballot w.at e.at ≡ true × (same_payload w.payload e.payload ≡ true × eqb w.slot e.slot ≡ true)
 all_for-elem [] e all w xs ys split = absurd (grind split)
 all_for-elem (v ∷ votes) e all w [] ys split = let w-is : v ≡ w = grind split in grind (all, w-is)
 all_for-elem (v ∷ votes) e all w (x ∷ xs) ys split = all_for-elem votes e (grind all) w xs ys (grind split)
@@ -364,9 +489,9 @@ later a b = ltb b.era a.era || (eqb b.era a.era && ltb b.view a.view)
 -- Whether an existing entry may be replaced: only by a later ballot, or by
 -- the same ballot carrying the same value, which is a retransmission.
 -- Glossary §1.4 G21, Promise fence, and G26, Committed finality.
-abbrev pub replacement_allowed : Option Entry → Ballot → Operation → Bool
+abbrev pub replacement_allowed : Option Entry → Ballot → EntryPayload → Bool
 replacement_allowed None _ _ = false
-replacement_allowed (Some previous) b value = later b previous.at || (same_ballot previous.at b && same_operation previous.value value)
+replacement_allowed (Some previous) b value = later b previous.at || (same_ballot previous.at b && same_payload previous.payload value)
 
 -- A replica's state: the promised ballot and the entries in slot order.
 -- Glossary §1.4 G3, Logical identity, G14, Commit frontier and G15, Applied frontier.
@@ -687,8 +812,8 @@ pub sound-installed : (b : Ballot) → (es suffix : List Entry) → (base : ℕ)
 sound-installed b es suffix base sound-es sound-suffix = sound-concat b (taken es base) suffix (sound-taken b es base sound-es) sound-suffix
 
 -- Two entries whose fields agree by comparison are one entry.
-pub same_entry-eq : (a b : Entry) → (eqb a.slot b.slot && (eqb a.at.era b.at.era && (eqb a.at.view b.at.view && (same_operation a.value b.value)))) ≡ true → a ≡ b
-same_entry-eq a b same = grind same
+pub same_entry-eq : (a b : Entry) → (eqb a.slot b.slot && (eqb a.at.era b.at.era && (eqb a.at.view b.at.view && (same_payload a.payload b.payload)))) ≡ true → a ≡ b
+same_entry-eq a b same = grind (same_payload-eq a.payload b.payload (grind same))
 
 -- An append leaves every entry of the list where it was.
 pub nth-appended : (es : List Entry) → (e : Entry) → (i : ℕ) → i < length es → nth (appended es e) i ≡ nth es i

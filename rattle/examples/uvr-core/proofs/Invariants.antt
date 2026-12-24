@@ -8,10 +8,14 @@ use Rattle.uvr_core.crate.given as given
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleOwnership.References use RefValue, MutValue
-from Rattle.uvr_core.contracts use List-Value, Reports-Value
+from Rattle.uvr_core.contracts use List-Value, Reports-Value, Entry-Value, EntryPayload-Value, SystemOperation-Value, Voted-Value, Input-Value
+from Rattle.uvr_core.specs use payload_size, input_size
 from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-given, install-given
 from Rattle.uvr_core.specs use weight_sum as spec_weight_sum
 from Rattle.uvr_core.specs use mass, ids as spec_ids, all_for as spec_all_for, positive_count as spec_positive_count
+from Rattle.uvr_core.specs use same_members as spec_same_members, same_members-snoc, same_batch_operations as spec_same_batch_operations, same_batch_operations-snoc
+from Rattle.uvr_core.types use ClientVoted
+from Rattle.uvr_core.specs use client_ids, client_ids-snoc
 from Rattle.uvr_core.specs use member_of as member_in
 from Rattle.uvr_core.specs use nth
 
@@ -48,8 +52,8 @@ ids = record {
 -- entry, and says it for the whole slice once the walk has ended.
 abbrev pub all_for {𝓁} : given.all_for-given {𝓁, _}
 all_for = record {
-  loop-i = λ now. now.holds ≡ spec_all_for (take now.i now.args.votes.now) now.args.e ×
-    ((length now.args.votes.now ≤ now.i) → now.holds ≡ spec_all_for now.args.votes.now now.args.e);
+  loop-i = λ now. now.holds ≡ spec_all_for (take now.i now.args.votes.now) now.args.e.now ×
+    ((length now.args.votes.now ≤ now.i) → now.holds ≡ spec_all_for now.args.votes.now now.args.e.now);
 }
 
 -- The members copied so far are those of the prefix walked, and of the whole
@@ -58,6 +62,24 @@ abbrev pub clone_members {𝓁} : given.clone_members-given {𝓁, _}
 clone_members = record {
   loop-i = λ now. now.out ≡ take now.i now.args.members.now ×
     ((length now.args.members.now ≤ now.i) → now.out ≡ now.args.members.now);
+}
+
+abbrev pub same_members {𝓁} : given.same_members-given {𝓁, _}
+same_members = record {
+  loop-i = λ now. now.holds ≡ spec_same_members (take now.i now.args.a.now) (take now.i now.args.b.now) ×
+    (length now.args.a.now ≡ length now.args.b.now);
+}
+
+abbrev pub same_batch_operations {𝓁} : given.same_batch_operations-given {𝓁, _}
+same_batch_operations = record {
+  loop-i = λ now. now.holds ≡ spec_same_batch_operations (take now.i now.args.a.now) (take now.i now.args.b.now) ×
+    (length now.args.a.now ≡ length now.args.b.now);
+}
+
+abbrev pub client_votes {𝓁} : given.client_votes-given {𝓁, _}
+client_votes = record {
+  loop-i = λ now. spec_ids now.out ≡ client_ids (take now.i now.args.votes.now) ×
+    ((length now.args.votes.now ≤ now.i) → spec_ids now.out ≡ client_ids now.args.votes.now);
 }
 
 abbrev pub member_named-size {𝓁} : given.member_named-size-type {𝓁}
@@ -106,6 +128,21 @@ replaced-size it _ _ = suc (length it.now)
 
 abbrev pub copied-size {𝓁} : given.copied-size-type {𝓁}
 copied-size it = suc (length it.now)
+
+abbrev pub client_entries-size {𝓁} : given.client_entries-size-type {𝓁}
+client_entries-size source = length source.now
+
+abbrev pub Entry-impl-Drop-drop-size {𝓁} : (it : Entry-Value) → ℕ
+Entry-impl-Drop-drop-size it = 1 + payload_size it.payload
+
+abbrev pub EntryPayload-impl-Drop-drop-size {𝓁} : (it : EntryPayload-Value) → ℕ
+EntryPayload-impl-Drop-drop-size it = payload_size it
+
+abbrev pub Voted-impl-Drop-drop-size {𝓁} : (it : Voted-Value) → ℕ
+Voted-impl-Drop-drop-size it = 1 + payload_size it.payload
+
+abbrev pub Input-impl-Drop-drop-size {𝓁} : (it : Input-Value) → ℕ
+Input-impl-Drop-drop-size it = input_size it
 
 abbrev pub List-impl-Drop-drop-size {𝓁} : (it : List-Value) → ℕ
 List-impl-Drop-drop-size it = length it
