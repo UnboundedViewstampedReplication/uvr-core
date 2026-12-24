@@ -1,6 +1,6 @@
 [package]
 name = "uvr-core"
-version = "0.18.0"
+version = "0.19.0"
 edition = "2024"
 # One toolchain rule, recorded beside the fields it governs: CI builds with
 # exactly the toolchain the crate is built and released with locally,

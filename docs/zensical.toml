@@ -14,6 +14,7 @@ nav = [
   { "Host Compliance" = "uvr-host-compliance.md" },
   { "Application Protocol" = "uvr-application-protocol.md" },
   { "Clients" = "clients.md" },
+  { "Testing" = "testing.md" },
 ]
 
 site_url = "https://unboundedviewstampedreplication.github.io/uvr-core/"
