@@ -20,10 +20,23 @@ def main() -> int:
     mounts = {}
     for name, where in json.loads(reference.read_text())["mounts"].items():
         mounts[name] = str((reference.parent / where).resolve())
+    for name, where in {
+        "RattleFloats": "logic/floats",
+        "RattleGenerated": "logic/generated",
+        "RattleOwnership": "logic/ownership",
+    }.items():
+        mounts[name] = str((rattle_root / where).resolve())
+    for file in sorted((project / "modules").glob("*.iantt")):
+        mounts[file.stem] = str(file.resolve())
+    shutil.rmtree(project / "src", ignore_errors=True)
     (project / "src").mkdir(parents=True, exist_ok=True)
+    root = []
     for folder in ("specs", "proofs"):
         for file in sorted((crate / folder).glob("*.antt")):
-            shutil.copy(file, project / "src" / file.name)
+            module = folder if file.stem == "Lib" else f"{folder}_{file.stem.lower()}"
+            shutil.copy(file, project / "src" / f"{module}.antt")
+            root.append(f"pub mod {module}")
+    (project / "src" / "Lib.antt").write_text("\n".join(root) + "\n")
     name = "Uvr" + "".join(part.capitalize() for part in crate.name.split("-"))
     json.dump(
         {"name": name, "mounts": mounts,
