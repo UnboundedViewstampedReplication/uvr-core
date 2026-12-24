@@ -231,5 +231,17 @@ theorem applied_agree (hinv : P.Inv) {s s' : State V}
   simp only [Option.some.injEq]
   exact Paxos.agreement hinv chosen chosen'
 
+/-- An accepted ballot's era is at most the slot's era. An acceptance
+follows a proposal, a proposal rests on a phase-one quorum's promises, and
+every promise at a slot is bounded by that slot's era. The era of a slot's
+ballots is therefore fixed by the operations the history has applied, which
+is UVR's era discipline for acceptances. -/
+theorem accepted_era_le {P : Paxos A B V}
+    (h : P.Inv) {i : Nat} {a : A} {b : B} (accepted : P.accepted i a b) :
+    P.epochs.ballot b ≤ P.epochs.slot i := by
+  have proposed := h.core.acceptance i a b accepted
+  obtain ⟨q, quorum, promises, _⟩ := h.core.proposal i b proposed
+  obtain ⟨a', member⟩ := h.core.nonemptyI _ _ quorum
+  exact h.promisedTopology i a' b (promises a' member)
 end Commit
 end UVR
