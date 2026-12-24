@@ -56,3 +56,86 @@ fn client_boundary_conversions_preserve_payloads() {
     });
     assert!(same_payload(&vote.payload, &entry.payload));
 }
+
+#[test]
+fn genesis_has_no_era_or_proposal_evidence() {
+    let replica = genesis(&[], 9);
+    assert!(replica.eras.len() == 0);
+    assert!(replica.proposals.len() == 0);
+    assert!(replica.retained.era == 0 && replica.retained.view == 0);
+}
+
+#[test]
+fn primary_proposal_records_exact_local_acceptance_and_weight() {
+    let members = [
+        Member { system: crate::HostId { value: 1 }, node: 1, weight: 2 },
+        Member { system: crate::HostId { value: 1 }, node: 2, weight: 1 },
+    ];
+    let mut replica = genesis(&members, 1);
+    let ballot = Ballot { era: 1, view: 0 };
+    assert!(crate::prepare(&mut replica, ballot));
+    let value = EntryPayload::Client(Operation { id: 7, payload: 8 });
+    assert!(crate::propose(&mut replica, 1, ballot, value.clone()));
+    assert!(nth(&replica.entries, 0).unwrap().slot == 1);
+    assert!(crate::proposal_inv(1, &members, &replica.proposals[0]));
+    assert!(!crate::proposal_has_quorum(&replica, &replica.proposals[0]));
+    assert!(crate::record_vote(&mut replica, 1, ballot, 2));
+    assert!(!crate::record_vote(&mut replica, 1, ballot, 2));
+    assert!(!crate::record_vote(&mut replica, 1, ballot, 1));
+    assert!(crate::proposal_has_quorum(&replica, &replica.proposals[0]));
+    assert!(crate::install(&mut replica, 0, crate::nil()));
+    assert!(!crate::proposal_has_quorum(&replica, &replica.proposals[0]));
+}
+
+#[test]
+fn conflicting_proposal_reuse_is_refused_and_outstanding_slots_are_cumulative() {
+    let members = [
+        Member { system: crate::HostId { value: 1 }, node: 1, weight: 1 },
+        Member { system: crate::HostId { value: 1 }, node: 2, weight: 1 },
+    ];
+    let mut replica = genesis(&members, 1);
+    let ballot = Ballot { era: 2, view: 0 };
+    assert!(crate::prepare(&mut replica, ballot));
+    let value = EntryPayload::Client(Operation { id: 1, payload: 2 });
+    assert!(crate::propose(&mut replica, 1, ballot, value.clone()));
+    assert!(crate::propose(&mut replica, 1, ballot, value));
+    assert!(!crate::propose(&mut replica, 1, ballot, EntryPayload::Client(Operation { id: 1, payload: 3 })));
+    assert!(crate::propose(&mut replica, 2, ballot, EntryPayload::Client(Operation { id: 2, payload: 3 })));
+    replica.committed = 1;
+    let outstanding = crate::outstanding_proposals(&replica);
+    assert!(outstanding.len() == 1);
+    assert!(replica.proposals[outstanding[0]].slot == 2);
+}
+
+#[test]
+fn era_and_view_change_evidence_are_owned_and_borrowable() {
+    let members = [
+        Member { system: crate::HostId { value: 1 }, node: 1, weight: 1 },
+        Member { system: crate::HostId { value: 1 }, node: 2, weight: 0 },
+    ];
+    let mut replica = genesis(&members, 1);
+    let record = crate::EraRecord {
+        era: 3,
+        configuration: members.to_vec(),
+        established_by: 1,
+        establishing_operation: SystemOperation::Void,
+    };
+    assert!(crate::establish_era(&mut replica, record));
+    let copy = crate::copy_era(&replica.eras[0]);
+    let (era, configuration, by, _) = crate::into_era(copy);
+    assert!(era == 3 && by == 1 && configuration.len() == 2);
+    assert!(crate::prepare(&mut replica, Ballot { era: 3, view: 1 }));
+    assert!(replica.retained.era == 0);
+    let target = Ballot { era: 3, view: 2 };
+    let report = crate::ViewReport { retained: 1, entries: crate::nil() };
+    assert!(crate::record_view_report(&mut replica, 1, target, crate::copy_report(&report)));
+    assert!(!crate::record_view_report(&mut replica, 1, target, report));
+    assert!(!crate::record_view_report(&mut replica, 2, target, crate::ViewReport { retained: 1, entries: crate::nil() }));
+    assert!(!crate::record_view_report(&mut replica, 3, target, crate::ViewReport { retained: 1, entries: crate::nil() }));
+    assert!(replica.view_reports.len() == 1);
+    assert!(replica.view_reports[0].from == 1);
+    assert!(crate::start_view(&mut replica, target, 0, crate::nil()));
+    assert!(replica.retained.era == 3 && replica.retained.view == 2);
+    assert!(replica.eras.len() == 1);
+    assert!(replica.view_reports.len() == 1);
+}

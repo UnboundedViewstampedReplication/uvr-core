@@ -2,14 +2,14 @@
 -- G14 and G15 define the frontiers. G21 defines the promise fence.
 -- G25 defines journal order. G26 defines committed finality.
 from Prim.Native.Nat use suc
-from RattleGenerated.Prelude use ThisTarget, ℕ, take, length, ◌≤◌, ◌≡◌, ◌-◌
+from RattleGenerated.Prelude use ThisTarget, ℕ, take, length, ◌≤◌, ◌≡◌, ◌-◌, true, ◌∷◌
 from RattleGenerated.Prelude use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌
 use Rattle.uvr_core.crate.given as given
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleOwnership.References use RefValue, MutValue
 from Rattle.uvr_core.contracts use List-Value, Reports-Value, Entry-Value, EntryPayload-Value, SystemOperation-Value, Voted-Value, Input-Value
-from Rattle.uvr_core.specs use payload_size, input_size
+from Rattle.uvr_core.specs use payload_size, input_size, proposal_prefix, voter, named
 from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-given, install-given
 from Rattle.uvr_core.specs use weight_sum as spec_weight_sum
 from Rattle.uvr_core.specs use mass, ids as spec_ids, all_for as spec_all_for, positive_count as spec_positive_count
@@ -18,6 +18,38 @@ from Rattle.uvr_core.types use ClientVoted
 from Rattle.uvr_core.specs use client_ids, client_ids-snoc
 from Rattle.uvr_core.specs use member_of as member_in
 from Rattle.uvr_core.specs use nth
+
+abbrev pub propose {𝓁} : given.propose-given {𝓁, _}
+propose = record { loop-i = λ now. now.i ≤ length now.args.it.old.proposals; }
+
+abbrev pub record_vote {𝓁} : given.record_vote-given {𝓁, _}
+record_vote = record {
+  loop-i = λ now. now.i ≤ length now.args.it.old.proposals;
+  loop-j = λ now. now.j ≤ length now.fields_of-proposal.oks ×
+    (now.duplicate ≡ named now.args.from (take now.j now.fields_of-proposal.oks));
+}
+abbrev pub proposal_has_quorum {𝓁} : given.proposal_has_quorum-given {𝓁, _}
+proposal_has_quorum = record {
+  loop-i = λ now. now.votes ≡ now.fields_of-it.self_id ∷ take now.i now.fields_of-proposal.oks;
+}
+
+abbrev pub record_view_report {𝓁} : given.record_view_report-given {𝓁, _}
+record_view_report = record { loop-i = λ now. now.i ≤ length now.args.it.old.view_reports; }
+
+abbrev pub outstanding_proposals {𝓁} : given.outstanding_proposals-given {𝓁, _}
+outstanding_proposals = record { loop-i = λ now. now.i ≤ length now.args.it.now.proposals; }
+
+abbrev pub proposal_inv {𝓁} : given.proposal_inv-given {𝓁, _}
+proposal_inv = record {
+  loop-i = λ now. now.seen ≡ take now.i now.args.proposal.now.oks ×
+    (now.holds ≡ proposal_prefix now.args.self_id now.args.members.now (take now.i now.args.proposal.now.oks));
+}
+
+abbrev pub positive_voter {𝓁} : given.positive_voter-given {𝓁, _}
+positive_voter = record {
+  loop-i = λ now. now.found ≡ voter now.args.id (take now.i now.args.members.now) ×
+    ((length now.args.members.now ≤ now.i) → (now.found ≡ voter now.args.id now.args.members.now));
+}
 
 abbrev pub member_of {𝓁} : member_of-given {𝓁, _}
 member_of = record {

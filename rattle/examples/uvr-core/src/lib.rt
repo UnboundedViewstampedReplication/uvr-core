@@ -814,6 +814,77 @@ pub fn list_of_slice(entries: &[Entry]) -> List
     }
 }
 
+/// Durable evidence establishing an era and its voting configuration.
+#[derive(Clone, Drop)]
+pub struct EraRecord {
+    pub era: Era,
+    pub configuration: Vec<Member>,
+    pub established_by: NodeId,
+    pub establishing_operation: SystemOperation,
+}
+
+impl Model for EraRecord {
+    ghost Value = { specs.EraRecordValue };
+    ghost EraRecord = { λ era configuration established_by establishing_operation. record { era = era; configuration = configuration; established_by = established_by; establishing_operation = establishing_operation } };
+}
+
+/// A proposal and the distinct acknowledgements collected for it. The
+/// primary's own vote is implicit and is never stored in `oks`.
+#[derive(Clone, Drop)]
+pub struct Proposal {
+    pub slot: Slot,
+    pub ballot: Ballot,
+    pub value: EntryPayload,
+    pub oks: Vec<NodeId>,
+}
+
+impl Model for Proposal {
+    ghost Value = { specs.ProposalValue };
+    ghost Proposal = { λ slot ballot value oks. record { slot = slot; ballot = ballot; value = value; oks = oks } };
+}
+
+#[total]
+pub fn proposal_inv(self_id: u64, members: &[Member], proposal: &Proposal) -> bool
+    ensures { result ≡ specs.ProposalInv self_id members.now proposal.now }
+{
+    let mut seen: Vec<u64> = Vec::new();
+    let mut holds = true;
+    for i in 0..proposal.oks.len() {
+        let id = proposal.oks[i];
+        if id == self_id || member_of(id, &seen) || !positive_voter(id, members) {
+            holds = false;
+        }
+        seen.push(id);
+    }
+    holds
+}
+
+#[total]
+pub fn positive_voter(id: u64, members: &[Member]) -> bool
+    ensures { result ≡ specs.voter id members.now }
+{
+    let mut found = false;
+    for i in 0..members.len() {
+        if members[i].node == id && 0 < members[i].weight {
+            found = true;
+        }
+    }
+    found
+}
+
+/// One attributed view-change report collected for a fenced target ballot.
+#[derive(Drop)]
+pub struct ViewChangeReport {
+    pub from: NodeId,
+    pub target: Ballot,
+    pub report: ViewReport,
+}
+
+impl Model for ViewChangeReport {
+    ghost Value = { specs.ViewChangeReportValue };
+    ghost ViewChangeReport = { λ from target report. record { from = from; target = target; report = report } };
+}
+
 /// A replica's state for the slots it holds: the ballot it has promised,
 /// which every entry it holds is at or below, and its entries in slot order.
 /// The public boundary identifies this replica by its `NodeId` (RFC §5.5);
@@ -828,11 +899,14 @@ pub struct Replica {
     pub committed: u64,
     pub applied: u64,
     pub self_id: u64,
+    pub eras: Vec<EraRecord>,
+    pub proposals: Vec<Proposal>,
+    pub view_reports: Vec<ViewChangeReport>,
 }
 
 impl Model for Replica {
     ghost Value = { specs.State };
-    ghost Replica = { λ members promised retained entries committed applied self_id. record { members = members; promised = promised; retained = retained; entries = entries; committed = committed; applied = applied; self_id = self_id } };
+    ghost Replica = { λ members promised retained entries committed applied self_id eras proposals view_reports. record { members = members; promised = promised; retained = retained; entries = entries; committed = committed; applied = applied; self_id = self_id; eras = eras; proposals = proposals; view_reports = view_reports } };
 }
 
 /// A fresh replica of a configuration: no ballot promised, no entry.
@@ -845,7 +919,193 @@ pub fn genesis(members: &[Member], self_id: u64) -> Replica
     for i in 0..members.len() {
         owned.push(members[i]);
     }
-    Replica { members: owned, promised: Ballot { era: 0, view: 0 }, retained: Ballot { era: 0, view: 0 }, entries: nil(), committed: 0, applied: 0, self_id }
+    Replica { members: owned, promised: Ballot { era: 0, view: 0 }, retained: Ballot { era: 0, view: 0 }, entries: nil(), committed: 0, applied: 0, self_id, eras: Vec::new(), proposals: Vec::new(), view_reports: Vec::new() }
+}
+
+/// Owns an exact copy of an era record.
+#[total]
+pub fn copy_era(record: &EraRecord) -> EraRecord
+    ensures { result ≡ record.now }
+{
+    EraRecord {
+        era: record.era,
+        configuration: clone_members(&record.configuration),
+        established_by: record.established_by,
+        establishing_operation: record.establishing_operation.clone(),
+    }
+}
+
+/// Takes an owned era record from its representation.
+#[total]
+pub fn into_era(record: EraRecord) -> (Era, Vec<Member>, NodeId, SystemOperation)
+    ensures { result.0 ≡ record.era }
+{
+    (record.era, record.configuration, record.established_by, record.establishing_operation)
+}
+
+/// Takes an owned proposal from its representation.
+#[total]
+pub fn into_proposal(proposal: Proposal) -> (Slot, Ballot, EntryPayload, Vec<NodeId>)
+{
+    (proposal.slot, proposal.ballot, proposal.value, proposal.oks)
+}
+
+/// Owns an exact copy of a proposal.
+#[total]
+pub fn copy_proposal(proposal: &Proposal) -> Proposal
+    ensures { result ≡ proposal.now }
+{
+    Proposal { slot: proposal.slot, ballot: proposal.ballot, value: proposal.value.clone(), oks: proposal.oks.clone() }
+}
+
+#[total]
+pub fn copy_payload(value: &EntryPayload) -> EntryPayload
+    ensures { result ≡ value.now }
+{
+    value.clone()
+}
+
+/// Records a durable era establishment without changing journal state.
+#[total]
+pub fn establish_era(it: &mut Replica, record: EraRecord) -> bool
+    ensures { result ≡ false → it.new ≡ it.old }
+    ensures { result ≡ true → length it.new.eras ≡ length it.old.eras + 1 }
+    ensures { it.new.proposals ≡ it.old.proposals }
+{
+    it.eras.push(record);
+    true
+}
+
+/// Opens a proposal when this replica is the existing rule's primary. The
+/// primary vote is implicit; a slot already open at this ballot is idempotent.
+#[total]
+pub fn propose(it: &mut Replica, slot: Slot, ballot: Ballot, value: EntryPayload) -> bool
+    requires { 0 < slot }
+    requires { length it.old.entries < 2 ^ 64 - 1 }
+    requires { 0 < specs.positive_count it.old.members }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
+    ensures { result ≡ false → it.new ≡ it.old }
+    ensures { it.new.eras ≡ it.old.eras }
+    ensures { specs.proposals_valid it.old.self_id it.old.members it.old.proposals ≡ true → specs.proposals_valid it.new.self_id it.new.members it.new.proposals ≡ true }
+    ensures { result ≡ true → specs.exact_at it.new.entries slot ballot value ≡ true }
+{
+    if it.self_id != leader(&it.members, ballot.view as u64) {
+        return false;
+    }
+    for i in 0..it.proposals.len() {
+        if it.proposals[i].slot == slot && it.proposals[i].ballot.era == ballot.era && it.proposals[i].ballot.view == ballot.view {
+            return same_payload(&it.proposals[i].value, &value) && accept(it, it.self_id, slot, ballot, value);
+        }
+    }
+    let accepted_value = copy_payload(&value);
+    if !accept(it, it.self_id, slot, ballot, accepted_value) {
+        return false;
+    }
+    it.proposals.push(Proposal { slot, ballot, value, oks: Vec::new() });
+    true
+}
+
+/// Records one primary acknowledgement. Duplicate votes and votes from the
+/// primary itself are refused; zero-weight and foreign identities cannot vote.
+#[total]
+pub fn record_vote(it: &mut Replica, slot: Slot, ballot: Ballot, from: NodeId) -> bool
+    requires { 0 < specs.positive_count it.old.members }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
+    ensures { result ≡ false → it.new ≡ it.old }
+    ensures { it.new.eras ≡ it.old.eras }
+    ensures { specs.proposals_valid it.old.self_id it.old.members it.old.proposals ≡ true → specs.proposals_valid it.new.self_id it.new.members it.new.proposals ≡ true }
+{
+    if from == it.self_id || it.self_id != leader(&it.members, ballot.view as u64) || !positive_voter(from, &it.members) {
+        return false;
+    }
+    let mut found = it.proposals.len();
+    let mut duplicate = false;
+    for i in 0..it.proposals.len() {
+        let proposal = &it.proposals[i];
+        if proposal.slot == slot && proposal.ballot.era == ballot.era && proposal.ballot.view == ballot.view {
+            found = i;
+            for j in 0..proposal.oks.len() {
+                if proposal.oks[j] == from {
+                    duplicate = true;
+                }
+            }
+            break;
+        }
+    }
+    if duplicate || found == it.proposals.len() {
+        return false;
+    }
+    let mut selected = copy_proposal(&it.proposals[found]);
+    selected.oks.push(from);
+    it.proposals[found] = selected;
+    true
+}
+
+/// Collects one attributed view-change report for a ballot later than the
+/// current promise. A sender reports once; zero-weight and foreign senders
+/// cannot contribute evidence.
+#[total]
+pub fn record_view_report(it: &mut Replica, from: NodeId, target: Ballot, report: ViewReport) -> bool
+    ensures { result ≡ false → it.new ≡ it.old }
+    ensures { result ≡ true → length it.new.view_reports ≡ length it.old.view_reports + 1 }
+    ensures { it.new.eras ≡ it.old.eras }
+    ensures { it.new.proposals ≡ it.old.proposals }
+{
+    if !later(target, it.promised) || !positive_voter(from, &it.members) {
+        return false;
+    }
+    for i in 0..it.view_reports.len() {
+        if it.view_reports[i].from == from {
+            return false;
+        }
+    }
+    it.view_reports.push(ViewChangeReport { from, target, report });
+    true
+}
+
+/// Whether the primary's exact local acceptance and the distinct backup
+/// acknowledgements form a strict weighted majority. The primary's vote is
+/// obtained from its journal, never manufactured by the proposal record.
+#[total]
+pub fn proposal_has_quorum(it: &Replica, proposal: &Proposal) -> bool
+    requires { 0 < proposal.now.slot }
+    requires { 0 < specs.positive_count it.now.members }
+    requires { (k : ℕ) → k ≤ length it.now.members → specs.positive_count (take k it.now.members) ≤ 2 ^ 64 - 2 }
+    requires { (i : ℕ) → i < length it.now.members → specs.weight_at it.now.members i < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.now.members → specs.weight_sum (take k it.now.members) ≤ 2 ^ 64 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.now.members → specs.mass (take k it.now.members) (it.now.self_id ∷ proposal.now.oks) ≤ 2 ^ 63 - 2 ^ 32 }
+    ensures { result ≡ specs.proposal_quorum it.now.self_id it.now.members it.now.entries proposal.now }
+{
+    if it.self_id != leader(&it.members, proposal.ballot.view as u64) {
+        return false;
+    }
+    let accepted = match nth(&it.entries, proposal.slot - 1) {
+        Some(entry) => entry.at.era == proposal.ballot.era && entry.at.view == proposal.ballot.view && same_payload(&entry.payload, &proposal.value),
+        None => false,
+    };
+    if !accepted {
+        return false;
+    }
+    let mut votes: Vec<u64> = Vec::new();
+    votes.push(it.self_id);
+    for i in 0..proposal.oks.len() {
+        votes.push(proposal.oks[i]);
+    }
+    is_quorum(&it.members, &votes)
+}
+
+/// Every outstanding proposal above the committed frontier, in cumulative
+/// slot order. The returned indices address the original proposal vector.
+#[total]
+pub fn outstanding_proposals(it: &Replica) -> Vec<usize>
+{
+    let mut out: Vec<usize> = Vec::new();
+    for i in 0..it.proposals.len() {
+        if it.committed < it.proposals[i].slot {
+            out.push(i);
+        }
+    }
+    out
 }
 
 /// A replica promises `b` when `b` is later than any ballot it has promised,
@@ -909,6 +1169,9 @@ pub fn accept(it: &mut Replica, from: u64, slot: u64, b: Ballot, value: EntryPay
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
     ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
+    ensures { it.new.eras ≡ it.old.eras }
+    ensures { it.new.proposals ≡ it.old.proposals }
+    ensures { it.new.self_id ≡ it.old.self_id }
 {
     if 0 < positive_count(&it.members) && from == leader(&it.members, b.view as u64) && b.era == it.promised.era && b.view == it.promised.view {
         let e = Entry { slot, at: b, payload: value.clone() };
@@ -1066,6 +1329,7 @@ pub fn start_view(it: &mut Replica, b: Ballot, base: u64, suffix: List) -> bool
     if !later(b, it.promised) {
         return false;
     }
+    let view_reports = core::mem::replace(&mut it.view_reports, Vec::new());
     let mut candidate = Replica {
         members: clone_members(&it.members),
         promised: b,
@@ -1074,11 +1338,15 @@ pub fn start_view(it: &mut Replica, b: Ballot, base: u64, suffix: List) -> bool
         committed: it.committed,
         applied: it.applied,
         self_id: it.self_id,
+        eras: it.eras.iter().map(copy_era).collect(),
+        proposals: it.proposals.iter().map(copy_proposal).collect(),
+        view_reports,
     };
     if install(&mut candidate, base, suffix) {
         *it = candidate;
         true
     } else {
+        it.view_reports = candidate.view_reports;
         false
     }
 }
@@ -1118,6 +1386,14 @@ pub struct ViewReport {
 impl Model for ViewReport {
     ghost Value = { specs.ViewReportValue };
     ghost ViewReport = { λ retained entries. record { retained = retained; entries = entries } };
+}
+
+#[total]
+pub fn copy_view_change_report(report: &ViewChangeReport) -> ViewChangeReport
+    requires { specs.bounded_view_reports [ report.now ] ≡ true }
+    ensures { result ≡ report.now }
+{
+    ViewChangeReport { from: report.from, target: report.target, report: copy_report(&report.report) }
 }
 
 /// An immutable list of view-change reports.

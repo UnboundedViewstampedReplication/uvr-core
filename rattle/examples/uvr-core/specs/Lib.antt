@@ -3,7 +3,7 @@ from std.Path use subst, sym
 from RattleFloats.Support.Numbers use ltb→lt
 from Prim.Native.Nat use suc, zero
 from std.Path use refl, ap, subst, sym, ◌∙◌
-from native.List use get_elem?
+from native.List use get_elem?, set
 from std.Option use none-ne-some, some, some-injective
 from native.Bool use eqb-eq-true_iff, ltb-eq-false_iff
 from RattleGenerated.Prelude use
@@ -27,6 +27,11 @@ abbrev pub same_members : List Member → List Member → Bool
 same_members [] [] = true
 same_members (a ∷ ra) (b ∷ rb) = same_member a b && same_members ra rb
 same_members _ _ = false
+
+pub same_members-self : (ms : List Member) → same_members ms ms ≡ true
+unfolding same_members
+same_members-self [] = refl
+same_members-self (m ∷ ms) = grind (same_members-self ms)
 
 pub same_members-eq : (a b : List Member) → same_members a b ≡ true → a ≡ b
 same_members-eq [] [] same = refl
@@ -62,6 +67,21 @@ same_batch_operations [] [] = true
 same_batch_operations (a ∷ ra) (b ∷ rb) = same_batch a b && same_batch_operations ra rb
 same_batch_operations _ _ = false
 
+pub same_batch-self : (op : BatchOperation) → same_batch op op ≡ true
+unfolding same_batch
+same_batch-self (BatchOperation.Increment x) = grind
+same_batch-self (BatchOperation.Decrement x) = grind
+same_batch-self BatchOperation.Double = refl
+same_batch-self BatchOperation.Halve = refl
+same_batch-self (BatchOperation.Join a b c) = grind
+same_batch-self (BatchOperation.Leave x) = grind
+same_batch-self (BatchOperation.Nominate a b) = grind
+
+pub same_batch_operations-self : (ops : List BatchOperation) → same_batch_operations ops ops ≡ true
+unfolding same_batch_operations
+same_batch_operations-self [] = refl
+same_batch_operations-self (op ∷ ops) = grind (same_batch-self op, same_batch_operations-self ops)
+
 pub same_batch_operations-different-length : (a b : List BatchOperation) → length a ≢ length b → same_batch_operations a b ≡ false
 same_batch_operations-different-length [] [] different = absurd (different refl)
 same_batch_operations-different-length [] (y ∷ ys) different = grind
@@ -87,6 +107,19 @@ same_system (Leave a) (Leave b) = eqb a b
 same_system (Batch a) (Batch b) = same_batch_operations a b
 same_system (Nominate a b) (Nominate x y) = eqb a x && eqb b y
 same_system _ _ = false
+
+pub same_system-self : (op : SystemOperation) → same_system op op ≡ true
+unfolding same_system
+same_system-self Void = refl
+same_system-self (Init ms) = same_members-self ms
+same_system-self (Increment x) = grind
+same_system-self (Decrement x) = grind
+same_system-self Double = refl
+same_system-self Halve = refl
+same_system-self (Join a b c) = grind
+same_system-self (Leave x) = grind
+same_system-self (Batch ops) = same_batch_operations-self ops
+same_system-self (Nominate a b) = grind
 
 pub same_batch-eq : (a b : BatchOperation) → same_batch a b ≡ true → a ≡ b
 same_batch-eq (BatchOperation.Increment a) (BatchOperation.Increment b) same = grind same
@@ -129,6 +162,11 @@ abbrev pub same_payload : EntryPayload → EntryPayload → Bool
 same_payload (Client a) (Client b) = same_operation a b
 same_payload (System a) (System b) = same_system a b
 same_payload _ _ = false
+
+pub same_payload-self : (value : EntryPayload) → same_payload value value ≡ true
+unfolding same_payload
+same_payload-self (Client op) = grind
+same_payload-self (System op) = same_system-self op
 
 pub same_payload-eq : (a b : EntryPayload) → same_payload a b ≡ true → a ≡ b
 same_payload-eq (Client a) (Client b) same = grind same
@@ -486,12 +524,146 @@ replaced (x ∷ xs) (suc i) e = x ∷ replaced xs i e
 abbrev pub later : Ballot → Ballot → Bool
 later a b = ltb b.era a.era || (eqb b.era a.era && ltb b.view a.view)
 
+abbrev pub exact_at : List Entry → ℕ → Ballot → EntryPayload → Bool
+exact_at es slot b value = elim (nth es (slot - 1)) [ None ↦ false | Some e ↦ same_ballot e.at b && same_payload e.payload value ]
+
 -- Whether an existing entry may be replaced: only by a later ballot, or by
 -- the same ballot carrying the same value, which is a retransmission.
 -- Glossary §1.4 G21, Promise fence, and G26, Committed finality.
 abbrev pub replacement_allowed : Option Entry → Ballot → EntryPayload → Bool
 replacement_allowed None _ _ = false
 replacement_allowed (Some previous) b value = later b previous.at || (same_ballot previous.at b && same_payload previous.payload value)
+
+-- A durable era establishment record.
+pub record EraRecordValue : Type 0 where
+  pub era : ℕ
+  pub configuration : List Member
+  pub established_by : ℕ
+  pub establishing_operation : SystemOperation
+
+-- One proposal and the acknowledgements it has collected.
+pub record ProposalValue : Type 0 where
+  pub slot : ℕ
+  pub ballot : Ballot
+  pub value : EntryPayload
+  pub oks : List ℕ
+
+abbrev pub named : ℕ → List ℕ → Bool
+named _ [] = false
+named x (y ∷ ys) = eqb x y || named x ys
+
+abbrev pub distinct_ids : List ℕ → Bool
+distinct_ids [] = true
+distinct_ids (x ∷ xs) = not (named x xs) && distinct_ids xs
+
+abbrev pub voter : ℕ → List Member → Bool
+voter _ [] = false
+voter x (m ∷ ms) = (eqb x m.node && ltb 0 m.weight) || voter x ms
+
+abbrev pub all_voters : List Member → List ℕ → Bool
+all_voters _ [] = true
+all_voters ms (x ∷ xs) = voter x ms && all_voters ms xs
+
+abbrev pub proposal_prefix : ℕ → List Member → List ℕ → Bool
+proposal_prefix _ _ [] = true
+proposal_prefix self_id ms (x ∷ xs) = not (named self_id [ x ]) && voter x ms && not (named x xs) && proposal_prefix self_id ms xs
+
+abbrev pub ProposalInv : ℕ → List Member → ProposalValue → Bool
+ProposalInv self_id members p = distinct_ids p.oks && all_voters members p.oks && not (named self_id p.oks)
+
+abbrev pub proposal_quorum : ℕ → List Member → List Entry → ProposalValue → Bool
+proposal_quorum self_id members es p = eqb self_id (leader members p.ballot.view) && exact_at es p.slot p.ballot p.value && is_majority members (self_id ∷ p.oks)
+
+abbrev pub proposals_valid : ℕ → List Member → List ProposalValue → Bool
+proposals_valid _ _ [] = true
+proposals_valid self_id ms (p ∷ ps) = ProposalInv self_id ms p && proposals_valid self_id ms ps
+
+pub named-snoc : (x y : ℕ) → (xs : List ℕ) → named x (xs ++ [ y ]) ≡ (named x xs || eqb x y)
+named-snoc x y [] = grind
+named-snoc x y (z ∷ zs) = grind (named-snoc x y zs)
+
+pub named-cons : (x y : ℕ) → (xs : List ℕ) → named x (y ∷ xs) ≡ (eqb x y || named x xs)
+unfolding named
+named-cons _ _ _ = refl
+
+pub distinct_ids-cons : (x : ℕ) → (xs : List ℕ) → distinct_ids (x ∷ xs) ≡ (not (named x xs) && distinct_ids xs)
+unfolding distinct_ids
+distinct_ids-cons _ _ = refl
+
+pub distinct_ids-snoc : (xs : List ℕ) → (x : ℕ) → distinct_ids (xs ++ [ x ]) ≡ (distinct_ids xs && not (named x xs))
+unfolding distinct_ids
+distinct_ids-snoc [] x = grind
+distinct_ids-snoc (y ∷ ys) x = rw (distinct_ids-cons y (ys ++ [ x ]), distinct_ids-snoc ys x, named-cons x y ys, distinct_ids-cons y ys, named-snoc y x ys) (grind)
+
+pub all_voters-snoc : (ms : List Member) → (xs : List ℕ) → (x : ℕ) → all_voters ms (xs ++ [ x ]) ≡ (all_voters ms xs && voter x ms)
+unfolding all_voters
+all_voters-snoc _ [] x = grind
+all_voters-snoc ms (y ∷ ys) x = grind (all_voters-snoc ms ys x)
+
+pub proposal-inv-snoc : (self_id : ℕ) → (ms : List Member) → (p : ProposalValue) → (x : ℕ) → ProposalInv self_id ms p ≡ true → not (named self_id [ x ]) ≡ true → voter x ms ≡ true → not (named x p.oks) ≡ true → ProposalInv self_id ms (record p { oks = p.oks ++ [ x ] }) ≡ true
+unfolding ProposalInv
+proposal-inv-snoc self_id ms p x inv self-fresh voter-x fresh = grind (inv, distinct_ids-snoc p.oks x, all_voters-snoc ms p.oks x, named-snoc self_id x p.oks)
+
+pub proposals-valid-nth : (self_id : ℕ) → (ms : List Member) → (ps : List ProposalValue) → (i : ℕ) → (p : ProposalValue) → proposals_valid self_id ms ps ≡ true → get_elem? ps i ≡ Some p → ProposalInv self_id ms p ≡ true
+proposals-valid-nth self_id ms [] zero p valid found = absurd (grind found)
+proposals-valid-nth self_id ms [] (suc i) p valid found = absurd (grind found)
+proposals-valid-nth self_id ms (q ∷ qs) zero p valid found = grind (valid, found)
+proposals-valid-nth self_id ms (q ∷ qs) (suc i) p valid found = proposals-valid-nth self_id ms qs i p (grind valid) (grind found)
+
+pub proposals-valid-set : (self_id : ℕ) → (ms : List Member) → (ps : List ProposalValue) → (i : ℕ) → (p : ProposalValue) → proposals_valid self_id ms ps ≡ true → ProposalInv self_id ms p ≡ true → proposals_valid self_id ms (set ps i p) ≡ true
+unfolding proposals_valid set
+proposals-valid-set _ _ [] _ _ _ _ = grind
+proposals-valid-set self_id ms (q ∷ qs) zero p valid fresh = grind (valid, fresh)
+proposals-valid-set self_id ms (q ∷ qs) (suc i) p valid fresh = grind (valid, proposals-valid-set self_id ms qs i p (grind valid) fresh)
+
+pub proposal-inv-empty : (self_id : ℕ) → (ms : List Member) → (slot : ℕ) → (b : Ballot) → (value : EntryPayload) → ProposalInv self_id ms (record { slot = slot; ballot = b; value = value; oks = [] }) ≡ true
+unfolding ProposalInv distinct_ids all_voters named
+proposal-inv-empty _ _ _ _ _ = refl
+
+pub proposals-valid-snoc : (self_id : ℕ) → (ms : List Member) → (ps : List ProposalValue) → (p : ProposalValue) → proposals_valid self_id ms (ps ++ [ p ]) ≡ (proposals_valid self_id ms ps && ProposalInv self_id ms p)
+unfolding proposals_valid
+proposals-valid-snoc self_id ms [] p = grind
+proposals-valid-snoc self_id ms (q ∷ qs) p = grind (proposals-valid-snoc self_id ms qs p)
+
+pub proposal_prefix-cons : (self_id : ℕ) → (ms : List Member) → (x : ℕ) → (xs : List ℕ) → proposal_prefix self_id ms (x ∷ xs) ≡ (not (named self_id [ x ]) && voter x ms && not (named x xs) && proposal_prefix self_id ms xs)
+unfolding proposal_prefix named
+proposal_prefix-cons _ _ _ _ = refl
+
+pub named-member_of : (x : ℕ) → (xs : List ℕ) → named x xs ≡ member_of x xs
+unfolding named member_of
+named-member_of _ [] = refl
+named-member_of x (y ∷ ys) = grind (named-member_of x ys)
+
+pub proposal_prefix-snoc : (self_id : ℕ) → (ms : List Member) → (xs : List ℕ) → (x : ℕ) → proposal_prefix self_id ms (xs ++ [ x ]) ≡ (proposal_prefix self_id ms xs && not (named self_id [ x ]) && voter x ms && not (named x xs))
+unfolding proposal_prefix named
+proposal_prefix-snoc _ _ [] x = grind
+proposal_prefix-snoc self_id ms (y ∷ ys) x = rw (proposal_prefix-cons self_id ms y (ys ++ [ x ]), proposal_prefix-snoc self_id ms ys x, named-snoc y x ys, proposal_prefix-cons self_id ms y ys, named-cons x y ys) (grind)
+
+pub proposal_prefix-valid : (self_id : ℕ) → (ms : List Member) → (xs : List ℕ) → proposal_prefix self_id ms xs ≡ true → distinct_ids xs ≡ true × (all_voters ms xs ≡ true × not (named self_id xs) ≡ true)
+proposal_prefix-valid _ _ [] p = grind
+proposal_prefix-valid self_id ms (x ∷ xs) p = grind (proposal_prefix-valid self_id ms xs (grind p))
+
+pub voter-snoc : (x : ℕ) → (ms : List Member) → (m : Member) → voter x (ms ++ [ m ]) ≡ (voter x ms || (eqb x m.node && ltb 0 m.weight))
+voter-snoc x [] m = grind
+voter-snoc x (n ∷ ms) m = grind (voter-snoc x ms m)
+
+
+pub proposal_inv-prefix : (self_id : ℕ) → (ms : List Member) → (p : ProposalValue) → proposal_prefix self_id ms p.oks ≡ ProposalInv self_id ms p
+unfolding ProposalInv distinct_ids all_voters
+proposal_inv-prefix self_id ms p = go self_id ms p.oks
+  where
+    go : (self_id : ℕ) → (ms : List Member) → (xs : List ℕ) → proposal_prefix self_id ms xs ≡ (distinct_ids xs && all_voters ms xs && not (named self_id xs))
+    go _ _ [] = refl
+    go self_id ms (x ∷ xs) = grind (go self_id ms xs, named-cons self_id x xs)
+
+pub record ViewReportValue : Type 0 where
+  pub retained : ℕ
+  pub entries : List Entry
+
+pub record ViewChangeReportValue : Type 0 where
+  pub from : ℕ
+  pub target : Ballot
+  pub report : ViewReportValue
 
 -- A replica's state: the promised ballot and the entries in slot order.
 -- Glossary §1.4 G3, Logical identity, G14, Commit frontier and G15, Applied frontier.
@@ -503,11 +675,18 @@ pub record State : Type 0 where
   pub committed : ℕ
   pub applied : ℕ
   pub self_id : ℕ
+  pub eras : List EraRecordValue
+  pub proposals : List ProposalValue
+  pub view_reports : List ViewChangeReportValue
+
+abbrev pub bounded_view_reports : List ViewChangeReportValue → Bool
+bounded_view_reports [] = true
+bounded_view_reports (r ∷ rs) = ltb (length r.report.entries) (2 ^ 64) && bounded_view_reports rs
 
 -- The state of a replica that has promised no ballot and holds no entry.
 -- A replica of a configuration that has promised no ballot and holds no entry.
 abbrev pub initial_with : List Member → ℕ → State
-initial_with members self_id = record { members = members; promised = record { era = 0; view = 0 }; retained = record { era = 0; view = 0 }; entries = []; committed = 0; applied = 0; self_id = self_id }
+initial_with members self_id = record { members = members; promised = record { era = 0; view = 0 }; retained = record { era = 0; view = 0 }; entries = []; committed = 0; applied = 0; self_id = self_id; eras = []; proposals = []; view_reports = [] }
 
 -- The state of a replica of no configuration that has promised no ballot and holds no entry.
 abbrev pub initial : State
@@ -822,6 +1001,29 @@ nth-appended (x ∷ xs) e zero within = refl
 nth-appended (x ∷ xs) e (suc i) within = nth-appended xs e i (grind within)
 
 -- A replacement leaves every other entry of the list where it was.
+pub nth-appended-last : (es : List Entry) → (e : Entry) → nth (appended es e) (length es) ≡ Some e
+unfolding appended nth
+nth-appended-last [] e = refl
+nth-appended-last (x ∷ xs) e = grind (nth-appended-last xs e)
+
+pub nth-replaced-same : (es : List Entry) → (j : ℕ) → (e : Entry) → j < length es → nth (replaced es j e) j ≡ Some e
+unfolding replaced nth
+nth-replaced-same [] j e within = absurd (grind within)
+nth-replaced-same (x ∷ xs) zero e within = refl
+nth-replaced-same (x ∷ xs) (suc j) e within = grind (nth-replaced-same xs j e (grind within))
+
+pub exact_at-appended : (es : List Entry) → (e : Entry) → (slot : ℕ) → (b : Ballot) → (value : EntryPayload) → slot ≡ length es + 1 → exact_at (appended es e) slot b value ≡ (same_ballot e.at b && same_payload e.payload value)
+unfolding exact_at
+exact_at-appended es e slot b value at-end =
+  let index : slot - 1 ≡ length es = omega at-end in
+  rw (index, nth-appended-last es e) refl
+
+pub exact_at-replaced : (es : List Entry) → (slot : ℕ) → (e : Entry) → (b : Ballot) → (value : EntryPayload) → 0 < slot → slot ≤ length es → exact_at (replaced es (slot - 1) e) slot b value ≡ (same_ballot e.at b && same_payload e.payload value)
+unfolding exact_at
+exact_at-replaced es slot e b value positive within =
+  let index : slot - 1 < length es = omega (positive, within) in
+  rw (nth-replaced-same es (slot - 1) e index) refl
+
 pub nth-replaced-other : (es : List Entry) → (j i : ℕ) → (e : Entry) → i ≢ j → nth (replaced es j e) i ≡ nth es i
 nth-replaced-other [] j i e other = refl
 nth-replaced-other (x ∷ xs) zero zero e other = absurd (grind other)
@@ -879,12 +1081,7 @@ install-keeps-committed es suffix base committed starts covers agrees i below =
       subst (λ k. nth (installed es base suffix) k ≡ nth es k) at
         (install-at-eq es suffix base (i - base) starts (agrees (i - base) (subst (λ k. k < committed) (sym at) below))))
 
--- A view-change report's model.
-pub record ViewReportValue : Type 0 where
-  pub retained : ℕ
-  pub entries : List Entry
-
--- The model of the code's immutable report list.
+-- A replica's state: the promised ballot and the entries in slot order.
 abbrev pub ReportList : Type 0
 ReportList = List ViewReportValue
 
