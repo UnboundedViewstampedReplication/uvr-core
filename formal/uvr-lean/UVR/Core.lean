@@ -6,6 +6,7 @@ import UVR.Core.Reconfiguration
 import UVR.Core.Acceptor
 import UVR.Core.Journal
 import UVR.Core.Commit
+import UVR.Core.ViewChange
 import UVR.Core.Ballot
 import UVR.Core.AppendOnly
 import UVR.Core.Reachability
