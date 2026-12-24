@@ -101,6 +101,9 @@ You MUST use the skill gh-actions-poll if it is installed. You are FOBRIDDEN fro
 
 ## Inner loop and observability
 
+- Every command has a timeout. Build and test output goes through `tee` to a
+  purpose-named log under `.tmp/`, clobbered on reruns, before any `head`,
+  `tail`, or `grep`; never inspect a raw tail with no saved log.
 - Lint, typecheck, and test locally. CI is the slowest feedback available; it is a gate,
   not a loop. Run `cargo test --features maelstrom` locally before any push: the
   default-feature run never boots the Maelstrom harness, so a push without the
