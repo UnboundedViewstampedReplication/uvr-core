@@ -9,6 +9,10 @@
 //! handlers for a promise and an acceptance.
 
 use core::marker::Model;
+use std::alloc::Heap;
+
+#[global_allocator]
+static HEAP: Heap = Heap;
 
 ghost { from std.Option use some };
 ghost { from Rattle.uvr_core.types use Entry };
@@ -360,4 +364,78 @@ pub fn transition(it: &mut Replica, input: Input) -> Outcome
             }
         }
     }
+}
+
+/// The bytes and alignment a foreign host reserves for an opaque replica.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn uvr_replica_size() -> usize
+{
+    core::mem::size_of::<Replica>()
+}
+
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn uvr_replica_align() -> usize
+{
+    core::mem::align_of::<Replica>()
+}
+
+/// Initialises caller-owned replica storage.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn uvr_genesis(it: &mut core::mem::ManuallyDrop<Replica>)
+{
+    *it = core::mem::ManuallyDrop::new(genesis());
+}
+
+/// Clears a replica, releasing every entry before the host frees its storage.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn uvr_clear(it: &mut Replica)
+    ensures { it.new ≡ specs.initial }
+{
+    *it = genesis();
+}
+
+/// The prepare handler over the C ABI. Its input frame is era and view as
+/// little-endian u32s. The reply is one byte, one promised and zero refused.
+/// The result is the number of reply bytes written, zero for a bad frame.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn uvr_prepare(it: &mut Replica, input: &[u8], reply: &mut [u8]) -> usize
+    requires { length it.old.entries < 2 ^ 64 }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+{
+    if input.len() != 8 || reply.len() < 1 {
+        return 0;
+    }
+    let era = u32::from_le_bytes([input[0], input[1], input[2], input[3]]);
+    let view = u32::from_le_bytes([input[4], input[5], input[6], input[7]]);
+    reply[0] = if prepare(it, Ballot { era, view }) { 1 } else { 0 };
+    1
+}
+
+/// The accept handler over the C ABI. Its input frame is slot and value as
+/// little-endian u64s around era and view as little-endian u32s. The reply
+/// and result have the same shape as prepare.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn uvr_accept(it: &mut Replica, input: &[u8], reply: &mut [u8]) -> usize
+    requires { length it.old.entries < 2 ^ 64 }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+{
+    if input.len() != 24 || reply.len() < 1 {
+        return 0;
+    }
+    let slot = u64::from_le_bytes([
+        input[0], input[1], input[2], input[3], input[4], input[5], input[6], input[7],
+    ]);
+    let era = u32::from_le_bytes([input[8], input[9], input[10], input[11]]);
+    let view = u32::from_le_bytes([input[12], input[13], input[14], input[15]]);
+    let value = u64::from_le_bytes([
+        input[16], input[17], input[18], input[19], input[20], input[21], input[22], input[23],
+    ]);
+    reply[0] = if accept(it, slot, Ballot { era, view }, value) { 1 } else { 0 };
+    1
 }
