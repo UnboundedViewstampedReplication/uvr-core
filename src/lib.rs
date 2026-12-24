@@ -74,6 +74,11 @@ pub mod tbio_lifecycle;
 pub mod effects;
 #[path = "ids-model.rs"]
 pub mod ids;
+// The ghost protocol history and its invariants, present only while Verus is
+// checking the production code (`verus = ["dep:vstd"]`).
+#[cfg(verus_only)]
+#[path = "verus-history.rs"]
+pub mod history;
 // The ingress ruling: the slot and ballot discipline every content message
 // passes, and the [`crate::ingress::Admitted`] capability its handlers
 // require (`-policy`: the decision table is pure arithmetic over the
