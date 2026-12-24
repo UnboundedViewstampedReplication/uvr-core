@@ -69,6 +69,8 @@ The current ladder is:
 | 7 | `Weights.lean` | Concrete weighted schedule and a failing weight-change example |
 | 9 | `WeightedGeneral.lean` | General finite-support scaled majority intersection; distance-two sharpness witness |
 | 10 | `Acceptor.lean` | Reachable single-era promise/acceptance invariants and a guard-bypass counterexample |
+| 13 | `Journal.lean` | The contiguous-prefix rule: the permissive acknowledgement loses a committed entry (`naive_commit_can_lose_entry`); under the rule a commit counted from a quorum is backed by a quorum holding the slot (`commit_is_backed`) |
+| 14 | `Commit.lean` | The commit frontier: the cascade is a prefix of quorum-held slots (`cascaded_holds`), each is a legal `choice` step (`cascaded_commits_are_choices`), and two replicas with chosen committed prefixes apply the same entry (`applied_agree`) |
 | 12 | `NegativeControls.lean` | Independent value-selection, promise-fencing and empty-decision witnesses; temporary source mutations |
 | 13 | `ViewSelection.lean` | Executable latest-normal-view/length selection and quorum-based prefix preservation under explicit induction premises |
 | 14 | `NormalLog.lean` | Fixed-view message induction derives report comparability and replica prefix retention; out-of-order delivery fault control |
