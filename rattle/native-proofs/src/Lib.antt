@@ -1,0 +1,19 @@
+-- The quorum family's arithmetic, in antt's own numbers, checked
+-- natively where the proof is developed. A strict majority of a weighted
+-- configuration is a set of votes whose doubled mass exceeds the whole
+-- mass; the mass of a list of weights is its sum, and a mass is additive
+-- over one list after another.
+
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Nat use add_assoc, zero, zero-add, ℕ, ◌+◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- The mass of a list of weights.
+abbrev pub sum : List ℕ → ℕ
+sum [] = zero
+sum (w ∷ ws) = w + sum ws
+
+-- The mass of one list after another is the sum of their masses.
+pub sum-append : (xs ys : List ℕ) → sum (xs ++ ys) ≡ sum xs + sum ys
+sum-append [] ys = sym (zero-add (sum ys))
+sum-append (x ∷ xs) ys = ap (λ s. x + s) (sum-append xs ys) ∙ sym (add_assoc x (sum xs) (sum ys))

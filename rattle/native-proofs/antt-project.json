@@ -1,0 +1,12 @@
+{
+  "name": "UvrNativeProofs",
+  "mounts": {
+    "std": "std",
+    "native": "std/native"
+  },
+  "native-extensions": [
+    "nat",
+    "char",
+    "string"
+  ]
+}
