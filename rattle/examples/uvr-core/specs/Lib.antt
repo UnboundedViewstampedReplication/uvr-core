@@ -1,3 +1,6 @@
+from RattleFloats.Support.Numbers use T
+from std.Path use subst, sym
+from RattleFloats.Support.Numbers use ltb→lt
 from Prim.Native.Nat use suc, zero
 from std.Path use refl, ap, subst, sym, ◌∙◌
 from native.List use get_elem?
@@ -234,10 +237,6 @@ sound b (e ∷ es) = not (later e.at b) && sound b es
 pub later-trans : (a b c : Ballot) → later a b ≡ true → later b c ≡ true → later a c ≡ true
 later-trans a b c ab bc = grind (ab, bc)
 
--- No ballot is later than itself.
-pub later-irrefl : (a : Ballot) → later a a ≡ false
-later-irrefl a = grind
-
 -- An entry at a ballot no later than the bound keeps a sound list sound.
 pub sound-appended : (b : Ballot) → (es : List Entry) → (e : Entry) → sound b es ≡ true → later e.at b ≡ false → sound b (appended es e) ≡ true
 sound-appended b [] e sound not-later = grind not-later
@@ -263,3 +262,72 @@ not-later-raise old fresh at fresh-later not-old = grind (later-trans at fresh o
 pub sound-raise : (old fresh : Ballot) → (es : List Entry) → later fresh old ≡ true → sound old es ≡ true → sound fresh es ≡ true
 sound-raise old fresh [] _ _ = refl
 sound-raise old fresh (e ∷ es) fresh-later sound = grind (sound-raise old fresh es fresh-later (grind sound), not-later-raise old fresh e.at fresh-later (grind sound))
+-- The Boolean order says what the arithmetic says.
+pub ltb-true : (a b : ℕ) → ltb a b ≡ true → a < b
+ltb-true a b found = ltb→lt a b (subst T (sym found) tt)
+
+-- No ballot is later than itself.
+pub later-irrefl : (a : Ballot) → later a a ≡ false
+later-irrefl a = grind
+
+-- No ballot is both later than another and later than it.
+pub later-asym : (a b : Ballot) → later a b ≡ true → later b a ≡ false
+later-asym a b ab = grind ab
+
+-- No later than is transitive.
+pub later-le-trans : (low high higher : Ballot) → later high low ≡ false → later higher high ≡ false → later higher low ≡ false
+later-le-trans low high higher high-low higher-high = grind (ltb-true, later-trans _ _ _, later-asym _ _)
+
+-- A phase-one report: a member's highest acceptance at the slot, if any.
+pub record Report : Type 0 where
+  pub id : ℕ
+  pub highest : Option Entry
+
+-- The one entry of an optional entry, or none.
+abbrev pub spread : Option Entry → List Entry
+spread None = []
+spread (Some e) = [ e ]
+
+-- The entries the reports carry, in their order.
+abbrev pub carried : List Report → List Entry
+carried [] = []
+carried (r ∷ rs) = spread r.highest ++ carried rs
+
+-- The greater of two entries by ballot.
+abbrev pub greater : Entry → Entry → Entry
+greater e best = cond (later e.at best.at) e best
+
+-- The greatest of a starting entry and a list by ballot. Each step carries
+-- the greater so far into the rest.
+abbrev pub greatest : Entry → List Entry → Entry
+greatest best [] = best
+greatest best (e ∷ es) = greatest (greater e best) es
+
+-- The entry a proposer learns from the reports: the greatest reported.
+abbrev pub learned : Entry → List Report → Entry
+learned none reports = greatest none (carried reports)
+
+-- Membership of an entry in a list of entries.
+abbrev pub member_of-e : Entry → List Entry → Bool
+member_of-e _ [] = false
+member_of-e e (x ∷ xs) = cond (eqb x.slot e.slot) (cond (eqb x.at.era e.at.era) (eqb x.at.view e.at.view) false) false || member_of-e e xs
+
+-- The greatest of a list is no higher than its start.
+pub greatest-keeps : (best : Entry) → (es : List Entry) → later best.at (greatest best es).at ≡ false
+greatest-keeps best [] = later-irrefl best.at
+greatest-keeps best (e ∷ es) = grind (greatest-keeps (greater e best) es, later-asym _ _)
+
+-- The greatest of a list is no lower than any entry of the list.
+pub greatest-at-least : (best : Entry) → (es : List Entry) → (e : Entry) → member_of-e e es ≡ true → later e.at (greatest best es).at ≡ false
+greatest-at-least best [] e member = absurd (grind member)
+greatest-at-least best (x ∷ xs) e member =
+  cases (member_of-e e xs)
+    (λ in-tail. grind (greatest-at-least (greater x best) xs e in-tail))
+    (λ not-in-tail. grind (member, not-in-tail, greatest-keeps (greater x best) xs, later-le-trans _ _ _))
+
+-- What a proposer learns is at least the ballot of any entry the reports carry.
+pub learned-reaches : (none : Entry) → (reports : List Report) → (e : Entry) → member_of-e e (carried reports) ≡ true → (b : Ballot) → later b e.at ≡ false → later b (learned none reports).at ≡ false
+learned-reaches none reports e is-carried b at-least-b =
+  let found : Entry = learned none reports in
+  let at-least-greatest : later e.at found.at ≡ false = greatest-at-least none (carried reports) e is-carried in
+  later-le-trans found.at e.at b at-least-greatest at-least-b
