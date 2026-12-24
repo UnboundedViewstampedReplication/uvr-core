@@ -503,6 +503,97 @@ pub fn transfer(it: &mut Replica, source: &List) -> bool
     install(it, 0, copied(source))
 }
 
+/// One replica's report in a view change: the view its journal was retained
+/// in, and the journal itself.
+#[derive(Drop)]
+pub struct ViewReport {
+    pub retained: u64,
+    pub entries: List,
+}
+
+impl Model for ViewReport {
+    ghost Value = { specs.ViewReportValue };
+    ghost ViewReport = { λ retained entries. record { retained = retained; entries = entries } };
+}
+
+/// An immutable list of view-change reports.
+#[derive(Drop)]
+#[total]
+pub struct Reports {
+    pub head: ViewReport,
+    pub tail: Option<Box<Reports>>,
+}
+
+impl Model for Reports {
+    ghost Value = { specs.ReportList };
+    ghost any = { [] };
+    ghost Reports = { λ head tail. specs.report_joined head tail };
+}
+
+#[total]
+pub fn reports_nil() -> Reports
+    ensures { result ≡ [] }
+{
+    Reports { head: ViewReport { retained: 0, entries: nil() }, tail: None }
+}
+
+#[total]
+pub fn reports_cons(head: ViewReport, tail: Reports) -> Reports
+    ensures { result ≡ head ∷ tail }
+{
+    Reports { head, tail: Some(Box::new(tail)) }
+}
+
+#[total]
+pub fn reports_length(reports: &Reports) -> u64
+    requires { length reports.now < 2 ^ 64 }
+    ensures { result ≡ length reports.now }
+{
+    match &reports.tail {
+        None => 0,
+        Some(tail) => 1 + reports_length(tail),
+    }
+}
+
+/// The phase-one ranking rule: retained view first, then journal length.
+#[total]
+pub fn higher_report(a: &ViewReport, b: &ViewReport) -> bool
+    requires { length a.now.entries < 2 ^ 64 }
+    requires { length b.now.entries < 2 ^ 64 }
+    ensures { result ≡ specs.higher_report a.now b.now }
+{
+    let a_length = length(&a.entries);
+    let b_length = length(&b.entries);
+    b.retained < a.retained || (b.retained == a.retained && b_length < a_length)
+}
+
+#[total]
+pub fn copy_report(report: &ViewReport) -> ViewReport
+    requires { length report.now.entries < 2 ^ 64 }
+    ensures { result ≡ report.now }
+{
+    ViewReport { retained: report.retained, entries: copied(&report.entries) }
+}
+
+/// Selects the report no other report outranks.
+#[total]
+pub fn select(reports: &Reports) -> ViewReport
+    requires { specs.bounded_reports reports.now ≡ true }
+    ensures { result ≡ specs.selected reports.now }
+{
+    match &reports.tail {
+        None => ViewReport { retained: 0, entries: nil() },
+        Some(tail) => {
+            let best = select(tail);
+            if higher_report(&reports.head, &best) {
+                copy_report(&reports.head)
+            } else {
+                best
+            }
+        }
+    }
+}
+
 /// The inputs of the sans-I/O core: one protocol message at a time.
 #[derive(Drop)]
 pub enum Input {

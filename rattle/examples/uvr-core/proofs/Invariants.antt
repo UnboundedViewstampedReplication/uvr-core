@@ -4,7 +4,7 @@ use Rattle.uvr_core.crate.given as given
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleOwnership.References use RefValue, MutValue
-from Rattle.uvr_core.contracts use List-Value
+from Rattle.uvr_core.contracts use List-Value, Reports-Value
 from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-given, install-given
 from Rattle.uvr_core.specs use weight_sum as spec_weight_sum
 from Rattle.uvr_core.specs use mass
@@ -48,6 +48,15 @@ copied-size it = suc (length it.now)
 
 abbrev pub List-impl-Drop-drop-size {𝓁} : (it : List-Value) → ℕ
 List-impl-Drop-drop-size it = length it
+
+abbrev pub Reports-impl-Drop-drop-size {𝓁} : (it : Reports-Value) → ℕ
+Reports-impl-Drop-drop-size it = length it
+
+abbrev pub reports_length-size {𝓁} : given.reports_length-size-type {𝓁}
+reports_length-size reports = length reports.now
+
+abbrev pub select-size {𝓁} : given.select-size-type {𝓁}
+select-size reports = length reports.now
 
 abbrev pub taken-size {𝓁} : given.taken-size-type {𝓁}
 taken-size it _ = length it.now

@@ -7,7 +7,7 @@ from native.List use get_elem?
 from std.Option use none-ne-some, some, some-injective
 from native.Bool use eqb-eq-true_iff
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌^◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌
 from Rattle.uvr_core.types use Ballot, Entry, Member, Voted
 
 -- Whether an identity is among the votes.
@@ -443,3 +443,73 @@ sound-concat b (x ∷ xs) ys sound-xs sound-ys = grind (sound-concat b xs ys (gr
 
 pub sound-installed : (b : Ballot) → (es suffix : List Entry) → (base : ℕ) → sound b es ≡ true → sound b suffix ≡ true → sound b (installed es base suffix) ≡ true
 sound-installed b es suffix base sound-es sound-suffix = sound-concat b (taken es base) suffix (sound-taken b es base sound-es) sound-suffix
+
+-- A view-change report's model.
+pub record ViewReportValue : Type 0 where
+  pub retained : ℕ
+  pub entries : List Entry
+
+-- The model of the code's immutable report list.
+abbrev pub ReportList : Type 0
+ReportList = List ViewReportValue
+
+abbrev pub report_joined : ViewReportValue → Option (List ViewReportValue) → List ViewReportValue
+report_joined _ None = []
+report_joined head (Some tail) = head ∷ tail
+
+-- Every report's cached journal is within the machine's length domain.
+abbrev pub bounded_reports : List ViewReportValue → Bool
+bounded_reports [] = true
+bounded_reports (r ∷ rs) = ltb (length r.entries) (2 ^ 64) && bounded_reports rs
+
+-- Lean's Ranked: retained view first, then journal length.
+abbrev pub higher_report : ViewReportValue → ViewReportValue → Bool
+higher_report a b = ltb b.retained a.retained || (eqb b.retained a.retained && ltb (length b.entries) (length a.entries))
+
+abbrev pub bottom_report : ViewReportValue
+bottom_report = record { retained = 0; entries = [] }
+
+abbrev pub greater_report : ViewReportValue → ViewReportValue → ViewReportValue
+greater_report r best = elim (higher_report r best) [ true ↦ r | false ↦ best ]
+
+-- The selected report: bottom for none, otherwise the greatest by Ranked.
+abbrev pub selected : List ViewReportValue → ViewReportValue
+selected [] = bottom_report
+selected (r ∷ rs) = greater_report r (selected rs)
+
+-- The rank order laws are premises of selection, as the ballot order's laws
+-- are premises of learning. The concrete pair order meets them.
+pub record RankOrder : Type 0 where
+  pub irrefl : (a : ViewReportValue) → higher_report a a ≡ false
+  pub asym : (a b : ViewReportValue) → higher_report a b ≡ true → higher_report b a ≡ false
+  pub le-trans : (low high higher : ViewReportValue) → higher_report high low ≡ false → higher_report higher high ≡ false → higher_report higher low ≡ false
+
+pub greater-report-later : (r best : ViewReportValue) → higher_report r best ≡ true → greater_report r best ≡ r
+greater-report-later r best is-later = grind is-later
+
+pub greater-report-not-later : (r best : ViewReportValue) → higher_report r best ≡ false → greater_report r best ≡ best
+greater-report-not-later r best not-later = grind not-later
+
+pub greater-report-at-least : (order : RankOrder) → (r best other : ViewReportValue) → higher_report other best ≡ false → higher_report other (greater_report r best) ≡ false
+greater-report-at-least order r best other other-below = cases (higher_report r best)
+  (λ r-later. subst (λ g. higher_report other g ≡ false) (sym (greater-report-later r best r-later)) (order.le-trans r best other (order.asym r best r-later) other-below))
+  (λ r-not-later. subst (λ g. higher_report other g ≡ false) (sym (greater-report-not-later r best r-not-later)) other-below)
+
+pub greater-report-ge : (order : RankOrder) → (r best : ViewReportValue) → higher_report r (greater_report r best) ≡ false
+greater-report-ge order r best = cases (higher_report r best)
+  (λ is-later. subst (λ g. higher_report r g ≡ false) (sym (greater-report-later r best is-later)) (order.irrefl r))
+  (λ not-later. subst (λ g. higher_report r g ≡ false) (sym (greater-report-not-later r best not-later)) not-later)
+
+-- Selection outranks the head and the selection of the rest. Induction gives
+-- Lean's Selected premise for every report in the list.
+pub selected-bounded : (rs : List ViewReportValue) → bounded_reports rs ≡ true → length (selected rs).entries < 2 ^ 64
+selected-bounded [] bounded = omega
+selected-bounded (r ∷ rs) bounded = cases (higher_report r (selected rs))
+  (λ is-later. subst (λ g. length g.entries < 2 ^ 64) (sym (greater-report-later r (selected rs) is-later)) (ltb-true _ _ (grind bounded)))
+  (λ not-later. subst (λ g. length g.entries < 2 ^ 64) (sym (greater-report-not-later r (selected rs) not-later)) (selected-bounded rs (grind bounded)))
+
+pub selected-head : (order : RankOrder) → (r : ViewReportValue) → (rs : List ViewReportValue) → higher_report r (selected (r ∷ rs)) ≡ false
+selected-head order r rs = greater-report-ge order r (selected rs)
+
+pub selected-rest : (order : RankOrder) → (r : ViewReportValue) → (rs : List ViewReportValue) → higher_report (selected rs) (selected (r ∷ rs)) ≡ false
+selected-rest order r rs = greater-report-at-least order r (selected rs) (selected rs) (order.irrefl (selected rs))
