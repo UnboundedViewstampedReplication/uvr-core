@@ -1,12 +1,12 @@
 #!/bin/sh
-# Verify the Rust protocol models with the pinned Verus toolchain.
+# Verify the production Rust code with the pinned Verus toolchain.
 set -eu
 
-verus='.tmp/verus-toolchain/verus-arm64-macos/verus'
-if [ ! -x "$verus" ]; then
+toolchain="$(pwd)/.tmp/verus-toolchain/verus-arm64-macos"
+if [ ! -x "$toolchain/verus" ]; then
     sh verus/bootstrap.sh >/dev/null
 fi
 
-for source in verus/*.rs; do
-    "$verus" "$source"
-done
+export RUSTUP_TOOLCHAIN=1.100.1-aarch64-apple-darwin
+export PATH="$toolchain:$PATH"
+exec cargo verus verify --features verus -- --expand-errors

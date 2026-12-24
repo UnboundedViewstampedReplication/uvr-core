@@ -175,7 +175,7 @@ fn feature_table_declares_the_gated_lanes() {
 /// are crates.io entries. A git entry — such as the demo transport's codec,
 /// which this crate once carried pinned by revision — is a decision, not a
 /// convenience, and has to be made again here.
-const OPTIONAL_DEPENDENCY_ALLOWLIST: [&str; 2] = ["serde", "serde_json"];
+const OPTIONAL_DEPENDENCY_ALLOWLIST: [&str; 3] = ["serde", "serde_json", "vstd"];
 
 #[test]
 fn optional_dependency_set_is_exactly_the_allowlist() {

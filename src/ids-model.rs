@@ -143,7 +143,67 @@ impl core::fmt::Display for NodeId {
         write!(f, "{:032x}", self.0)
     }
 }
+// The pure identifier and ballot vocabulary lives inside one `verus!` block:
+// its laws are postconditions on the production bodies, checked by
+// `cargo verus verify`. The same bodies compile on the default build with
+// the proofs erased.
+#[cfg(verus_only)]
+use vstd::prelude::*;
 
+// Default-build proof erasure. Under Verus, vstd supplies the real proof!
+// macro; under cargo build the proof block has no runtime content.
+#[cfg(not(verus_only))]
+macro_rules! proof {
+    ($($body:tt)*) => {{}};
+}
+
+#[cfg(verus_only)]
+verus! {
+
+
+/// The era a packed ballot word carries: the high 32 bits.
+pub open spec fn ballot_era(word: u64) -> u32 {
+    (word >> 32) as u32
+}
+
+/// The view a packed ballot word carries: the low 32 bits.
+pub open spec fn ballot_view(word: u64) -> u32 {
+    word as u32
+}
+
+/// The distance, modulo `members`, from `floor` up to the next view selecting
+/// `index`, written in the two cases that keep every intermediate non-negative.
+pub open spec fn selection_gap(floor: u32, index: u32, members: u32) -> int {
+    let residue = floor % members;
+    if residue <= index {
+        index - residue
+    } else {
+        members - (residue - index)
+    }
+}
+
+/// The packed ballot's word order is exactly the `(era, view)` lexicographic
+/// order: the packing itself establishes the whole-value comparison the
+/// higher-view rule needs, so no field-order edit can reverse it.
+pub proof fn ballot_word_order_is_lexicographic(a: u64, b: u64)
+    ensures
+        (a < b) <==> (
+            ballot_era(a) < ballot_era(b)
+                || (ballot_era(a) == ballot_era(b) && ballot_view(a) < ballot_view(b))
+        ),
+{
+    let a_word = a;
+    let b_word = b;
+    assert((a_word < b_word) <==> (
+        ballot_era(a_word) < ballot_era(b_word)
+            || (ballot_era(a_word) == ballot_era(b_word) && ballot_view(a_word) < ballot_view(b_word))
+    )) by(bit_vector);
+}
+
+}
+
+// The production vocabulary is plain Rust. `verus_only` attributes add its
+// specifications only for `cargo verus verify --features verus`.
 /// Configuration generation.
 ///
 /// Spec §8.7.1: era `e` indexes the configuration sequence, and `config(e)` is the fold
@@ -151,18 +211,20 @@ impl core::fmt::Display for NodeId {
 /// a separate field from [`View`], so a host can
 /// dispatch overlap-mode traffic on era.
 ///
-/// The field is private: the era is a whole value that only the constructors and
-/// accessors here mint and read, so no handler can compare or assemble pieces of a
-/// ballot behind the type's back. The wire codec and the C ABI are the two lawful
-/// readers of the number, through [`Era::get`].
+/// The numeric field is public so Verus can state public postconditions on the
+/// value. Protocol code uses the whole-value constructors and accessors rather
+/// than assembling or comparing fields directly; the wire codec and C ABI read
+/// the number through [`Era::get`].
+#[cfg_attr(verus_only, verus_verify)]
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Era(u32);
+pub struct Era(pub u32);
 
 const _: () = assert!(size_of::<Era>() == size_of::<u32>());
 const _: () = assert!(align_of::<Era>() == align_of::<u32>());
 
+#[cfg_attr(verus_only, verus_verify)]
 impl Era {
     /// The lawful constructor: every era in the core arrives through here or
     /// [`Era::INITIAL`], so a bit pattern nobody vouched for cannot appear.
@@ -178,24 +240,55 @@ impl Era {
     }
 }
 
-/// Primary-succession number, and nothing else.
+#[cfg_attr(verus_only, verus_verify)]
+// Verus cannot use a tuple constructor as an Option::map function value.
+#[allow(clippy::manual_map)]
+impl Era {
+    /// The era established at provisioning, before any reconfiguration operation has
+    /// committed. Named rather than defaulted: this is the era of the genesis
+    /// configuration (§8.7.1), not a placeholder for an unknown era.
+    pub const INITIAL: Era = Era(0);
+
+    /// The next configuration generation, or `None` if the era space is exhausted.
+    ///
+    /// §8.7.3 forbids wraparound: a reused era would make `config(e)` ambiguous and
+    /// break the `R1`/`R2` intersection argument (§8.7.4), which is stated over
+    /// consecutive eras.
+    #[must_use]
+    #[cfg_attr(verus_only, verus_spec(result =>
+        ensures
+            match result {
+                Some(next) => next.0 == self.0 + 1 && self.0 < u32::MAX,
+                None => self.0 == u32::MAX,
+            },
+    ))]
+    pub fn next(self) -> Option<Era> {
+        match self.0.checked_add(1) {
+            Some(next) => Some(Era(next)),
+            None => None,
+        }
+    }
+}
+
 ///
 /// Spec §1.2 and §15 item 2: `view` selects the primary via `primary(v) = order[v mod
 /// N]`. Membership and quorum-policy changes advance [`Era`], never this. View-number
 /// gaps are legal (§8.7.3), so a successor is not required to be the immediate integer
 /// successor of its predecessor.
 ///
-/// The field is private, for the same reason as [`Era`]'s: the view is carried whole
-/// or not at all, and only the constructors and accessors here (plus the codec and the
-/// C ABI through [`View::get`]) ever see the number.
+/// The numeric field is public for the same verification reason as [`Era`]'s:
+/// the view is carried whole or not at all, and protocol code uses the
+/// constructors and accessors here rather than piecewise comparisons.
+#[cfg_attr(verus_only, verus_verify)]
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct View(u32);
+pub struct View(pub u32);
 
 const _: () = assert!(size_of::<View>() == size_of::<u32>());
 const _: () = assert!(align_of::<View>() == align_of::<u32>());
 
+#[cfg_attr(verus_only, verus_verify)]
 impl View {
     /// The lawful constructor: every view in the core arrives through here or
     /// [`View::INITIAL`].
@@ -209,11 +302,41 @@ impl View {
     }
 }
 
-/// Log position.
+#[cfg_attr(verus_only, verus_verify)]
+// Verus cannot use a tuple constructor as an Option::map function value.
+#[allow(clippy::manual_map)]
+impl View {
+    /// The view a freshly provisioned replica starts in. Named rather than defaulted:
+    /// `primary(0) = order[0]` is a real protocol fact (§1.2), not an absence of
+    /// information.
+    pub const INITIAL: View = View(0);
+
+    /// The immediately following view, or `None` if the view space is exhausted.
+    ///
+    /// Only the *immediate* successor. View gaps are legal (§8.7.3) and a planned view
+    /// change chooses its target with [`next_view_selecting`] instead, so this is the
+    /// ordinary timeout-driven step and not the general succession rule.
+    #[must_use]
+    #[cfg_attr(verus_only, verus_spec(result =>
+        ensures
+            match result {
+                Some(next) => next.0 == self.0 + 1 && self.0 < u32::MAX,
+                None => self.0 == u32::MAX,
+            },
+    ))]
+    pub fn next(self) -> Option<View> {
+        match self.0.checked_add(1) {
+            Some(next) => Some(View(next)),
+            None => None,
+        }
+    }
+}
+
 ///
 /// Spec §1.3: the `applied <= committed <= accepted` frontiers are all slots. A slot is
 /// assigned once in a legitimate history, which is why [`Slot::next`] is checked rather
 /// than wrapping.
+#[cfg_attr(verus_only, verus_verify)]
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -231,6 +354,7 @@ const _: () = assert!(align_of::<Slot>() == align_of::<u64>());
 /// obligation that no restart attempt reuse a nonce while an earlier attempt's message
 /// can still be delivered is a property of the host's declared clock strategy and is not
 /// checkable here.
+#[cfg_attr(verus_only, verus_verify)]
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -283,40 +407,9 @@ pub struct Operation {
     pub payload: Box<[u8]>,
 }
 
-impl Era {
-    /// The era established at provisioning, before any reconfiguration operation has
-    /// committed. Named rather than defaulted: this is the era of the genesis
-    /// configuration (§8.7.1), not a placeholder for an unknown era.
-    pub const INITIAL: Era = Era(0);
-
-    /// The next configuration generation, or `None` if the era space is exhausted.
-    ///
-    /// §8.7.3 forbids wraparound: a reused era would make `config(e)` ambiguous and
-    /// break the `R1`/`R2` intersection argument (§8.7.4), which is stated over
-    /// consecutive eras.
-    #[must_use]
-    pub fn next(self) -> Option<Era> {
-        self.0.checked_add(1).map(Era)
-    }
-}
-
-impl View {
-    /// The view a freshly provisioned replica starts in. Named rather than defaulted:
-    /// `primary(0) = order[0]` is a real protocol fact (§1.2), not an absence of
-    /// information.
-    pub const INITIAL: View = View(0);
-
-    /// The immediately following view, or `None` if the view space is exhausted.
-    ///
-    /// Only the *immediate* successor. View gaps are legal (§8.7.3) and a planned view
-    /// change chooses its target with [`next_view_selecting`] instead, so this is the
-    /// ordinary timeout-driven step and not the general succession rule.
-    #[must_use]
-    pub fn next(self) -> Option<View> {
-        self.0.checked_add(1).map(View)
-    }
-}
-
+#[cfg_attr(verus_only, verus_verify)]
+// Verus cannot use a tuple constructor as an Option::map function value.
+#[allow(clippy::manual_map)]
 impl Slot {
     /// The crate-wide no-slot sentinel: strictly below the first history position
     /// ([`crate::configuration::VOID_SLOT`], slot 1), at a position that can never hold
@@ -330,8 +423,18 @@ impl Slot {
     /// A wrapped slot would reassign a position that already holds an accepted
     /// operation, so exhaustion is reported rather than absorbed.
     #[must_use]
+    #[cfg_attr(verus_only, verus_spec(result =>
+        ensures
+            match result {
+                Some(next) => next.0 == self.0 + 1 && self.0 < u64::MAX,
+                None => self.0 == u64::MAX,
+            },
+    ))]
     pub fn next(self) -> Option<Slot> {
-        self.0.checked_add(1).map(Slot)
+        match self.0.checked_add(1) {
+            Some(next) => Some(Slot(next)),
+            None => None,
+        }
     }
 
     /// The preceding log position, or `None` at [`Slot::NONE`].
@@ -340,8 +443,18 @@ impl Slot {
     /// sentinel" is not a position, and a caller walking a history backwards must
     /// terminate on the absence rather than loop on a fixed point.
     #[must_use]
+    #[cfg_attr(verus_only, verus_spec(result =>
+        ensures
+            match result {
+                Some(previous) => previous.0 + 1 == self.0 && self.0 > 0,
+                None => self.0 == 0,
+            },
+    ))]
     pub fn prev(self) -> Option<Slot> {
-        self.0.checked_sub(1).map(Slot)
+        match self.0.checked_sub(1) {
+            Some(previous) => Some(Slot(previous)),
+            None => None,
+        }
     }
 
     /// The number of positions from `self` up to `other`, or `None` if `other` is
@@ -353,6 +466,13 @@ impl Slot {
     /// that asked for a backwards range has a bug the core must not hide. Reflexive
     /// distance is `0`, so the result counts steps, not elements.
     #[must_use]
+    #[cfg_attr(verus_only, verus_spec(result =>
+        ensures
+            match result {
+                Some(distance) => self.0 <= other.0 && self.0 + distance == other.0,
+                None => other.0 < self.0,
+            },
+    ))]
     pub fn distance_to(self, other: Slot) -> Option<u64> {
         other.0.checked_sub(self.0)
     }
@@ -364,7 +484,7 @@ impl Slot {
 ///
 /// # One packed word, and the ordering claim it rests on
 ///
-/// The ballot is one private `u64`: the era in the high 32 bits, the view in the low
+/// The ballot is one packed `u64`: the era in the high 32 bits, the view in the low
 /// 32. The derived [`Ord`] is therefore the whole-value order of that word, which IS
 /// the lexicographic `(era, view)` order the protocol speaks, established by the
 /// packing itself rather than by field order, so no later edit can silently reverse
@@ -377,50 +497,80 @@ impl Slot {
 /// order that is only *meaningful* on validated pairs, and callers must validate
 /// before they compare across nodes.
 ///
-/// # Why the field is private
+/// # Whole-ballot comparison
 ///
-/// A ballot is compared whole or not at all. A handler that could read `era` and
-/// `view` separately could also compare them separately, and a piecewise comparison
-/// of a ballot is a different protocol from the one the higher-view rule (§10)
-/// states. The fields are therefore invisible: the wire codec and the C ABI
-/// carry the whole packed word (`Ballot::word`, `Ballot::from_word`) or
-/// read the parts through [`Ballot::resolve`] where a body genuinely
-/// carries one part alone, and every other consumer holds the whole value.
-/// That claim is discharged by `tests/ids_contract.rs`, not by this comment.
+/// A ballot is compared whole or not at all. The numeric field is public so
+/// Verus can state public postconditions on the packed value; protocol code
+/// nevertheless compares the whole ballot rather than introducing a second,
+/// piecewise ordering. The wire codec and C ABI carry the whole packed word
+/// (`Ballot::word`, `Ballot::from_word`) or read the parts through
+/// [`Ballot::resolve`] where a body genuinely carries one part alone.
+#[cfg_attr(verus_only, verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct Ballot(u64);
+pub struct Ballot(pub u64);
 
 const _: () = assert!(size_of::<Ballot>() == size_of::<u64>());
 const _: () = assert!(align_of::<Ballot>() == align_of::<u64>());
 
+#[cfg_attr(verus_only, verus_verify)]
 impl Ballot {
     /// Packs `era` into the high 32 bits and `view` into the low 32 of one word.
     ///
     /// The one widening cast in this module: `u32` into the half of a `u64` that
     /// holds it is lossless by construction, the cast the no-`as` law below
     /// carves out, because every other width change here narrows and can lie.
+    #[cfg_attr(verus_only, verus_spec(result =>
+        ensures
+result == ((era.0 as u64) << 32) | (view.0 as u64)
+    ))]
     const fn pack(era: Era, view: View) -> u64 {
-        ((era.get() as u64) << 32) | (view.get() as u64)
+        ((era.0 as u64) << 32) | (view.0 as u64)
     }
 
     /// The lawful constructor: the one place a ballot is assembled from its parts,
     /// which is why the wire codec decodes through it and nothing else constructs
     /// a ballot by hand.
+    #[cfg_attr(verus_only, verus_spec(result =>
+        ensures
+            result.0 == ((era.0 as u64) << 32) | (view.0 as u64),
+    ))]
     pub const fn from_parts(era: Era, view: View) -> Ballot {
         Ballot(Self::pack(era, view))
     }
 
     /// The pair the word carries, in packing order, for the codec and the C ABI.
+    #[cfg_attr(verus_only, verus_spec(result =>
+        ensures
+            result.0.0 == ballot_era(self.0),
+            result.1.0 == ballot_view(self.0),
+    ))]
     pub const fn resolve(self) -> (Era, View) {
-        (Era::new((self.0 >> 32) as u32), View::new(self.0 as u32))
+        let word = self.0;
+        let era = (word >> 32) as u32;
+        let view = word as u32;
+        proof! {
+            assert(era == ballot_era(word)) by(bit_vector)
+                requires era == (word >> 32) as u32;
+            assert(view == ballot_view(word)) by(bit_vector)
+                requires view == word as u32;
+        }
+        (Era(era), View(view))
     }
 
     /// The configuration generation authorising the view (§8.7.1).
+    #[cfg_attr(verus_only, verus_spec(result =>
+        ensures
+result.0 == ballot_era(self.0)
+    ))]
     pub const fn era(self) -> Era {
         self.resolve().0
     }
 
     /// The primary-succession number within that generation (§1.2).
+    #[cfg_attr(verus_only, verus_spec(result =>
+        ensures
+result.0 == ballot_view(self.0)
+    ))]
     pub const fn view(self) -> View {
         self.resolve().1
     }
@@ -453,7 +603,7 @@ impl Ballot {
     /// rather than a `Default` impl, because a [`Ballot`] that nobody chose can
     /// reach a journal record and a [`crate::wire::Tag::StartView`] message, where it is
     /// indistinguishable from the genesis view.
-    pub const INITIAL: Ballot = Ballot(Self::pack(Era::INITIAL, View::INITIAL));
+    pub const INITIAL: Ballot = Ballot(((Era::INITIAL.0 as u64) << 32) | View::INITIAL.0 as u64);
 
     /// Next view in the same era, or `None` on [`View`] overflow.
     ///
@@ -495,14 +645,113 @@ impl Ballot {
     /// a view jump of two is accepted, since skipping an era means skipping a
     /// configuration whose intersection obligations were never checked (§8.7.4, Q1).
     #[must_use]
+    #[cfg_attr(verus_only, verus_spec(result =>
+        ensures
+            result == (
+                ballot_view(next.0) > ballot_view(self.0)
+                    && (
+                        ballot_era(next.0) == ballot_era(self.0)
+                            || (ballot_era(self.0) < u32::MAX
+                                && ballot_era(next.0) == ballot_era(self.0) + 1)
+                    )
+            ),
+    ))]
     pub fn is_legal_successor(self, next: Ballot) -> bool {
-        let view_advances = next.view() > self.view();
+        let view_advances = next.view().0 > self.view().0;
         let era_legal = match self.era().next() {
-            Some(era_plus_one) => next.era() == self.era() || next.era() == era_plus_one,
+            Some(era_plus_one) => next.era().0 == self.era().0 || next.era().0 == era_plus_one.0,
             // The era space is exhausted, so only "era unchanged" remains legal.
-            None => next.era() == self.era(),
+            None => next.era().0 == self.era().0,
         };
         view_advances && era_legal
+    }
+}
+
+/// Least `v' > current` with `v' % members == index`, or `None` on [`View`] overflow.
+///
+/// This is the arithmetic a primary uses to choose its own next view during a planned
+/// view change (spec §8.7.7 step 4). It knows nothing about membership; the caller
+/// supplies `index` and `members` from the configuration it has already validated, which
+/// is why this lives in `ids` and not in `configuration`, it is modular arithmetic over
+/// §1.2's `primary(v) = order[v mod N]`, with no notion of who occupies the slot.
+///
+/// The result normally skips views. That is correct: §8.7.3 states that view-number gaps
+/// are legal, and the skipped views are precisely those that would select some other
+/// member.
+///
+/// Returns `None` rather than panicking when `members == 0` or `index >= members`. Both
+/// are unsatisfiable rather than erroneous, no view selects a member of an empty
+/// configuration, and the core does not abort a host process over an argument it can
+/// refuse. `None` is also returned when the least satisfying view is not representable;
+/// there is no wraparound (§8.7.3), so a cluster that exhausts the view space stops
+/// rather than reuses a primary term.
+// Verus cannot use a tuple constructor as an Option::map function value, and
+// the explicit checked_add match is the verified form of the `?` body.
+#[allow(clippy::manual_map, clippy::question_mark)]
+#[cfg_attr(verus_only, verus_verify(rlimit(50)))]
+#[cfg_attr(verus_only, verus_spec(result =>
+    ensures
+        match result {
+            Some(next) =>
+                members > 0
+                    && index < members
+                    && next.0 > current.0
+                    && next.0 % members == index,
+            None =>
+                members == 0
+                    || index >= members
+                    || current.0 == u32::MAX
+                    || current.0 + 1 + selection_gap(add(current.0, 1), index, members) > u32::MAX,
+        },
+))]
+pub fn next_view_selecting(current: View, index: u32, members: u32) -> Option<View> {
+    if members == 0 || index >= members {
+        return None;
+    }
+
+    let floor = match current.0.checked_add(1) {
+        Some(floor) => floor,
+        None => return None,
+    };
+
+    let residue = floor % members;
+    let gap = if residue <= index {
+        index - residue
+    } else {
+        members - (residue - index)
+    };
+
+    proof! {
+        use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_fundamental_div_mod_converse_mod};
+        assert(gap == selection_gap(floor, index, members));
+        let m = members as int;
+        let f = floor as int;
+        let i = index as int;
+        let q = f / m;
+        let selected = f + gap;
+        lemma_fundamental_div_mod(f, m);
+        if residue <= index {
+            assert(selected == m * q + i) by(nonlinear_arith)
+                requires
+                    selected == f + gap,
+                    f == m * q + residue,
+                    gap == i - residue;
+            assert(selected == q * m + i);
+            lemma_fundamental_div_mod_converse_mod(selected, m, q, i);
+        } else {
+            assert(selected == m * (q + 1) + i) by(nonlinear_arith)
+                requires
+                    selected == f + gap,
+                    f == m * q + residue,
+                    gap == m - (residue - i);
+            assert(selected == (q + 1) * m + i);
+            lemma_fundamental_div_mod_converse_mod(selected, m, q + 1, i);
+        }
+    }
+
+    match floor.checked_add(gap) {
+        Some(selecting) => Some(View(selecting)),
+        None => None,
     }
 }
 
@@ -535,51 +784,6 @@ impl<'de> serde::Deserialize<'de> for Ballot {
         let parts = Parts::deserialize(deserializer)?;
         Ok(Ballot::from_parts(parts.era, parts.view))
     }
-}
-
-/// Least `v' > current` with `v' % members == index`, or `None` on [`View`] overflow.
-///
-/// This is the arithmetic a primary uses to choose its own next view during a planned
-/// view change (spec §8.7.7 step 4). It knows nothing about membership; the caller
-/// supplies `index` and `members` from the configuration it has already validated, which
-/// is why this lives in `ids` and not in `configuration`, it is modular arithmetic over
-/// §1.2's `primary(v) = order[v mod N]`, with no notion of who occupies the slot.
-///
-/// The result normally skips views. That is correct: §8.7.3 states that view-number gaps
-/// are legal, and the skipped views are precisely those that would select some other
-/// member.
-///
-/// Returns `None` rather than panicking when `members == 0` or `index >= members`. Both
-/// are unsatisfiable rather than erroneous, no view selects a member of an empty
-/// configuration, and the core does not abort a host process over an argument it can
-/// refuse. `None` is also returned when the least satisfying view is not representable;
-/// there is no wraparound (§8.7.3), so a cluster that exhausts the view space stops
-/// rather than reuses a primary term.
-#[must_use]
-pub fn next_view_selecting(current: View, index: u32, members: u32) -> Option<View> {
-    if members == 0 || index >= members {
-        return None;
-    }
-
-    // Advance past `current` first, so the answer is strictly greater even when
-    // `current` already selects `index`.
-    let floor = current.get().checked_add(1)?;
-
-    // Distance from `floor` up to the next view congruent to `index` modulo `members`,
-    // i.e. `(index - residue) mod members`, split into the two cases so the subtraction
-    // never goes negative. Every intermediate stays inside `0..members`, so neither
-    // branch can overflow whatever `members` the plan-authored configuration
-    // supplied, and the only
-    // representability question left is the final addition.
-    let residue = floor % members;
-    let gap = if residue <= index {
-        index - residue
-    } else {
-        members - (residue - index)
-    };
-
-    let selecting = floor.checked_add(gap)?;
-    Some(View::new(selecting))
 }
 
 /// Why a node has declared itself unfit to participate.
