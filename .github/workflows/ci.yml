@@ -140,10 +140,18 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      # The vendored Zig suite: bootstrap fetches the pinned TigerBeetle
-      # tree and its Zig 0.14.1 into .zig/ (gitignored; nothing on the
-      # build path depends on scratch space), then build.sh compiles the
-      # static library and runs the module tests over the real IO layer.
+      # The tbio-core toolchain release carries the pinned Zig 0.14.1 binary
+      # and vendored stdx for each supported host; cache it across runs so a
+      # PR lane does not re-download the ~75MB archive every time.
+      - name: Cache tbio-core toolchain
+        uses: actions/cache@v4
+        with:
+          path: .zig/tb-0.17.9
+          key: tbio-toolchain-0.14.1-${{ runner.os }}-${{ runner.arch }}
+      # The vendored Zig suite: bootstrap fetches the pinned tbio-core
+      # toolchain into .zig/ (gitignored; nothing on the build path depends
+      # on scratch space), then build.sh compiles the static library and
+      # runs the module tests over the real IO layer.
       - name: Bootstrap and run the vendored Zig suite
         shell: bash
         run: |
