@@ -1,6 +1,10 @@
-from RattleGenerated.Prelude use ThisTarget, take, length, ◌≤◌, ◌≡◌
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use ThisTarget, ℕ, take, length, ◌≤◌, ◌≡◌
+use Rattle.uvr_core.crate.given as given
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from RattleOwnership.References use RefValue
+from Rattle.uvr_core.contracts use List-Value
 from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-given
 from Rattle.uvr_core.specs use weight_sum as spec_weight_sum
 from Rattle.uvr_core.specs use mass
@@ -26,3 +30,18 @@ weight_sum = record {
     now.sum ≡ spec_weight_sum (take now.i now.args.members.now) ×
     ((length now.args.members.now ≤ now.i) → (now.sum ≡ spec_weight_sum now.args.members.now));
 }
+
+abbrev pub length-size {𝓁} : given.length-size-type {𝓁}
+length-size it = length it.now
+
+abbrev pub nth-size {𝓁} : given.nth-size-type {𝓁}
+nth-size _ i = i
+
+abbrev pub appended-size {𝓁} : given.appended-size-type {𝓁}
+appended-size it _ = suc (length it.now)
+
+abbrev pub replaced-size {𝓁} : given.replaced-size-type {𝓁}
+replaced-size it _ _ = suc (length it.now)
+
+abbrev pub copied-size {𝓁} : given.copied-size-type {𝓁}
+copied-size it = suc (length it.now)

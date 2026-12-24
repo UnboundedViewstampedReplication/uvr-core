@@ -7,6 +7,8 @@
 //! written in: ballots, their order, and the single-slot acceptor whose
 //! guards are those of a promise and an acceptance.
 
+use core::marker::Model;
+
 ghost { from std.Option use some };
 
 /// A ballot names an era and a view within it.
@@ -16,9 +18,10 @@ pub struct Ballot {
     pub view: u32,
 }
 
-/// An entry accepted at a ballot.
+/// An entry accepted at a slot, at a ballot.
 #[derive(Copy, Clone, Drop)]
 pub struct Entry {
+    pub slot: u64,
     pub at: Ballot,
     pub value: u64,
 }
@@ -82,11 +85,11 @@ pub fn prepare(it: &Acceptor, b: Ballot) -> (Acceptor, Outcome)
 #[total]
 pub fn propose(it: &mut Acceptor, b: Ballot, value: u64) -> Outcome
     ensures { it.new.promised ≡ it.old.promised }
-    ensures { result ≡ types.Accepted → it.new.accepted ≡ some (record { at = b; value = value }) }
+    ensures { result ≡ types.Accepted → it.new.accepted ≡ some (record { slot = 0; at = b; value = value }) }
     ensures { result ≡ types.Refused → it.new.accepted ≡ it.old.accepted }
 {
     if it.promised.era == b.era && it.promised.view == b.view {
-        it.accepted = Some(Entry { at: b, value });
+        it.accepted = Some(Entry { slot: 0, at: b, value });
         Outcome::Accepted
     } else {
         Outcome::Refused
@@ -199,4 +202,119 @@ pub fn is_quorum(members: &[Member], votes: &[u64]) -> bool
 pub struct Voted {
     pub id: u64,
     pub at: Ballot,
+}
+
+/// An immutable list of entries: a head and, unless the list is empty, the rest.
+/// Its model is the list of the specification.
+#[derive(Drop)]
+pub struct List {
+    pub head: Entry,
+    pub tail: Option<Box<List>>,
+}
+
+impl Model for List {
+    ghost Value = { specs.EntryList };
+    ghost any = { [] };
+    ghost List = { λ head tail. specs.joined head tail };
+}
+
+/// The empty list.
+#[total]
+pub fn nil() -> List
+    ensures { result ≡ [] }
+{
+    List {
+        head: Entry { slot: 0, at: Ballot { era: 0, view: 0 }, value: 0 },
+        tail: None,
+    }
+}
+
+/// A list from a head and the rest.
+#[total]
+pub fn cons(head: Entry, tail: List) -> List
+    ensures { result ≡ head ∷ tail }
+{
+    List { head, tail: Some(Box::new(tail)) }
+}
+
+/// Whether a list is empty.
+#[total]
+pub fn is_nil(it: &List) -> bool
+    ensures { result ≡ specs.is_nil it.now }
+{
+    match &it.tail {
+        None => true,
+        Some(_) => false,
+    }
+}
+
+/// The length of a list.
+#[total]
+pub fn length(it: &List) -> u64
+    requires { length it.now < 2 ^ 64 }
+    ensures { result ≡ length it.now }
+{
+    match &it.tail {
+        None => 0,
+        Some(tail) => 1 + length(tail),
+    }
+}
+
+/// The entry at a place of the list, or none.
+#[total]
+pub fn nth(it: &List, i: u64) -> Option<Entry>
+    ensures { result ≡ specs.nth it.now i }
+{
+    match &it.tail {
+        None => None,
+        Some(tail) => {
+            if i == 0 {
+                Some(it.head)
+            } else {
+                nth(tail, i - 1)
+            }
+        }
+    }
+}
+
+/// The list with an entry appended.
+#[total]
+pub fn appended(it: &List, e: Entry) -> List
+    requires { length it.now < 2 ^ 64 }
+    ensures { result ≡ specs.appended it.now e }
+{
+    match &it.tail {
+        None => cons(e, nil()),
+        Some(tail) => List { head: it.head, tail: Some(Box::new(appended(tail, e))) },
+    }
+}
+
+/// The list with the entry at a place replaced, if there is one.
+#[total]
+pub fn replaced(it: &List, i: u64, e: Entry) -> List
+    requires { length it.now < 2 ^ 64 }
+    ensures { result ≡ specs.replaced it.now i e }
+{
+    match &it.tail {
+        None => nil(),
+        Some(tail) => {
+            if i == 0 {
+                List { head: e, tail: Some(Box::new(copied(tail))) }
+            } else {
+                List { head: it.head, tail: Some(Box::new(replaced(tail, i - 1, e))) }
+            }
+        }
+    }
+}
+
+/// A copy of a list, equal to it.
+#[total]
+pub fn copied(it: &List) -> List
+    requires { length it.now < 2 ^ 64 }
+    ensures { result ≡ it.now }
+{
+    match &it.tail {
+        None => nil(),
+        Some(tail) => List { head: it.head, tail: Some(Box::new(copied(tail))) },
+    }
 }

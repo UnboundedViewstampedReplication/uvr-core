@@ -5,7 +5,7 @@ from std.Option use none-ne-some, some, some-injective
 from native.Bool use eqb-eq-true_iff
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌
-from Rattle.uvr_core.types use Ballot, Member, Voted
+from Rattle.uvr_core.types use Ballot, Entry, Member, Voted
 
 -- Whether an identity is among the votes.
 abbrev pub member_of : ℕ → List ℕ → Bool
@@ -180,3 +180,34 @@ choices-agree members first second one b1 b2 first-most second-most =
     (ids-append first second x.0.id ∙ ap (λ c. c || member_of x.0.id (ids second)) x-in-first)
     (ids-append first second y.0.id ∙ ap (λ c. member_of y.0.id (ids first) || c) y-in-second ∙ grind) in
   (grind (x-at-b1, y-at-b2, x-at-y), grind (x-at-b1, y-at-b2, x-at-y))
+
+-- A head and, unless the list is empty, the rest: the model of the code's list.
+abbrev pub joined : Entry → Option (List Entry) → List Entry
+joined _ None = []
+joined head (Some tail) = head ∷ tail
+
+-- The list of entries the code's list models.
+abbrev pub EntryList : Type 0
+EntryList = List Entry
+
+-- Whether a list of entries is empty.
+abbrev pub is_nil : List Entry → Bool
+is_nil [] = true
+is_nil (x ∷ xs) = false
+
+-- The entry at a place of the list.
+abbrev pub nth : List Entry → ℕ → Option Entry
+nth [] _ = None
+nth (x ∷ xs) zero = Some x
+nth (x ∷ xs) (suc i) = nth xs i
+
+-- The list with an entry appended.
+abbrev pub appended : List Entry → Entry → List Entry
+appended [] e = [ e ]
+appended (x ∷ xs) e = x ∷ appended xs e
+
+-- The list with the entry at a place replaced.
+abbrev pub replaced : List Entry → ℕ → Entry → List Entry
+replaced [] _ _ = []
+replaced (x ∷ xs) zero e = e ∷ xs
+replaced (x ∷ xs) (suc i) e = x ∷ replaced xs i e
