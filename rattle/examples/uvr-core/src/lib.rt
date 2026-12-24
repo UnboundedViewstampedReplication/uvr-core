@@ -485,6 +485,24 @@ pub fn start_view(it: &mut Replica, b: Ballot, base: u64, suffix: List) -> bool
     false
 }
 
+/// Installs a state-transfer image as the whole journal. The same install
+/// guard applies: the image must retain every committed entry and agree with
+/// any committed overlap. A refused transfer changes nothing.
+#[total]
+pub fn transfer(it: &mut Replica, source: &List) -> bool
+    requires { length it.old.entries < 2 ^ 64 - 1 }
+    requires { length source.now < 2 ^ 64 }
+    ensures { result ≡ false → it.new ≡ it.old }
+    ensures { result ≡ true → it.new.entries ≡ source.now }
+    ensures { it.new.promised ≡ it.old.promised }
+    ensures { it.new.committed ≡ it.old.committed }
+    ensures { it.new.applied ≡ it.old.applied }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
+{
+    install(it, 0, copied(source))
+}
+
 /// The inputs of the sans-I/O core: one protocol message at a time.
 #[derive(Drop)]
 pub enum Input {
