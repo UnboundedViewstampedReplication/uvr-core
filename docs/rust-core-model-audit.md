@@ -194,7 +194,7 @@ intersection of the view-change quorum with the commit quorum, the fact that
 reports of one view agree on their common prefix, and the induction over
 views.
 
-What the global history still lacks is the transition itself. Its `proposal`
+The global history has no transition for the phase itself. Its `proposal`
 guard says "a `QI` quorum promised this ballot" and nothing about how a
 replica comes to hold such a ballot, which is what a view change does. A
 Rattle view-change handler can be proved to preserve the local state
