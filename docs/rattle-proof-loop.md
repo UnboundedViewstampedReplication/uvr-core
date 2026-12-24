@@ -11,9 +11,9 @@ other.
 
 | Step | Where it runs | What it needs |
 | --- | --- | --- |
-| Checking and formatting AnTT proof files that import antt's own library | This Mac, natively | `antt`, built once with `cargo` |
+| Checking and formatting proof files that import antt's own library, and the Rattle logic | This Mac, natively | `antt`, built once with `cargo` |
 | The AnTT language server, for editor feedback while writing proofs | This Mac, natively | `antt`, and an editor that speaks LSP |
-| Building a Rattle crate and checking the goals its contracts generate | Linux, on the compiler | The Rattle compiler on a Linux image |
+| Checking a crate's proofs against its generated goals, and building the crate | Linux, on the compiler | The Rattle compiler on a Linux image |
 
 The compiler is itself a Rattle program compiled to a Linux executable. It
 embeds the prover as an image, so a crate's generated goals are checked by
@@ -32,38 +32,60 @@ them.
 
 ## Setup, once
 
-1. Build the native prover with `make rattle-toolchain`. This clones the fork
-   into the ignored `.rattle/aarch64` directory and builds `antt` with its
-   pinned Rust toolchain. The build takes a few minutes and is repeatable.
-2. From this repository, `make macos-prove` checks and formats
-   `rattle/native-proofs`, the native proof library. It links the proof
-   library's `std` mount to the fork's `antt/lib`, so `antt` finds antt's own
-   library.
+1. Clone the Rattle fork beside this repository:
+   `git clone --branch aarch64 https://github.com/UnboundedViewstampedReplication/rattle-aarch64.git ../rattle-aarch64`.
+2. Build the prover natively:
+   `cd ../rattle-aarch64/antt && rustup toolchain install nightly-2026-08-15 && cargo build --release -p antt`.
+   The build takes several minutes. The result is `antt/target/release/antt`.
+3. Bring the logic the compiler checked on Linux into the fork's checkout:
+   `make macos-sync`. It copies the checked mounts (about 20 MB) from the
+   Linux image into `../rattle-aarch64/rattle/build`, read from there by every
+   later check. It is run again when the logic changes, not when a proof does.
 
 A checkout of the fork at another path is named with `RATTLE_SRC`, for example
 `make macos-prove RATTLE_SRC=~/src/rattle-aarch64`.
 
 ## The native loop
 
-1. Open `rattle/native-proofs/src/Lib.antt` in an editor with an LSP client.
-   Start the server with `antt lsp --stdio`, with `rattle/native-proofs` as
-   the workspace; `make macos-lsp` prints the command.
+1. Open the proof file in an editor with an LSP client. Start the server with
+   `antt lsp --stdio`, with the proof file's project as the workspace;
+   `make macos-lsp` prints the command.
 2. State the lemma, prove it, and the editor shows the open goals, the
    types that do not meet, and the names in scope where the cursor stands.
 3. Run `make macos-prove` before each commit. It runs `antt fmt --check`
-   and then `antt check`; a file with an unused import, a hole, or a
-   rejected declaration fails the check, and the check names the line.
+   and then `antt check` on `rattle/native-proofs`; a file with an unused
+   import, a hole, or a rejected declaration fails the check, and the check
+   names the line.
 4. Commit the proof. A crate's specification then imports the lemma by its
    library name.
 
-The native proof library has a project file, `rattle/native-proofs/antt-project.json`,
-that names antt's library as the `std` mount and enables the `nat`, `char` and
-`string` native extensions. A new proof file joins the library as
-`rattle/native-proofs/src/<Name>.antt` and is imported as `src.<Name>`.
+Two proof libraries are checked natively:
+
+- `rattle/native-proofs` holds lemmas in antt's own numbers, with a project
+  file that names antt's library as the `std` mount and enables the `nat`,
+  `char` and `string` native extensions. A new file joins it as
+  `rattle/native-proofs/src/<Name>.antt`, imported as `src.<Name>`.
+- A crate's proofs, checked by `make macos-prove-crate CRATE=<name>`. The
+  script `rattle/native-proofs/crate_project.py` writes, into
+  `rattle/native-build/<name>`, the project the compiler's theorem step
+  checks: the crate's `specs/` and `proofs/` as its modules, and every
+  library of the compiler's own project mounted. The whole Rattle logic, some
+  49,000 declarations in 69 libraries, is checked on the Mac in about ten
+  seconds.
+
+A crate's proofs import two kinds of module the compiler generates for it,
+`RattleGenerated.*` and `Rattle.<crate>.*`, which hold the goals its contracts
+produce and the types they name. The compiler writes them in memory and keeps
+them in its own contracts file, which no `antt` command reads. Until the
+compiler writes them to disk as source or as an interface file, the check of
+a crate's proofs stops at its first import of them, and the compiler's
+verdict on Linux is what checks a crate's proofs. That export is a change to
+the compiler's theorem step, and it is the one thing between a native check
+of the logic and a native check of a crate.
 
 The prover's cache is keyed by its own build, which it reads through `/proc`,
-a Linux interface. On macOS there is no cache; the standard library is
-elaborated on each run, which takes under a second.
+a Linux interface. On macOS there is no cache; the logic is elaborated on
+each run, which takes seconds.
 
 ## The Linux build
 

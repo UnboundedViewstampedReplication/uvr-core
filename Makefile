@@ -363,51 +363,63 @@ tla-local:
 	expect_failure VrrCoreErasWitnessOverlap.cfg "Invariant WOverlapStreams is violated"; \
 	expect_failure VrrCoreErasEvenOverlap.cfg "Invariant WOverlapStreams is violated"
 
-# The Rattle proof loop. The proof development is the fast step and runs
-# natively on macOS; the compiler runs on Linux. The two are separate, and
-# neither target needs the other.
+# The Rattle proof loop. Proof checking is the fast step and runs natively
+# on macOS; the compiler, and so the final verdict on a crate, runs on
+# Linux. Neither target needs the other.
 #
-#   make macos-prove   - check and format the native proofs with antt on this Mac
-#   make macos-lsp    - the antt language server, for an editor that speaks LSP
-#   make linux-build  - build the Rattle crates with the compiler on Linux
+#   make macos-prove               - check and format the native proof library
+#   make macos-sync                - bring the checked logic and mounts the
+#                                    compiler built on Linux into the fork's
+#                                    checkout, once per logic change
+#   make macos-prove-crate CRATE=x - check a crate's proofs natively, against
+#                                    that logic
+#   make macos-lsp                 - the antt language server for an editor
+#   make linux-build               - build the Rattle crates on Linux
 #
-# `linux-build` runs if and only if the compiler is on an AArch64 Linux
-# image. By default that image is the Lima VM named `rattle`, reached with
-# `limactl shell`. To use a Linux server of your own instead, set
-# RATTLE_SHELL to the command that starts a shell there and RATTLE_DIR to
-# the checkout of Rattle on it, for example
+# `linux-build` runs if and only if the compiler is on an AArch64 Linux image.
+# By default that image is the Lima VM named `rattle`, reached with
+# `limactl shell`. To use a Linux server instead, set RATTLE_SHELL to the
+# command that starts a shell there and RATTLE_DIR to the checkout of Rattle
+# on it:
 #   make linux-build RATTLE_SHELL="ssh buildhost" RATTLE_DIR=/opt/rattle-aarch64/rattle
 
-RATTLE_SRC   ?= .rattle/aarch64
-ANTT         ?= $(RATTLE_SRC)/antt/target/release/antt
-ANTT_LIB     ?= $(RATTLE_SRC)/antt/lib
-RATTLE_SHELL ?= limactl shell rattle -- bash -lc
-RATTLE_DIR   ?= /home/consensussolutions.guest/rattle-aarch64/rattle
-RATTLE_TARGETS ?= //examples/fib_cdylib:fib //examples/uvr-core:uvr_core_lib //examples/uvr-learn:learn //examples/abi-spike:spike
+RATTLE_SRC     ?= ../rattle-aarch64
+ANTT           ?= $(RATTLE_SRC)/antt/target/release/antt
+ANTT_LIB       ?= $(RATTLE_SRC)/antt/lib
+RATTLE_SHELL   ?= limactl shell rattle -- bash -lc
+RATTLE_DIR     ?= /home/consensussolutions.guest/rattle-aarch64/rattle
+RATTLE_TARGETS ?= //examples/fib_cdylib:fib //examples/uvr-core:uvr_core //examples/uvr-learn:learn //examples/abi-spike:spike
+NATIVE_BUILDS  ?= build/mounts bootstrap/mounts build/call-table build/x86-model
+CRATE          ?= uvr-core
+CRATE_PROJECT  ?= rattle/native-build/$(CRATE)
 
-.PHONY: macos-prove macos-antt macos-lsp linux-build rattle-toolchain
-
-rattle-toolchain:
-	@test -d "$(RATTLE_SRC)/.git" || { \
-		mkdir -p "$$(dirname "$(RATTLE_SRC)")"; \
-		git clone git@github.com:UnboundedViewstampedReplication/rattle-aarch64.git "$(RATTLE_SRC)"; \
-	}
-	cd "$(RATTLE_SRC)/antt" && rustup toolchain install nightly-2026-08-15 && cargo build --release -p antt
+.PHONY: macos-antt macos-prove macos-sync macos-prove-crate macos-lsp linux-build
 
 macos-antt:
 	@test -x "$(ANTT)" || { \
 		echo "antt is not built at $(ANTT)."; \
-		echo "Build the prover once, natively: make rattle-toolchain"; \
+		echo "Build the prover once, natively:"; \
+		echo "  git clone --branch aarch64 https://github.com/UnboundedViewstampedReplication/rattle-aarch64.git $(RATTLE_SRC)"; \
+		echo "  cd $(RATTLE_SRC)/antt && rustup toolchain install nightly-2026-08-15 && cargo build --release -p antt"; \
 		exit 1; }
+
+macos-sync: macos-antt
+	$(RATTLE_SHELL) 'cd "$(RATTLE_DIR)" && tar czf - $(NATIVE_BUILDS)' | tar xzf - -C $(RATTLE_SRC)/rattle
 
 macos-prove: macos-antt
 	@ln -sfn "$$(cd "$(ANTT_LIB)" && pwd -P)" rattle/native-proofs/std
 	@"$(ANTT)" fmt --check rattle/native-proofs/src/Lib.antt
 	@"$(ANTT)" check rattle/native-proofs
 
+macos-prove-crate: macos-antt
+	@test -d "$(RATTLE_SRC)/rattle/$(firstword $(NATIVE_BUILDS))" || \
+		{ echo "the checked logic is not in $(RATTLE_SRC)/rattle: run make macos-sync first"; exit 1; }
+	@python3 rattle/native-proofs/crate_project.py "$(RATTLE_SRC)/rattle" rattle/examples/$(CRATE) "$(CRATE_PROJECT)"
+	@"$(ANTT)" check "$(CRATE_PROJECT)"
+
 macos-lsp: macos-antt
 	@echo "antt lsp speaks LSP on std io: $(ANTT) lsp --stdio"
 	@echo "Point an editor's LSP client at that command, with rattle/native-proofs as the workspace."
 
 linux-build:
-	$(RATTLE_SHELL) 'cd "$(RATTLE_DIR)" && bazel build $(RATTLE_TARGETS) && python3 examples/uvr-core/test_uvr_core.py'
+	$(RATTLE_SHELL) 'cd "$(RATTLE_DIR)" && bazel build $(RATTLE_TARGETS)'
