@@ -1,0 +1,167 @@
+-- The Synod agreement argument, in antt's own mathematics, checked natively.
+-- Turner's appendix, as the Lean development states it: six invariants of the
+-- message history, an arbitrary well-founded strict-total ballot order, and
+-- agreement at every slot. Quorums are lists of acceptor identities; the
+-- quorum families are parameters, so the argument does not depend on their
+-- arithmetic, and S1 supplies their intersection.
+
+from std.List use List, [], ◌∷◌
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from std.Bool use Bool, false, true, ◌||◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.WellFounded use WellFounded, fix
+
+-- A ballot: an era and a view within it.
+abbrev pub Ballot : Type 0
+Ballot = ℕ × ℕ
+
+-- Whether an acceptor is in a quorum.
+abbrev pub in_quorum : ℕ → List ℕ → Bool
+in_quorum _ [] = false
+in_quorum a (x ∷ xs) = (eqb a x) || in_quorum a xs
+
+-- A history of one Synod execution: the ballot order, the quorum families,
+-- the promises and votes, the proposals, the choices and the values.
+pub record Synod : Type 1 where
+  pub lt : Ballot → Ballot → Type 0
+  pub QI : Ballot → List ℕ → Type 0
+  pub QII : Ballot → List ℕ → Type 0
+  pub promised : ℕ → Ballot → Type 0
+  pub promisedV : ℕ → Ballot → Ballot → Type 0
+  pub proposed : Ballot → Type 0
+  pub accepted : ℕ → Ballot → Type 0
+  pub chosen : Ballot → Type 0
+  pub v : Ballot → ℕ
+
+mod synod (S : Synod) where
+
+  -- The ballot order's laws.
+  pub record Order : Type 0 where
+    pub wf : WellFounded S.lt
+    pub trans : (a b c : Ballot) → S.lt a b → S.lt b c → S.lt a c
+    pub irrefl : (a : Ballot) → ¬ S.lt a a
+    pub total : (a b : Ballot) → S.lt a b ⊎ (a ≡ b ⊎ S.lt b a)
+
+  -- Every phase-one quorum meets every phase-two quorum.
+  abbrev pub Frown : Ballot → Ballot → Type 0
+  Frown b1 b2 = (q1 q2 : List ℕ) → S.QI b1 q1 → S.QII b2 q2 → (a : ℕ) × (in_quorum a q1 ≡ true × in_quorum a q2 ≡ true)
+
+  abbrev pub S1 : Type 0
+  S1 = (b1 b2 : Ballot) → S.proposed b1 → S.chosen b2 → S.lt b2 b1 → Frown b1 b2
+
+  abbrev pub S2 : Type 0
+  S2 = (a : ℕ) → (b b' : Ballot) → S.promised a b → S.lt b' b → ¬ S.accepted a b'
+
+  abbrev pub S3 : Type 0
+  S3 = (a : ℕ) → (b b' : Ballot) → S.promisedV a b b' →
+    S.lt b' b × (S.accepted a b' × ((b'' : Ballot) → S.lt b' b'' → S.lt b'' b → ¬ S.accepted a b''))
+
+  -- The promises a phase-one quorum reports: each member either promised
+  -- freely, or reports the last vote below the promised ballot.
+  abbrev pub Promises : Ballot → List ℕ → Type 0
+  Promises b q = (a : ℕ) → in_quorum a q ≡ true → S.promised a b ⊎ ((b' : Ballot) × S.promisedV a b b')
+
+  -- The greatest reported vote for a ballot, and what the proposer learns:
+  -- some member reported it, no reported vote is above it, and the proposal
+  -- carries its value.
+  abbrev pub MaxResult : Ballot → List ℕ → Ballot → Type 0
+  MaxResult b q bm = ((a' : ℕ) × (in_quorum a' q ≡ true × S.promisedV a' b bm)) ×
+    (((a' : ℕ) → (b' : Ballot) → in_quorum a' q ≡ true → S.promisedV a' b b' → ¬ S.lt bm b') ×
+      S.v b ≡ S.v bm)
+
+  -- When any member reported a previous vote, there is a greatest one.
+  abbrev pub MaxRule : Ballot → List ℕ → Type 0
+  MaxRule b q = ((a : ℕ) × (b' : Ballot) × (in_quorum a q ≡ true × S.promisedV a b b')) →
+    (bm : Ballot) × MaxResult b q bm
+
+  abbrev pub S4 : Type 0
+  S4 = (b : Ballot) → S.proposed b →
+    (q : List ℕ) × (S.QI b q × (Promises b q × MaxRule b q))
+
+  abbrev pub S5 : Type 0
+  S5 = (a : ℕ) → (b : Ballot) → S.accepted a b → S.proposed b
+
+  abbrev pub S6 : Type 0
+  S6 = (b : Ballot) → S.chosen b → (q : List ℕ) × (S.QII b q × ((a : ℕ) → in_quorum a q ≡ true → S.accepted a b))
+
+  pub record Inv : Type 0 where
+    pub s1 : S1
+    pub s2 : S2
+    pub s3 : S3
+    pub s4 : S4
+    pub s5 : S5
+    pub s6 : S6
+
+  -- Lemma 6: a vote at `b3` that was the last vote below `b1` is not below a
+  -- vote at `b2 < b1`: the gap rule forbids it.
+  pub lemma6 : (order : Order) → (inv : Inv) → (a : ℕ) → (b1 b2 b3 : Ballot) →
+    S.accepted a b2 → S.promisedV a b1 b3 → S.lt b2 b1 → ¬ S.lt b3 b2
+  lemma6 order inv a b1 b2 b3 accepted last-vote b2-below =
+    let gap = inv.s3 a b1 b3 last-vote in
+    λ b3-below. gap.1.1 b2 b3-below b2-below accepted
+
+  -- A member that did not promise freely reported a previous vote.
+  pub last-vote-of : (a : ℕ) → (b : Ballot) → ¬ S.promised a b →
+    S.promised a b ⊎ ((b' : Ballot) × S.promisedV a b b') → (b' : Ballot) × S.promisedV a b b'
+  last-vote-of a b not-free (inl free) = absurd (not-free free)
+  last-vote-of a b not-free (inr prev) = prev
+
+  -- Lemma 7: a choice at an earlier ballot and a proposal at a later one carry
+  -- one value. Well-founded induction on the later ballot: the proposer's
+  -- phase-one quorum meets the choice's accept quorum; the shared member's
+  -- last vote when it promised the later ballot is not below the choice's
+  -- ballot (lemma 6), so the greatest reported vote is at or above it, and the
+  -- induction closes the case where it is above.
+  pub lemma7 : (order : Order) → (inv : Inv) → (b1 : Ballot) → (b2 : Ballot) →
+    S.chosen b2 → S.proposed b1 → S.lt b2 b1 → S.v b1 ≡ S.v b2
+  lemma7 order inv b1 =
+    fix {C = λ b1. (b2 : Ballot) → S.chosen b2 → S.proposed b1 → S.lt b2 b1 → S.v b1 ≡ S.v b2} order.wf
+      (λ b1 ih b2 chosen proposed below.
+        let choice = inv.s6 b2 chosen in
+        let quorum-II = choice.0 in
+        let proposal = inv.s4 b1 proposed in
+        let quorum-I = proposal.0 in
+        let shared = inv.s1 b1 b2 proposed chosen below quorum-I quorum-II proposal.1.0 choice.1.0 in
+        let accepted-shared = choice.1.1 shared.0 shared.1.1 in
+        let not-free : ¬ S.promised shared.0 b1 = λ free. inv.s2 shared.0 b1 b2 free below accepted-shared in
+        let shared-vote = last-vote-of shared.0 b1 not-free (proposal.1.1.0 shared.0 shared.1.0) in
+        let last-ballot = shared-vote.0 in
+        let last-vote = shared-vote.1 in
+        let maximum = proposal.1.1.1 (shared.0, last-ballot, (shared.1.0, last-vote)) in
+        let best-ballot = maximum.0 in
+        let best-vote = maximum.1.0.1.1 in
+        let best-above-last = maximum.1.1.0 shared.0 last-ballot shared.1.0 last-vote in
+        let value-is-best = maximum.1.1.1 in
+        let best-facts = inv.s3 maximum.1.0.0 b1 best-ballot best-vote in
+        let best-below = best-facts.0 in
+        let best-accepted = best-facts.1.0 in
+        let not-last-below-choice : ¬ S.lt last-ballot b2 = lemma6 order inv shared.0 b1 b2 last-ballot accepted-shared last-vote below in
+        elim (order.total b2 best-ballot) as (λ _. S.v b1 ≡ S.v b2) [
+          | inl choice-below-best ↦
+            let best-proposed = inv.s5 maximum.1.0.0 best-ballot best-accepted in
+            value-is-best ∙ ih best-ballot best-below b2 chosen best-proposed choice-below-best
+          | inr (inl same) ↦ value-is-best ∙ sym (ap S.v same)
+          | inr (inr best-below-choice) ↦
+            absurd (elim (order.total last-ballot b2) as (λ _. ⊥) [
+              | inl last-below-choice ↦ not-last-below-choice last-below-choice
+              | inr (inl same) ↦ best-above-last (subst (λ b. S.lt best-ballot b) (sym same) best-below-choice)
+              | inr (inr choice-below-last) ↦ best-above-last (order.trans best-ballot b2 last-ballot best-below-choice choice-below-last)
+            ])
+        ]) b1
+
+  -- Theorem 8: two choices carry one value.
+  pub theorem8 : (order : Order) → (inv : Inv) →
+    ((b : Ballot) → (q : List ℕ) → S.QII b q → (a : ℕ) × in_quorum a q ≡ true) →
+    (b1 b2 : Ballot) → S.chosen b1 → S.chosen b2 → S.v b1 ≡ S.v b2
+  theorem8 order inv nonempty b1 b2 chosen1 chosen2 =
+    let proposed-of-chosen : (b : Ballot) → S.chosen b → S.proposed b = λ b chosen.
+      let quorum = inv.s6 b chosen in
+      let member = nonempty b quorum.0 quorum.1.0 in
+      inv.s5 member.0 b (quorum.1.1 member.0 member.1) in
+    elim (order.total b2 b1) as (λ _. S.v b1 ≡ S.v b2) [
+      | inl below ↦ lemma7 order inv b1 b2 chosen2 (proposed-of-chosen b1 chosen1) below
+      | inr (inl same) ↦ ap S.v (sym same)
+      | inr (inr above) ↦ sym (lemma7 order inv b2 b1 chosen1 (proposed-of-chosen b2 chosen2) above)
+    ]

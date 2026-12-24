@@ -1,3 +1,5 @@
+pub mod Synod
+
 -- The quorum family's arithmetic, in antt's own numbers, checked
 -- natively where the proof is developed. A strict majority of a weighted
 -- configuration is a set of votes whose doubled mass exceeds the whole
