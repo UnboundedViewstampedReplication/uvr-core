@@ -38,6 +38,15 @@ pub struct Ballot {
     pub view: u32,
 }
 
+/// An opaque host operation: its identity and opaque payload word.
+/// Glossary §1.4 G10, Phase-two acceptance, and G38, Sans-I/O outcome.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Operation {
+    pub id: u64,
+    pub payload: u64,
+}
+
 /// An entry accepted at a slot, at a ballot.
 /// Glossary §1.4 G10, Phase-two acceptance, and G25, Contiguous journal prefix.
 #[derive(Copy, Clone, Drop)]
@@ -45,7 +54,7 @@ pub struct Ballot {
 pub struct Entry {
     pub slot: u64,
     pub at: Ballot,
-    pub value: u64,
+    pub value: Operation,
 }
 
 /// Whether `a` is later than `b`: a later era, or the same era and a later view.
@@ -183,7 +192,7 @@ pub fn all_for(votes: &[Voted], e: Entry) -> bool
 {
     let mut holds = true;
     for i in 0..votes.len() {
-        if votes[i].at.era != e.at.era || votes[i].at.view != e.at.view || votes[i].value != e.value || votes[i].slot != e.slot {
+        if votes[i].at.era != e.at.era || votes[i].at.view != e.at.view || votes[i].value.id != e.value.id || votes[i].value.payload != e.value.payload || votes[i].slot != e.slot {
             holds = false;
         }
     }
@@ -275,11 +284,12 @@ pub fn leader(members: &[Member], view: u64) -> u64
 /// carries, apart from the slot.
 /// Glossary §1.4 G10, Phase-two acceptance, and G23, Choice evidence.
 #[derive(Copy, Clone, Drop)]
+#[repr(C)]
 pub struct Voted {
     pub id: u64,
     pub slot: u64,
     pub at: Ballot,
-    pub value: u64,
+    pub value: Operation,
 }
 
 /// An immutable list of entries: a head and, unless the list is empty, the rest.
@@ -304,7 +314,7 @@ pub fn nil() -> List
     ensures { result ≡ [] }
 {
     List {
-        head: Entry { slot: 0, at: Ballot { era: 0, view: 0 }, value: 0 },
+        head: Entry { slot: 0, at: Ballot { era: 0, view: 0 }, value: Operation { id: 0, payload: 0 } },
         tail: None,
     }
 }
@@ -421,9 +431,9 @@ pub fn clone_members(members: &[Member]) -> Vec<Member>
 /// Exact sameness makes retransmission idempotent.
 #[total]
 pub fn same_entry(a: Entry, b: Entry) -> bool
-    ensures { result ≡ (eqb a.slot b.slot && (eqb a.at.era b.at.era && (eqb a.at.view b.at.view && eqb a.value b.value))) }
+    ensures { result ≡ (eqb a.slot b.slot && (eqb a.at.era b.at.era && (eqb a.at.view b.at.view && (eqb a.value.id b.value.id && eqb a.value.payload b.value.payload)))) }
 {
-    a.slot == b.slot && a.at.era == b.at.era && a.at.view == b.at.view && a.value == b.value
+    a.slot == b.slot && a.at.era == b.at.era && a.at.view == b.at.view && a.value.id == b.value.id && a.value.payload == b.value.payload
 }
 
 /// The first n entries of a list.
@@ -508,24 +518,25 @@ pub struct Replica {
     pub entries: List,
     pub committed: u64,
     pub applied: u64,
+    pub self_id: u64,
 }
 
 impl Model for Replica {
     ghost Value = { specs.State };
-    ghost Replica = { λ members promised entries committed applied. record { members = members; promised = promised; entries = entries; committed = committed; applied = applied } };
+    ghost Replica = { λ members promised entries committed applied self_id. record { members = members; promised = promised; entries = entries; committed = committed; applied = applied; self_id = self_id } };
 }
 
 /// A fresh replica of a configuration: no ballot promised, no entry.
 /// Glossary §1.4 G4, Configuration and voting weight, and G38, Sans-I/O outcome.
 #[total]
-pub fn genesis(members: &[Member]) -> Replica
-    ensures { result ≡ specs.initial_with members.now }
+pub fn genesis(members: &[Member], self_id: u64) -> Replica
+    ensures { result ≡ specs.initial_with members.now self_id }
 {
     let mut owned: Vec<Member> = Vec::new();
     for i in 0..members.len() {
         owned.push(members[i]);
     }
-    Replica { members: owned, promised: Ballot { era: 0, view: 0 }, entries: nil(), committed: 0, applied: 0 }
+    Replica { members: owned, promised: Ballot { era: 0, view: 0 }, entries: nil(), committed: 0, applied: 0, self_id }
 }
 
 /// A replica promises `b` when `b` is later than any ballot it has promised,
@@ -558,7 +569,7 @@ pub fn prepare(it: &mut Replica, b: Ballot) -> bool
 /// `leader(members, b.view)`, so acceptance comes only from the view's primary.
 /// Glossary §1.4 G8, Primary selection, G10, Phase-two acceptance and G26, Committed finality.
 #[total]
-pub fn accept(it: &mut Replica, from: u64, slot: u64, b: Ballot, value: u64) -> bool
+pub fn accept(it: &mut Replica, from: u64, slot: u64, b: Ballot, value: Operation) -> bool
     requires { length it.old.entries < 2 ^ 64 - 1 }
     requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
     ensures {
@@ -600,7 +611,7 @@ pub fn accept(it: &mut Replica, from: u64, slot: u64, b: Ballot, value: u64) -> 
             match nth(&it.entries, slot - 1) {
                 Some(previous) => {
                     let same = previous.at.era == b.era && previous.at.view == b.view;
-                    if later(b, previous.at) || (same && previous.value == value) {
+                    if later(b, previous.at) || (same && previous.value.id == value.id && previous.value.payload == value.payload) {
                         it.entries = replaced(&it.entries, slot - 1, e);
                         return true;
                     }
@@ -752,6 +763,7 @@ pub fn start_view(it: &mut Replica, b: Ballot, base: u64, suffix: List) -> bool
         entries: copied(&it.entries),
         committed: it.committed,
         applied: it.applied,
+        self_id: it.self_id,
     };
     if install(&mut candidate, base, suffix) {
         *it = candidate;
@@ -925,7 +937,7 @@ pub enum Input {
     /// A replica is asked to promise a ballot.
     Prepare { ballot: Ballot },
     /// A replica is asked to accept an operation at a slot and ballot.
-    Accept { from: u64, slot: u64, ballot: Ballot, value: u64 },
+    Accept { from: u64, slot: u64, ballot: Ballot, value: Operation },
 }
 
 /// What the core did with an input.
@@ -988,9 +1000,9 @@ pub extern "C" fn uvr_replica_align() -> usize
 /// Initialises caller-owned replica storage.
 #[unsafe(no_mangle)]
 #[total]
-pub extern "C" fn uvr_genesis(it: &mut core::mem::ManuallyDrop<Replica>, members: &[Member])
+pub extern "C" fn uvr_genesis(it: &mut core::mem::ManuallyDrop<Replica>, members: &[Member], self_id: u64)
 {
-    *it = core::mem::ManuallyDrop::new(genesis(members));
+    *it = core::mem::ManuallyDrop::new(genesis(members, self_id));
 }
 
 /// Clears a replica, releasing every entry before the host frees its storage.
@@ -999,7 +1011,7 @@ pub extern "C" fn uvr_genesis(it: &mut core::mem::ManuallyDrop<Replica>, members
 pub extern "C" fn uvr_clear(it: &mut Replica)
     ensures { it.new ≡ specs.initial }
 {
-    *it = genesis(&[]);
+    *it = genesis(&[], 0);
 }
 
 /// The prepare handler over the C ABI. Its input frame is era and view as
@@ -1020,8 +1032,8 @@ pub extern "C" fn uvr_prepare(it: &mut Replica, input: &[u8], reply: &mut [u8]) 
     1
 }
 
-/// The accept handler over the C ABI. Its input frame is slot and value as
-/// little-endian u64s around era and view as little-endian u32s. The reply
+/// The accept handler over the C ABI. Its input frame is slot and operation
+/// as little-endian u64s around era and view as little-endian u32s. The reply
 /// and result have the same shape as prepare.
 #[unsafe(no_mangle)]
 #[total]
@@ -1033,7 +1045,7 @@ pub extern "C" fn uvr_accept(it: &mut Replica, input: &[u8], reply: &mut [u8]) -
     ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
 {
-    if input.len() != 32 || reply.len() < 1 {
+    if input.len() != 40 || reply.len() < 1 {
         return 0;
     }
     let from = u64::from_le_bytes([
@@ -1044,10 +1056,13 @@ pub extern "C" fn uvr_accept(it: &mut Replica, input: &[u8], reply: &mut [u8]) -
     ]);
     let era = u32::from_le_bytes([input[16], input[17], input[18], input[19]]);
     let view = u32::from_le_bytes([input[20], input[21], input[22], input[23]]);
-    let value = u64::from_le_bytes([
+    let id = u64::from_le_bytes([
         input[24], input[25], input[26], input[27], input[28], input[29], input[30], input[31],
     ]);
-    reply[0] = if accept(it, from, slot, Ballot { era, view }, value) { 1 } else { 0 };
+    let payload = u64::from_le_bytes([
+        input[32], input[33], input[34], input[35], input[36], input[37], input[38], input[39],
+    ]);
+    reply[0] = if accept(it, from, slot, Ballot { era, view }, Operation { id, payload }) { 1 } else { 0 };
     1
 }
 
@@ -1181,12 +1196,12 @@ pub extern "C" fn uvr_frontiers(it: &Replica, reply: &mut [u8]) -> usize
     16
 }
 
-/// Writes one held entry as slot, era, view and value, little-endian.
+/// Writes one held entry as slot, era, view and operation, little-endian.
 #[unsafe(no_mangle)]
 #[total]
 pub extern "C" fn uvr_entry(it: &Replica, input: &[u8], reply: &mut [u8]) -> usize
 {
-    if input.len() != 8 || reply.len() < 24 {
+    if input.len() != 8 || reply.len() < 32 {
         return 0;
     }
     let slot = u64::from_le_bytes([
@@ -1201,16 +1216,18 @@ pub extern "C" fn uvr_entry(it: &Replica, input: &[u8], reply: &mut [u8]) -> usi
             let slot_bytes = entry.slot.to_le_bytes();
             let era = entry.at.era.to_le_bytes();
             let view = entry.at.view.to_le_bytes();
-            let value = entry.value.to_le_bytes();
+            let id = entry.value.id.to_le_bytes();
+            let payload = entry.value.payload.to_le_bytes();
             for i in 0..8 {
                 reply[i] = slot_bytes[i];
-                reply[16 + i] = value[i];
+                reply[16 + i] = id[i];
+                reply[24 + i] = payload[i];
             }
             for i in 0..4 {
                 reply[8 + i] = era[i];
                 reply[12 + i] = view[i];
             }
-            24
+            32
         }
     }
 }

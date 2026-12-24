@@ -10,8 +10,12 @@ class Ballot(ctypes.Structure):
     _fields_ = [("era", ctypes.c_uint32), ("view", ctypes.c_uint32)]
 
 
+class Operation(ctypes.Structure):
+    _fields_ = [("id", ctypes.c_uint64), ("payload", ctypes.c_uint64)]
+
+
 class Entry(ctypes.Structure):
-    _fields_ = [("slot", ctypes.c_uint64), ("at", Ballot), ("value", ctypes.c_uint64)]
+    _fields_ = [("slot", ctypes.c_uint64), ("at", Ballot), ("value", Operation)]
 
 
 class Member(ctypes.Structure):
@@ -19,7 +23,19 @@ class Member(ctypes.Structure):
 
 
 class Voted(ctypes.Structure):
-    _fields_ = [("id", ctypes.c_uint64), ("slot", ctypes.c_uint64), ("at", Ballot), ("value", ctypes.c_uint64)]
+    _fields_ = [("id", ctypes.c_uint64), ("slot", ctypes.c_uint64), ("at", Ballot), ("value", Operation)]
+
+
+def operation(value, payload=0):
+    return value if isinstance(value, Operation) else Operation(value, payload)
+
+
+def entry(slot, at, value, payload=0):
+    return Entry(slot, at, operation(value, payload))
+
+
+def voted(id, slot, at, value, payload=0):
+    return Voted(id, slot, at, operation(value, payload))
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -70,10 +86,10 @@ class CoreTests(unittest.TestCase):
         size = self.lib.uvr_replica_size()
         self.state = self.libc.aligned_alloc(align, (size + align - 1) // align * align)
         self.assertTrue(self.state)
-        self.lib.uvr_genesis.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+        self.lib.uvr_genesis.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint64]
         members = [Member(0, 1), Member(1, 1), Member(2, 1)]
         member_array = (Member * len(members))(*members)
-        self.lib.uvr_genesis(self.state, member_array, len(members))
+        self.lib.uvr_genesis(self.state, member_array, len(members), 0)
 
     def tearDown(self):
         self.lib.uvr_clear(self.state)
@@ -86,12 +102,13 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(written, 1)
         return reply.raw[0]
 
-    def accept(self, slot, era, view, value, sender=None):
+    def accept(self, slot, era, view, value, sender=None, payload=0):
         # The primary of a view is the positive-weight membership indexed by the view.
         sender = view % 3 if sender is None else sender
+        op = operation(value, payload)
         frame = b"".join(
             word.to_bytes(width, "little")
-            for word, width in ((sender, 8), (slot, 8), (era, 4), (view, 4), (value, 8))
+            for word, width in ((sender, 8), (slot, 8), (era, 4), (view, 4), (op.id, 8), (op.payload, 8))
         )
         reply = ctypes.create_string_buffer(1)
         written = self.lib.uvr_accept(self.state, frame, len(frame), reply, 1)
@@ -158,11 +175,11 @@ class CoreTests(unittest.TestCase):
         members = [Member(0, 1), Member(1, 1), Member(2, 1)]
         frame = (1).to_bytes(8, "little")
         at = Ballot(1, 1)
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, 1, at, 42)]), 0)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[voted(0, 1, at, 42)]), 0)
         # A majority of identities is not a choice: the votes must carry the entry's ballot and value.
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, 1, Ballot(2, 0), 42), Voted(1, 1, Ballot(2, 0), 42)]), 0)
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, 1, at, 99), Voted(1, 1, at, 99)]), 0)
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, 1, at, 42), Voted(1, 1, at, 42)]), 1)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[voted(0, 1, Ballot(2, 0), 42), voted(1, 1, Ballot(2, 0), 42)]), 0)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[voted(0, 1, at, 99), voted(1, 1, at, 99)]), 0)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[voted(0, 1, at, 42), voted(1, 1, at, 42)]), 1)
         self.assertEqual(self.one_byte_reply("uvr_apply", frame), 1)
         self.assertEqual(self.one_byte_reply("uvr_apply", frame), 0)
 
@@ -172,9 +189,9 @@ class CoreTests(unittest.TestCase):
         duplicated = [Member(0, 1), Member(0, 1), Member(2, 1)]
         frame = (1).to_bytes(8, "little")
         at = Ballot(1, 1)
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=duplicated, votes=[Voted(0, 1, at, 42)]), 0)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=duplicated, votes=[voted(0, 1, at, 42)]), 0)
         members = [Member(0, 1), Member(1, 1), Member(2, 1)]
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, 1, at, 42), Voted(1, 1, at, 42)]), 1)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[voted(0, 1, at, 42), voted(1, 1, at, 42)]), 1)
 
     def test_transfer_empty_into_fresh_state(self):
         self.assertEqual(self.one_byte_reply("uvr_transfer", b"", []), 1)
@@ -182,41 +199,41 @@ class CoreTests(unittest.TestCase):
     def test_transfer_before_commit(self):
         self.assertEqual(self.prepare(1, 1), 1)
         self.assertEqual(self.accept(1, 1, 1, 42), 1)
-        entry = Entry(1, Ballot(1, 1), 42)
-        self.assertEqual(self.one_byte_reply("uvr_transfer", b"", [entry]), 1)
+        entry_val = entry(1, Ballot(1, 1), 42)
+        self.assertEqual(self.one_byte_reply("uvr_transfer", b"", [entry_val]), 1)
 
     def test_install_and_transfer_retain_commitment(self):
         self.test_commit_and_apply_frontiers()
-        entry = Entry(1, Ballot(1, 1), 42)
-        self.assertEqual(self.one_byte_reply("uvr_transfer", b"", [entry]), 1)
+        entry_val = entry(1, Ballot(1, 1), 42)
+        self.assertEqual(self.one_byte_reply("uvr_transfer", b"", [entry_val]), 1)
         self.assertEqual(self.one_byte_reply("uvr_transfer", b"", []), 0)
-        self.assertEqual(self.one_byte_reply("uvr_install", bytes(8), [entry]), 1)
-        conflict = Entry(1, Ballot(1, 1), 43)
+        self.assertEqual(self.one_byte_reply("uvr_install", bytes(8), [entry_val]), 1)
+        conflict = entry(1, Ballot(1, 1), 43)
         self.assertEqual(self.one_byte_reply("uvr_install", bytes(8), [conflict]), 0)
 
     def test_start_view_installs_the_selected_suffix(self):
         self.test_commit_and_apply_frontiers()
-        entry = Entry(1, Ballot(1, 1), 42)
+        entry_val = entry(1, Ballot(1, 1), 42)
         frame = (2).to_bytes(4, "little") + (0).to_bytes(4, "little") + bytes(8)
-        self.assertEqual(self.one_byte_reply("uvr_start_view", frame, [entry]), 1)
-        self.assertEqual(self.one_byte_reply("uvr_start_view", frame, [entry]), 0)
+        self.assertEqual(self.one_byte_reply("uvr_start_view", frame, [entry_val]), 1)
+        self.assertEqual(self.one_byte_reply("uvr_start_view", frame, [entry_val]), 0)
 
     def test_start_view_admits_the_selected_new_ballot(self):
         self.assertEqual(self.prepare(1, 1), 1)
-        entry = Entry(1, Ballot(2, 0), 42)
+        entry_val = entry(1, Ballot(2, 0), 42)
         frame = (2).to_bytes(4, "little") + bytes(4) + bytes(8)
-        self.assertEqual(self.one_byte_reply("uvr_start_view", frame, [entry]), 1)
+        self.assertEqual(self.one_byte_reply("uvr_start_view", frame, [entry_val]), 1)
         self.assertEqual(self.accept(1, 2, 0, 42), 1)
 
     def test_installed_suffix_slots_are_contiguous(self):
         self.assertEqual(self.prepare(1, 1), 1)
         self.assertEqual(self.accept(1, 1, 1, 42), 1)
         # A suffix for base 1 continues at slot 2; an entry numbered 5 there is not contiguous.
-        wrong = Entry(5, Ballot(1, 1), 7)
+        wrong = entry(5, Ballot(1, 1), 7)
         self.assertEqual(self.one_byte_reply("uvr_install", (1).to_bytes(8, "little"), [wrong]), 0)
-        right = Entry(2, Ballot(1, 1), 7)
+        right = entry(2, Ballot(1, 1), 7)
         self.assertEqual(self.one_byte_reply("uvr_install", (1).to_bytes(8, "little"), [right]), 1)
-        wrong_transfer = Entry(5, Ballot(1, 1), 7)
+        wrong_transfer = entry(5, Ballot(1, 1), 7)
         self.assertEqual(self.one_byte_reply("uvr_transfer", b"", [wrong_transfer]), 0)
 
     def test_select_uses_view_then_length(self):

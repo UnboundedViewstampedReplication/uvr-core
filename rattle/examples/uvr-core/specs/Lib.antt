@@ -8,7 +8,12 @@ from std.Option use none-ne-some, some, some-injective
 from native.Bool use eqb-eq-true_iff, ltb-eq-false_iff
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌^◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌≢◌, ◌∷◌
-from Rattle.uvr_core.types use Ballot, Entry, Member, Voted
+from Rattle.uvr_core.types use Ballot, Entry, Member, Operation, Voted
+
+-- Whether two operations are identical: the same identity and the same opaque
+-- payload.
+abbrev pub same_operation : Operation → Operation → Bool
+same_operation a b = eqb a.id b.id && eqb a.payload b.payload
 
 -- Whether an identity is among the votes.
 abbrev pub member_of : ℕ → List ℕ → Bool
@@ -220,7 +225,7 @@ is_choice members votes b = is_majority members (ids votes) && all_at votes b
 -- Whether every vote carries one entry's ballot and value.
 abbrev pub all_for : List Voted → Entry → Bool
 all_for [] _ = true
-all_for (v ∷ vs) e = same_ballot v.at e.at && (eqb v.value e.value && (eqb v.slot e.slot && all_for vs e))
+all_for (v ∷ vs) e = same_ballot v.at e.at && (same_operation v.value e.value && (eqb v.slot e.slot && all_for vs e))
 
 -- The votes back an entry: a strict majority of the configuration, every
 -- vote at the entry's ballot and carrying its value. This is Lean's
@@ -245,7 +250,7 @@ ids-snoc [] v = refl
 ids-snoc (x ∷ xs) v = ap (λ rest. x.id ∷ rest) (ids-snoc xs v) ∙ refl
 
 -- Whether every vote of a list with one vote appended is for the entry.
-pub all_for-snoc : (l : List Voted) → (v : Voted) → (e : Entry) → all_for (l ++ [ v ]) e ≡ (same_ballot v.at e.at && (eqb v.value e.value && (eqb v.slot e.slot && all_for l e)))
+pub all_for-snoc : (l : List Voted) → (v : Voted) → (e : Entry) → all_for (l ++ [ v ]) e ≡ (same_ballot v.at e.at && (same_operation v.value e.value && (eqb v.slot e.slot && all_for l e)))
 all_for-snoc [] v e = grind
 all_for-snoc (x ∷ xs) v e = grind (all_for-snoc xs v e)
 
@@ -280,7 +285,7 @@ all_at-then (w ∷ votes) one b v all found =
 
 -- A vote that is for an entry carries that entry's value.
 -- A vote of a list that is for an entry carries that entry's slot, ballot and value.
-pub all_for-elem : (votes : List Voted) → (e : Entry) → all_for votes e ≡ true → (w : Voted) → (xs ys : List Voted) → votes ≡ xs ++ (w ∷ ys) → same_ballot w.at e.at ≡ true × (eqb w.value e.value ≡ true × eqb w.slot e.slot ≡ true)
+pub all_for-elem : (votes : List Voted) → (e : Entry) → all_for votes e ≡ true → (w : Voted) → (xs ys : List Voted) → votes ≡ xs ++ (w ∷ ys) → same_ballot w.at e.at ≡ true × (same_operation w.value e.value ≡ true × eqb w.slot e.slot ≡ true)
 all_for-elem [] e all w xs ys split = absurd (grind split)
 all_for-elem (v ∷ votes) e all w [] ys split = let w-is : v ≡ w = grind split in grind (all, w-is)
 all_for-elem (v ∷ votes) e all w (x ∷ xs) ys split = all_for-elem votes e (grind all) w xs ys (grind split)
@@ -355,9 +360,9 @@ later a b = ltb b.era a.era || (eqb b.era a.era && ltb b.view a.view)
 -- Whether an existing entry may be replaced: only by a later ballot, or by
 -- the same ballot carrying the same value, which is a retransmission.
 -- Glossary §1.4 G21, Promise fence, and G26, Committed finality.
-abbrev pub replacement_allowed : Option Entry → Ballot → ℕ → Bool
+abbrev pub replacement_allowed : Option Entry → Ballot → Operation → Bool
 replacement_allowed None _ _ = false
-replacement_allowed (Some previous) b value = later b previous.at || (same_ballot previous.at b && eqb previous.value value)
+replacement_allowed (Some previous) b value = later b previous.at || (same_ballot previous.at b && same_operation previous.value value)
 
 -- A replica's state: the promised ballot and the entries in slot order.
 -- Glossary §1.4 G3, Logical identity, G14, Commit frontier and G15, Applied frontier.
@@ -367,15 +372,16 @@ pub record State : Type 0 where
   pub entries : List Entry
   pub committed : ℕ
   pub applied : ℕ
+  pub self_id : ℕ
 
 -- The state of a replica that has promised no ballot and holds no entry.
 -- A replica of a configuration that has promised no ballot and holds no entry.
-abbrev pub initial_with : List Member → State
-initial_with members = record { members = members; promised = record { era = 0; view = 0 }; entries = []; committed = 0; applied = 0 }
+abbrev pub initial_with : List Member → ℕ → State
+initial_with members self_id = record { members = members; promised = record { era = 0; view = 0 }; entries = []; committed = 0; applied = 0; self_id = self_id }
 
 -- The state of a replica of no configuration that has promised no ballot and holds no entry.
 abbrev pub initial : State
-initial = initial_with []
+initial = initial_with [] 0
 
 -- Every entry is at a ballot the replica has not promised past.
 -- Glossary §1.4 G21, Promise fence.
@@ -676,7 +682,7 @@ pub sound-installed : (b : Ballot) → (es suffix : List Entry) → (base : ℕ)
 sound-installed b es suffix base sound-es sound-suffix = sound-concat b (taken es base) suffix (sound-taken b es base sound-es) sound-suffix
 
 -- Two entries whose fields agree by comparison are one entry.
-pub same_entry-eq : (a b : Entry) → (eqb a.slot b.slot && (eqb a.at.era b.at.era && (eqb a.at.view b.at.view && eqb a.value b.value))) ≡ true → a ≡ b
+pub same_entry-eq : (a b : Entry) → (eqb a.slot b.slot && (eqb a.at.era b.at.era && (eqb a.at.view b.at.view && (same_operation a.value b.value)))) ≡ true → a ≡ b
 same_entry-eq a b same = grind same
 
 -- An append leaves every entry of the list where it was.
