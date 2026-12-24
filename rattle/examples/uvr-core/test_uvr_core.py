@@ -188,6 +188,13 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(self.accept(1, 2, 0, 99), 1)
         self.assertEqual(self.accept(1, 2, 0, 42), 0)
 
+    def test_committed_entry_is_immutable(self):
+        self.test_commit_and_apply_frontiers()
+        self.assertEqual(self.prepare(2, 0), 1)
+        self.assertEqual(self.accept(1, 2, 0, 99), 0)
+        self.assertEqual(self.accept(1, 2, 0, 42), 0)
+        self.assertEqual(self.accept(2, 2, 0, 99), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

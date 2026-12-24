@@ -1,5 +1,6 @@
 from Prim.Native.Nat use suc
 from RattleGenerated.Prelude use ThisTarget, ℕ, take, length, ◌≤◌, ◌≡◌, ◌-◌
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌
 use Rattle.uvr_core.crate.given as given
 mod invariants ⦃this_target : ThisTarget⦄ where
 
@@ -9,6 +10,7 @@ from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-gi
 from Rattle.uvr_core.specs use weight_sum as spec_weight_sum
 from Rattle.uvr_core.specs use mass
 from Rattle.uvr_core.specs use member_of as member_in
+from Rattle.uvr_core.specs use nth
 
 abbrev pub member_of {𝓁} : member_of-given {𝓁, _}
 member_of = record {
@@ -73,8 +75,12 @@ concat-size it _ = length it.now
 abbrev pub sound_entries-size {𝓁} : given.sound_entries-size-type {𝓁}
 sound_entries-size _ entries = length entries.now
 
+-- Every iteration compared the local and remote entry at one place below
+-- the commit frontier; the invariant carries each comparison the loop made.
 abbrev pub install {𝓁} : install-given {𝓁, _}
 install = record {
-  loop-i = λ now. now.i ≤ now.suffix_length;
+  loop-i = λ now. now.i ≤ now.suffix_length ×
+    ((j : ℕ) → j < now.i → now.args.base + j < now.fields_of-it.committed →
+      nth now.fields_of-it.entries (now.args.base + j) ≡ nth now.args.suffix j);
   loop-i-measure = λ now. now.suffix_length - now.i;
 }

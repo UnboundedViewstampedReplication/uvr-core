@@ -1,19 +1,22 @@
 from RattleGenerated.Prelude use ThisTarget
-from std.Path use ◌∙◌, sym, ap
+from std.Path use ◌∙◌, sym, ap, subst
 from RattleGenerated.Prelude use inl, inr
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.uvr_core.types use Member
 from RattleGenerated.Prelude use ℕ, length, true, ◌≤◌, ◌+◌, ◌≡◌
-from Rattle.uvr_core.crate.needs use prepare-returns-clause-unnamed-7-goal, accept-returns-then-slot-add-clause-unnamed-7-goal, accept-returns-then-value-value-clause-unnamed-7-goal
+from Rattle.uvr_core.crate.needs use prepare-returns-clause-unnamed-7-goal, accept-returns-then-slot-add-clause-unnamed-9-goal, accept-returns-then-value-value-clause-unnamed-9-goal,
+    accept-returns-then-slot-add-clause-unnamed-10-goal, accept-returns-then-value-value-clause-unnamed-10-goal
 from Rattle.uvr_core.crate.needs use member_of-loop-i-preserved-goal, tally-loop-i-preserved-goal, weight_sum-loop-i-preserved-goal,
     tally-add-sum-allowed-goal, weight_sum-add-sum-allowed-goal, is_quorum-mul-allowed-goal,
-    install-concat-entries-requires-goal, install-returns-clause-unnamed-8-goal, install-returns-clause-unnamed-9-goal,
+    install-concat-entries-requires-goal, install-returns-clause-unnamed-5-goal, install-returns-clause-unnamed-9-goal, install-returns-clause-unnamed-10-goal, install-returns-clause-unnamed-11-goal,
     start_view-prepare-requires-goal, select-higher_report-requires-goal,
     select_suffix-add-allowed-goal, select_suffix-add-else-candidate_is_better-allowed-goal
 from Rattle.uvr_core.specs use later-trans, later-irrefl, sound, sound-raise, length-replaced, sound-appended, sound-replaced
 from Rattle.uvr_core.specs use
     found-within, mass-snoc, member_of-snoc, take-all, take-succ, weight_at-elem, weight_sum-snoc,
-    length-taken, length-concat, install-frontiers, sound-installed, Frontiers, taken, selected-bounded
+    length-taken, length-concat, install-frontiers, sound-installed, Frontiers, taken, selected-bounded,
+    nth-appended, nth-replaced-other, install-keeps-committed, nth
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌
 
 mod proofs ⦃this_target : ThisTarget⦄ where
 
@@ -44,24 +47,70 @@ prepare-returns-clause-unnamed-7 known =
     inr way ↦ λ sound. grind way
   ]
 
-pub accept-returns-then-slot-add-clause-unnamed-7 {𝓁} : accept-returns-then-slot-add-clause-unnamed-7-goal {𝓁}
-accept-returns-then-slot-add-clause-unnamed-7 known = grind (sound-appended _ _ _ _ _, later-irrefl known.args.b)
+pub accept-returns-then-slot-add-clause-unnamed-9 {𝓁} : accept-returns-then-slot-add-clause-unnamed-9-goal {𝓁}
+accept-returns-then-slot-add-clause-unnamed-9 known = grind (sound-appended _ _ _ _ _, later-irrefl known.args.b)
 
-pub accept-returns-then-value-value-clause-unnamed-7 {𝓁} : accept-returns-then-value-value-clause-unnamed-7-goal {𝓁}
-accept-returns-then-value-value-clause-unnamed-7 known = grind (sound-replaced _ _ _ _ _, later-irrefl known.args.b)
+pub accept-returns-then-value-value-clause-unnamed-9 {𝓁} : accept-returns-then-value-value-clause-unnamed-9-goal {𝓁}
+accept-returns-then-value-value-clause-unnamed-9 known = grind (sound-replaced _ _ _ _ _, later-irrefl known.args.b)
+
+-- An append at the first free slot leaves every held entry where it was, so
+-- every entry below the commit frontier, which the frontier invariant places
+-- within the list, is kept.
+pub accept-returns-then-slot-add-clause-unnamed-10 {𝓁} : accept-returns-then-slot-add-clause-unnamed-10-goal {𝓁}
+accept-returns-then-slot-add-clause-unnamed-10 known = λ frontiers i below.
+  let within : i < length known.fields_of-it.entries = grind (frontiers, below) in
+  grind (nth-appended known.fields_of-it.entries _ i within, known.appended-entries.ensures.value, known.end-it, known.fields_of-it.is)
+
+-- A replacement above the commit frontier changes one place only. Every
+-- place below the frontier is another place: the frontier is below the
+-- replaced slot, which the new guard requires.
+pub accept-returns-then-value-value-clause-unnamed-10 {𝓁} : accept-returns-then-value-value-clause-unnamed-10-goal {𝓁}
+accept-returns-then-value-value-clause-unnamed-10 known = λ frontiers i below.
+  let below-field : i < known.fields_of-it.committed = subst (λ r. i < r.committed) known.fields_of-it.is below in
+  let other : i ≢ known.args.slot - 1 = omega (below-field, known.if-committed-slot.is) in
+  grind (nth-replaced-other known.fields_of-it.entries (known.args.slot - 1) i _ other, known.replaced-entries.ensures.value, known.end-it, known.fields_of-it.is)
 
 pub install-concat-entries-requires {𝓁} : install-concat-entries-requires-goal {𝓁}
 install-concat-entries-requires known =
   let starts : known.args.base ≤ length known.fields_of-it.entries = grind (known.if-base-old_length, known.length-old_length.ensures.value) in
   grind (length-taken known.fields_of-it.entries known.args.base starts, known.taken-prefix.ensures.value, known.length-old_length.ensures.value)
 
-pub install-returns-clause-unnamed-8 {𝓁} : install-returns-clause-unnamed-8-goal {𝓁}
-install-returns-clause-unnamed-8 known = λ sound-old.
+-- The loop compared every place it visited below the commit frontier. The
+-- invariant carries each comparison to the loop's end, and the loop ends
+-- either past the suffix, where no committed place remains, or at the
+-- frontier itself.
+pub install-returns-clause-unnamed-5 {𝓁} : install-returns-clause-unnamed-5-goal {𝓁}
+install-returns-clause-unnamed-5 known = λ _ i below.
+  let below-field : known.args.base + i < known.fields_of-it.committed = subst (λ r. known.args.base + i < r.committed) known.fields_of-it.is below in
+  let found : nth known.fields_of-it.entries (known.args.base + i) ≡ nth known.args.suffix i = elim known.not-then-i-suffix_length.branch [
+    inl way ↦ known.loop-i.invariant.1 i (omega (below-field, known.if-add-committed.is, known.length-suffix_length.ensures.value)) below-field |
+    inr way ↦ known.loop-i.invariant.1 i (omega (below-field, known.if-add-committed.is, way.if-add-committed-then-i-suffix_length.is)) below-field
+  ] in
+  subst (λ r. nth r.entries (known.args.base + i) ≡ nth known.args.suffix i) (sym known.fields_of-it.is) found
+
+pub install-returns-clause-unnamed-9 {𝓁} : install-returns-clause-unnamed-9-goal {𝓁}
+install-returns-clause-unnamed-9 known = λ sound-old.
   let sound-fields : sound known.fields_of-it.promised known.fields_of-it.entries ≡ true = grind (sound-old, known.fields_of-it.is) in
   grind (sound-installed known.fields_of-it.promised known.fields_of-it.entries known.args.suffix known.args.base sound-fields (grind (known.sound_entries.ensures.value, known.if-not-sound_entries)), known.concat-entries.ensures.value, known.end-it, known.fields_of-it.is)
 
-pub install-returns-clause-unnamed-9 {𝓁} : install-returns-clause-unnamed-9-goal {𝓁}
-install-returns-clause-unnamed-9 known =
+-- Every committed entry survives the installation: below the kept prefix it
+-- is kept as it was, and in the suffix's range the loop found it equal.
+pub install-returns-clause-unnamed-11 {𝓁} : install-returns-clause-unnamed-11-goal {𝓁}
+install-returns-clause-unnamed-11 known =
+  let starts : known.args.base ≤ length known.fields_of-it.entries = grind (known.if-base-old_length, known.length-old_length.ensures.value) in
+  let covers : known.fields_of-it.committed ≤ known.args.base + length known.args.suffix = grind (known.if-add-committed.is, known.length-suffix_length.ensures.value) in
+  let agrees : (i : ℕ) → known.args.base + i < known.fields_of-it.committed → nth known.fields_of-it.entries (known.args.base + i) ≡ nth known.args.suffix i = λ i below.
+    elim known.not-then-i-suffix_length.branch [
+      inl way ↦ known.loop-i.invariant.1 i (omega (below, known.if-add-committed.is, known.length-suffix_length.ensures.value)) below |
+      inr way ↦ known.loop-i.invariant.1 i (omega (below, known.if-add-committed.is, way.if-add-committed-then-i-suffix_length.is)) below
+    ] in
+  λ frontiers i below.
+    let below-field : i < known.fields_of-it.committed = subst (λ r. i < r.committed) known.fields_of-it.is below in
+    grind (install-keeps-committed known.fields_of-it.entries known.args.suffix known.args.base known.fields_of-it.committed starts covers agrees i below-field,
+      known.concat-entries.ensures.value, known.end-it, known.fields_of-it.is)
+
+pub install-returns-clause-unnamed-10 {𝓁} : install-returns-clause-unnamed-10-goal {𝓁}
+install-returns-clause-unnamed-10 known =
   let starts : known.args.base ≤ length known.fields_of-it.entries = grind (known.if-base-old_length, known.length-old_length.ensures.value) in
   let keeps : known.fields_of-it.committed ≤ known.args.base + length known.args.suffix = grind (known.if-add-committed, known.length-suffix_length.ensures.value) in
   λ frontiers-old.

@@ -5,9 +5,9 @@ from Prim.Native.Nat use suc, zero
 from std.Path use refl, ap, subst, sym, ◌∙◌
 from native.List use get_elem?
 from std.Option use none-ne-some, some, some-injective
-from native.Bool use eqb-eq-true_iff
+from native.Bool use eqb-eq-true_iff, ltb-eq-false_iff
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌^◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌≢◌, ◌∷◌
 from Rattle.uvr_core.types use Ballot, Entry, Member, Voted
 
 -- Whether an identity is among the votes.
@@ -443,6 +443,73 @@ sound-concat b (x ∷ xs) ys sound-xs sound-ys = grind (sound-concat b xs ys (gr
 
 pub sound-installed : (b : Ballot) → (es suffix : List Entry) → (base : ℕ) → sound b es ≡ true → sound b suffix ≡ true → sound b (installed es base suffix) ≡ true
 sound-installed b es suffix base sound-es sound-suffix = sound-concat b (taken es base) suffix (sound-taken b es base sound-es) sound-suffix
+
+-- Two entries whose fields agree by comparison are one entry.
+pub same_entry-eq : (a b : Entry) → (eqb a.slot b.slot && (eqb a.at.era b.at.era && (eqb a.at.view b.at.view && eqb a.value b.value))) ≡ true → a ≡ b
+same_entry-eq a b same = grind same
+
+-- An append leaves every entry of the list where it was.
+pub nth-appended : (es : List Entry) → (e : Entry) → (i : ℕ) → i < length es → nth (appended es e) i ≡ nth es i
+nth-appended [] e i within = absurd (grind within)
+nth-appended (x ∷ xs) e zero within = refl
+nth-appended (x ∷ xs) e (suc i) within = nth-appended xs e i (grind within)
+
+-- A replacement leaves every other entry of the list where it was.
+pub nth-replaced-other : (es : List Entry) → (j i : ℕ) → (e : Entry) → i ≢ j → nth (replaced es j e) i ≡ nth es i
+nth-replaced-other [] j i e other = refl
+nth-replaced-other (x ∷ xs) zero zero e other = absurd (grind other)
+nth-replaced-other (x ∷ xs) zero (suc i) e other = refl
+nth-replaced-other (x ∷ xs) (suc j) zero e other = refl
+nth-replaced-other (x ∷ xs) (suc j) (suc i) e other = nth-replaced-other xs j i e (grind other)
+
+-- Lookup in a prefix is lookup in the list.
+pub nth-taken-eq : (es : List Entry) → (n i : ℕ) → i < n → nth (taken es n) i ≡ nth es i
+nth-taken-eq [] n i below = refl
+nth-taken-eq (x ∷ xs) zero i below = absurd (grind below)
+nth-taken-eq (x ∷ xs) (suc n) zero below = refl
+nth-taken-eq (x ∷ xs) (suc n) (suc i) below = nth-taken-eq xs n i (grind below)
+
+-- Lookup in the first part of a concatenation is lookup in that part.
+pub nth-concat-left-eq : (xs ys : List Entry) → (i : ℕ) → i < length xs → nth (concat xs ys) i ≡ nth xs i
+nth-concat-left-eq [] ys i below = absurd (grind below)
+nth-concat-left-eq (x ∷ xs) ys zero below = refl
+nth-concat-left-eq (x ∷ xs) ys (suc i) below = nth-concat-left-eq xs ys i (grind below)
+
+-- Installation below the kept prefix keeps every entry: the kept prefix is
+-- the list's own prefix.
+pub install-below-eq : (es suffix : List Entry) → (base i : ℕ) → base ≤ length es → i < base → nth (installed es base suffix) i ≡ nth es i
+install-below-eq es suffix base i starts below =
+  nth-concat-left-eq (taken es base) suffix i (subst (λ n. i < n) (sym (length-taken es base starts)) below) ∙ nth-taken-eq es base i below
+
+-- Installation at or above the kept prefix takes the suffix's entry, so where
+-- the suffix repeats the list's entry the installed list keeps that entry.
+pub install-at-eq : (es suffix : List Entry) → (base i : ℕ) → base ≤ length es → nth es (base + i) ≡ nth suffix i → nth (installed es base suffix) (base + i) ≡ nth es (base + i)
+install-at-eq es suffix base i starts agrees =
+  sym (agrees ∙ sym (subst (λ n. nth (installed es base suffix) (n + i) ≡ nth suffix i) (length-taken es base starts) (nth-concat-right (taken es base) suffix i)))
+
+-- The committed prefix is final: every entry at a slot below the earlier
+-- state's commit frontier is the same entry in the later state. Lean's
+-- Commit.advance_entry states it for the frontier's own advance and
+-- ChosenPrefix rests on it; the Rust core's ConflictingEntry refusal
+-- enforces it for every accepted slot, and the install guard for every
+-- installed slot. It is stated once, as a proposition, and every handler
+-- that can change the entries proves it.
+abbrev pub KeepsCommitted : State → State → Type 0
+KeepsCommitted old new = (i : ℕ) → i < old.committed → nth old.entries i ≡ nth new.entries i
+
+-- The committed prefix is final under installation: an install that agrees
+-- with the list at every committed slot in its range keeps every committed
+-- entry. This is Lean's Commit.advance_entry for the view-change path.
+pub install-keeps-committed : (es suffix : List Entry) → (base committed : ℕ) → base ≤ length es → committed ≤ base + length suffix →
+  ((i : ℕ) → base + i < committed → nth es (base + i) ≡ nth suffix i) →
+  (i : ℕ) → i < committed → nth (installed es base suffix) i ≡ nth es i
+install-keeps-committed es suffix base committed starts covers agrees i below =
+  cases (ltb i base)
+    (λ under. install-below-eq es suffix base i starts (ltb-true i base under))
+    (λ not-under.
+      let at : base + (i - base) ≡ i = omega ((ltb-eq-false_iff i base).0 not-under) in
+      subst (λ k. nth (installed es base suffix) k ≡ nth es k) at
+        (install-at-eq es suffix base (i - base) starts (agrees (i - base) (subst (λ k. k < committed) (sym at) below))))
 
 -- A view-change report's model.
 pub record ViewReportValue : Type 0 where
