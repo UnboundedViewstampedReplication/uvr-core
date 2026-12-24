@@ -155,7 +155,7 @@ pub fn all_for(votes: &[Voted], e: Entry) -> bool
 {
     let mut holds = true;
     for i in 0..votes.len() {
-        if votes[i].at.era != e.at.era || votes[i].at.view != e.at.view || votes[i].value != e.value {
+        if votes[i].at.era != e.at.era || votes[i].at.view != e.at.view || votes[i].value != e.value || votes[i].slot != e.slot {
             holds = false;
         }
     }
@@ -167,6 +167,7 @@ pub fn all_for(votes: &[Voted], e: Entry) -> bool
 #[derive(Copy, Clone, Drop)]
 pub struct Voted {
     pub id: u64,
+    pub slot: u64,
     pub at: Ballot,
     pub value: u64,
 }
@@ -322,6 +323,20 @@ pub fn concat(first: &List, second: List) -> List
     }
 }
 
+/// Whether every entry of a list is numbered by its place, counting the first
+/// entry's slot from `first`.
+#[total]
+pub fn slotted_from(first: u64, entries: &List) -> bool
+    requires { length entries.now < 2 ^ 64 }
+    requires { first + length entries.now < 2 ^ 64 }
+    ensures { result ≡ specs.slotted_from first entries.now }
+{
+    match &entries.tail {
+        None => true,
+        Some(tail) => entries.head.slot == first && slotted_from(first + 1, tail),
+    }
+}
+
 /// Whether every entry is at or below a ballot.
 #[total]
 pub fn sound_entries(b: Ballot, entries: &List) -> bool
@@ -421,6 +436,7 @@ pub fn accept(it: &mut Replica, slot: u64, b: Ballot, value: u64) -> bool
     }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
 {
     if b.era == it.promised.era && b.view == it.promised.view {
@@ -514,11 +530,19 @@ pub fn install(it: &mut Replica, base: u64, suffix: List) -> bool
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
 {
     let old_length = length(&it.entries);
     let suffix_length = length(&suffix);
-    if base > old_length || base + suffix_length < it.committed || !sound_entries(it.promised, &suffix) {
+    let Some(one_past) = base.checked_add(suffix_length).and_then(|t| t.checked_add(1)) else {
+        return false;
+    };
+    if base > old_length
+        || base + suffix_length < it.committed
+        || !sound_entries(it.promised, &suffix)
+        || !slotted_from(base + 1, &suffix)
+    {
         return false;
     }
     let mut i: u64 = 0;
@@ -555,6 +579,7 @@ pub fn start_view(it: &mut Replica, b: Ballot, base: u64, suffix: List) -> bool
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
 {
     if !later(b, it.promised) {
@@ -581,6 +606,7 @@ pub fn transfer(it: &mut Replica, source: &List) -> bool
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
 {
     install(it, 0, copied(source))
@@ -737,6 +763,7 @@ pub fn transition(it: &mut Replica, input: Input) -> Outcome
     requires { length it.old.entries < 2 ^ 64 - 1 }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
 {
     match input {
@@ -816,6 +843,7 @@ pub extern "C" fn uvr_accept(it: &mut Replica, input: &[u8], reply: &mut [u8]) -
     requires { length it.old.entries < 2 ^ 64 - 1 }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
 {
     if input.len() != 24 || reply.len() < 1 {
@@ -843,6 +871,7 @@ pub extern "C" fn uvr_transfer(it: &mut Replica, source: &[Entry], reply: &mut [
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
 {
     if reply.len() < 1 {
@@ -861,6 +890,7 @@ pub extern "C" fn uvr_install(it: &mut Replica, input: &[u8], suffix: &[Entry], 
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
 {
     if input.len() != 8 || reply.len() < 1 {
@@ -925,6 +955,7 @@ pub extern "C" fn uvr_start_view(it: &mut Replica, input: &[u8], suffix: &[Entry
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
 {
     if input.len() != 16 || reply.len() < 1 {

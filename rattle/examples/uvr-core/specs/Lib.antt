@@ -137,7 +137,7 @@ is_choice members votes b = is_majority members (ids votes) && all_at votes b
 -- Whether every vote carries one entry's ballot and value.
 abbrev pub all_for : List Voted → Entry → Bool
 all_for [] _ = true
-all_for (v ∷ vs) e = same_ballot v.at e.at && eqb v.value e.value && all_for vs e
+all_for (v ∷ vs) e = same_ballot v.at e.at && (eqb v.value e.value && (eqb v.slot e.slot && all_for vs e))
 
 -- The votes back an entry: a strict majority of the configuration, every
 -- vote at the entry's ballot and carrying its value. This is Lean's
@@ -161,7 +161,7 @@ ids-snoc [] v = refl
 ids-snoc (x ∷ xs) v = ap (λ rest. x.id ∷ rest) (ids-snoc xs v) ∙ refl
 
 -- Whether every vote of a list with one vote appended is for the entry.
-pub all_for-snoc : (l : List Voted) → (v : Voted) → (e : Entry) → all_for (l ++ [ v ]) e ≡ (same_ballot v.at e.at && (eqb v.value e.value && all_for l e))
+pub all_for-snoc : (l : List Voted) → (v : Voted) → (e : Entry) → all_for (l ++ [ v ]) e ≡ (same_ballot v.at e.at && (eqb v.value e.value && (eqb v.slot e.slot && all_for l e)))
 all_for-snoc [] v e = grind
 all_for-snoc (x ∷ xs) v e = grind (all_for-snoc xs v e)
 
@@ -193,6 +193,23 @@ all_at-then (w ∷ votes) one b v all found =
   cases (eqb v.id w.id)
     (λ same. grind (all, one w v (grind same) (grind found)))
     (λ other. all_at-then votes (one_ballot-tail w votes one) b v (grind all) (grind (other, found)))
+
+-- A vote that is for an entry carries that entry's value.
+-- A vote of a list that is for an entry carries that entry's slot, ballot and value.
+pub all_for-elem : (votes : List Voted) → (e : Entry) → all_for votes e ≡ true → (w : Voted) → (xs ys : List Voted) → votes ≡ xs ++ (w ∷ ys) → same_ballot w.at e.at ≡ true × (eqb w.value e.value ≡ true × eqb w.slot e.slot ≡ true)
+all_for-elem [] e all w xs ys split = absurd (grind split)
+all_for-elem (v ∷ votes) e all w [] ys split = let w-is : v ≡ w = grind split in grind (all, w-is)
+all_for-elem (v ∷ votes) e all w (x ∷ xs) ys split = all_for-elem votes e (grind all) w xs ys (grind split)
+
+-- A member of a list of votes is a vote of the list, at some place.
+pub ids-member-split : (votes : List Voted) → (id : ℕ) → member_of id (ids votes) ≡ true → (xs : List Voted) × (w : Voted) × (ys : List Voted) × (votes ≡ xs ++ (w ∷ ys) × w.id ≡ id)
+ids-member-split [] id found = absurd (grind found)
+ids-member-split (v ∷ votes) id found =
+  cases (eqb v.id id)
+    (λ same. ([] , v , votes , (refl , grind same)))
+    (λ other.
+      let rest = ids-member-split votes id (grind (other, found)) in
+      (v ∷ rest.0 , rest.1 , rest.2 , (grind rest.3.0 , rest.3.1)))
 
 -- Two choices at one slot, by members each of whom votes at one ballot, are at the same ballot.
 pub choices-agree : (members : List Member) → (first second : List Voted) → one_ballot (first ++ second) → (b1 b2 : Ballot) → is_choice members first b1 ≡ true → is_choice members second b2 ≡ true → b1.era ≡ b2.era × b1.view ≡ b2.view
@@ -419,6 +436,64 @@ length-taken (x ∷ xs) (suc n) bound = ap (λ k. suc k) (length-taken xs n (gri
 pub length-concat : (xs ys : List Entry) → length (concat xs ys) ≡ length xs + length ys
 length-concat [] ys = omega
 length-concat (x ∷ xs) ys = grind (length-concat xs ys)
+
+-- Whether every entry of a list is numbered by its place, counting the first
+-- entry's slot from `first`: the entry at a place carries that place's slot.
+abbrev pub slotted_from : ℕ → List Entry → Bool
+slotted_from _ [] = true
+slotted_from first (e ∷ es) = eqb e.slot first && slotted_from (suc first) es
+
+-- A journal whose first entry is slot one and every later entry the next slot.
+abbrev pub Slotted : List Entry → Bool
+Slotted entries = slotted_from 1 entries
+
+-- The entry at a place of a slotted list is numbered by that place.
+pub slotted-nth : (first : ℕ) → (es : List Entry) → (i : ℕ) → (e : Entry) → slotted_from first es ≡ true → nth es i ≡ Some e → e.slot ≡ first + i
+slotted-nth first [] i e slotted found = absurd (none-ne-some e found)
+slotted-nth first (x ∷ xs) zero e slotted found =
+  let x-slot' : x.slot ≡ first = grind slotted in
+  let x-slot : x.slot ≡ first + 0 = omega x-slot' in
+  sym (ap (λ k. k.slot) (some-injective x e found)) ∙ x-slot
+slotted-nth first (x ∷ xs) (suc i) e slotted found =
+  let ih = slotted-nth (suc first) xs i e (grind slotted) found in
+  let shift : suc first + i ≡ first + suc i = omega in
+  ih ∙ shift
+
+-- An appended entry numbered one past the list keeps the numbering.
+pub slotted-appended : (first : ℕ) → (es : List Entry) → (e : Entry) → slotted_from first es ≡ true → e.slot ≡ length es + first → slotted_from first (appended es e) ≡ true
+slotted-appended first [] e slotted numbered = grind numbered
+slotted-appended first (x ∷ xs) e slotted numbered =
+  let numbered-there : e.slot ≡ length xs + suc first = omega numbered in
+  grind (slotted-appended (suc first) xs e (grind slotted) numbered-there)
+
+-- A replacement keeps the numbering when it carries the replaced place's slot.
+pub slotted-replaced : (first : ℕ) → (es : List Entry) → (i : ℕ) → (e : Entry) → slotted_from first es ≡ true → e.slot ≡ first + i → slotted_from first (replaced es i e) ≡ true
+slotted-replaced first [] i e slotted numbered = grind numbered
+slotted-replaced first (x ∷ xs) zero e slotted numbered = grind (slotted, numbered)
+slotted-replaced first (x ∷ xs) (suc i) e slotted numbered =
+  let numbered-there : e.slot ≡ suc first + i = omega numbered in
+  grind (slotted-replaced (suc first) xs i e (grind slotted) numbered-there)
+
+-- A prefix of a numbered list is numbered.
+pub slotted-taken : (first : ℕ) → (es : List Entry) → (n : ℕ) → slotted_from first es ≡ true → slotted_from first (taken es n) ≡ true
+slotted-taken first [] n slotted = refl
+slotted-taken first (x ∷ xs) zero slotted = refl
+slotted-taken first (x ∷ xs) (suc n) slotted = grind (slotted-taken (suc first) xs n (grind slotted))
+
+-- One list after another is numbered when the first is and the second continues its numbering.
+pub slotted-concat : (first : ℕ) → (xs ys : List Entry) → slotted_from first xs ≡ true → slotted_from (length xs + first) ys ≡ true → slotted_from first (concat xs ys) ≡ true
+slotted-concat first [] ys slotted-xs contiguity-ys =
+  let none : List Entry = [] in
+  let zero : length none + first ≡ first = omega in
+  subst (λ k. slotted_from k ys ≡ true) zero contiguity-ys
+slotted-concat first (x ∷ xs) ys slotted-xs contiguity-ys =
+  let shift : length xs + suc first ≡ suc (length xs) + first = omega in
+  let there : slotted_from (length xs + suc first) ys ≡ true = subst (λ k. slotted_from k ys ≡ true) (sym shift) contiguity-ys in
+  grind (slotted-concat (suc first) xs ys (grind slotted-xs) there)
+
+-- Installation keeps a numbered journal numbered when the suffix continues the kept prefix's numbering.
+pub slotted-installed : (es suffix : List Entry) → (base : ℕ) → base ≤ length es → Slotted es ≡ true → slotted_from (base + 1) suffix ≡ true → Slotted (installed es base suffix) ≡ true
+slotted-installed es suffix base starts slotted-es slotted-suffix = slotted-concat 1 (taken es base) suffix (slotted-taken 1 es base slotted-es) (subst (λ k. slotted_from (k + 1) suffix ≡ true) (sym (length-taken es base starts)) slotted-suffix)
 
 -- Lookup below the kept prefix is unchanged.
 pub nth-taken : (es : List Entry) → (n i : ℕ) → (e : Entry) → i < n → nth es i ≡ Some e → nth (taken es n) i ≡ Some e

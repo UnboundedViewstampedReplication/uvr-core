@@ -49,6 +49,9 @@ all_for = record {
     ((length now.args.votes.now ≤ now.i) → now.holds ≡ spec_all_for now.args.votes.now now.args.e);
 }
 
+abbrev pub slotted_from-size {𝓁} : given.slotted_from-size-type {𝓁}
+slotted_from-size _ it = length it.now
+
 abbrev pub length-size {𝓁} : given.length-size-type {𝓁}
 length-size it = length it.now
 

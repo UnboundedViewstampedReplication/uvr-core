@@ -19,7 +19,7 @@ class Member(ctypes.Structure):
 
 
 class Voted(ctypes.Structure):
-    _fields_ = [("id", ctypes.c_uint64), ("at", Ballot), ("value", ctypes.c_uint64)]
+    _fields_ = [("id", ctypes.c_uint64), ("slot", ctypes.c_uint64), ("at", Ballot), ("value", ctypes.c_uint64)]
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -147,11 +147,11 @@ class CoreTests(unittest.TestCase):
         members = [Member(0, 1), Member(1, 1), Member(2, 1)]
         frame = (1).to_bytes(8, "little")
         at = Ballot(1, 1)
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, at, 42)]), 0)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, 1, at, 42)]), 0)
         # A majority of identities is not a choice: the votes must carry the entry's ballot and value.
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, Ballot(2, 0), 42), Voted(1, Ballot(2, 0), 42)]), 0)
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, at, 99), Voted(1, at, 99)]), 0)
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, at, 42), Voted(1, at, 42)]), 1)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, 1, Ballot(2, 0), 42), Voted(1, 1, Ballot(2, 0), 42)]), 0)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, 1, at, 99), Voted(1, 1, at, 99)]), 0)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, 1, at, 42), Voted(1, 1, at, 42)]), 1)
         self.assertEqual(self.one_byte_reply("uvr_apply", frame), 1)
         self.assertEqual(self.one_byte_reply("uvr_apply", frame), 0)
 
@@ -179,6 +179,17 @@ class CoreTests(unittest.TestCase):
         frame = (2).to_bytes(4, "little") + (0).to_bytes(4, "little") + bytes(8)
         self.assertEqual(self.one_byte_reply("uvr_start_view", frame, [entry]), 1)
         self.assertEqual(self.one_byte_reply("uvr_start_view", frame, [entry]), 0)
+
+    def test_installed_suffix_slots_are_contiguous(self):
+        self.assertEqual(self.prepare(1, 1), 1)
+        self.assertEqual(self.accept(1, 1, 1, 42), 1)
+        # A suffix for base 1 continues at slot 2; an entry numbered 5 there is not contiguous.
+        wrong = Entry(5, Ballot(1, 1), 7)
+        self.assertEqual(self.one_byte_reply("uvr_install", (1).to_bytes(8, "little"), [wrong]), 0)
+        right = Entry(2, Ballot(1, 1), 7)
+        self.assertEqual(self.one_byte_reply("uvr_install", (1).to_bytes(8, "little"), [right]), 1)
+        wrong_transfer = Entry(5, Ballot(1, 1), 7)
+        self.assertEqual(self.one_byte_reply("uvr_transfer", b"", [wrong_transfer]), 0)
 
     def test_select_uses_view_then_length(self):
         retained = (ctypes.c_uint64 * 4)(1, 3, 3, 2)
