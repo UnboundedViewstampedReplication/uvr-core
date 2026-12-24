@@ -1163,3 +1163,380 @@ abbrev pub selected_index : List ℕ → List ℕ → ℕ
 selected_index [] [] = 0
 selected_index (r ∷ rs) (l ∷ ls) = select_suffix rs ls 1 0 r l
 selected_index _ _ = 0
+
+-- The public semantic boundary of RFC section 5. The executable crate still
+-- has a narrower Input while its handlers are brought up to this alphabet.
+-- These values are the target model, not an alternative wire codec.
+
+abbrev pub NodeId : Type 0
+NodeId = ℕ
+
+abbrev pub Slot : Type 0
+Slot = ℕ
+
+abbrev pub Tick : Type 0
+Tick = ℕ
+
+abbrev pub Era : Type 0
+Era = ℕ
+
+abbrev pub View : Type 0
+View = ℕ
+
+-- Every executable scalar and list length is below the unsigned 64-bit
+-- bound. The mathematical model remains unbounded; WellFormed states the
+-- representable domain explicitly.
+abbrev pub word_bound : ℕ
+word_bound = 2 ^ 64
+
+abbrev pub word_well_formed : ℕ → Bool
+word_well_formed n = ltb n word_bound
+
+abbrev pub list_well_formed : {A : Type 0} → List A → Bool
+list_well_formed {A} xs = ltb (length xs) word_bound
+
+abbrev pub ballot_well_formed : Ballot → Bool
+ballot_well_formed b = word_well_formed b.era && word_well_formed b.view
+
+abbrev pub operation_well_formed : Operation → Bool
+operation_well_formed op = word_well_formed op.id && word_well_formed op.payload
+
+abbrev pub member_well_formed : Member → Bool
+member_well_formed m = word_well_formed (host m.system) && not (eqb (host m.system) zero) && word_well_formed m.node && word_well_formed m.weight
+
+abbrev pub members_well_formed : List Member → Bool
+members_well_formed [] = true
+members_well_formed (m ∷ ms) = member_well_formed m && members_well_formed ms
+
+abbrev pub batch_operation_well_formed : BatchOperation → Bool
+batch_operation_well_formed (BatchOperation.Increment node) = word_well_formed node
+batch_operation_well_formed (BatchOperation.Decrement node) = word_well_formed node
+batch_operation_well_formed BatchOperation.Double = true
+batch_operation_well_formed BatchOperation.Halve = true
+batch_operation_well_formed (BatchOperation.Join system node position) = word_well_formed (host system) && not (eqb (host system) zero) && (word_well_formed node && word_well_formed position)
+batch_operation_well_formed (BatchOperation.Leave node) = word_well_formed node
+batch_operation_well_formed (BatchOperation.Nominate from offset) = word_well_formed from && word_well_formed offset
+
+abbrev pub batch_operations_well_formed : List BatchOperation → Bool
+batch_operations_well_formed [] = true
+batch_operations_well_formed (op ∷ ops) = batch_operation_well_formed op && batch_operations_well_formed ops
+
+abbrev pub system_operation_well_formed : SystemOperation → Bool
+system_operation_well_formed Void = true
+system_operation_well_formed (Init ms) = list_well_formed ms && members_well_formed ms
+system_operation_well_formed (Increment node) = word_well_formed node
+system_operation_well_formed (Decrement node) = word_well_formed node
+system_operation_well_formed Double = true
+system_operation_well_formed Halve = true
+system_operation_well_formed (Join system node position) = word_well_formed (host system) && not (eqb (host system) zero) && (word_well_formed node && word_well_formed position)
+system_operation_well_formed (Leave node) = word_well_formed node
+system_operation_well_formed (Batch ops) = list_well_formed ops && batch_operations_well_formed ops
+system_operation_well_formed (Nominate from offset) = word_well_formed from && word_well_formed offset
+
+abbrev pub payload_well_formed : EntryPayload → Bool
+payload_well_formed (Client op) = operation_well_formed op
+payload_well_formed (System op) = system_operation_well_formed op
+
+abbrev pub entry_well_formed : Entry → Bool
+entry_well_formed e = word_well_formed e.slot && ballot_well_formed e.at && payload_well_formed e.payload
+
+abbrev pub entries_well_formed : List Entry → Bool
+entries_well_formed [] = true
+entries_well_formed (e ∷ es) = entry_well_formed e && entries_well_formed es
+
+pub data EvidenceKindValue : Type 0 where
+  ordinary : EvidenceKindValue
+  planned : EvidenceKindValue
+
+pub record EraProofValue : Type 0 where
+  pub operation : SystemOperation
+  pub committed_at : Slot
+
+abbrev pub era_proof_well_formed : EraProofValue → Bool
+era_proof_well_formed proof = word_well_formed proof.committed_at && system_operation_well_formed proof.operation
+
+abbrev pub view_report_well_formed : ViewReportValue → Bool
+view_report_well_formed report = word_well_formed report.retained && (list_well_formed report.entries && entries_well_formed report.entries)
+
+abbrev pub view_reports_well_formed : List ViewReportValue → Bool
+view_reports_well_formed [] = true
+view_reports_well_formed (report ∷ reports) = view_report_well_formed report && view_reports_well_formed reports
+
+-- Message covers every existing handler vocabulary: prepare, acknowledgement,
+-- commit, both view-change messages, installation, transfer and selection.
+pub data Message : Type 0 where
+  prepare : Ballot → Entry → Slot → Message
+  prepare_ok : Slot → Ballot → Message
+  commit : Slot → Ballot → Message
+  start_view_change : Ballot → Message
+  do_view_change : Ballot → Slot → Slot → List Entry → EvidenceKindValue → EraProofValue → Message
+  start_view : Ballot → List Entry → Slot → Slot → EraProofValue → Message
+  install : Slot → List Entry → Message
+  transfer : List Entry → Message
+  select : List ViewReportValue → Message
+
+abbrev pub evidence_kind_well_formed : EvidenceKindValue → Bool
+evidence_kind_well_formed ordinary = true
+evidence_kind_well_formed planned = true
+
+abbrev pub message_well_formed : Message → Bool
+message_well_formed (prepare b e committed) = ballot_well_formed b && entry_well_formed e && word_well_formed committed
+message_well_formed (prepare_ok slot b) = word_well_formed slot && ballot_well_formed b
+message_well_formed (commit committed b) = word_well_formed committed && ballot_well_formed b
+message_well_formed (start_view_change b) = ballot_well_formed b
+message_well_formed (do_view_change retained accepted committed suffix kind proof) =
+  ballot_well_formed retained && word_well_formed accepted && word_well_formed committed &&
+    (list_well_formed suffix && (entries_well_formed suffix && (evidence_kind_well_formed kind && era_proof_well_formed proof)))
+message_well_formed (start_view b suffix accepted committed proof) =
+  ballot_well_formed b && list_well_formed suffix && (entries_well_formed suffix &&
+    (word_well_formed accepted && (word_well_formed committed && era_proof_well_formed proof)))
+message_well_formed (install base suffix) = word_well_formed base && list_well_formed suffix && entries_well_formed suffix
+message_well_formed (transfer source) = list_well_formed source && entries_well_formed source
+message_well_formed (select reports) = list_well_formed reports && view_reports_well_formed reports
+
+-- The closed RFC section 5.1 alphabet. Each constructor carries exactly the
+-- fields named by the RFC; no persistence result, callback or ambient clock is
+-- an input class.
+pub data BoundaryInput : Type 0 where
+  propose : Operation → BoundaryInput
+  receive : NodeId → Message → BoundaryInput
+  tick : Tick → BoundaryInput
+  request_view_change : Ballot → BoundaryInput
+  applied : Slot → BoundaryInput
+  checkpointed : Slot → BoundaryInput
+
+abbrev pub WellFormed : BoundaryInput → Bool
+WellFormed (propose op) = operation_well_formed op
+WellFormed (receive from message) = word_well_formed from && message_well_formed message
+WellFormed (tick at) = word_well_formed at
+WellFormed (request_view_change target) = ballot_well_formed target
+WellFormed (applied slot) = word_well_formed slot
+WellFormed (checkpointed through) = word_well_formed through
+
+pub data Output : Type 0 where
+  send : NodeId → Era → Message → Output
+  apply : Slot → Operation → Output
+
+abbrev pub output_well_formed : Output → Bool
+output_well_formed (send to era message) = word_well_formed to && word_well_formed era && message_well_formed message
+output_well_formed (apply slot op) = word_well_formed slot && operation_well_formed op
+
+abbrev pub OutputShape : Output → Type 0
+OutputShape (send to era message) = word_well_formed to ≡ true × word_well_formed era ≡ true × message_well_formed message ≡ true
+OutputShape (apply slot op) = word_well_formed slot ≡ true × operation_well_formed op ≡ true
+
+pub data HistoryWrite : Type 0 where
+  accept_range : Slot → Slot → HistoryWrite
+  install_suffix : Slot → Slot → HistoryWrite
+
+abbrev pub history_write_well_formed : HistoryWrite → Bool
+history_write_well_formed (accept_range from through) = word_well_formed from && word_well_formed through
+history_write_well_formed (install_suffix from through) = word_well_formed from && word_well_formed through
+
+pub record ProgressRecordValue : Type 0 where
+  pub promised : Ballot
+  pub retained : Ballot
+  pub committed : Slot
+  pub applied : Slot
+
+abbrev pub progress_well_formed : ProgressRecordValue → Bool
+progress_well_formed progress = ballot_well_formed progress.promised && ballot_well_formed progress.retained && (word_well_formed progress.committed && word_well_formed progress.applied)
+
+abbrev pub option_well_formed : {A : Type 0} → (A → Bool) → Option A → Bool
+option_well_formed {A} valid None = true
+option_well_formed {A} valid (Some value) = valid value
+
+abbrev pub history_writes_well_formed : List HistoryWrite → Bool
+history_writes_well_formed [] = true
+history_writes_well_formed (write ∷ writes) = history_write_well_formed write && history_writes_well_formed writes
+
+pub data PersistenceIntent : Type 0 where
+  unchanged : PersistenceIntent
+  changes : Option ProgressRecordValue → List HistoryWrite → PersistenceIntent
+
+abbrev pub persistence_well_formed : PersistenceIntent → Bool
+persistence_well_formed unchanged = true
+persistence_well_formed (changes progress history) =
+  option_well_formed progress_well_formed progress && list_well_formed history && history_writes_well_formed history
+
+abbrev pub PersistenceShape : PersistenceIntent → Type 0
+PersistenceShape unchanged = ⊤
+PersistenceShape (changes progress history) = option_well_formed progress_well_formed progress ≡ true × list_well_formed history ≡ true × history_writes_well_formed history ≡ true
+
+-- Refusal is data only. In particular it contains no candidate state,
+-- persistence requirement or output list.
+pub data Refusal : Type 0 where
+  stale_slot : Refusal
+  sender_not_primary : Refusal
+  view_mismatch : Refusal
+  gap_detected : Refusal
+  conflicting_entry : Refusal
+  status_gate : Refusal
+  era_discipline : Refusal
+  stale_ballot : Refusal
+  prepare_ok_not_primary : Refusal
+  slot_not_outstanding : Refusal
+  duplicate_prepare_ok : Refusal
+  stale_view_change : Refusal
+  stale_evidence : Refusal
+  start_view_from_stale_view : Refusal
+  install_refused : Refusal
+  invalid_system_operation : Refusal
+  no_primary : Refusal
+  unexpected_applied : Refusal
+  checkpoint_exceeds_applied : Refusal
+  illegal_transition : Refusal
+
+pub record Accepted : Type 0 where
+  pub new : State
+  pub persistence : PersistenceIntent
+  pub outputs : List Output
+
+pub data Outcome : Type 0 where
+  accepted : Accepted → Outcome
+  rejected : Refusal → Outcome
+
+abbrev pub outputs_well_formed : List Output → Bool
+outputs_well_formed [] = true
+outputs_well_formed (output ∷ outputs) = output_well_formed output && outputs_well_formed outputs
+
+abbrev pub era_record_well_formed : EraRecordValue → Bool
+era_record_well_formed era = word_well_formed era.era && (list_well_formed era.configuration && (members_well_formed era.configuration && (word_well_formed era.established_by && system_operation_well_formed era.establishing_operation)))
+
+abbrev pub era_records_well_formed : List EraRecordValue → Bool
+era_records_well_formed [] = true
+era_records_well_formed (era ∷ eras) = era_record_well_formed era && era_records_well_formed eras
+
+abbrev pub ids_well_formed : List ℕ → Bool
+ids_well_formed [] = true
+ids_well_formed (id ∷ ids) = word_well_formed id && ids_well_formed ids
+
+abbrev pub proposal_well_formed : ProposalValue → Bool
+proposal_well_formed proposal = word_well_formed proposal.slot && ballot_well_formed proposal.ballot && (payload_well_formed proposal.value && (list_well_formed proposal.oks && ids_well_formed proposal.oks))
+
+abbrev pub proposals_well_formed : List ProposalValue → Bool
+proposals_well_formed [] = true
+proposals_well_formed (proposal ∷ proposals) = proposal_well_formed proposal && proposals_well_formed proposals
+
+abbrev pub view_change_report_well_formed : ViewChangeReportValue → Bool
+view_change_report_well_formed report = word_well_formed report.from && ballot_well_formed report.target && view_report_well_formed report.report
+
+abbrev pub view_change_reports_well_formed : List ViewChangeReportValue → Bool
+view_change_reports_well_formed [] = true
+view_change_reports_well_formed (report ∷ reports) = view_change_report_well_formed report && view_change_reports_well_formed reports
+
+abbrev pub StateBounds : State → Bool
+StateBounds s = list_well_formed s.members && members_well_formed s.members && ballot_well_formed s.promised && ballot_well_formed s.retained && (list_well_formed s.entries && entries_well_formed s.entries) && word_well_formed s.committed && word_well_formed s.applied && word_well_formed s.self_id && (list_well_formed s.eras && era_records_well_formed s.eras) && (list_well_formed s.proposals && proposals_well_formed s.proposals) && (list_well_formed s.view_reports && view_change_reports_well_formed s.view_reports)
+
+abbrev pub accepted_well_formed : Accepted → Bool
+accepted_well_formed it = StateBounds it.new && persistence_well_formed it.persistence && (list_well_formed it.outputs && outputs_well_formed it.outputs)
+
+-- The concrete state invariant. Representation bounds are part of the
+-- invariant, so arithmetic and list operations never silently leave the
+-- executable domain.
+abbrev pub Invariant : State → Bool
+Invariant s = StateBounds s && distinct_members s.members && sound s.promised s.entries && Slotted s.entries && Frontiers s.committed s.applied s.entries && not (later s.retained s.promised) && proposals_valid s.self_id s.members s.proposals
+
+-- Exhaustiveness is checked against a closed list of input classes rather
+-- than inferred from the handlers that happen to exist today.
+pub data InputClass : Type 0 where
+  propose_class : InputClass
+  receive_class : InputClass
+  tick_class : InputClass
+  request_view_change_class : InputClass
+  applied_class : InputClass
+  checkpointed_class : InputClass
+
+abbrev pub input_class : BoundaryInput → InputClass
+input_class (propose _) = propose_class
+input_class (receive _ _) = receive_class
+input_class (tick _) = tick_class
+input_class (request_view_change _) = request_view_change_class
+input_class (applied _) = applied_class
+input_class (checkpointed _) = checkpointed_class
+
+abbrev pub same_input_class : InputClass → InputClass → Bool
+same_input_class propose_class propose_class = true
+same_input_class receive_class receive_class = true
+same_input_class tick_class tick_class = true
+same_input_class request_view_change_class request_view_change_class = true
+same_input_class applied_class applied_class = true
+same_input_class checkpointed_class checkpointed_class = true
+same_input_class _ _ = false
+
+abbrev pub class_named : InputClass → List InputClass → Bool
+class_named _ [] = false
+class_named c (x ∷ xs) = same_input_class c x || class_named c xs
+
+abbrev pub CanonicalInputClasses : List InputClass
+CanonicalInputClasses = [ propose_class, receive_class, tick_class, request_view_change_class, applied_class, checkpointed_class ]
+
+abbrev pub same_input_classes : List InputClass → List InputClass → Bool
+same_input_classes [] [] = true
+same_input_classes (x ∷ xs) (y ∷ ys) = same_input_class x y && same_input_classes xs ys
+same_input_classes _ _ = false
+
+abbrev pub BoundaryComplete : List InputClass → Bool
+BoundaryComplete classes = same_input_classes classes CanonicalInputClasses
+
+abbrev pub NoHiddenInputClass : BoundaryInput → Type 0
+NoHiddenInputClass input = class_named (input_class input) CanonicalInputClasses ≡ true
+
+pub boundary-complete : BoundaryComplete CanonicalInputClasses ≡ true
+boundary-complete = refl
+
+pub no-hidden-input-class : (input : BoundaryInput) → NoHiddenInputClass input
+unfolding NoHiddenInputClass class_named input_class same_input_class CanonicalInputClasses
+no-hidden-input-class (propose _) = refl
+no-hidden-input-class (receive _ _) = refl
+no-hidden-input-class (tick _) = refl
+no-hidden-input-class (request_view_change _) = refl
+no-hidden-input-class (applied _) = refl
+no-hidden-input-class (checkpointed _) = refl
+
+-- Outcome obligations for the future transition proof. AcceptedPreservesInvariant
+-- is a predicate over an outcome, not a theorem about the current transition.
+abbrev pub AcceptedPreservesInvariant : State → Outcome → Type 0
+AcceptedPreservesInvariant old (accepted it) = Invariant old ≡ true → Invariant it.new ≡ true
+AcceptedPreservesInvariant _ (rejected _) = ⊤
+
+-- The only state an outcome can publish is the accepted candidate. A refusal
+-- publishes none; the host therefore keeps the old state and releases no output.
+abbrev pub outcome_state : State → Outcome → Option State
+outcome_state _ (accepted it) = Some it.new
+outcome_state _ (rejected _) = None
+
+abbrev pub outcome_outputs : Outcome → List Output
+outcome_outputs (accepted it) = it.outputs
+outcome_outputs (rejected _) = []
+
+abbrev pub RefusalIsAtomic : State → Outcome → Type 0
+RefusalIsAtomic old (accepted _) = ⊤
+RefusalIsAtomic old (rejected _) = outcome_state old (rejected illegal_transition) ≡ None × outcome_outputs (rejected illegal_transition) ≡ []
+
+pub refusal-is-atomic : (old : State) → (refusal : Refusal) → RefusalIsAtomic old (rejected refusal)
+unfolding RefusalIsAtomic outcome_state outcome_outputs
+refusal-is-atomic old refusal = (refl, refl)
+
+pub accepted-preserves-invariant : (old new : State) → (persistence : PersistenceIntent) → (outputs : List Output) → Invariant new ≡ true → AcceptedPreservesInvariant old (accepted (record { new = new; persistence = persistence; outputs = outputs }))
+unfolding AcceptedPreservesInvariant
+accepted-preserves-invariant old new persistence outputs valid _ = valid
+
+pub output-shape : (output : Output) → output_well_formed output ≡ true → OutputShape output
+unfolding OutputShape output_well_formed
+output-shape (send to era message) valid = grind valid
+output-shape (apply slot op) valid = grind valid
+
+pub persistence-shape : (intent : PersistenceIntent) → persistence_well_formed intent ≡ true → PersistenceShape intent
+unfolding PersistenceShape persistence_well_formed
+persistence-shape unchanged valid = tt
+persistence-shape (changes progress history) valid = grind valid
+
+-- Model checks at the construction boundary.
+pub initial-invariant : Invariant initial ≡ true
+unfolding Invariant StateBounds initial initial_with distinct_members sound Slotted Frontiers proposals_valid list_well_formed members_well_formed ballot_well_formed word_well_formed entries_well_formed era_records_well_formed proposals_well_formed view_change_reports_well_formed later
+initial-invariant = refl
+
+pub initial-well-formed-inputs : WellFormed (propose (record { id = zero; payload = zero })) ≡ true × WellFormed (receive zero (start_view_change (record { era = zero; view = zero }))) ≡ true × WellFormed (tick zero) ≡ true × WellFormed (request_view_change (record { era = zero; view = zero })) ≡ true × WellFormed (applied zero) ≡ true × WellFormed (checkpointed zero) ≡ true
+unfolding WellFormed operation_well_formed message_well_formed ballot_well_formed word_well_formed
+initial-well-formed-inputs = (refl, refl, refl, refl, refl, refl)
