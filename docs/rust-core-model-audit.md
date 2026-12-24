@@ -35,7 +35,7 @@ A `GStep` is one of six guarded events (`UVR/Core/ReachableHistory.lean`):
 | --- | --- |
 | `freePromise i a b` | `¬ accepted i a c` for all `c`; `era b ≤ era i` |
 | `boundPromise i a b c` | `accepted i a c`; `c` is the greatest acceptance; `c < b`; `value i b = value i c`; no promise above `c`; era bound |
-| `proposal i b v` | `¬ proposed i b`; a `QI` quorum promised `b`; `v` is the value of the greatest bound promise in the quorum |
+| `phaseOne i b v` | `¬ proposed i b`; a `QI` quorum of `b`'s era reported promises; `v` is the value of the greatest bound report in the quorum |
 | `acceptance i a b` | `proposed i b`; every promise of `a` at `i` is `≤ b` |
 | `choice i b` | a `QII` quorum accepted `b`; `era i ≤ era b + 1` |
 | `multiPromise i a b` | none (no history effect) |
@@ -194,15 +194,11 @@ intersection of the view-change quorum with the commit quorum, the fact that
 reports of one view agree on their common prefix, and the induction over
 views.
 
-The global history has no transition for the phase itself. Its `proposal`
-guard says "a `QI` quorum promised this ballot" and nothing about how a
-replica comes to hold such a ballot, which is what a view change does. A
-Rattle view-change handler can be proved to preserve the local state
-invariant against the premises above, but there is no `GStep` for it to
-refine to, so no theorem connects it to agreement. For these phases the
-Rattle statement is **local obligations proved against stated premises**.
-The phase-one promise is a guarded step of the model (section 7), and the
-handlers of a view change refine to it and to the promise steps.
+The phase-one adoption is the `phaseOne` guarded step: its reports are the
+quorum's earlier promise steps in the history, and adopting the ballot has
+the proposal's history effect. The handlers of a view change refine to it
+and to the promise steps. Their local selection and install obligations are
+`UVR.Core.ViewChange`.
 
 ## 5. Summary
 

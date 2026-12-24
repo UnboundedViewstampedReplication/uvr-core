@@ -362,7 +362,7 @@ The checked correspondence includes the following semantic cases:
 | --- | --- |
 | `freePromise` | No conflicting prior acceptance exists, and the promised ballot satisfies its era bound. |
 | `boundPromise` | The reported previous acceptance is the greatest required by the rule, is below the new ballot, and fixes the proposal value. |
-| `proposal` | The ballot is fresh, a phase-one quorum promised it, and its value is selected from the greatest previous acceptance in that quorum. |
+| `phaseOne` | The ballot is fresh, a phase-one quorum of the new ballot's era reported promises, and its value is selected from the greatest previous acceptance in that quorum. |
 | `acceptance` | The proposal exists and no higher promise forbids acceptance. |
 | `choice` | A phase-two quorum of the slot's era accepted one ballot and value, with the required epoch bound. |
 | `multiPromise` | Any normalisation is abstractly a no-op. |

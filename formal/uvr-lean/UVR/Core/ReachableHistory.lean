@@ -68,10 +68,14 @@ inductive GStep (S : StaticProtocol A B V) : Paxos A B V → Paxos A B V → Pro
       (promiseMax : ∀ x k, P.promisedPrev i x b k → k = c ∨ P.lt k c)
       (era : S.epochs.ballot b ≤ S.epochs.slot i) :
       GStep S P (update S P (.boundPromise i a b c))
-  | proposal {P : Paxos A B V} {q : A → Prop} {i : Nat} {b : B} {v : V}
+  /-- Phase-one adoption: on the reports of a phase-one quorum of the new
+  ballot's era, the replica adopts the ballot and selects the value of the
+  greatest reported acceptance. The reports are earlier promise steps in the
+  history; adoption has the proposal's history effect. -/
+  | phaseOne {P : Paxos A B V} {q : A → Prop} {i : Nat} {b : B} {v : V}
       (fresh : ¬ P.proposed i b)
       (quorum : S.topology.QI (S.epochs.ballot b) q)
-      (promises : ∀ x, q x → P.promisedFree i x b ∨ ∃ c, P.promisedPrev i x b c)
+      (reports : ∀ x, q x → P.promisedFree i x b ∨ ∃ c, P.promisedPrev i x b c)
       (greatest : (∃ x c, q x ∧ P.promisedPrev i x b c) →
         ∃ m, (∃ x, q x ∧ P.promisedPrev i x b m) ∧
           (∀ x c, q x → P.promisedPrev i x b c → ¬ P.lt m c) ∧
@@ -109,12 +113,12 @@ theorem reachable_inv {S : StaticProtocol A B V} {P : Paxos A B V}
       ⟨hlt, htopology, hepochs⟩
     rcases hs with
       ⟨noAccept, era⟩ | ⟨accepted, greatest, lower, valueEq, promiseMax, era⟩ |
-      ⟨fresh, quorum, promises, greatest⟩ | ⟨proposed, freeLe, boundLe⟩ |
+      ⟨fresh, quorum, reports, greatest⟩ | ⟨proposed, freeLe, boundLe⟩ |
       ⟨quorum, votes, epoch⟩ | ⟨i, a, b⟩
     · exact ⟨freePromise_inv hP aligned noAccept era, rfl, rfl, rfl⟩
     · exact ⟨boundPromise_inv hP aligned accepted greatest lower valueEq promiseMax era,
         rfl, rfl, rfl⟩
-    · exact ⟨proposal_inv hP aligned fresh quorum promises greatest, rfl, rfl, rfl⟩
+    · exact ⟨proposal_inv hP aligned fresh quorum reports greatest, rfl, rfl, rfl⟩
     · exact ⟨acceptance_inv hP aligned proposed freeLe boundLe, rfl, rfl, rfl⟩
     · exact ⟨choice_inv hP aligned quorum votes epoch, rfl, rfl, rfl⟩
     · exact ⟨multi_noop_inv hP aligned, rfl, rfl, rfl⟩
