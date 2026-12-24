@@ -243,5 +243,26 @@ theorem accepted_era_le {P : Paxos A B V}
   obtain ⟨q, quorum, promises, _⟩ := h.core.proposal i b proposed
   obtain ⟨a', member⟩ := h.core.nonemptyI _ _ quorum
   exact h.promisedTopology i a' b (promises a' member)
+/-- Eras follow the log. Turner's condition on the eras of ballots and
+instances (paxos-reconf, section IV): a proposal at instance `i` rests on
+promises bounded by `i`'s era, so the accepted ballot's era is at most the
+instance's era, and a choice at `i` is made under `i`'s era or the one after
+it. Together `e(b) ≤ e(i) ≤ e(b) + 1` for every chosen ballot, which makes
+the phase-one family of the ballot's era intersect the phase-two family of
+the instance's era. -/
+def ErasFollowTheLog (P : Paxos A B V) : Prop :=
+  (∀ i a b, P.accepted i a b → P.epochs.ballot b ≤ P.epochs.slot i) ∧
+  (∀ i b, P.chosen i b → P.epochs.slot i ≤ P.epochs.ballot b + 1)
+
+/-- The invariant of a history implies that eras follow the log. -/
+theorem eras_follow_the_log {P : Paxos A B V} (h : P.Inv) : ErasFollowTheLog P :=
+  ⟨fun _ _ _ accepted => accepted_era_le h accepted, fun i b chosen => h.core.choiceEpoch i b chosen⟩
+
+/-- The form Turner states: a chosen ballot's era and its instance's era
+differ by at most one. -/
+theorem chosen_era_within_one {P : Paxos A B V} (h : P.Inv) {i : Nat} {b : B}
+    (chosen : P.chosen i b) : P.epochs.slot i ≤ P.epochs.ballot b + 1 :=
+  h.core.choiceEpoch i b chosen
+
 end Commit
 end UVR
