@@ -383,7 +383,7 @@ ANTT         ?= $(RATTLE_SRC)/antt/target/release/antt
 ANTT_LIB     ?= $(RATTLE_SRC)/antt/lib
 RATTLE_SHELL ?= limactl shell rattle -- bash -lc
 RATTLE_DIR   ?= /home/consensussolutions.guest/rattle-aarch64/rattle
-RATTLE_TARGETS ?= //examples/fib_cdylib:fib //examples/uvr-core:uvr_core //examples/uvr-learn:learn //examples/abi-spike:spike
+RATTLE_TARGETS ?= //examples/fib_cdylib:fib //examples/uvr-core:uvr_core_lib //examples/uvr-learn:learn //examples/abi-spike:spike
 
 .PHONY: macos-prove macos-antt macos-lsp linux-build
 
@@ -405,4 +405,4 @@ macos-lsp: macos-antt
 	@echo "Point an editor's LSP client at that command, with rattle/native-proofs as the workspace."
 
 linux-build:
-	$(RATTLE_SHELL) 'cd "$(RATTLE_DIR)" && bazel build $(RATTLE_TARGETS)'
+	$(RATTLE_SHELL) 'cd "$(RATTLE_DIR)" && bazel build $(RATTLE_TARGETS) && python3 examples/uvr-core/test_uvr_core.py'

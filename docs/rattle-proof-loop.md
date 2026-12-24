@@ -69,8 +69,9 @@ elaborated on each run, which takes under a second.
 
 ## The Linux build
 
-`make linux-build` builds the Rattle crates with the compiler and checks their
-proofs. It runs if and only if the compiler is on an AArch64 Linux image. By
+`make linux-build` builds the Rattle crates with the compiler, checks their
+proofs, and drives the joined UVR core through its C ABI. It runs if and only
+if the compiler is on an AArch64 Linux image. By
 default that image is the Lima virtual machine named `rattle`, reached with
 `limactl shell`. To use a Linux server of your own, set `RATTLE_SHELL` to the
 command that starts a shell on it and `RATTLE_DIR` to the checkout of Rattle
