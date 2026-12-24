@@ -192,3 +192,11 @@ pub fn is_quorum(members: &[Member], votes: &[u64]) -> bool
     let part: u64 = tally(members, votes);
     whole < 2 * part
 }
+
+/// A member's acceptance of a value at a ballot: what a phase-two vote
+/// carries, apart from the slot.
+#[derive(Copy, Clone, Drop)]
+pub struct Voted {
+    pub id: u64,
+    pub at: Ballot,
+}

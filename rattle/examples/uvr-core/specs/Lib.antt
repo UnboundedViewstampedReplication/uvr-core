@@ -2,9 +2,10 @@ from Prim.Native.Nat use suc, zero
 from std.Path use refl, ap, subst, sym, ◌∙◌
 from native.List use get_elem?
 from std.Option use none-ne-some, some, some-injective
+from native.Bool use eqb-eq-true_iff
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌≤◌, ◌≡◌, ◌||◌, ◌∷◌
-from Rattle.uvr_core.types use Member
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌
+from Rattle.uvr_core.types use Ballot, Member, Voted
 
 -- Whether an identity is among the votes.
 abbrev pub member_of : ℕ → List ℕ → Bool
@@ -110,3 +111,72 @@ mass-snoc (x ∷ xs) m votes = ap (λ s. cond (member_of x.id votes) x.weight 0 
 pub member_of-snoc : (v : ℕ) → (l : List ℕ) → (x : ℕ) → member_of v (l ++ [ x ]) ≡ eqb x v || member_of v l
 member_of-snoc v [] _ = refl
 member_of-snoc v (y ∷ ys) x = ap (λ b. eqb y v || b) (member_of-snoc v ys x) ∙ grind
+
+
+-- The identities of the votes.
+abbrev pub ids : List Voted → List ℕ
+ids [] = []
+ids (v ∷ vs) = v.id ∷ ids vs
+
+-- Whether two ballots are the same.
+abbrev pub same_ballot : Ballot → Ballot → Bool
+same_ballot a b = eqb a.era b.era && eqb a.view b.view
+
+-- Whether every vote is at a ballot.
+abbrev pub all_at : List Voted → Ballot → Bool
+all_at [] _ = true
+all_at (v ∷ vs) b = same_ballot v.at b && all_at vs b
+
+-- A choice at a slot: a strict majority of votes, every one at one ballot.
+abbrev pub is_choice : List Member → List Voted → Ballot → Bool
+is_choice members votes b = is_majority members (ids votes) && all_at votes b
+
+-- A member's votes in a list are all at one ballot.
+abbrev pub one_ballot : List Voted → Type 0
+one_ballot votes = (v w : Voted) → member_of v.id (ids votes) ≡ true → member_of w.id (ids votes) ≡ true → same_ballot v.at w.at ≡ true
+
+-- The identities of one list of votes after another are one list after the other.
+pub ids-append : (first second : List Voted) → (id : ℕ) → member_of id (ids (first ++ second)) ≡ member_of id (ids first) || member_of id (ids second)
+ids-append [] second id = grind
+ids-append (v ∷ first) second id = ap (λ b. eqb v.id id || b) (ids-append first second id) ∙ grind
+
+-- A member whose identity is among the votes is a vote with that identity.
+pub ids-member : (votes : List Voted) → (id : ℕ) → member_of id (ids votes) ≡ true → (v : Voted) × (v.id ≡ id)
+ids-member [] id found = absurd (grind found)
+ids-member (v ∷ votes) id found = cases (eqb v.id id) (λ same. (v, grind same)) (λ other. ids-member votes id (grind (other, found)))
+
+-- Members of one list vote at one ballot in a list of two.
+pub one_ballot-left : (first second : List Voted) → one_ballot (first ++ second) → one_ballot first
+one_ballot-left first second one v w v-in w-in = one v w (grind (ids-append first second v.id, v-in)) (grind (ids-append first second w.id, w-in))
+
+pub one_ballot-right : (first second : List Voted) → one_ballot (first ++ second) → one_ballot second
+one_ballot-right first second one v w v-in w-in = one v w (grind (ids-append first second v.id, v-in)) (grind (ids-append first second w.id, w-in))
+
+-- The tail of a list of votes keeps the one-ballot rule.
+pub one_ballot-tail : (w : Voted) → (votes : List Voted) → one_ballot (w ∷ votes) → one_ballot votes
+one_ballot-tail w votes one v x v-in x-in = one v x (grind v-in) (grind x-in)
+
+-- A vote of a list all at one ballot, whose members vote at one ballot, is at that ballot.
+pub all_at-then : (votes : List Voted) → one_ballot votes → (b : Ballot) → (v : Voted) → all_at votes b ≡ true → member_of v.id (ids votes) ≡ true → same_ballot v.at b ≡ true
+all_at-then [] _ _ v all found = absurd (grind found)
+all_at-then (w ∷ votes) one b v all found =
+  cases (eqb v.id w.id)
+    (λ same. grind (all, one w v (grind same) (grind found)))
+    (λ other. all_at-then votes (one_ballot-tail w votes one) b v (grind all) (grind (other, found)))
+
+-- Two choices at one slot, by members each of whom votes at one ballot, are at the same ballot.
+pub choices-agree : (members : List Member) → (first second : List Voted) → one_ballot (first ++ second) → (b1 b2 : Ballot) → is_choice members first b1 ≡ true → is_choice members second b2 ≡ true → b1.era ≡ b2.era × b1.view ≡ b2.view
+choices-agree members first second one b1 b2 first-most second-most =
+  let shared = overlap members (ids first) (ids second) (grind first-most) (grind second-most) in
+  let in-first : member_of shared.0.id (ids first) ≡ true = shared.1.0 in
+  let in-second : member_of shared.0.id (ids second) ≡ true = shared.1.1 in
+  let x = ids-member first shared.0.id in-first in
+  let y = ids-member second shared.0.id in-second in
+  let x-at-b1 = all_at-then first (one_ballot-left first second one) b1 x.0 (grind first-most) (ap (λ n. member_of n (ids first)) x.1 ∙ in-first) in
+  let y-at-b2 = all_at-then second (one_ballot-right first second one) b2 y.0 (grind second-most) (ap (λ n. member_of n (ids second)) y.1 ∙ in-second) in
+  let x-in-first : member_of x.0.id (ids first) ≡ true = ap (λ n. member_of n (ids first)) x.1 ∙ in-first in
+  let y-in-second : member_of y.0.id (ids second) ≡ true = ap (λ n. member_of n (ids second)) y.1 ∙ in-second in
+  let x-at-y = one x.0 y.0
+    (ids-append first second x.0.id ∙ ap (λ c. c || member_of x.0.id (ids second)) x-in-first)
+    (ids-append first second y.0.id ∙ ap (λ c. member_of y.0.id (ids first) || c) y-in-second ∙ grind) in
+  (grind (x-at-b1, y-at-b2, x-at-y), grind (x-at-b1, y-at-b2, x-at-y))
