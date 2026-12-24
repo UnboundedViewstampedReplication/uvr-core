@@ -378,21 +378,26 @@ tla-local:
 # the checkout of Rattle on it, for example
 #   make linux-build RATTLE_SHELL="ssh buildhost" RATTLE_DIR=/opt/rattle-aarch64/rattle
 
-RATTLE_SRC   ?= ../rattle-aarch64
+RATTLE_SRC   ?= .rattle/aarch64
 ANTT         ?= $(RATTLE_SRC)/antt/target/release/antt
 ANTT_LIB     ?= $(RATTLE_SRC)/antt/lib
 RATTLE_SHELL ?= limactl shell rattle -- bash -lc
 RATTLE_DIR   ?= /home/consensussolutions.guest/rattle-aarch64/rattle
 RATTLE_TARGETS ?= //examples/fib_cdylib:fib //examples/uvr-core:uvr_core_lib //examples/uvr-learn:learn //examples/abi-spike:spike
 
-.PHONY: macos-prove macos-antt macos-lsp linux-build
+.PHONY: macos-prove macos-antt macos-lsp linux-build rattle-toolchain
+
+rattle-toolchain:
+	@test -d "$(RATTLE_SRC)/.git" || { \
+		mkdir -p "$$(dirname "$(RATTLE_SRC)")"; \
+		git clone git@github.com:UnboundedViewstampedReplication/rattle-aarch64.git "$(RATTLE_SRC)"; \
+	}
+	cd "$(RATTLE_SRC)/antt" && rustup toolchain install nightly-2026-08-15 && cargo build --release -p antt
 
 macos-antt:
 	@test -x "$(ANTT)" || { \
 		echo "antt is not built at $(ANTT)."; \
-		echo "Build the prover once, natively:"; \
-		echo "  git clone git@github.com:UnboundedViewstampedReplication/rattle-aarch64.git $(RATTLE_SRC)"; \
-		echo "  cd $(RATTLE_SRC)/antt && rustup toolchain install nightly-2026-08-15 && cargo build --release -p antt"; \
+		echo "Build the prover once, natively: make rattle-toolchain"; \
 		exit 1; }
 
 macos-prove: macos-antt

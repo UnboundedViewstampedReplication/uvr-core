@@ -32,12 +32,10 @@ them.
 
 ## Setup, once
 
-1. Clone the Rattle fork beside this repository:
-   `git clone git@github.com:UnboundedViewstampedReplication/rattle-aarch64.git ../rattle-aarch64`.
-2. Build the prover natively:
-   `cd ../rattle-aarch64/antt && rustup toolchain install nightly-2026-08-15 && cargo build --release -p antt`.
-   The build takes a few minutes. The result is `antt/target/release/antt`.
-3. From this repository, `make macos-prove` checks and formats
+1. Build the native prover with `make rattle-toolchain`. This clones the fork
+   into the ignored `.rattle/aarch64` directory and builds `antt` with its
+   pinned Rust toolchain. The build takes a few minutes and is repeatable.
+2. From this repository, `make macos-prove` checks and formats
    `rattle/native-proofs`, the native proof library. It links the proof
    library's `std` mount to the fork's `antt/lib`, so `antt` finds antt's own
    library.
