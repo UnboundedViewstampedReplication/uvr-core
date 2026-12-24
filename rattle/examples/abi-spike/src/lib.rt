@@ -1,0 +1,52 @@
+#![dialect(Rust)]
+
+//! The C ABI spike: bytes in, bytes out, and the heap, across the foreign
+//! interface of a proved crate.
+
+use std::alloc::Heap;
+
+#[global_allocator]
+static HEAP: Heap = Heap;
+
+/// The sum of the bytes of a buffer.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn spike_sum(buf: &[u8]) -> u32
+    requires { (k : ℕ) → k ≤ length buf.now → specs.sum (take k buf.now) ≤ 2 ^ 32 - 256 }
+    ensures { result ≡ specs.sum buf.now }
+{
+    let mut total: u32 = 0;
+    for i in 0..buf.len() {
+        total += buf[i] as u32;
+    }
+    total
+}
+
+/// Copies a buffer into another, as far as it fits, and says how many
+/// bytes it copied. The reply is the mutable slice.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn spike_copy(out: &mut [u8], buf: &[u8]) -> usize
+    ensures { result ≡ min (length buf.now) (length out.old) }
+{
+    let room = out.len();
+    let mut n: usize = 0;
+    for i in 0..buf.len() {
+        if n < room {
+            out[n] = buf[i];
+            n += 1;
+        }
+    }
+    n
+}
+
+/// A value through the heap: the buffer's bytes boxed, then summed.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn spike_boxed(buf: &[u8]) -> u32
+    requires { (k : ℕ) → k ≤ length buf.now → specs.sum (take k buf.now) ≤ 2 ^ 32 - 256 }
+    ensures { result ≡ specs.sum buf.now }
+{
+    let boxed: Box<[u8]> = Box::from(buf);
+    spike_sum(&boxed)
+}
