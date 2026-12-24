@@ -1,12 +1,19 @@
 # RFC: A formally verified sans-I/O UVR core in Rattle
 
+Status: this RFC is the specification and compliance target. The `uvr-core`
+crate under `rattle/examples/` has checked AnTT proofs for its concrete
+guards, state invariants and handler contracts. It does not yet meet
+section 12: cross-ballot agreement, era discipline and view-change evidence
+are not proved at the crate, and the section 8 refinement is not complete.
+Open obligations are tracked as GitHub issues #264, #254 and #255.
+
 ## 1. Purpose
 
 The deliverable is a **Rattle library component**, not an application, host,
 framework, operating system, or port of the Rust crate's implementation. It
 implements the UVR consensus algorithm as a pure transition function and
-proves, in AnTT, that the implementation preserves the safety invariants of
-the UVR model.
+is specified, in AnTT, to preserve the safety invariants of the
+UVR model.
 
 The component accepts one typed input at a time. It returns a candidate state,
 an explicit persistence requirement, and an ordered list of inert output

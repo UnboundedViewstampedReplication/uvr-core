@@ -1,8 +1,9 @@
 # The Rattle Maelstrom differential host
 
 `maelstrom-rattle-kv` is the third Maelstrom entry point. It shares the Rust
-host's JSON transport, message planner and harness, and drives the proved
-Rattle core as a differential shadow after every published transition. A
+host's JSON transport, message planner and harness, and drives the Rattle
+core (its handlers carry checked AnTT contracts) as a differential shadow
+after every published transition. A
 Rattle refusal is an `IllegalTransition` failure. The host never catches a
 divergence and continues with a weaker state.
 

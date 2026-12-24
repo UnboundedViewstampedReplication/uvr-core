@@ -115,7 +115,9 @@ repository of the [organisation](https://github.com/orgs/UnboundedViewstampedRep
   2026; the fork is pinned to that release (commit `3237c149`). It is a
   research preview and is not for production use. The `uvr-core` crate is
   under `rattle/examples/`. `docs/rattle-core-rfc.md` specifies the core
-  as a Rattle component with proofs in AnTT;
+  as a Rattle component with proofs in AnTT. Its guards and handler
+  contracts carry checked proofs; cross-ballot agreement, era discipline and
+  view-change evidence remain open obligations (#264, #254, #255).
   `docs/rattle-proof-loop.md` describes the proof loop. The approach
   follows [Lucas et al., Oct. 2026](https://www.anthropic.com/research/formal-verification).
 - **UPaxos.** [upaxos-membership](https://github.com/UnboundedViewstampedReplication/upaxos-membership),
