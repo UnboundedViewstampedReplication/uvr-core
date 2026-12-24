@@ -9,7 +9,8 @@ describes the present system; git holds the review's history.
 | An acknowledgement covers a contiguous prefix | `src/replica/normal.rs` admits only `accepted + 1`; a gap fetches | `normal_operation::out_of_order_prepare_gap_is_dropped_and_recovered`; `witness_stream_plays` |
 | Commit is a quorum-backed prefix and application follows it | `src/replica/normal.rs`: `commit_cascade_frontier` stops at the first unbacked slot and keeps establishing batches atomic | `normal_operation::commit_cascade_orders_applies`, `commit_lands_on_a_weighted_majority_not_unanimity`; `exhaustive_commit*` |
 | A later commit uses the old entry's own quorum | A cumulative PrepareOk vouches for every earlier slot | `formal_defect_transfer::a_later_commit_carries_the_old_entry_only_with_its_own_quorum` |
-| A member's vote weighs once | `weight_of_set` rejects duplicate identities; the commit fold keeps one acknowledgement per member | `formal_defect_transfer::a_duplicate_acknowledgement_does_not_make_a_majority`; `configuration_contract::weight_of_set_rejects_unknown_and_duplicate_members` |
+| A member's vote weighs once | `weight_of_set` rejects duplicate identities; the commit fold keeps one acknowledgement per member | `formal_defect_transfer::a_duplicate_acknowledgement_does_not_make_a_majority`; `configuration_contract::weight_of_set_rejects_unknown_and_duplicate_members`; `rattle-comparison-arm64` duplicate-vote and duplicate-configuration scenarios |
+| An installed suffix is contiguous and one-based | `suffix_shape_ok` checks the offered entries against the accepted frontier | `higher_view_transfer::forged_new_state_is_rejected_and_never_faults`; `rattle-comparison-arm64` malformed-transfer scenario |
 | Two strict majorities share a member | `WeightedMajority` uses strict integer weight thresholds over the same configuration | `quorum_contract::weighted_majority_threshold_matches_enumerated_minimum`, `weighted_majority_validates_every_reachable_era_and_transition` |
 | View selection ranks retained view, then journal length | `select_history` compares `(retained, accepted)` in that order | `fuse_view_change::selection_is_view_first_not_length_first` |
 | Install and transfer preserve committed entries | `src/replica/view_change.rs` and `src/replica/transfer.rs` check suffix agreement, contiguity and the committed frontier | `view_change::start_view_conflicting_at_a_committed_slot_faults`, `committed_entries_survive_a_mid_pipeline_crash`; `higher_view_transfer::forged_new_state_is_rejected_and_never_faults` |
@@ -22,6 +23,14 @@ describes the present system; git holds the review's history.
 The same scripted Maelstrom streams pass on the Rust and Rattle hosts. Both
 hosts pass lin-kv with partition, kill and pause. This is behavioural evidence
 at the integrated boundary, in addition to the public-path regressions.
+
+`rattle/comparison-arm64/run.sh` also builds both committed cores on the Lima
+AArch64 VM and drives their public C ABIs from Python. The scenarios compare
+acceptance and retransmission, committed-and-applied finality, duplicate vote
+weight, configuration distinctness, suffix shape and contiguous-prefix
+commitment. Rattle's read-only exports report the actual entry and frontiers;
+the driver does not maintain a shadow protocol state. This is an additional
+Lima lane, not a macOS test dependency.
 
 ## Verification
 
