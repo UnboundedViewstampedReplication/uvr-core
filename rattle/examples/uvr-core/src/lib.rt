@@ -300,3 +300,48 @@ pub fn accept(it: &mut Replica, slot: u64, b: Ballot, value: u64) -> bool
     }
     false
 }
+
+/// The inputs of the sans-I/O core: one protocol message at a time.
+#[derive(Drop)]
+pub enum Input {
+    /// A replica is asked to promise a ballot.
+    Prepare { ballot: Ballot },
+    /// A replica is asked to accept an operation at a slot and ballot.
+    Accept { slot: u64, ballot: Ballot, value: u64 },
+}
+
+/// What the core did with an input.
+#[derive(Drop)]
+pub enum Outcome {
+    /// The guard refused the input; the state is unchanged.
+    Refused,
+    /// The ballot was promised.
+    Promised,
+    /// The operation was accepted.
+    Accepted,
+}
+
+/// The public transition of the sans-I/O core. Each input is one guarded
+/// step of the model, or a refusal that changes nothing.
+#[total]
+pub fn transition(it: &mut Replica, input: Input) -> Outcome
+    requires { length it.old.entries < 2 ^ 64 }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+{
+    match input {
+        Input::Prepare { ballot } => {
+            if prepare(it, ballot) {
+                Outcome::Promised
+            } else {
+                Outcome::Refused
+            }
+        }
+        Input::Accept { slot, ballot, value } => {
+            if accept(it, slot, ballot, value) {
+                Outcome::Accepted
+            } else {
+                Outcome::Refused
+            }
+        }
+    }
+}
