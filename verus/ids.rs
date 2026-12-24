@@ -4,6 +4,8 @@ use vstd::prelude::*;
 
 verus! {
 
+use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_fundamental_div_mod_converse_mod};
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Era(pub u32);
 
@@ -22,6 +24,15 @@ pub open spec fn era_of(word: u64) -> u32 {
 
 pub open spec fn view_of(word: u64) -> u32 {
     word as u32
+}
+
+pub open spec fn selection_gap(floor: u32, index: u32, members: u32) -> int {
+    let residue = floor % members;
+    if residue <= index {
+        index - residue
+    } else {
+        members - (residue - index)
+    }
 }
 
 impl Era {
@@ -115,6 +126,37 @@ impl Ballot {
     {
         (Era((self.0 >> 32) as u32), View(self.0 as u32))
     }
+
+    pub fn era(self) -> (result: Era)
+        ensures result.0 == era_of(self.0)
+    {
+        Era((self.0 >> 32) as u32)
+    }
+
+    pub fn view(self) -> (result: View)
+        ensures result.0 == view_of(self.0)
+    {
+        View(self.0 as u32)
+    }
+
+    pub fn is_legal_successor(self, next: Ballot) -> (result: bool)
+        ensures
+            result == (
+                view_of(next.0) > view_of(self.0)
+                    && (
+                        era_of(next.0) == era_of(self.0)
+                            || (era_of(self.0) < u32::MAX
+                                && era_of(next.0) == era_of(self.0) + 1)
+                    )
+            ),
+    {
+        let view_advances = next.view().0 > self.view().0;
+        let era_legal = match self.era().next() {
+            Some(era_plus_one) => next.era().0 == self.era().0 || next.era().0 == era_plus_one.0,
+            None => next.era().0 == self.era().0,
+        };
+        view_advances && era_legal
+    }
 }
 
 pub proof fn packed_order_is_lexicographic(a: Ballot, b: Ballot)
@@ -130,6 +172,68 @@ pub proof fn packed_order_is_lexicographic(a: Ballot, b: Ballot)
         era_of(a_word) < era_of(b_word)
             || (era_of(a_word) == era_of(b_word) && view_of(a_word) < view_of(b_word))
     )) by(bit_vector);
+}
+
+#[verifier::rlimit(50)]
+pub fn next_view_selecting(current: View, index: u32, members: u32) -> (result: Option<View>)
+    ensures
+        match result {
+            Some(next) =>
+                members > 0
+                    && index < members
+                    && next.0 > current.0
+                    && next.0 % members == index,
+            None =>
+                members == 0
+                    || index >= members
+                    || current.0 == u32::MAX
+                    || current.0 + 1 + selection_gap(add(current.0, 1), index, members) > u32::MAX,
+        },
+{
+    if members == 0 || index >= members {
+        return None;
+    }
+
+    let floor = match current.0.checked_add(1) {
+        Some(floor) => floor,
+        None => return None,
+    };
+    let residue = floor % members;
+    let gap = if residue <= index {
+        index - residue
+    } else {
+        members - (residue - index)
+    };
+
+    assert(gap == selection_gap(floor, index, members));
+    proof {
+        let m = members as int;
+        let f = floor as int;
+        let i = index as int;
+        let q = f / m;
+        let selected = f + gap;
+        lemma_fundamental_div_mod(f, m);
+        if residue <= index {
+            assert(selected == m * q + i) by(nonlinear_arith)
+                requires
+                    selected == f + gap,
+                    f == m * q + residue,
+                    gap == i - residue;
+            lemma_fundamental_div_mod_converse_mod(selected, m, q, i);
+        } else {
+            assert(selected == m * (q + 1) + i) by(nonlinear_arith)
+                requires
+                    selected == f + gap,
+                    f == m * q + residue,
+                    gap == m - (residue - i);
+            lemma_fundamental_div_mod_converse_mod(selected, m, q + 1, i);
+        }
+    }
+
+    match floor.checked_add(gap) {
+        Some(selecting) => Some(View(selecting)),
+        None => None,
+    }
 }
 
 }
