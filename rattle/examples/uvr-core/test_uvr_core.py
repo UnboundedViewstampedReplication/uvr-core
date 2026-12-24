@@ -19,6 +19,7 @@ class Entry(ctypes.Structure):
 
 
 class Member(ctypes.Structure):
+    # A full member record: durable host id, node identity, voting weight.
     _fields_ = [("system", ctypes.c_uint64), ("node", ctypes.c_uint64), ("weight", ctypes.c_uint64)]
 
 
@@ -186,7 +187,7 @@ class CoreTests(unittest.TestCase):
     def test_duplicate_configuration_member_cannot_make_a_majority(self):
         self.assertEqual(self.prepare(1, 1), 1)
         self.assertEqual(self.accept(1, 1, 1, 42), 1)
-        duplicated = [Member(1, 0, 1), Member(1, 0, 1), Member(3, 2, 1)]
+        duplicated = [Member(1, 0, 1), Member(2, 0, 1), Member(3, 2, 1)]
         frame = (1).to_bytes(8, "little")
         at = Ballot(1, 1)
         self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=duplicated, votes=[voted(0, 1, at, 42)]), 0)

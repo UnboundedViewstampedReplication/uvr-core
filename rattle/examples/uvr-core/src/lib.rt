@@ -30,7 +30,16 @@ pub type Slot = u64;
 pub type Tick = u64;
 pub type Era = u32;
 pub type View = u32;
-pub type HostId = u64;
+
+/// A sysadmin-assigned durable host identifier. Glossary §1.4 G3, Logical
+/// identity: it names a box, not an incarnation, and zero is refused by
+/// construction (the Rust core's `HostId(NonZeroU128)`).
+#[derive(Copy, Clone, PartialEq, Eq, Drop)]
+#[repr(C)]
+pub struct HostId {
+    pub value: u64,
+    ghost nonzero: { 0 < value },
+}
 
 /// A ballot names an era and a view within it.
 /// Glossary §1.4 G7, Ballot order.
@@ -76,11 +85,13 @@ pub enum EntryPayload {
     System(SystemOperation),
 }
 
-/// One accepted log entry in a transferred suffix.
+/// One accepted log entry in a transferred suffix: the slot, the ballot
+/// it was accepted at (full era and view, never a view invented from the
+/// era), and its payload.
 #[derive(Clone, Drop)]
 pub struct LogEntry {
     pub slot: Slot,
-    pub era: Era,
+    pub at: Ballot,
     pub payload: EntryPayload,
 }
 
@@ -101,10 +112,14 @@ pub struct EraProof {
 /// The closed semantic message vocabulary of the public boundary.
 #[derive(Drop)]
 pub enum Message {
-    Prepare { ballot: Ballot },
-    Accept { slot: Slot, ballot: Ballot, value: EntryPayload },
+    /// The primary's phase-two proposal (VRR \textsc{Prepare}): the entry at
+    /// its slot and the primary's committed frontier piggybacked (§13.3).
+    /// Acceptance is the receiver's processing of this message.
+    Prepare { ballot: Ballot, entry: LogEntry, committed: Slot },
+    /// The acceptor's acknowledgement of a `Prepare`.
     PrepareOk { slot: Slot, ballot: Ballot },
-    Commit { slot: Slot, ballot: Ballot },
+    /// A commit-frontier advance from the primary, carrying the frontier.
+    Commit { committed: Slot, ballot: Ballot },
     StartViewChange { ballot: Ballot },
     DoViewChange {
         retained: Ballot,
@@ -132,17 +147,22 @@ pub enum Output {
     Apply { slot: Slot, operation: Operation },
 }
 
-/// One logical history write required before publication.
-#[derive(Clone, Drop)]
+/// One logical history write required before publication, as the Rust
+/// core's `JournalIntent` states it: a contiguous accepted range or a
+/// replaced suffix, never a file or a segment.
+#[derive(Copy, Clone, Drop)]
 pub enum HistoryWrite {
-    Accepted { entry: LogEntry },
-    Suffix { base: Slot, suffix: Vec<LogEntry> },
+    /// Acceptance of the contiguous range `from..=through`.
+    Accept { from: Slot, through: Slot },
+    /// A view selection replacing history from `from` through `through`.
+    InstallSuffix { from: Slot, through: Slot },
 }
 
 /// One durable progress record.
 #[derive(Copy, Clone, Drop)]
 pub struct ProgressRecord {
     pub promised: Ballot,
+    pub retained: Ballot,
     pub committed: Slot,
     pub applied: Slot,
 }
@@ -154,27 +174,50 @@ pub enum PersistenceIntent {
     Changes { progress: Option<ProgressRecord>, history: Vec<HistoryWrite> },
 }
 
-/// Named refusal reasons for illegal inputs.
+/// Named refusal reasons for illegal inputs, after the Rust core's
+/// `Diagnostic` and `PlanRefusal` vocabulary (G39, Atomic refusal).
 #[derive(Copy, Clone, Drop)]
 pub enum Refusal {
-    StaleBallot,
-    NoVoters,
-    NotPrimary,
-    BallotNotPromised,
-    SlotNotNext,
-    CommittedSlot,
+    /// A message for a slot at or below the committed frontier.
+    StaleSlot,
+    /// The sender is not the primary of the message's view.
+    SenderNotPrimary,
+    /// The message's view differs from the current view and no adoption applies.
+    ViewMismatch,
+    /// A Prepare whose slot is not the accepted frontier's successor.
+    GapDetected,
+    /// A retransmission whose held entry differs from the held entry.
     ConflictingEntry,
-    NotDistinctMembers,
-    CommitSlotNotNext,
-    NotChoice,
-    NotNextApplied,
-    BeyondCommitted,
-    InstallRefused,
-    StartViewRefused,
-    TransferRefused,
-    InvalidProposal,
+    /// The receiver's own status refuses service in the current view.
+    StatusGate,
+    /// The era of the entry violates era(view) <= era(entry) <= era(view)+1.
+    EraDiscipline,
+    /// The ballot is not later than any ballot already promised.
+    StaleBallot,
+    /// A PrepareOk arrived at a node that is not the primary.
+    PrepareOkNotPrimary,
+    /// A PrepareOk names a slot that is not outstanding above committed.
+    SlotNotOutstanding,
+    /// A vote already recorded for this slot, ballot and sender.
+    DuplicatePrepareOk,
+    /// A state vote from behind the attempt's fence target.
     StaleViewChange,
-    CheckpointBeyondApplied,
+    /// Evidence for a view the node is not fencing into.
+    StaleEvidence,
+    /// An install offer for a view behind the node's.
+    StartViewFromStaleView,
+    /// An installed history that would drop or conflict with committed slots.
+    InstallRefused,
+    /// A system operation the configuration fold refuses (#269 semantics).
+    InvalidSystemOperation,
+    /// The configuration names no positive-weight voter, so no primary exists.
+    NoPrimary,
+    /// An Applied report for a slot that is not the next applied slot.
+    UnexpectedApplied,
+    /// A checkpoint claims state past the applied frontier.
+    CheckpointExceedsApplied,
+    /// A local transition the invariant forbids; never a peer-input outcome.
+    IllegalTransition,
 }
 
 /// An entry accepted at a slot, at a ballot.
@@ -1138,13 +1181,15 @@ pub extern "C" fn uvr_genesis(it: &mut core::mem::ManuallyDrop<Replica>, members
     *it = core::mem::ManuallyDrop::new(genesis(members, self_id));
 }
 
-/// Clears a replica, releasing every entry before the host frees its storage.
+/// Clears a replica, releasing every entry before the host frees its
+/// storage. The replica keeps its own identity: the empty configuration is
+/// cleared history, not a different node.
 #[unsafe(no_mangle)]
 #[total]
 pub extern "C" fn uvr_clear(it: &mut Replica)
-    ensures { it.new ≡ specs.initial }
+    ensures { it.new ≡ specs.initial_with [] it.old.self_id }
 {
-    *it = genesis(&[], 0);
+    *it = genesis(&[], it.self_id);
 }
 
 /// The prepare handler over the C ABI. Its input frame is era and view as

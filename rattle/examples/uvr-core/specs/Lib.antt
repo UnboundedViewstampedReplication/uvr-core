@@ -8,7 +8,7 @@ from std.Option use none-ne-some, some, some-injective
 from native.Bool use eqb-eq-true_iff, ltb-eq-false_iff
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌^◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌≢◌, ◌∷◌
-from Rattle.uvr_core.types use Ballot, Entry, Member, Operation, Voted
+from Rattle.uvr_core.types use Ballot, Entry, HostId, Member, Operation, Voted
 
 -- Whether two operations are identical: the same identity and the same opaque
 -- payload.
@@ -16,6 +16,10 @@ abbrev pub same_operation : Operation → Operation → Bool
 same_operation a b = eqb a.id b.id && eqb a.payload b.payload
 
 -- Whether an identity is among the votes.
+-- A host identifier is its number, and is never zero.
+abbrev pub host : HostId → ℕ
+host h = h.value
+
 abbrev pub member_of : ℕ → List ℕ → Bool
 member_of _ [] = false
 member_of v (x ∷ xs) = eqb x v || member_of v xs
