@@ -640,38 +640,35 @@ backs_at-some members votes e backed = backed
 abbrev pub OneValue : List Voted → Type 0
 OneValue votes = (v w : Voted) → member_of v.id (ids votes) ≡ true → member_of w.id (ids votes) ≡ true → v.id ≡ w.id → v.slot ≡ w.slot → same_ballot v.at w.at ≡ true → v.value ≡ w.value
 
--- Agreement at a slot between two replicas of one configuration. Each has
--- committed the slot, so each holds an entry some quorum of votes backs; the
--- quorums share a member; given the two acceptor laws on the joined votes,
--- that member's votes are at one ballot, so the entries are at one ballot,
--- and carry one value, so the entries agree. The laws are the premises Lean
--- proves of its global history (`Paxos.Inv`: an acceptor's votes for a slot
--- at one ballot carry one value, and the votes a primary counts are at one
--- ballot); on the concrete state they are supplied for every pair of backing
--- quorums until the acceptor and proposer traces derive them.
+-- Agreement at a slot between two replicas of one configuration, on the
+-- protocol's own premises. Two entries backed by quorums at one ballot agree:
+-- the quorums share a member whose votes for the slot at that ballot carry
+-- one value (`OneValue`, which `accept` gives). For different ballots the
+-- inductive argument of Lean's Synod development applies, with the proposer
+-- learning the earlier value from the shared member; it is not stated here,
+-- because the proposer is not yet modelled. What is stated is the sound
+-- case: the value carried by an entry is the value of the votes that back it.
 pub agreement : (members : List Member) → (s1 s2 : State) → (m : ℕ) → 1 ≤ m → m ≤ s1.committed → m ≤ s2.committed →
   Slotted s1.entries ≡ true → Slotted s2.entries ≡ true → Backed members s1 → Backed members s2 →
   (e1 e2 : Entry) → entry_at s1 m ≡ Some e1 → entry_at s2 m ≡ Some e2 →
-  ((v1 v2 : List Voted) → backs members v1 e1 ≡ true → backs members v2 e2 ≡ true → one_ballot (v1 ++ v2) × OneValue (v1 ++ v2)) →
-  e1.value ≡ e2.value
-agreement members s1 s2 m m1 at1 at2 slotted1 slotted2 backed1 backed2 e1 e2 entry1 entry2 laws =
+  ((v1 v2 : List Voted) → backs members v1 e1 ≡ true → backs members v2 e2 ≡ true → OneValue (v1 ++ v2)) →
+  same_ballot e1.at e2.at ≡ true → e1.value ≡ e2.value
+agreement members s1 s2 m m1 at1 at2 slotted1 slotted2 backed1 backed2 e1 e2 entry1 entry2 laws same =
   let w1 = backed1 m m1 at1 in
   let w2 = backed2 m m1 at2 in
   let b1 : backs members w1.0 e1 ≡ true = backs_at-some members w1.0 e1 (subst (λ o. backs_at members w1.0 o ≡ true) entry1 w1.1) in
   let b2 : backs members w2.0 e2 ≡ true = backs_at-some members w2.0 e2 (subst (λ o. backs_at members w2.0 o ≡ true) entry2 w2.1) in
-  let laws' = laws w1.0 w2.0 b1 b2 in
   let shared = overlap members (ids w1.0) (ids w2.0) (grind b1) (grind b2) in
   let x = ids-member-split w1.0 shared.0.id shared.1.0 in
   let y = ids-member-split w2.0 shared.0.id shared.1.1 in
   let x-for = all_for-elem w1.0 e1 (grind b1) x.1 x.0 x.2 x.3.0 in
   let y-for = all_for-elem w2.0 e2 (grind b2) y.1 y.0 y.2 y.3.0 in
-  let same-id : x.1.id ≡ y.1.id = grind (x.3.1 , y.3.1) in
   let x-in : member_of x.1.id (ids (w1.0 ++ w2.0)) ≡ true = grind (ids-append w1.0 w2.0 x.1.id , ap (λ n. member_of n (ids w1.0)) x.3.1 ∙ shared.1.0) in
   let y-in : member_of y.1.id (ids (w1.0 ++ w2.0)) ≡ true = grind (ids-append w1.0 w2.0 y.1.id , ap (λ n. member_of n (ids w2.0)) y.3.1 ∙ shared.1.1) in
-  let one-ballot : same_ballot x.1.at y.1.at ≡ true = laws'.0 x.1 y.1 x-in y-in in
-  let x-slot : x.1.slot ≡ m = grind (x-for.1.1 , slotted-nth 1 s1.entries (m - 1) e1 slotted1 entry1 , m1) in
-  let y-slot : y.1.slot ≡ m = grind (y-for.1.1 , slotted-nth 1 s2.entries (m - 1) e2 slotted2 entry2 , m1) in
-  let x-value : x.1.value ≡ y.1.value = laws'.1 x.1 y.1 x-in y-in same-id (grind (x-slot , y-slot)) one-ballot in
+  let same-id : x.1.id ≡ y.1.id = grind (x.3.1 , y.3.1) in
+  let same-slot : x.1.slot ≡ y.1.slot = grind (x-for.1.1 , y-for.1.1 , slotted-nth 1 s1.entries (m - 1) e1 slotted1 entry1 , slotted-nth 1 s2.entries (m - 1) e2 slotted2 entry2 , m1) in
+  let x-ballot : same_ballot x.1.at y.1.at ≡ true = grind (x-for.0 , y-for.0 , same) in
+  let x-value : x.1.value ≡ y.1.value = laws w1.0 w2.0 b1 b2 x.1 y.1 x-in y-in same-id same-slot x-ballot in
   grind (x-for.1.0 , y-for.1.0 , x-value)
 
 
