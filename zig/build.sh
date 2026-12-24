@@ -6,17 +6,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."   # repo root
 
+bash zig/bootstrap.sh
+
 SRC="${TB_SRC:-.zig/tb-0.17.9}"
 OUT="${TB_OUT:-.zig/build}"
-
-if [[ ! -d "$SRC/src" ]]; then
-  mkdir -p "$(dirname "$SRC")"
-  git clone --depth 1 --branch 0.17.9 --filter=blob:none \
-    https://github.com/tigerbeetle/tigerbeetle.git "$SRC"
-fi
-if [[ ! -x "$SRC/zig/zig/zig" ]]; then
-  (cd "$SRC/zig" && bash download.sh)
-fi
 
 mkdir -p "$OUT"
 "$SRC/zig/zig/zig" build-lib -lc -O ReleaseSafe \

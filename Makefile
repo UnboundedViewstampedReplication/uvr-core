@@ -30,15 +30,7 @@ WORKLOAD   ?= lin-kv
 .PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all test-rust test-c-abi maelstrom-c-abi test-c-abi-smoke serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
 
 zig-bootstrap:
-	@set -euo pipefail; \
-	if [[ ! -d .zig/tb-0.17.9/src ]]; then \
-	  mkdir -p .zig && \
-	  git clone --depth 1 --branch 0.17.9 --filter=blob:none \
-	    https://github.com/tigerbeetle/tigerbeetle.git .zig/tb-0.17.9; \
-	fi; \
-	if [[ ! -x .zig/tb-0.17.9/zig/zig/zig ]]; then \
-	  (cd .zig/tb-0.17.9/zig && bash download.sh); \
-	fi
+	@bash zig/bootstrap.sh
 
 zig: zig-bootstrap
 	@bash zig/build.sh
