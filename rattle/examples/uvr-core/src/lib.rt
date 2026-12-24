@@ -307,6 +307,9 @@ pub fn prepare(it: &mut Replica, b: Ballot) -> bool
     requires { length it.old.entries < 2 ^ 64 }
     ensures { result ≡ specs.later b it.old.promised }
     ensures { result ≡ true → it.new.promised ≡ b }
+    ensures { it.new.entries ≡ it.old.entries }
+    ensures { it.new.committed ≡ it.old.committed }
+    ensures { it.new.applied ≡ it.old.applied }
     ensures { result ≡ false → it.new ≡ it.old }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
 {
@@ -426,6 +429,8 @@ pub fn install(it: &mut Replica, base: u64, suffix: List) -> bool
     requires { base + length suffix < 2 ^ 64 }
     ensures { result ≡ false → it.new ≡ it.old }
     ensures { result ≡ true → it.new.entries ≡ specs.installed it.old.entries base suffix }
+    ensures { result ≡ true → base ≤ length it.old.entries }
+    ensures { result ≡ true → it.old.committed ≤ base + length suffix }
     ensures { it.new.promised ≡ it.old.promised }
     ensures { it.new.committed ≡ it.old.committed }
     ensures { it.new.applied ≡ it.old.applied }
@@ -452,6 +457,32 @@ pub fn install(it: &mut Replica, base: u64, suffix: List) -> bool
     let prefix = taken(&it.entries, base);
     it.entries = concat(&prefix, suffix);
     true
+}
+
+/// Adopts a new view with the suffix selected from the phase-one reports.
+/// Selection is the quorum-ranked history of Lean's ViewChange.Selected; its
+/// agreement premises are the phase-one theorem, not local bookkeeping. The
+/// transition is atomic: a refusal changes nothing.
+#[total]
+pub fn start_view(it: &mut Replica, b: Ballot, base: u64, suffix: List) -> bool
+    requires { length it.old.entries < 2 ^ 64 - 1 }
+    requires { length suffix < 2 ^ 64 }
+    requires { base + length suffix < 2 ^ 64 }
+    ensures { result ≡ false → it.new ≡ it.old }
+    ensures { result ≡ true → it.new.promised ≡ b }
+    ensures { result ≡ true → it.new.entries ≡ specs.installed it.old.entries base suffix }
+    ensures { it.new.committed ≡ it.old.committed }
+    ensures { it.new.applied ≡ it.old.applied }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
+{
+    if !later(b, it.promised) {
+        return false;
+    }
+    if install(it, base, suffix) {
+        return prepare(it, b);
+    }
+    false
 }
 
 /// The inputs of the sans-I/O core: one protocol message at a time.

@@ -4,14 +4,15 @@ from RattleGenerated.Prelude use inl, inr
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.uvr_core.types use Member
 from RattleGenerated.Prelude use ℕ, length, true, ◌≤◌, ◌+◌, ◌≡◌
-from Rattle.uvr_core.crate.needs use prepare-returns-clause-unnamed-4-goal, accept-returns-then-slot-add-clause-unnamed-7-goal, accept-returns-then-value-value-clause-unnamed-7-goal
+from Rattle.uvr_core.crate.needs use prepare-returns-clause-unnamed-7-goal, accept-returns-then-slot-add-clause-unnamed-7-goal, accept-returns-then-value-value-clause-unnamed-7-goal
 from Rattle.uvr_core.crate.needs use member_of-loop-i-preserved-goal, tally-loop-i-preserved-goal, weight_sum-loop-i-preserved-goal,
     tally-add-sum-allowed-goal, weight_sum-add-sum-allowed-goal, is_quorum-mul-allowed-goal,
-    install-concat-entries-requires-goal, install-returns-clause-unnamed-6-goal, install-returns-clause-unnamed-7-goal
+    install-concat-entries-requires-goal, install-returns-clause-unnamed-8-goal, install-returns-clause-unnamed-9-goal,
+    start_view-prepare-requires-goal
 from Rattle.uvr_core.specs use later-trans, later-irrefl, sound, sound-raise, length-replaced, sound-appended, sound-replaced
 from Rattle.uvr_core.specs use
     found-within, mass-snoc, member_of-snoc, take-all, take-succ, weight_at-elem, weight_sum-snoc,
-    length-taken, install-frontiers, sound-installed, Frontiers
+    length-taken, length-concat, install-frontiers, sound-installed, Frontiers, taken
 
 mod proofs ⦃this_target : ThisTarget⦄ where
 
@@ -35,8 +36,8 @@ is_quorum-mul-allowed known = grind (take-all _, known.requires.unnamed-3 (lengt
 pub tally-add-sum-allowed {𝓁} : tally-add-sum-allowed-goal {𝓁}
 tally-add-sum-allowed known = grind (known.requires.unnamed-2 known.loop-i.i (omega (known.loop-i.is-between, known.len.ensures.value)), known.requires.unnamed-1 known.loop-i.i (found-within {A = Member} known.args.members.now known.loop-i.i known.element-members.value known.element-members.is), weight_at-elem known.args.members.now known.loop-i.i known.element-members.value known.element-members.is)
 
-pub prepare-returns-clause-unnamed-4 {𝓁} : prepare-returns-clause-unnamed-4-goal {𝓁}
-prepare-returns-clause-unnamed-4 known =
+pub prepare-returns-clause-unnamed-7 {𝓁} : prepare-returns-clause-unnamed-7-goal {𝓁}
+prepare-returns-clause-unnamed-7 known =
   elim known.if-later.branch [
     inl way ↦ λ sound. grind (sound-raise _ _ _ _ _, way.it-promised-is, known.fields_of-it.is, known.end-it, way.if-later.is, known.later.ensures.value) |
     inr way ↦ λ sound. grind way
@@ -53,16 +54,21 @@ install-concat-entries-requires known =
   let starts : known.args.base ≤ length known.fields_of-it.entries = grind (known.if-base-old_length, known.length-old_length.ensures.value) in
   grind (length-taken known.fields_of-it.entries known.args.base starts, known.taken-prefix.ensures.value, known.length-old_length.ensures.value)
 
-pub install-returns-clause-unnamed-6 {𝓁} : install-returns-clause-unnamed-6-goal {𝓁}
-install-returns-clause-unnamed-6 known = λ sound-old.
+pub install-returns-clause-unnamed-8 {𝓁} : install-returns-clause-unnamed-8-goal {𝓁}
+install-returns-clause-unnamed-8 known = λ sound-old.
   let sound-fields : sound known.fields_of-it.promised known.fields_of-it.entries ≡ true = grind (sound-old, known.fields_of-it.is) in
   grind (sound-installed known.fields_of-it.promised known.fields_of-it.entries known.args.suffix known.args.base sound-fields (grind (known.sound_entries.ensures.value, known.if-not-sound_entries)), known.concat-entries.ensures.value, known.end-it, known.fields_of-it.is)
 
-pub install-returns-clause-unnamed-7 {𝓁} : install-returns-clause-unnamed-7-goal {𝓁}
-install-returns-clause-unnamed-7 known =
+pub install-returns-clause-unnamed-9 {𝓁} : install-returns-clause-unnamed-9-goal {𝓁}
+install-returns-clause-unnamed-9 known =
   let starts : known.args.base ≤ length known.fields_of-it.entries = grind (known.if-base-old_length, known.length-old_length.ensures.value) in
   let keeps : known.fields_of-it.committed ≤ known.args.base + length known.args.suffix = grind (known.if-add-committed, known.length-suffix_length.ensures.value) in
   λ frontiers-old.
     let frontiers : Frontiers known.fields_of-it.committed known.fields_of-it.applied known.fields_of-it.entries ≡ true = grind (frontiers-old, known.fields_of-it.is) in
     grind (install-frontiers known.fields_of-it.entries known.args.suffix known.args.base known.fields_of-it.committed known.fields_of-it.applied starts keeps frontiers, known.concat-entries.ensures.value, known.end-it, known.fields_of-it.is)
+
+pub start_view-prepare-requires {𝓁} : start_view-prepare-requires-goal {𝓁}
+start_view-prepare-requires known =
+  let starts : known.args.base ≤ length known.args.it.old.entries = grind known.install.ensures.value in
+  grind (length-concat (taken known.args.it.old.entries known.args.base) known.args.suffix, length-taken known.args.it.old.entries known.args.base starts, known.install.ensures.value, known.requires.unnamed-2)
 
