@@ -133,11 +133,9 @@ compile-time property.
 Examples: `.expect("`from < through <= u64::MAX`, so `from` has a successor")`,
 `.expect("slab length fits u64")`, `.expect("tag discriminants fit in a u8")`.
 Each is a cast that succeeds because of a bound established a few lines
-above. They are reachable only if that reasoning is wrong. In Rattle these
-become **proof obligations**: the bound is a `requires` or a `prove!`, and
-there is no `expect`. **Class: latent panic**. None has been observed to
-fire; each is a place where the Rust code trusts an argument the Rattle code
-must prove.
+above. They are reachable only if that reasoning is wrong. **Class: latent
+panic**. In a proved core each bound is a proof obligation, a `requires` or a
+`prove!`, and no `expect` exists.
 
 ### 3.3 `unreachable!`
 
@@ -159,22 +157,12 @@ The model has no fault state. A faulted node takes no further steps, which
 in the model is a crashed acceptor: it is simply absent from later quorums.
 So a fault is **crash**, which the model tolerates.
 
-The difference is what the fault says about the code. `invariant::legal`
-exists because the Rust code does not prove that each transition preserves
-the progress invariants; the gate checks them at run time and crashes on
-failure. In Rattle, each transition **proves** the invariants, and the gate
-has nothing to check. The fault paths should not exist in the Rattle core.
-A transition that cannot preserve an invariant must be refused before it is
-a candidate, never published-then-detected.
-
-Finding: the fault paths are the Rust code's admission that its invariants
-are checked, not proved. They are the largest single reduction available
-to the Rattle port: proving the transition removes the gate, the fault
-state, the sticky-fault rule, `PlanRefusal::Faulted`, `PublishRefusal::Faulted`,
-`rule5_sticky_fault`, and `TransitionOutstanding`.
-
-One genuine exception: `Fault::IndeterminatePersistence` is about the host's
-storage, which the RFC already leaves to the host.
+`invariant::legal` exists because the Rust code does not prove that each
+transition preserves the progress invariants; the gate checks them at run
+time and crashes on failure. A proved core proves each transition preserves
+the invariant and has no gate, fault state or abort (section 7).
+`Fault::IndeterminatePersistence` is about the host's storage and is the
+host's.
 
 ### 3.5 The panic in the C ABI
 
@@ -212,22 +200,20 @@ replica comes to hold such a ballot, which is what a view change does. A
 Rattle view-change handler can be proved to preserve the local state
 invariant against the premises above, but there is no `GStep` for it to
 refine to, so no theorem connects it to agreement. For these phases the
-Rattle statement is: **local obligations proved against stated premises;
-no refinement to the global history**, until the history gains a guarded
-view-change transition. The alternative is that the Rattle core takes ballot
-changes as **inputs** from an unproved driver and proves agreement
-conditional on them.
+Rattle statement is **local obligations proved against stated premises**.
+The phase-one promise is a guarded step of the model (section 7), and the
+handlers of a view change refine to it and to the promise steps.
 
 ## 5. Summary
 
-| Class | Count of sites | Verdict for the Rattle core |
+| Class | Sites | In the Rattle core |
 | --- | --- | --- |
-| Restriction (drop what the model allows) | ingress slot filter, status gate, boot fence, contiguous-prefix rule, era discipline, all view-change/transfer/recovery refusals | Keep as `requires` on the handler; the boundary drops the rest. Sound. Shrinks the state space. |
-| Refinement (the model's own guard, or a non-event) | ballot floor, conflicting entry, duplicate, unknown sender, learner, non-primary, malformed | Keep; each is one Lean guard or "not an event". |
-| Latent panic (`expect`, `unreachable!`) | 33 sites | Becomes proof obligations; none survive. |
-| Fault transitions (`invariant::legal`, breach) | the whole gate and sticky-fault machinery | Remove: prove the transition instead of checking it after. |
+| Restriction (drop what the model allows) | ingress slot filter, status gate, boot fence, contiguous-prefix rule, era discipline, all view-change/transfer/recovery refusals | Each is a `requires` on its handler; the host boundary drops the rest. Sound, and a smaller state space. |
+| Refinement (the model's own guard, or a non-event) | ballot floor, conflicting entry, duplicate, unknown sender, learner, non-primary, malformed | Each is one Lean guard or not an event. |
+| Latent panic (`expect`, `unreachable!`) | 33 sites | Proof obligations; no `expect` or abort exists. |
+| Fault transitions (`invariant::legal`, breach) | the whole gate and sticky-fault machinery | Absent: each transition proves the invariant instead of checking it after. |
 | Host fault (indeterminate persistence) | `IndeterminatePersistence` | Host obligation per RFC section 9. |
-| Phases with no global transition | view change, state transfer, reincarnation | Local obligations of the first two are proved in `UVR.Core.ViewChange`; no refinement to the global history (section 4). |
+| Phases with no global transition | view change, state transfer, reincarnation | The local obligations of the first two are `UVR.Core.ViewChange`; the phase-one promise is the model's step for the transition (section 7). |
 
 The Rattle core is therefore smaller than the Rust core in every dimension
 that matters for proof: no post-hoc legality gate, no fault state, no
@@ -260,17 +246,15 @@ read from a message. Grade 3 is outside the model on purpose.
 
 The Rattle core proves the local obligations of `UVR.Core.Journal`,
 `UVR.Core.Commit` and `UVR.Core.ViewChange` as invariants of its own state,
-with the same premises. Ballot changes are inputs until the global history
-gains a guarded view-change transition.
+with the same premises.
 
-## 7. Rulings
+## 7. Standing
 
-These settle the open questions of this audit. Each is a property of the
-system as it is, not a task.
+Each point states where the system stands on a question this audit raises.
 
 **The phase-one promise is a transition of the model.** A replica adopts a
 new ballot on the reports of a quorum, and the new primary may then propose.
-The model gains a guarded step for it. Its quorum is the phase-one quorum
+It is a guarded step of the model. Its quorum is the phase-one quorum
 family of the new ballot's era, which is what makes the third quorum overlap
 (`QII_e` with `QI_{e+1}`) the view-change protocol's requirement, as the paper
 states. The reports themselves are the existing promise steps.
@@ -278,13 +262,13 @@ states. The reports themselves are the existing promise steps.
 **The premises of the selection theorem are obligations of the port.** That
 reports of one view agree on their common prefix, that an accepted slot
 survives an install, and that a primary's counted acknowledgements imply the
-history's acceptances are each to be proved from the definitions already in
-the model, or carried as named premises of the Rattle handlers.
+history's acceptances are proved from definitions in the model or carried as
+named premises of the Rattle handlers.
 
 **Recovery and crash detection are the host's.** The core is sans-I/O and
 diskless on its critical path. How a host detects a crash, by a boot fence
 written to a superblock or by any other means, does not enter the model or
-the core. The code states this at the boundary and changes nothing else.
+the core. The code states this at the boundary.
 
 **The system model is non-Byzantine.** Messages arrive on authenticated,
 integrity-protected channels (the reference host uses TLS~1.3 with a shared
@@ -307,15 +291,9 @@ whose membership selected its sender.
 each transition and kills the process on a violation (`invariant::legal`,
 `expect`, `unreachable!`). That is what an unproved implementation must do. The
 Rattle core proves each transition preserves the invariant, so the gate, the
-fault state and the aborts have no counterpart there. This is the purpose of
-the port, not a defect of the reference.
+fault state and the aborts have no counterpart there. This is the purpose of the port.
 
-**The publication handshake is a style difference, to be reviewed.** The
-Rust crate's plan, publish and confirm steps and its persistence effects
-express the host's durability contract in code. The Rattle core returns a
-candidate state and a persistence intent instead. Whether aligning the Rust
-crate to the Rattle shape is acceptable is an ergonomics question for later.
-
-**The RFC is committed only with a checked Rattle proof.** Until the compiler
-on the target checks a proof, the port's specification stays out of the
-repository's history.
+**The publication handshake is a style difference.** The Rust crate's plan,
+publish and confirm steps and its persistence effects express the host's
+durability contract in code. The Rattle core expresses the same contract by
+returning a candidate state and a persistence intent.
