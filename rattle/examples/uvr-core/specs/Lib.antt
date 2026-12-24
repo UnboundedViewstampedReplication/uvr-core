@@ -134,9 +134,36 @@ all_at (v ∷ vs) b = same_ballot v.at b && all_at vs b
 abbrev pub is_choice : List Member → List Voted → Ballot → Bool
 is_choice members votes b = is_majority members (ids votes) && all_at votes b
 
+-- Whether every vote carries one entry's ballot and value.
+abbrev pub all_for : List Voted → Entry → Bool
+all_for [] _ = true
+all_for (v ∷ vs) e = same_ballot v.at e.at && eqb v.value e.value && all_for vs e
+
+-- The votes back an entry: a strict majority of the configuration, every
+-- vote at the entry's ballot and carrying its value. This is Lean's
+-- `quorumSound` and `voted` together: a phase-two quorum of the slot's
+-- configuration whose members accepted this slot at one ballot.
+abbrev pub backs : List Member → List Voted → Entry → Bool
+backs members votes e = is_majority members (ids votes) && all_for votes e
+
+-- Whether the votes back the entry at a place, if there is one.
+abbrev pub backs_at : List Member → List Voted → Option Entry → Bool
+backs_at _ _ None = false
+backs_at members votes (Some e) = backs members votes e
+
 -- A member's votes in a list are all at one ballot.
 abbrev pub one_ballot : List Voted → Type 0
 one_ballot votes = (v w : Voted) → member_of v.id (ids votes) ≡ true → member_of w.id (ids votes) ≡ true → same_ballot v.at w.at ≡ true
+
+-- The identities of a list with one vote appended.
+pub ids-snoc : (l : List Voted) → (v : Voted) → ids (l ++ [ v ]) ≡ ids l ++ [ v.id ]
+ids-snoc [] v = refl
+ids-snoc (x ∷ xs) v = ap (λ rest. x.id ∷ rest) (ids-snoc xs v) ∙ refl
+
+-- Whether every vote of a list with one vote appended is for the entry.
+pub all_for-snoc : (l : List Voted) → (v : Voted) → (e : Entry) → all_for (l ++ [ v ]) e ≡ (same_ballot v.at e.at && (eqb v.value e.value && all_for l e))
+all_for-snoc [] v e = grind
+all_for-snoc (x ∷ xs) v e = grind (all_for-snoc xs v e)
 
 -- The identities of one list of votes after another are one list after the other.
 pub ids-append : (first second : List Voted) → (id : ℕ) → member_of id (ids (first ++ second)) ≡ member_of id (ids first) || member_of id (ids second)
@@ -425,6 +452,28 @@ install-takes-suffix es suffix base i starts =
 -- the entries physically held.
 abbrev pub Frontiers : ℕ → ℕ → List Entry → Bool
 Frontiers committed applied entries = leb applied committed && leb committed (length entries)
+
+-- The entry at a slot, counting from one, if the state holds it.
+abbrev pub entry_at : State → ℕ → Option Entry
+entry_at s m = nth s.entries (m - 1)
+
+-- Every committed slot is backed: some quorum of votes accepted exactly the
+-- entry the state holds there. Lean's `ChosenPrefix` ties the committed
+-- prefix to the global history's choices; on the concrete state the
+-- evidence is the votes themselves, carried as this invariant.
+abbrev pub Backed : List Member → State → Type 0
+Backed members s = (m : ℕ) → 1 ≤ m → m ≤ s.committed → (votes : List Voted) × (backs_at members votes (entry_at s m) ≡ true)
+
+-- A step that keeps every committed entry and the commit frontier itself
+-- keeps every committed slot's backing: the votes still back the same entry.
+pub backed-keeps : (members : List Member) → (old new : State) → new.committed ≡ old.committed →
+  ((i : ℕ) → i < old.committed → nth old.entries i ≡ nth new.entries i) →
+  Backed members old → Backed members new
+backed-keeps members old new same-frontier keeps old-backed m m1 m-committed =
+  let old-votes = old-backed m m1 (subst (λ k. m ≤ k) same-frontier m-committed) in
+  let kept : nth old.entries (m - 1) ≡ nth new.entries (m - 1) = keeps (m - 1) (omega m1) in
+  (old-votes.0, subst (λ e. backs_at members old-votes.0 e ≡ true) kept old-votes.1)
+
 
 -- A sufficiently long install preserves the journal frontiers.
 pub install-frontiers : (es suffix : List Entry) → (base committed applied : ℕ) → base ≤ length es → committed ≤ base + length suffix → Frontiers committed applied es ≡ true → Frontiers committed applied (installed es base suffix) ≡ true

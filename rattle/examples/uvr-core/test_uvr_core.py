@@ -18,6 +18,10 @@ class Member(ctypes.Structure):
     _fields_ = [("id", ctypes.c_uint64), ("weight", ctypes.c_uint64)]
 
 
+class Voted(ctypes.Structure):
+    _fields_ = [("id", ctypes.c_uint64), ("at", Ballot), ("value", ctypes.c_uint64)]
+
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 LIBRARY = ROOT / "bazel-bin/examples/uvr-core/uvr_core_lib"
 
@@ -130,7 +134,7 @@ class CoreTests(unittest.TestCase):
             args += [entry_array, len(entries)]
         if name == "uvr_commit":
             member_array = (Member * len(members))(*members)
-            vote_array = (ctypes.c_uint64 * len(votes))(*votes)
+            vote_array = (Voted * len(votes))(*votes)
             args += [member_array, len(members), vote_array, len(votes)]
         args += [reply, 1]
         written = getattr(self.lib, name)(*args)
@@ -142,8 +146,12 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(self.accept(1, 1, 1, 42), 1)
         members = [Member(0, 1), Member(1, 1), Member(2, 1)]
         frame = (1).to_bytes(8, "little")
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[0]), 0)
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[0, 1]), 1)
+        at = Ballot(1, 1)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, at, 42)]), 0)
+        # A majority of identities is not a choice: the votes must carry the entry's ballot and value.
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, Ballot(2, 0), 42), Voted(1, Ballot(2, 0), 42)]), 0)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, at, 99), Voted(1, at, 99)]), 0)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, at, 42), Voted(1, at, 42)]), 1)
         self.assertEqual(self.one_byte_reply("uvr_apply", frame), 1)
         self.assertEqual(self.one_byte_reply("uvr_apply", frame), 0)
 

@@ -8,7 +8,7 @@ from RattleOwnership.References use RefValue, MutValue
 from Rattle.uvr_core.contracts use List-Value, Reports-Value
 from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-given, install-given
 from Rattle.uvr_core.specs use weight_sum as spec_weight_sum
-from Rattle.uvr_core.specs use mass
+from Rattle.uvr_core.specs use mass, ids as spec_ids, all_for as spec_all_for
 from Rattle.uvr_core.specs use member_of as member_in
 from Rattle.uvr_core.specs use nth
 
@@ -31,6 +31,22 @@ weight_sum = record {
   loop-i = λ now.
     now.sum ≡ spec_weight_sum (take now.i now.args.members.now) ×
     ((length now.args.members.now ≤ now.i) → (now.sum ≡ spec_weight_sum now.args.members.now));
+}
+
+-- The identities collected so far are those of the prefix walked, and of
+-- the whole slice once the walk has ended.
+abbrev pub ids {𝓁} : given.ids-given {𝓁, _}
+ids = record {
+  loop-i = λ now. now.out ≡ spec_ids (take now.i now.args.votes.now) ×
+    ((length now.args.votes.now ≤ now.i) → now.out ≡ spec_ids now.args.votes.now);
+}
+
+-- The flag so far says whether every vote of the prefix walked is for the
+-- entry, and says it for the whole slice once the walk has ended.
+abbrev pub all_for {𝓁} : given.all_for-given {𝓁, _}
+all_for = record {
+  loop-i = λ now. now.holds ≡ spec_all_for (take now.i now.args.votes.now) now.args.e ×
+    ((length now.args.votes.now ≤ now.i) → now.holds ≡ spec_all_for now.args.votes.now now.args.e);
 }
 
 abbrev pub length-size {𝓁} : given.length-size-type {𝓁}
