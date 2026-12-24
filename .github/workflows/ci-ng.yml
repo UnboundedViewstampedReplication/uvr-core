@@ -1,1 +1,29 @@
+name: CI NextGen
 
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+env:
+  RUSTFLAGS: "-D warnings"
+  RUSTDOCFLAGS: "-D warnings"
+
+jobs:
+  zig:
+    name: zig
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache tbio-core toolchain
+        uses: actions/cache@v4
+        with:
+          path: .zig/tb-0.17.9
+          key: tbio-toolchain-0.14.1-${{ runner.os }}-${{ runner.arch }}
+      - name: Bootstrap and run the vendored Zig suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          make zig
