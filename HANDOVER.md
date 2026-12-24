@@ -17,8 +17,8 @@ repeatable verification command.
 
 `verus/ids.rs` checks the identifier and slot laws: era, view, and slot
 successors refuse overflow; slot predecessor refuses the sentinel; and slot
-distance is exact and refuses backwards ranges. The current result is 14
-verified declarations and 0 errors.
+distance is exact and refuses backwards ranges. Ballot packing and
+lexicographic ordering are also verified. The current result is 23 verified declarations and 0 errors.
 
 The branch history contains earlier Rattle/AnTT work done by mistake in this
 lane. Its two uncommitted edits were rolled back; their backup is in
