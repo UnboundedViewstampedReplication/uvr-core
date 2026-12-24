@@ -71,6 +71,7 @@ The current ladder is:
 | 10 | `Acceptor.lean` | Reachable single-era promise/acceptance invariants and a guard-bypass counterexample |
 | 13 | `Journal.lean` | The contiguous-prefix rule: the permissive acknowledgement loses a committed entry (`naive_commit_can_lose_entry`); under the rule a commit counted from a quorum is backed by a quorum holding the slot (`commit_is_backed`) |
 | 14 | `Commit.lean` | The commit frontier: the cascade is a prefix of quorum-held slots (`cascaded_holds`), each is a legal `choice` step (`cascaded_commits_are_choices`), and two replicas with chosen committed prefixes apply the same entry (`applied_agree`) |
+| 15 | `ViewChange.lean` | The view-change selection keeps every committed slot with its chosen value (`selected_holds_committed`), and installing a received suffix keeps lower entries, takes the suffix, refuses a conflicting or short one, and preserves the frontiers (`install_keeps_below`, `install_takes_suffix`, `install_frontiers`) |
 | 12 | `NegativeControls.lean` | Independent value-selection, promise-fencing and empty-decision witnesses; temporary source mutations |
 | 13 | `ViewSelection.lean` | Executable latest-normal-view/length selection and quorum-based prefix preservation under explicit induction premises |
 | 14 | `NormalLog.lean` | Fixed-view message induction derives report comparability and replica prefix retention; out-of-order delivery fault control |

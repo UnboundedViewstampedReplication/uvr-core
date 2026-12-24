@@ -64,6 +64,11 @@ import UVR.Adapter
 #print axioms UVR.Commit.cascaded_commits_are_choices
 #print axioms UVR.Commit.advance_chosenPrefix
 #print axioms UVR.Commit.applied_agree
+#print axioms UVR.ViewChange.selected_holds_committed
+#print axioms UVR.ViewChange.install_length
+#print axioms UVR.ViewChange.install_keeps_below
+#print axioms UVR.ViewChange.install_takes_suffix
+#print axioms UVR.ViewChange.install_frontiers
 #print axioms UVR.Leader.view_advances_to_any_leader
 #print axioms UVR.Leader.leader_stable_while_unchanged
 #print axioms toCorePaxos
