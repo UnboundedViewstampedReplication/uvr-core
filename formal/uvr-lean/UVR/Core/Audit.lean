@@ -65,6 +65,7 @@ import UVR.Adapter
 #print axioms UVR.Commit.advance_chosenPrefix
 #print axioms UVR.Commit.applied_agree
 #print axioms UVR.Commit.accepted_era_le
+#print axioms UVR.Commit.eras_follow_the_log
 #print axioms UVR.ViewChange.selected_holds_committed
 #print axioms UVR.ViewChange.install_length
 #print axioms UVR.ViewChange.install_keeps_below
