@@ -1,0 +1,81 @@
+from RattleFloats.Support.Numbers use T, ltb→lt
+from std.Path use subst
+from Prim.Native.Nat use suc, zero
+from std.Path use refl, ap, sym
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, not, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌
+from Rattle.learn.types use Ballot, Entry, Report
+
+-- A head and, unless the list is empty, the rest: the model of the code's list.
+abbrev pub joined : Report → Option (List Report) → List Report
+joined _ None = []
+joined head (Some tail) = head ∷ tail
+
+-- Whether the first ballot is later than the second.
+abbrev pub later : Ballot → Ballot → Bool
+later a b = ltb b.era a.era || (eqb b.era a.era && ltb b.view a.view)
+
+-- The greater of two entries by ballot.
+abbrev pub greater : Entry → Entry → Entry
+greater e best = cond (later e.at best.at) e best
+
+-- The greatest entry carried by the reports, if there is one.
+abbrev pub spread : Option Entry → Option Entry → Option Entry
+spread None rest = rest
+spread (Some e) None = Some e
+spread (Some e) (Some best) = Some (greater e best)
+
+-- The greatest entry carried by the reports, if there is one. The head's
+-- entry, if any, joins the greatest of the rest.
+abbrev pub greatest_of : List Report → Option Entry
+greatest_of [] = None
+greatest_of (r ∷ rs) = spread r.highest (greatest_of rs)
+
+-- The list of reports the code's list models.
+abbrev pub ReportList : Type 0
+ReportList = List Report
+
+abbrev pub spread_is : Option Entry → Entry → Bool
+spread_is None _ = false
+spread_is (Some x) e = eqb x.slot e.slot && (eqb x.at.era e.at.era && eqb x.at.view e.at.view) && eqb x.value e.value
+
+-- Whether a member's entry is carried by the reports.
+abbrev pub carried : Entry → List Report → Bool
+carried _ [] = false
+carried e (r ∷ rs) = spread_is r.highest e || carried e rs
+
+-- No ballot is later than itself.
+pub later-irrefl : (a : Ballot) → later a a ≡ false
+later-irrefl a = grind
+
+-- No ballot is both later than another and later than it.
+pub later-asym : (a b : Ballot) → later a b ≡ true → later b a ≡ false
+later-asym a b ab = grind ab
+
+-- The Boolean order says what the arithmetic says.
+pub ltb-true : (a b : ℕ) → ltb a b ≡ true → a < b
+ltb-true a b found = ltb→lt a b (subst T (sym found) tt)
+
+-- The ballot order is transitive.
+pub later-trans : (a b c : Ballot) → later a b ≡ true → later b c ≡ true → later a c ≡ true
+later-trans a b c ab bc = grind (ab, bc)
+
+-- No later than is transitive.
+pub later-le-trans : (low high higher : Ballot) → later high low ≡ false → later higher high ≡ false → later higher low ≡ false
+later-le-trans low high higher high-low higher-high = grind (ltb-true, later-trans _ _ _, later-asym _ _)
+
+-- A decision on a Boolean gives its case and its proof.
+pub cases : {A : Type 0} → (b : Bool) → (b ≡ true → A) → (b ≡ false → A) → A
+cases true if-true _ = if-true refl
+cases false _ if-false = if-false refl
+
+-- The head's entry, when there is one, is at least the greatest of the rest.
+pub spread-at-least : (head : Option Entry) → (rest : Option Entry) → (some : Entry) → (e : Entry) → spread_is head e ≡ true → spread head rest ≡ Some some → later some.at e.at ≡ false
+spread-at-least None rest some e is-head is-spread = absurd (grind is-head)
+spread-at-least (Some x) None some e is-head is-spread = grind (is-spread, is-head)
+spread-at-least (Some x) (Some best) some e is-head is-spread = grind (is-spread, is-head, later-asym _ _, ltb-true)
+
+-- The greatest of the reports' entries is at least any entry they carry.
+pub learned-at-least : (rs : List Report) → (e : Entry) → carried e rs ≡ true → (some-e : Entry) → greatest_of rs ≡ Some some-e → later e.at some-e.at ≡ false
+learned-at-least [] e carried-e _ _ = absurd (grind carried-e)
+learned-at-least (r ∷ rs) e carried-e some-e is-some = cases (carried e rs) (λ in-rest. grind (learned-at-least rs e in-rest, later-le-trans _ _ _, later-asym _ _, ltb-true)) (λ not-in-rest. spread-at-least r.highest (greatest_of rs) some-e e (grind (carried-e, not-in-rest)) is-some)
