@@ -133,31 +133,33 @@ pub struct Member {
     pub weight: u64,
 }
 
-/// The weight of the member `v`, or zero if `v` is not a member.
+/// Whether an identity is among the votes.
 #[total]
-pub fn weight_of(members: &[Member], v: u64) -> u64
-    ensures { result ≡ specs.weight_of members.now v }
+pub fn member_of(v: u64, votes: &[u64]) -> bool
+    ensures { result ≡ specs.member_of v votes.now }
 {
-    let mut w: u64 = 0;
-    for i in 0..members.len() {
-        if members[i].id == v {
-            w = members[i].weight;
+    let mut found = false;
+    for i in 0..votes.len() {
+        if votes[i] == v {
+            found = true;
         }
     }
-    w
+    found
 }
 
-/// The total weight of the members that voted. A vote from a non-member
-/// weighs nothing.
+/// The mass of the members that voted. A member's weight counts once if any
+/// vote carries its identity, so a repeated vote weighs nothing more.
 #[total]
 pub fn tally(members: &[Member], votes: &[u64]) -> u64
-    requires { (v : ℕ) → specs.weight_of members.now v < 2 ^ 32 }
-    requires { (k : ℕ) → k ≤ length votes.now → specs.total members.now (take k votes.now) ≤ 2 ^ 64 - 2 ^ 32 }
-    ensures { result ≡ specs.total members.now votes.now }
+    requires { (i : ℕ) → i < length members.now → specs.weight_at members.now i < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length members.now → specs.mass (take k members.now) votes.now ≤ 2 ^ 64 - 2 ^ 32 }
+    ensures { result ≡ specs.mass members.now votes.now }
 {
     let mut sum: u64 = 0;
-    for i in 0..votes.len() {
-        sum += weight_of(members, votes[i]);
+    for i in 0..members.len() {
+        if member_of(members[i].id, votes) {
+            sum += members[i].weight;
+        }
     }
     sum
 }
@@ -183,8 +185,7 @@ pub fn weight_sum(members: &[Member]) -> u64
 pub fn is_quorum(members: &[Member], votes: &[u64]) -> bool
     requires { (i : ℕ) → i < length members.now → specs.weight_at members.now i < 2 ^ 32 }
     requires { (k : ℕ) → k ≤ length members.now → specs.weight_sum (take k members.now) ≤ 2 ^ 64 - 2 ^ 32 }
-    requires { (v : ℕ) → specs.weight_of members.now v < 2 ^ 32 }
-    requires { (k : ℕ) → k ≤ length votes.now → specs.total members.now (take k votes.now) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length members.now → specs.mass (take k members.now) votes.now ≤ 2 ^ 63 - 2 ^ 32 }
     ensures { result ≡ specs.is_majority members.now votes.now }
 {
     let whole: u64 = weight_sum(members);

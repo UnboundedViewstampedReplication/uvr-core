@@ -2,20 +2,20 @@ from RattleGenerated.Prelude use ThisTarget
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.uvr_core.types use Member
 from RattleGenerated.Prelude use ℕ, length
-from Rattle.uvr_core.crate.needs use tally-loop-i-preserved-goal, weight_of-loop-i-preserved-goal, weight_sum-loop-i-preserved-goal,
-    weight_sum-add-sum-allowed-goal, is_quorum-mul-allowed-goal
+from Rattle.uvr_core.crate.needs use member_of-loop-i-preserved-goal, tally-loop-i-preserved-goal, weight_sum-loop-i-preserved-goal,
+    tally-add-sum-allowed-goal, weight_sum-add-sum-allowed-goal, is_quorum-mul-allowed-goal
 from Rattle.uvr_core.specs use
-    counted-snoc, take-all, take-succ, through-snoc, found-within, weight_at-elem, weight_sum-snoc
+    found-within, mass-snoc, member_of-snoc, take-all, take-succ, weight_at-elem, weight_sum-snoc
 
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub ruleset default_tactic = (auto)
 
-pub tally-loop-i-preserved {𝓁} : tally-loop-i-preserved-goal {𝓁}
-tally-loop-i-preserved known = grind (take-all _, take-succ {A = ℕ} known.args.votes.now known.loop-i.i known.element-votes.value known.element-votes.is, counted-snoc _ _ _ _)
+pub member_of-loop-i-preserved {𝓁} : member_of-loop-i-preserved-goal {𝓁}
+member_of-loop-i-preserved known = grind (take-all _, take-succ {A = ℕ} known.args.votes.now known.loop-i.i known.element-votes.value known.element-votes.is, member_of-snoc _ _ _, known.if-votes-v)
 
-pub weight_of-loop-i-preserved {𝓁} : weight_of-loop-i-preserved-goal {𝓁}
-weight_of-loop-i-preserved known = grind (take-all _, take-succ {A = Member} known.args.members.now known.loop-i.i known.element-members.value known.element-members.is, through-snoc _ _ _ _)
+pub tally-loop-i-preserved {𝓁} : tally-loop-i-preserved-goal {𝓁}
+tally-loop-i-preserved known = grind (take-all _, take-succ {A = Member} known.args.members.now known.loop-i.i known.element-members.value known.element-members.is, mass-snoc _ _ _)
 
 pub weight_sum-loop-i-preserved {𝓁} : weight_sum-loop-i-preserved-goal {𝓁}
 weight_sum-loop-i-preserved known = grind (take-all _, take-succ {A = Member} known.args.members.now known.loop-i.i known.element-members.value known.element-members.is, weight_sum-snoc _ _)
@@ -24,4 +24,7 @@ pub weight_sum-add-sum-allowed {𝓁} : weight_sum-add-sum-allowed-goal {𝓁}
 weight_sum-add-sum-allowed known = grind (known.requires.unnamed-2 known.loop-i.i (omega (known.loop-i.is-between, known.len.ensures.value)), known.requires.unnamed-1 known.loop-i.i (found-within {A = Member} known.args.members.now known.loop-i.i known.element-members.value known.element-members.is), weight_at-elem known.args.members.now known.loop-i.i known.element-members.value known.element-members.is)
 
 pub is_quorum-mul-allowed {𝓁} : is_quorum-mul-allowed-goal {𝓁}
-is_quorum-mul-allowed known = grind (take-all _, known.requires.unnamed-4 (length known.args.votes.now) omega, known.tally-part.ensures.value)
+is_quorum-mul-allowed known = grind (take-all _, known.requires.unnamed-3 (length known.args.members.now) omega, take-all {A = Member} known.args.members.now, known.tally-part.ensures.value)
+
+pub tally-add-sum-allowed {𝓁} : tally-add-sum-allowed-goal {𝓁}
+tally-add-sum-allowed known = grind (known.requires.unnamed-2 known.loop-i.i (omega (known.loop-i.is-between, known.len.ensures.value)), known.requires.unnamed-1 known.loop-i.i (found-within {A = Member} known.args.members.now known.loop-i.i known.element-members.value known.element-members.is), weight_at-elem known.args.members.now known.loop-i.i known.element-members.value known.element-members.is)
