@@ -413,13 +413,12 @@ q\cap r&\ne\varnothing
 \end{align}
 The all era phase-one quorums must overlap with the next era's phase-two quorum. The
 executable gate also checks the third condition,
-$\QII_e\cap\QI_{e+1}\ne\varnothing$. That is not a strengthening of the agreement
-theorem: it is the requirement of the phase-one protocol that performs a view
-change and rotates the leader. The quorum of replicas that report to a new primary
-must overlap every quorum that has committed an entry, so that the history the new
-primary selects contains every committed entry. The abstract agreement theorem does
-not need the overlap because it never replaces a history; the view-change protocol
-does, so it must have it.
+$\QII_e\cap\QI_{e+1}\ne\varnothing$. It is the requirement of the standard VR
+phase-one protocol that performs a view change and rotates the leader. The quorum of
+replicas that report to a new primary must overlap every quorum that has committed
+an entry, so that the history the new primary selects contains every committed
+entry. The abstract agreement theorem does not need the overlap because it never
+replaces a history; the view-change protocol does, so it must have it.
 
 Each of $\QI_e$ and $\QII_e$ is a quorum family, a set of sets of quorums,
 and an actual instance of a quorum set is written $q \in \QI_e$. Each

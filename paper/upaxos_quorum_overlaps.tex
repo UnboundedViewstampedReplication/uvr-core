@@ -121,7 +121,7 @@ In Unbounded Viewstamped Replication (UVR) an overlap of this kind is the standa
 requirement of the view-change protocol of Viewstamped Replication Revisited. The
 replicas that report to a new primary form a quorum that must overlap every quorum
 that has committed an entry, so that the history the new primary selects contains
-every committed entry. The overlap is not an optional strengthening there: a
+every committed entry. The overlap is not an optional strengthening there. A
 protocol that replaces its history at each view change cannot be safe without it.
 \end{remark}
 
