@@ -85,6 +85,7 @@ FFI
 fontenc
 FrontiersOrdered
 FrownChain
+FSM
 fsync
 fsyncs
 FuseOk
