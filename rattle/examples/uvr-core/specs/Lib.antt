@@ -229,10 +229,12 @@ replacement_allowed (Some previous) b value = later b previous.at || (same_ballo
 pub record State : Type 0 where
   pub promised : Ballot
   pub entries : List Entry
+  pub committed : ℕ
+  pub applied : ℕ
 
 -- The state of a replica that has promised no ballot and holds no entry.
 abbrev pub initial : State
-initial = record { promised = record { era = 0; view = 0 }; entries = [] }
+initial = record { promised = record { era = 0; view = 0 }; entries = []; committed = 0; applied = 0 }
 
 -- Every entry is at a ballot the replica has not promised past.
 abbrev pub sound : Ballot → List Entry → Bool
@@ -428,3 +430,16 @@ Frontiers committed applied entries = leb applied committed && leb committed (le
 pub install-frontiers : (es suffix : List Entry) → (base committed applied : ℕ) → base ≤ length es → committed ≤ base + length suffix → Frontiers committed applied es ≡ true → Frontiers committed applied (installed es base suffix) ≡ true
 install-frontiers es suffix base committed applied starts keeps frontiers =
   grind (frontiers, length-concat (taken es base) suffix, length-taken es base starts)
+
+-- Taking a prefix and joining lists preserve soundness at one ballot.
+pub sound-taken : (b : Ballot) → (es : List Entry) → (n : ℕ) → sound b es ≡ true → sound b (taken es n) ≡ true
+sound-taken b [] n sound-es = refl
+sound-taken b (x ∷ xs) zero sound-es = refl
+sound-taken b (x ∷ xs) (suc n) sound-es = grind (sound-taken b xs n (grind sound-es))
+
+pub sound-concat : (b : Ballot) → (xs ys : List Entry) → sound b xs ≡ true → sound b ys ≡ true → sound b (concat xs ys) ≡ true
+sound-concat b [] ys sound-xs sound-ys = sound-ys
+sound-concat b (x ∷ xs) ys sound-xs sound-ys = grind (sound-concat b xs ys (grind sound-xs) sound-ys)
+
+pub sound-installed : (b : Ballot) → (es suffix : List Entry) → (base : ℕ) → sound b es ≡ true → sound b suffix ≡ true → sound b (installed es base suffix) ≡ true
+sound-installed b es suffix base sound-es sound-suffix = sound-concat b (taken es base) suffix (sound-taken b es base sound-es) sound-suffix

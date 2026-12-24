@@ -1,11 +1,11 @@
 from Prim.Native.Nat use suc
-from RattleGenerated.Prelude use ThisTarget, ℕ, take, length, ◌≤◌, ◌≡◌
+from RattleGenerated.Prelude use ThisTarget, ℕ, take, length, ◌≤◌, ◌≡◌, ◌-◌
 use Rattle.uvr_core.crate.given as given
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleOwnership.References use RefValue, MutValue
 from Rattle.uvr_core.contracts use List-Value
-from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-given
+from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-given, install-given
 from Rattle.uvr_core.specs use weight_sum as spec_weight_sum
 from Rattle.uvr_core.specs use mass
 from Rattle.uvr_core.specs use member_of as member_in
@@ -48,3 +48,18 @@ copied-size it = suc (length it.now)
 
 abbrev pub List-impl-Drop-drop-size {𝓁} : (it : List-Value) → ℕ
 List-impl-Drop-drop-size it = length it
+
+abbrev pub taken-size {𝓁} : given.taken-size-type {𝓁}
+taken-size it _ = length it.now
+
+abbrev pub concat-size {𝓁} : given.concat-size-type {𝓁}
+concat-size it _ = length it.now
+
+abbrev pub sound_entries-size {𝓁} : given.sound_entries-size-type {𝓁}
+sound_entries-size _ entries = length entries.now
+
+abbrev pub install {𝓁} : install-given {𝓁, _}
+install = record {
+  loop-i = λ now. now.i ≤ now.suffix_length;
+  loop-i-measure = λ now. now.suffix_length - now.i;
+}

@@ -231,17 +231,65 @@ pub fn copied(it: &List) -> List
     }
 }
 
+/// Whether two entries are identical.
+#[total]
+pub fn same_entry(a: Entry, b: Entry) -> bool
+    ensures { result ≡ (eqb a.slot b.slot && (eqb a.at.era b.at.era && (eqb a.at.view b.at.view && eqb a.value b.value))) }
+{
+    a.slot == b.slot && a.at.era == b.at.era && a.at.view == b.at.view && a.value == b.value
+}
+
+/// The first n entries of a list.
+#[total]
+pub fn taken(it: &List, n: u64) -> List
+    requires { length it.now < 2 ^ 64 }
+    ensures { result ≡ specs.taken it.now n }
+{
+    if n == 0 {
+        return nil();
+    }
+    match &it.tail {
+        None => nil(),
+        Some(tail) => cons(it.head, taken(tail, n - 1)),
+    }
+}
+
+/// One list after another, copying the first and consuming the second.
+#[total]
+pub fn concat(first: &List, second: List) -> List
+    requires { length first.now < 2 ^ 64 }
+    ensures { result ≡ specs.concat first.now second }
+{
+    match &first.tail {
+        None => second,
+        Some(tail) => List { head: first.head, tail: Some(Box::new(concat(tail, second))) },
+    }
+}
+
+/// Whether every entry is at or below a ballot.
+#[total]
+pub fn sound_entries(b: Ballot, entries: &List) -> bool
+    ensures { result ≡ specs.sound b entries.now }
+{
+    match &entries.tail {
+        None => true,
+        Some(tail) => !later(entries.head.at, b) && sound_entries(b, tail),
+    }
+}
+
 /// A replica's state for the slots it holds: the ballot it has promised,
 /// which every entry it holds is at or below, and its entries in slot order.
 #[derive(Drop)]
 pub struct Replica {
     pub promised: Ballot,
     pub entries: List,
+    pub committed: u64,
+    pub applied: u64,
 }
 
 impl Model for Replica {
     ghost Value = { specs.State };
-    ghost Replica = { λ promised entries. record { promised = promised; entries = entries } };
+    ghost Replica = { λ promised entries committed applied. record { promised = promised; entries = entries; committed = committed; applied = applied } };
 }
 
 /// A fresh replica: no ballot promised, no entry.
@@ -249,7 +297,7 @@ impl Model for Replica {
 pub fn genesis() -> Replica
     ensures { result ≡ specs.initial }
 {
-    Replica { promised: Ballot { era: 0, view: 0 }, entries: nil() }
+    Replica { promised: Ballot { era: 0, view: 0 }, entries: nil(), committed: 0, applied: 0 }
 }
 
 /// A replica promises `b` when `b` is later than any ballot it has promised,
@@ -275,40 +323,41 @@ pub fn prepare(it: &mut Replica, b: Ballot) -> bool
 /// only by one at a later ballot.
 #[total]
 pub fn accept(it: &mut Replica, slot: u64, b: Ballot, value: u64) -> bool
-    requires { length it.old.entries < 2 ^ 64 }
+    requires { length it.old.entries < 2 ^ 64 - 1 }
     ensures {
-        result ≡ (eqb b.era it.old.promised.era && eqb b.view it.old.promised.view && leb slot (length it.old.entries) &&
-            (eqb slot (length it.old.entries) || specs.replacement_allowed (specs.nth it.old.entries slot) b value))
+        result ≡ (eqb b.era it.old.promised.era && eqb b.view it.old.promised.view &&
+            (eqb slot (length it.old.entries + 1) ||
+                (ltb 0 slot && leb slot (length it.old.entries) && specs.replacement_allowed (specs.nth it.old.entries (slot - 1)) b value)))
     }
     ensures { result ≡ false → it.new ≡ it.old }
     ensures {
-        result ≡ true → slot ≡ length it.old.entries →
+        result ≡ true → slot ≡ length it.old.entries + 1 →
             it.new.entries ≡ specs.appended it.old.entries (record { slot = slot; at = b; value = value })
     }
     ensures {
-        result ≡ true → slot < length it.old.entries →
-            it.new.entries ≡ specs.replaced it.old.entries slot (record { slot = slot; at = b; value = value })
+        result ≡ true → 0 < slot → slot ≤ length it.old.entries →
+            it.new.entries ≡ specs.replaced it.old.entries (slot - 1) (record { slot = slot; at = b; value = value })
     }
     ensures { it.new.promised ≡ it.old.promised }
     ensures {
-        result ≡ true → slot < length it.old.entries →
-            (previous : Entry) → specs.nth it.old.entries slot ≡ Some previous →
+        result ≡ true → 0 < slot → slot ≤ length it.old.entries →
+            (previous : Entry) → specs.nth it.old.entries (slot - 1) ≡ Some previous →
             specs.same_ballot previous.at b ≡ true → previous.value ≡ value
     }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
 {
     if b.era == it.promised.era && b.view == it.promised.view {
         let e = Entry { slot, at: b, value };
-        if slot == length(&it.entries) {
+        if slot == length(&it.entries) + 1 {
             it.entries = appended(&it.entries, e);
             return true;
         }
-        if slot < length(&it.entries) {
-            match nth(&it.entries, slot) {
+        if slot > 0 && slot <= length(&it.entries) {
+            match nth(&it.entries, slot - 1) {
                 Some(previous) => {
                     let same = previous.at.era == b.era && previous.at.view == b.view;
                     if later(b, previous.at) || (same && previous.value == value) {
-                        it.entries = replaced(&it.entries, slot, e);
+                        it.entries = replaced(&it.entries, slot - 1, e);
                         return true;
                     }
                     return false;
@@ -319,6 +368,90 @@ pub fn accept(it: &mut Replica, slot: u64, b: Ballot, value: u64) -> bool
         return false;
     }
     false
+}
+
+/// Commits the next slot when a strict majority of the configuration has
+/// accepted it. Commitment advances one slot at a time, so a cascade is a
+/// finite sequence of these steps.
+#[total]
+pub fn commit(it: &mut Replica, slot: u64, members: &[Member], votes: &[u64]) -> bool
+    requires { it.old.committed < 2 ^ 64 - 1 }
+    requires { length it.old.entries < 2 ^ 64 }
+    requires { (i : ℕ) → i < length members.now → specs.weight_at members.now i < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length members.now → specs.weight_sum (take k members.now) ≤ 2 ^ 64 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length members.now → specs.mass (take k members.now) votes.now ≤ 2 ^ 63 - 2 ^ 32 }
+    ensures { result ≡ (eqb slot (it.old.committed + 1) && leb slot (length it.old.entries) && specs.is_majority members.now votes.now) }
+    ensures { result ≡ false → it.new ≡ it.old }
+    ensures { result ≡ true → it.new.committed ≡ slot }
+    ensures { it.new.entries ≡ it.old.entries }
+    ensures { it.new.promised ≡ it.old.promised }
+    ensures { it.new.applied ≡ it.old.applied }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
+{
+    if slot == it.committed + 1 && slot <= length(&it.entries) && is_quorum(members, votes) {
+        it.committed = slot;
+        true
+    } else {
+        false
+    }
+}
+
+/// Applies the next committed slot. Application never passes commitment.
+#[total]
+pub fn apply(it: &mut Replica, slot: u64) -> bool
+    requires { it.old.applied < 2 ^ 64 - 1 }
+    ensures { result ≡ (eqb slot (it.old.applied + 1) && leb slot it.old.committed) }
+    ensures { result ≡ false → it.new ≡ it.old }
+    ensures { result ≡ true → it.new.applied ≡ slot }
+    ensures { it.new.entries ≡ it.old.entries }
+    ensures { it.new.promised ≡ it.old.promised }
+    ensures { it.new.committed ≡ it.old.committed }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
+{
+    if slot == it.applied + 1 && slot <= it.committed {
+        it.applied = slot;
+        true
+    } else {
+        false
+    }
+}
+
+/// Installs a view-change suffix at `base`: entries below base stay and the
+/// suffix replaces the rest. The guard is Lean's Installable predicate,
+/// including agreement at every committed slot in the overlap.
+#[total]
+pub fn install(it: &mut Replica, base: u64, suffix: List) -> bool
+    requires { length it.old.entries < 2 ^ 64 - 1 }
+    requires { length suffix < 2 ^ 64 }
+    requires { base + length suffix < 2 ^ 64 }
+    ensures { result ≡ false → it.new ≡ it.old }
+    ensures { result ≡ true → it.new.entries ≡ specs.installed it.old.entries base suffix }
+    ensures { it.new.promised ≡ it.old.promised }
+    ensures { it.new.committed ≡ it.old.committed }
+    ensures { it.new.applied ≡ it.old.applied }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
+{
+    let old_length = length(&it.entries);
+    let suffix_length = length(&suffix);
+    if base > old_length || base + suffix_length < it.committed || !sound_entries(it.promised, &suffix) {
+        return false;
+    }
+    let mut i: u64 = 0;
+    while i < suffix_length && base + i < it.committed {
+        match (nth(&it.entries, base + i), nth(&suffix, i)) {
+            (Some(local), Some(remote)) => {
+                if !same_entry(local, remote) {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        i += 1;
+    }
+    let prefix = taken(&it.entries, base);
+    it.entries = concat(&prefix, suffix);
+    true
 }
 
 /// The inputs of the sans-I/O core: one protocol message at a time.
@@ -345,7 +478,7 @@ pub enum Outcome {
 /// step of the model, or a refusal that changes nothing.
 #[total]
 pub fn transition(it: &mut Replica, input: Input) -> Outcome
-    requires { length it.old.entries < 2 ^ 64 }
+    requires { length it.old.entries < 2 ^ 64 - 1 }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
 {
     match input {
@@ -422,7 +555,7 @@ pub extern "C" fn uvr_prepare(it: &mut Replica, input: &[u8], reply: &mut [u8]) 
 #[unsafe(no_mangle)]
 #[total]
 pub extern "C" fn uvr_accept(it: &mut Replica, input: &[u8], reply: &mut [u8]) -> usize
-    requires { length it.old.entries < 2 ^ 64 }
+    requires { length it.old.entries < 2 ^ 64 - 1 }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
 {
     if input.len() != 24 || reply.len() < 1 {

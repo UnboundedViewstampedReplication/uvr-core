@@ -74,13 +74,14 @@ class CoreTests(unittest.TestCase):
 
     def test_acceptance_guards_and_retransmission(self):
         self.assertEqual(self.accept(0, 1, 1, 42), 0)
+        self.assertEqual(self.accept(1, 1, 1, 42), 0)
         self.assertEqual(self.prepare(1, 1), 1)
-        self.assertEqual(self.accept(0, 1, 1, 42), 1)
-        self.assertEqual(self.accept(0, 1, 1, 43), 0)
-        self.assertEqual(self.accept(0, 1, 1, 42), 1)
-        self.assertEqual(self.accept(2, 1, 1, 99), 0)
-        self.assertEqual(self.accept(1, 1, 1, 99), 1)
-        self.assertEqual(self.accept(0, 0, 9, 7), 0)
+        self.assertEqual(self.accept(1, 1, 1, 42), 1)
+        self.assertEqual(self.accept(1, 1, 1, 43), 0)
+        self.assertEqual(self.accept(1, 1, 1, 42), 1)
+        self.assertEqual(self.accept(3, 1, 1, 99), 0)
+        self.assertEqual(self.accept(2, 1, 1, 99), 1)
+        self.assertEqual(self.accept(1, 0, 9, 7), 0)
 
     def test_malformed_frames_write_nothing(self):
         reply = ctypes.create_string_buffer(1)
@@ -92,10 +93,11 @@ class CoreTests(unittest.TestCase):
 
     def test_later_ballot_replaces_uncommitted_entry(self):
         self.assertEqual(self.prepare(1, 1), 1)
-        self.assertEqual(self.accept(0, 1, 1, 42), 1)
+        self.assertEqual(self.accept(0, 1, 1, 42), 0)
+        self.assertEqual(self.accept(1, 1, 1, 42), 1)
         self.assertEqual(self.prepare(2, 0), 1)
-        self.assertEqual(self.accept(0, 2, 0, 99), 1)
-        self.assertEqual(self.accept(0, 2, 0, 42), 0)
+        self.assertEqual(self.accept(1, 2, 0, 99), 1)
+        self.assertEqual(self.accept(1, 2, 0, 42), 0)
 
 
 if __name__ == "__main__":
