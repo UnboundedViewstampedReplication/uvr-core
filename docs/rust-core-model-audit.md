@@ -293,11 +293,15 @@ The model's `proposed i b` is a fact of the history, and the code's check of the
 sender against the primary of the view is how a replica reads that fact from a
 message. Nothing more is stated or proved.
 
-**The era discipline for acceptances is a theorem.** `accepted_era_le` shows
-that the era of an accepted ballot is at most the era of its slot. The ballot
+**Eras follow the log, and that is a theorem.** `ErasFollowTheLog` and
+`eras_follow_the_log` state and prove Turner's condition: the era of an accepted
+ballot is at most the era of its slot, and a chosen ballot's era is within one
+of it. The era of a slot is fixed by the committed log prefix, since a replica
+applies that prefix to its clone of the membership. The ballot
 $b = (\mathit{era}, \mathit{view})$ at which a slot is accepted therefore carries
-the era the applied operations have established. The code's window is that
-bound.
+the era the applied operations have established. The code's era window is that
+bound read at the boundary, and the ballot `b = (era, view)` carries the era
+whose membership selected its sender.
 
 **Proof replaces crash-on-corruption.** The Rust crate checks invariants after
 each transition and kills the process on a violation (`invariant::legal`,

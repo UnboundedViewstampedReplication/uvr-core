@@ -450,6 +450,23 @@ an entry, so that the history the new primary selects contains every committed
 entry. The abstract agreement theorem does not need the overlap because it never
 replaces a history; the view-change protocol does, so it must have it.
 
+\paragraph{Eras follow the log.}
+Turner's condition on the eras of ballots and instances is that the era of
+a slot is fixed by the log prefix~\cite{turner}. A replica applies its
+committed log prefix to its clone of the membership. A ballot
+$b = (\mathit{era}, \mathit{view})$ is a leader's message, and the view selects the
+leader by indexing the positive-weight membership of an era, so the
+ballot's era names the membership whose leader sent it. A leader may propose
+at a slot only under a ballot whose era the slot's own prefix has
+established, and a slot is chosen under its own era or the one directly
+after it. Together $e(b) \le e(i) \le e(b) + 1$, which makes the phase-one quorum
+family of the ballot's era intersect the phase-two quorum family of the
+slot's era. A fused slab changes the era within one round trip, and the era
+still follows the log slot by slot, since each slot of the slab carries the
+ballot that the operations before it have licensed. The Lean development
+states this as \code{ErasFollowTheLog} and proves it from the history's
+invariant without axioms.
+
 Each of $\QI_e$ and $\QII_e$ is a quorum family, a set of sets of quorums,
 and an actual instance of a quorum set is written $q \in \QI_e$. Each
 condition above asserts an invariant that a safe combination of quorums
