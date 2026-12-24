@@ -18,6 +18,10 @@ class Member(ctypes.Structure):
     _fields_ = [("id", ctypes.c_uint64), ("weight", ctypes.c_uint64)]
 
 
+class Voted(ctypes.Structure):
+    _fields_ = [("id", ctypes.c_uint64), ("slot", ctypes.c_uint64), ("at", Ballot), ("value", ctypes.c_uint64)]
+
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 LIBRARY = ROOT / "bazel-bin/examples/uvr-core/uvr_core_lib"
 
@@ -66,7 +70,10 @@ class CoreTests(unittest.TestCase):
         size = self.lib.uvr_replica_size()
         self.state = self.libc.aligned_alloc(align, (size + align - 1) // align * align)
         self.assertTrue(self.state)
-        self.lib.uvr_genesis(self.state)
+        self.lib.uvr_genesis.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+        members = [Member(0, 1), Member(1, 1), Member(2, 1)]
+        member_array = (Member * len(members))(*members)
+        self.lib.uvr_genesis(self.state, member_array, len(members))
 
     def tearDown(self):
         self.lib.uvr_clear(self.state)
@@ -79,15 +86,23 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(written, 1)
         return reply.raw[0]
 
-    def accept(self, slot, era, view, value):
+    def accept(self, slot, era, view, value, sender=None):
+        # The primary of a view is the positive-weight membership indexed by the view.
+        sender = view % 3 if sender is None else sender
         frame = b"".join(
             word.to_bytes(width, "little")
-            for word, width in ((slot, 8), (era, 4), (view, 4), (value, 8))
+            for word, width in ((sender, 8), (slot, 8), (era, 4), (view, 4), (value, 8))
         )
         reply = ctypes.create_string_buffer(1)
         written = self.lib.uvr_accept(self.state, frame, len(frame), reply, 1)
         self.assertEqual(written, 1)
         return reply.raw[0]
+
+    def test_prepare_from_a_non_primary_is_refused(self):
+        self.assertEqual(self.prepare(1, 1), 1)
+        # Member 2 is not the primary of view 1 (1 mod 3).
+        self.assertEqual(self.accept(1, 1, 1, 42, sender=2), 0)
+        self.assertEqual(self.accept(1, 1, 1, 42), 1)
 
     def test_promise_floor(self):
         self.assertEqual(self.prepare(1, 1), 1)
@@ -130,7 +145,7 @@ class CoreTests(unittest.TestCase):
             args += [entry_array, len(entries)]
         if name == "uvr_commit":
             member_array = (Member * len(members))(*members)
-            vote_array = (ctypes.c_uint64 * len(votes))(*votes)
+            vote_array = (Voted * len(votes))(*votes)
             args += [member_array, len(members), vote_array, len(votes)]
         args += [reply, 1]
         written = getattr(self.lib, name)(*args)
@@ -142,8 +157,12 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(self.accept(1, 1, 1, 42), 1)
         members = [Member(0, 1), Member(1, 1), Member(2, 1)]
         frame = (1).to_bytes(8, "little")
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[0]), 0)
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[0, 1]), 1)
+        at = Ballot(1, 1)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, 1, at, 42)]), 0)
+        # A majority of identities is not a choice: the votes must carry the entry's ballot and value.
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, 1, Ballot(2, 0), 42), Voted(1, 1, Ballot(2, 0), 42)]), 0)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, 1, at, 99), Voted(1, 1, at, 99)]), 0)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, 1, at, 42), Voted(1, 1, at, 42)]), 1)
         self.assertEqual(self.one_byte_reply("uvr_apply", frame), 1)
         self.assertEqual(self.one_byte_reply("uvr_apply", frame), 0)
 
@@ -152,9 +171,10 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(self.accept(1, 1, 1, 42), 1)
         duplicated = [Member(0, 1), Member(0, 1), Member(2, 1)]
         frame = (1).to_bytes(8, "little")
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=duplicated, votes=[0]), 0)
+        at = Ballot(1, 1)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=duplicated, votes=[Voted(0, 1, at, 42)]), 0)
         members = [Member(0, 1), Member(1, 1), Member(2, 1)]
-        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[0, 1]), 1)
+        self.assertEqual(self.one_byte_reply("uvr_commit", frame, members=members, votes=[Voted(0, 1, at, 42), Voted(1, 1, at, 42)]), 1)
 
     def test_transfer_empty_into_fresh_state(self):
         self.assertEqual(self.one_byte_reply("uvr_transfer", b"", []), 1)
@@ -196,6 +216,17 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(self.one_byte_reply("uvr_start_view", frame, [entry]), 1)
         self.assertEqual(self.accept(1, 2, 0, 42), 1)
 
+    def test_installed_suffix_slots_are_contiguous(self):
+        self.assertEqual(self.prepare(1, 1), 1)
+        self.assertEqual(self.accept(1, 1, 1, 42), 1)
+        # A suffix for base 1 continues at slot 2; an entry numbered 5 there is not contiguous.
+        wrong = Entry(5, Ballot(1, 1), 7)
+        self.assertEqual(self.one_byte_reply("uvr_install", (1).to_bytes(8, "little"), [wrong]), 0)
+        right = Entry(2, Ballot(1, 1), 7)
+        self.assertEqual(self.one_byte_reply("uvr_install", (1).to_bytes(8, "little"), [right]), 1)
+        wrong_transfer = Entry(5, Ballot(1, 1), 7)
+        self.assertEqual(self.one_byte_reply("uvr_transfer", b"", [wrong_transfer]), 0)
+
     def test_select_uses_view_then_length(self):
         retained = (ctypes.c_uint64 * 4)(1, 3, 3, 2)
         lengths = (ctypes.c_uint64 * 4)(9, 2, 5, 8)
@@ -223,6 +254,13 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(self.prepare(2, 0), 1)
         self.assertEqual(self.accept(1, 2, 0, 99), 1)
         self.assertEqual(self.accept(1, 2, 0, 42), 0)
+
+    def test_committed_entry_is_immutable(self):
+        self.test_commit_and_apply_frontiers()
+        self.assertEqual(self.prepare(2, 0), 1)
+        self.assertEqual(self.accept(1, 2, 0, 99), 0)
+        self.assertEqual(self.accept(1, 2, 0, 42), 0)
+        self.assertEqual(self.accept(2, 2, 0, 99), 1)
 
 
 if __name__ == "__main__":

@@ -1,15 +1,16 @@
 from Prim.Native.Nat use suc
 from RattleGenerated.Prelude use ThisTarget, ℕ, take, length, ◌≤◌, ◌≡◌, ◌-◌
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌
 use Rattle.uvr_core.crate.given as given
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleOwnership.References use RefValue, MutValue
 from Rattle.uvr_core.contracts use List-Value, Reports-Value
-from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-given, install-given,
-    member_named-given, distinct_members-given, slot_shaped-given
+from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-given, install-given
 from Rattle.uvr_core.specs use weight_sum as spec_weight_sum
-from Rattle.uvr_core.specs use mass
+from Rattle.uvr_core.specs use mass, ids as spec_ids, all_for as spec_all_for, positive_count as spec_positive_count
 from Rattle.uvr_core.specs use member_of as member_in
+from Rattle.uvr_core.specs use nth
 
 abbrev pub member_of {𝓁} : member_of-given {𝓁, _}
 member_of = record {
@@ -32,14 +33,61 @@ weight_sum = record {
     ((length now.args.members.now ≤ now.i) → (now.sum ≡ spec_weight_sum now.args.members.now));
 }
 
+-- The identities collected so far are those of the prefix walked, and of
+-- the whole slice once the walk has ended.
+abbrev pub ids {𝓁} : given.ids-given {𝓁, _}
+ids = record {
+  loop-i = λ now. now.out ≡ spec_ids (take now.i now.args.votes.now) ×
+    ((length now.args.votes.now ≤ now.i) → now.out ≡ spec_ids now.args.votes.now);
+}
+
+-- The flag so far says whether every vote of the prefix walked is for the
+-- entry, and says it for the whole slice once the walk has ended.
+abbrev pub all_for {𝓁} : given.all_for-given {𝓁, _}
+all_for = record {
+  loop-i = λ now. now.holds ≡ spec_all_for (take now.i now.args.votes.now) now.args.e ×
+    ((length now.args.votes.now ≤ now.i) → now.holds ≡ spec_all_for now.args.votes.now now.args.e);
+}
+
+-- The members copied so far are those of the prefix walked, and of the whole
+-- slice once the walk has ended.
+abbrev pub clone_members {𝓁} : given.clone_members-given {𝓁, _}
+clone_members = record {
+  loop-i = λ now. now.out ≡ take now.i now.args.members.now ×
+    ((length now.args.members.now ≤ now.i) → now.out ≡ now.args.members.now);
+}
+
 abbrev pub member_named-size {𝓁} : given.member_named-size-type {𝓁}
 member_named-size _ members = length members.now
 
 abbrev pub distinct_members-size {𝓁} : given.distinct_members-size-type {𝓁}
 distinct_members-size members = length members.now
 
-abbrev pub slot_shaped-size {𝓁} : given.slot_shaped-size-type {𝓁}
-slot_shaped-size _ entries = length entries.now
+abbrev pub slotted_from-size {𝓁} : given.slotted_from-size-type {𝓁}
+slotted_from-size _ it = length it.now
+
+-- The count so far is the positive-weight members of the prefix walked, and
+-- of the whole slice once the walk has ended.
+abbrev pub positive_count {𝓁} : given.positive_count-given {𝓁, _}
+positive_count = record {
+  loop-i = λ now. now.count ≡ spec_positive_count (take now.i now.args.members.now) ×
+    ((length now.args.members.now ≤ now.i) → now.count ≡ spec_positive_count now.args.members.now);
+}
+
+-- The index still to skip past is what remains of the wanted index after the
+-- positive-weight members walked so far.
+abbrev pub positive_id {𝓁} : given.positive_id-given {𝓁, _}
+positive_id = record {
+  loop-k = λ now. now.args.i ≡ spec_positive_count (take now.k now.args.members.now) + now.index;
+}
+
+-- The members copied so far are those of the prefix walked, and of the whole
+-- slice once the walk has ended.
+abbrev pub genesis {𝓁} : given.genesis-given {𝓁, _}
+genesis = record {
+  loop-i = λ now. now.owned ≡ take now.i now.args.members.now ×
+    ((length now.args.members.now ≤ now.i) → now.owned ≡ now.args.members.now);
+}
 
 abbrev pub length-size {𝓁} : given.length-size-type {𝓁}
 length-size it = length it.now
@@ -83,8 +131,12 @@ concat-size it _ = length it.now
 abbrev pub sound_entries-size {𝓁} : given.sound_entries-size-type {𝓁}
 sound_entries-size _ entries = length entries.now
 
+-- Every iteration compared the local and remote entry at one place below
+-- the commit frontier; the invariant carries each comparison the loop made.
 abbrev pub install {𝓁} : install-given {𝓁, _}
 install = record {
-  loop-i = λ now. now.i ≤ now.suffix_length;
+  loop-i = λ now. now.i ≤ now.suffix_length ×
+    ((j : ℕ) → j < now.i → now.args.base + j < now.fields_of-it.committed →
+      nth now.fields_of-it.entries (now.args.base + j) ≡ nth now.args.suffix j);
   loop-i-measure = λ now. now.suffix_length - now.i;
 }
