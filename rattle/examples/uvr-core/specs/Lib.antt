@@ -417,6 +417,21 @@ pub record Report : Type 0 where
   pub id : ℕ
   pub highest : Option Entry
 
+-- The Boolean equality of two entries, by their fields.
+abbrev pub same_entry_b : Entry → Entry → Bool
+same_entry_b a b = eqb a.slot b.slot && (eqb a.at.era b.at.era && (eqb a.at.view b.at.view && eqb a.value b.value))
+
+-- Whether two optional entries are the same entry.
+abbrev pub same_option : Option Entry → Option Entry → Bool
+same_option None None = true
+same_option (Some a) (Some b) = same_entry_b a b
+same_option _ _ = false
+
+-- Whether a report is in a list of reports, by its fields.
+abbrev pub member_of-r : Report → List Report → Bool
+member_of-r _ [] = false
+member_of-r r (x ∷ xs) = (eqb x.id r.id && same_option x.highest r.highest) || member_of-r r xs
+
 -- The one entry of an optional entry, or none.
 abbrev pub spread : Option Entry → List Entry
 spread None = []
@@ -756,6 +771,91 @@ install-keeps-committed es suffix base committed starts covers agrees i below =
       let at : base + (i - base) ≡ i = omega ((ltb-eq-false_iff i base).0 not-under) in
       subst (λ k. nth (installed es base suffix) k ≡ nth es k) at
         (install-at-eq es suffix base (i - base) starts (agrees (i - base) (subst (λ k. k < committed) (sym at) below))))
+
+-- The bottom entry: no ballot, no value, the least of the order.
+abbrev pub bottom_entry : Entry
+bottom_entry = record { slot = 0; at = record { era = 0; view = 0 }; value = 0 }
+
+
+-- A proposer's state for one ballot: the ballot it is collecting promises
+-- for, and the reports it has received.
+abbrev pub Proposer : Type 0
+Proposer = Ballot × List Report
+
+-- The identities of the reports.
+abbrev pub report_ids : List Report → List ℕ
+report_ids [] = []
+report_ids (r ∷ rs) = r.id ∷ report_ids rs
+
+-- The greatest entry the reports carry, by ballot; the bottom entry when
+-- there is none. This is Lean's `learned` on the reports' highest votes.
+abbrev pub learned_entry : Entry → List Report → Entry
+learned_entry none reports = learned none reports
+
+-- Whether the reports are a phase-one quorum of the configuration: the
+-- report identities form a strict majority.
+abbrev pub report_quorum : List Member → List Report → Bool
+report_quorum members reports = is_majority members (report_ids reports)
+
+-- Whether any report carries a previous vote: a highest entry exists in
+-- the reports.
+-- Whether a report carries a previous vote.
+abbrev pub has_highest : Option Entry → Bool
+has_highest None = false
+has_highest (Some _) = true
+
+abbrev pub any_reported : List Report → Bool
+any_reported [] = false
+any_reported (r ∷ rs) = has_highest r.highest || any_reported rs
+
+-- The proposal a proposer may send after a phase-one quorum has reported.
+-- When any member reported a previous vote, the proposal carries the value
+-- of the greatest such vote (`learned`, the greatest by ballot). When none
+-- did, any value is admissible. This is Lean's S4 consequent, with the
+-- quorum premise on the left and the value-selection rule on the right.
+abbrev pub proposal_legal : List Member → List Report → ℕ → Type 0
+proposal_legal members reports value =
+  report_quorum members reports ≡ true →
+  any_reported reports ≡ true →
+  value ≡ (learned_entry bottom_entry reports).value
+
+-- The one entry a report carries, or the bottom entry.
+abbrev pub spread_one : Option Entry → Entry
+spread_one None = bottom_entry
+spread_one (Some e) = e
+
+-- Whether a report is in a list of reports, by its fields.
+-- A report that is in the list and carries a vote puts that vote in the
+-- carried list.
+pub spread_one-in-reports : (reports : List Report) → (r : Report) → member_of-r r reports ≡ true →
+  has_highest r.highest ≡ true → member_of-e (spread_one r.highest) (carried reports) ≡ true
+spread_one-in-reports [] r in-reports has-vote = absurd (grind in-reports)
+spread_one-in-reports (x ∷ xs) r in-reports has-vote =
+  cases (eqb x.id r.id && same_option x.highest r.highest)
+    (λ same. grind (same, has-vote, member_of-e (spread_one r.highest) (spread x.highest)))
+    (λ other.
+      let in-tail : member_of-r r xs ≡ true = grind (other, in-reports) in
+      let found : member_of-e (spread_one r.highest) (carried xs) ≡ true = spread_one-in-reports xs r in-tail has-vote in
+      let lift : member_of-e (spread_one r.highest) (spread x.highest ++ carried xs) ≡ true = grind found in
+      lift)
+
+-- Whether two optional entries are the same entry.
+-- The Boolean equality of two entries, by their fields.
+-- A legal proposal carries the value of the greatest reported vote. The
+-- greatest of the reports is at least every report's ballot, so a proposal
+-- at a ballot above all of them is fenced against any earlier acceptance.
+pub proposal-value : (members : List Member) → (reports : List Report) → (value : ℕ) →
+  report_quorum members reports ≡ true → proposal_legal members reports value → any_reported reports ≡ true →
+  value ≡ (learned_entry bottom_entry reports).value
+proposal-value members reports value quorum legal any = legal quorum any
+
+-- A report that carries a vote has that vote in the carried list, so the
+-- learned entry's ballot reaches it.
+pub learned-reaches-report : (reports : List Report) → (r : Report) → member_of-r r reports ≡ true →
+  has_highest r.highest ≡ true → (b : Ballot) → later b (spread_one r.highest).at ≡ false →
+  later b (learned_entry bottom_entry reports).at ≡ false
+learned-reaches-report reports r in-reports has-vote b at-least =
+  learned-reaches bottom_entry reports (spread_one r.highest) (spread_one-in-reports reports r in-reports has-vote) b at-least
 
 -- A view-change report's model.
 pub record ViewReportValue : Type 0 where
