@@ -610,6 +610,39 @@ pub fn select(reports: &Reports) -> ViewReport
     }
 }
 
+/// Selects among report ranks, carrying the current best index and the next
+/// index through the remaining suffixes.
+#[total]
+pub fn select_suffix(retained: &[u64], lengths: &[u64], at: usize, best: usize, best_retained: u64, best_length: u64) -> usize
+    requires { length retained.now ≡ length lengths.now }
+    requires { at + length retained.now < 2 ^ 64 }
+    ensures { result ≡ specs.select_suffix retained.now lengths.now at best best_retained best_length }
+{
+    if retained.len() == 0 {
+        return best;
+    }
+    let candidate_is_better = retained[0] > best_retained
+        || (retained[0] == best_retained && lengths[0] > best_length);
+    if candidate_is_better {
+        select_suffix(&retained[1..], &lengths[1..], at + 1, at, retained[0], lengths[0])
+    } else {
+        select_suffix(&retained[1..], &lengths[1..], at + 1, best, best_retained, best_length)
+    }
+}
+
+/// The index of the report no other report outranks, zero for no reports.
+#[total]
+pub fn select_index(retained: &[u64], lengths: &[u64]) -> usize
+    requires { length retained.now ≡ length lengths.now }
+    requires { length retained.now < 2 ^ 64 }
+    ensures { result ≡ specs.selected_index retained.now lengths.now }
+{
+    if retained.len() == 0 {
+        return 0;
+    }
+    select_suffix(&retained[1..], &lengths[1..], 1, 0, retained[0], lengths[0])
+}
+
 /// The inputs of the sans-I/O core: one protocol message at a time.
 #[derive(Drop)]
 pub enum Input {
@@ -831,4 +864,22 @@ pub extern "C" fn uvr_start_view(it: &mut Replica, input: &[u8], suffix: &[Entry
     };
     reply[0] = if start_view(it, Ballot { era, view }, base, suffix) { 1 } else { 0 };
     1
+}
+
+/// Selects a report index from its retained-view and journal-length frames.
+/// The reply is the index as an eight-byte little-endian word.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn uvr_select(retained: &[u64], lengths: &[u64], reply: &mut [u8]) -> usize
+    requires { length retained.now ≡ length lengths.now }
+    requires { length retained.now < 2 ^ 64 }
+{
+    if retained.len() != lengths.len() || reply.len() < 8 {
+        return 0;
+    }
+    let selected = select_index(retained, lengths).to_le_bytes();
+    for i in 0..8 {
+        reply[i] = selected[i];
+    }
+    8
 }

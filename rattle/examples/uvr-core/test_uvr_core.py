@@ -55,6 +55,8 @@ class CoreTests(unittest.TestCase):
         slice7 = slice5 + [ctypes.c_void_p, ctypes.c_size_t]
         self.lib.uvr_install.argtypes = slice7
         self.lib.uvr_start_view.argtypes = slice7
+        self.lib.uvr_select.argtypes = [ctypes.c_void_p, ctypes.c_size_t] * 3
+        self.lib.uvr_select.restype = ctypes.c_size_t
         self.lib.uvr_commit.argtypes = slice7 + [ctypes.c_void_p, ctypes.c_size_t]
         self.libc = ctypes.CDLL(None)
         self.libc.aligned_alloc.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
@@ -169,6 +171,14 @@ class CoreTests(unittest.TestCase):
         frame = (2).to_bytes(4, "little") + (0).to_bytes(4, "little") + bytes(8)
         self.assertEqual(self.one_byte_reply("uvr_start_view", frame, [entry]), 1)
         self.assertEqual(self.one_byte_reply("uvr_start_view", frame, [entry]), 0)
+
+    def test_select_uses_view_then_length(self):
+        retained = (ctypes.c_uint64 * 4)(1, 3, 3, 2)
+        lengths = (ctypes.c_uint64 * 4)(9, 2, 5, 8)
+        reply = ctypes.create_string_buffer(8)
+        written = self.lib.uvr_select(retained, 4, lengths, 4, reply, 8)
+        self.assertEqual(written, 8)
+        self.assertEqual(int.from_bytes(reply.raw, "little"), 2)
 
     def test_later_ballot_replaces_uncommitted_entry(self):
         self.assertEqual(self.prepare(1, 1), 1)

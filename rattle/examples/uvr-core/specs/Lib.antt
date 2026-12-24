@@ -513,3 +513,19 @@ selected-head order r rs = greater-report-ge order r (selected rs)
 
 pub selected-rest : (order : RankOrder) → (r : ViewReportValue) → (rs : List ViewReportValue) → higher_report (selected rs) (selected (r ∷ rs)) ≡ false
 selected-rest order r rs = greater-report-at-least order r (selected rs) (selected rs) (order.irrefl (selected rs))
+
+-- The rank-only form used at the foreign boundary. It chooses the same
+-- retained-view/length order without copying the journals.
+abbrev pub select_suffix : List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+select_suffix [] [] _ best _ _ = best
+select_suffix (r ∷ rs) (l ∷ ls) at best best-retained best-length =
+  select_suffix rs ls (at + 1)
+    (cond (ltb best-retained r || (eqb best-retained r && ltb best-length l)) at best)
+    (cond (ltb best-retained r || (eqb best-retained r && ltb best-length l)) r best-retained)
+    (cond (ltb best-retained r || (eqb best-retained r && ltb best-length l)) l best-length)
+select_suffix _ _ _ best _ _ = best
+
+abbrev pub selected_index : List ℕ → List ℕ → ℕ
+selected_index [] [] = 0
+selected_index (r ∷ rs) (l ∷ ls) = select_suffix rs ls 1 0 r l
+selected_index _ _ = 0
