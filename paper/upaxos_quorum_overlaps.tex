@@ -117,6 +117,15 @@ Q^{\mathrm{I}}_e \frown Q^{\mathrm{II}}_{e+1}
 That one asserts that Flexible Paxos rules apply across the reconfiguration.
 
 \begin{remark}
+In Unbounded Viewstamped Replication (UVR) an overlap of this kind is the standard
+requirement of the view-change protocol of Viewstamped Replication Revisited. The
+replicas that report to a new primary form a quorum that must overlap every quorum
+that has committed an entry, so that the history the new primary selects contains
+every committed entry. The overlap is not an optional strengthening there: a
+protocol that replaces its history at each view change cannot be safe without it.
+\end{remark}
+
+\begin{remark}
 As noted in the first remark all Paxos replicas must ratchet their promises and flush to disk any higher ballot phase-two message that they acknowledge. Intuitively, we may think of the leader putting a tiny phase-one message fused to the front of any phase-two message to pre-emptively forward-fix any dropped phase-one messages.
 \end{remark}
 
