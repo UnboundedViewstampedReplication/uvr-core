@@ -26,7 +26,10 @@ implements a minimal advisory locking service to provide a complete example.
 
 `uvr-core` is a **sans-io** core library  written in Rust that implements parts of [Viewstamped Replication Revisited (VRR)](https://dspace.mit.edu/server/api/core/bitstreams/9f8c52b3-ea46-4fde-9dc9-354ed6d9c7d9/content), 
 while adding in the techniques of [Unbounded pipelining in dynamically reconfigurable Paxos clusters (UPaxos)](http://tessanddave.com/paxos-reconf-latest.pdf).
-UVR replaces VRR's Crash-Recover with Crash-Stop-Reincarnation. It has a C ABI
+UVR replaces VRR's Crash-Recover with Crash-Stop-Reincarnation. On Turner's
+chained eras it adds the fused commit: a whole reconfiguration schedule,
+accepted atomically at every replica in one round trip, with the view
+advanced at each era boundary so the leader stays stable. It has a C ABI
 for LuaJIT FFI (or Java, or Python, pick your poison) and a demo Maelstrom toy node to kick the tyres.
 
 Sans-io means the whole protocol is a state machine: you hand a replica an input and drain the outputs it produced. 
@@ -95,6 +98,33 @@ in [docs/testing.md](docs/testing.md).
 The Maelstrom demo binary in this repo implements a trivial key-value store protocol. 
 This allows the Maelstrom test harness to simulate network partitions and crashes. 
 
+## Artefacts
+
+Each claim in the paper has its code in this repository, or in a sibling
+repository of the [organisation](https://github.com/orgs/UnboundedViewstampedReplication/repositories):
+
+- **Rust core and solver.** `src/` and `src/solve.rs`; tests under `tests/`.
+- **Lean formalisation.** `formal/uvr-lean/`.
+- **TLA+ models.** `formal/uvr-tla/`.
+- **Maelstrom harness.** `maelstrom/`; the `lin-kv` node checked for
+  linearisability under partitions, crashes and pauses.
+- **Rattle specification.** `rattle/` vendors
+  [rattle-aarch64](https://github.com/UnboundedViewstampedReplication/rattle-aarch64)
+  (Apache 2.0, a fork of [anthropics/rattle](https://github.com/anthropics/rattle)).
+  Upstream is the first research preview of Rattle, released on 17 December
+  2026; the fork is pinned to that release (commit `3237c149`). It is a
+  research preview and is not for production use. The `uvr-core` crate is
+  under `rattle/examples/`. `docs/rattle-core-rfc.md` specifies the core
+  as a Rattle component with proofs in AnTT;
+  `docs/rattle-proof-loop.md` describes the proof loop. The approach
+  follows Lucas et al., Anthropic, Oct. 2026.
+- **UPaxos.** [upaxos-membership](https://github.com/UnboundedViewstampedReplication/upaxos-membership),
+  Turner's reconfiguration work that UVR builds on.
+- **Boot fence.** [tbio-core](https://github.com/UnboundedViewstampedReplication/tbio-core),
+  the Zig I/O subsystem behind the `tbio-lifecycle` feature.
+- **Paper.** `paper/` and `paper/build.sh`, which writes the PDFs and
+  reading copies to `docs/site/`.
+
 ## Why this exists
 
 Why write yet another strong consistency algorithm? 
@@ -124,6 +154,11 @@ I probably will publish a stable release simply at some point to show that the s
 The authors of this project would like to thank  [TigerBeetle](https://github.com/tigerbeetle/tigerbeetle) for their open-source contributions, excellent documentation, and code. You folks rock!
 
 This project also uses the following open-source tools for testing and validation:
+
+- **[Rattle](https://github.com/anthropics/rattle)**, a dependently typed
+  language for verified programs, first released as a research preview on
+  17 December 2026, and its proof assistant AnTT, used here through the
+  ARM64 fork. Apache License 2.0.
 
 - **[Maelstrom](https://github.com/jepsen-io/maelstrom)**, a workbench for learning
   distributed systems by writing your own, created by [Kyle Kingsbury](https://jepsen.io)

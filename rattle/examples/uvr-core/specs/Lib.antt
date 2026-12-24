@@ -1,0 +1,531 @@
+from RattleFloats.Support.Numbers use T
+from std.Path use subst, sym
+from RattleFloats.Support.Numbers use ltb→lt
+from Prim.Native.Nat use suc, zero
+from std.Path use refl, ap, subst, sym, ◌∙◌
+from native.List use get_elem?
+from std.Option use none-ne-some, some, some-injective
+from native.Bool use eqb-eq-true_iff
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌^◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌
+from Rattle.uvr_core.types use Ballot, Entry, Member, Voted
+
+-- Whether an identity is among the votes.
+abbrev pub member_of : ℕ → List ℕ → Bool
+member_of _ [] = false
+member_of v (x ∷ xs) = eqb x v || member_of v xs
+
+-- The mass of the members that voted. A member's weight counts once if
+-- any vote carries its identity, whatever the number of such votes, so a
+-- repeated vote weighs nothing more.
+abbrev pub mass : List Member → List ℕ → ℕ
+mass [] _ = 0
+mass (m ∷ ms) votes = cond (member_of m.id votes) m.weight 0 + mass ms votes
+
+-- The total weight of the members that voted.
+abbrev pub total : List Member → List ℕ → ℕ
+total members votes = mass members votes
+
+-- The whole voting mass of a configuration.
+abbrev pub weight_sum : List Member → ℕ
+weight_sum [] = 0
+weight_sum (m ∷ ms) = m.weight + weight_sum ms
+
+-- A strict weighted majority: twice the votes' mass exceeds the whole mass.
+abbrev pub is_majority : List Member → List ℕ → Bool
+is_majority members votes = ltb (weight_sum members) (2 * mass members votes)
+
+-- The weight of the member at a place of the configuration, or zero.
+abbrev pub weight_at : List Member → ℕ → ℕ
+weight_at (m ∷ _) zero = m.weight
+weight_at (_ ∷ ms) (suc i) = weight_at ms i
+weight_at [] _ = 0
+
+-- Two strict majorities of one mass together outweigh it.
+pub overlap-core : (own other whole : ℕ) → whole < 2 * own → whole < 2 * other → whole < own + other
+overlap-core own other whole own-most other-most = omega (own-most, other-most)
+
+-- A decision on a Boolean gives its case and its proof.
+pub cases : {A : Type 0} → (b : Bool) → (b ≡ true → A) → (b ≡ false → A) → A
+cases true if-true _ = if-true refl
+cases false _ if-false = if-false refl
+
+-- A shared member of two sets of votes.
+abbrev pub Shared : List Member → List ℕ → List ℕ → Type 0
+Shared members vs ws = (m : Member) × (member_of m.id vs ≡ true × member_of m.id ws ≡ true)
+
+-- One member that voted in both sets is shared.
+pub overlap-both : (m : Member) → (ms : List Member) → (vs ws : List ℕ) → member_of m.id vs ≡ true → member_of m.id ws ≡ true → Shared (m ∷ ms) vs ws
+overlap-both m _ _ _ a b = (m, (a, b))
+
+-- Where the two masses together outweigh the whole, the votes share a member.
+pub overlap-from : (members : List Member) → (vs ws : List ℕ) → weight_sum members < mass members vs + mass members ws → Shared members vs ws
+overlap-from [] _ _ whole = absurd omega
+overlap-from (m ∷ ms) vs ws whole =
+  cases (member_of m.id vs) (λ a.
+    cases (member_of m.id ws)
+      (λ b. overlap-both m ms vs ws a b)
+      (λ b. overlap-from ms vs ws (grind (a, b, whole))))
+    (λ a. overlap-from ms vs ws (grind (a, whole)))
+
+-- Two strict majorities of one configuration share a member.
+pub overlap : (members : List Member) → (vs ws : List ℕ) → weight_sum members < 2 * mass members vs → weight_sum members < 2 * mass members ws → Shared members vs ws
+overlap members vs ws own-most other-most = overlap-from members vs ws (overlap-core _ _ _ own-most other-most)
+
+-- Taking a list to its own length takes all of it.
+pub take-all : {A : Type 0} → (xs : List A) → take (length xs) xs ≡ xs
+take-all [] = refl
+take-all (x ∷ xs) = ap (λ rest. x ∷ rest) (take-all xs)
+
+pub plus-one : (n : ℕ) → suc n + 1 ≡ suc (n + 1)
+plus-one n = omega
+
+-- Taking one more element extends the prefix by that element.
+pub take-succ : {A : Type 0} → (xs : List A) → (i : ℕ) → (x : A) → get_elem? xs i ≡ some x → take (i + 1) xs ≡ take i xs ++ [ x ]
+take-succ [] i x found = absurd (none-ne-some x found)
+take-succ (x' ∷ xs) zero x found = ap (λ y. [ y ]) (some-injective x' x found)
+take-succ (x' ∷ xs) (suc i) x found =
+  subst (λ k. take k (x' ∷ xs) ≡ x' ∷ (take i xs ++ [ x ])) (sym (plus-one i)) (ap (λ rest. x' ∷ rest) (take-succ xs i x found))
+
+-- The mass of a prefix extended by one member adds that member's weight last.
+pub weight_sum-snoc : (l : List Member) → (m : Member) → weight_sum (l ++ [ m ]) ≡ weight_sum l + m.weight
+weight_sum-snoc [] _ = omega
+weight_sum-snoc (x ∷ xs) m = ap (λ s. x.weight + s) (weight_sum-snoc xs m) ∙ omega
+
+-- The weight at a place is the weight of the member there.
+pub weight_at-elem : (xs : List Member) → (i : ℕ) → (m : Member) → get_elem? xs i ≡ some m → weight_at xs i ≡ m.weight
+weight_at-elem [] i m found = absurd (none-ne-some m found)
+weight_at-elem (x ∷ xs) zero m found = ap (λ y. y.weight) (some-injective x m found)
+weight_at-elem (x ∷ xs) (suc i) m found = weight_at-elem xs i m found
+
+-- An element found at a place puts that place within the list.
+pub found-within : {A : Type 0} → (xs : List A) → (i : ℕ) → (x : A) → get_elem? xs i ≡ some x → i < length xs
+found-within [] i x found = absurd (none-ne-some x found)
+found-within (x' ∷ xs) zero x found = omega
+found-within (x' ∷ xs) (suc i) x found = omega (found-within xs i x found)
+
+-- A prefix of the members extended by one member has the mass of the
+-- prefix and, if that member voted, the member's weight.
+pub mass-snoc : (l : List Member) → (m : Member) → (votes : List ℕ) → mass (l ++ [ m ]) votes ≡ mass l votes + cond (member_of m.id votes) m.weight 0
+mass-snoc [] _ _ = omega
+mass-snoc (x ∷ xs) m votes = ap (λ s. cond (member_of x.id votes) x.weight 0 + s) (mass-snoc xs m votes) ∙ omega
+
+-- Membership in a prefix extended by one vote is that vote or the prefix.
+pub member_of-snoc : (v : ℕ) → (l : List ℕ) → (x : ℕ) → member_of v (l ++ [ x ]) ≡ eqb x v || member_of v l
+member_of-snoc v [] _ = refl
+member_of-snoc v (y ∷ ys) x = ap (λ b. eqb y v || b) (member_of-snoc v ys x) ∙ grind
+
+
+-- The identities of the votes.
+abbrev pub ids : List Voted → List ℕ
+ids [] = []
+ids (v ∷ vs) = v.id ∷ ids vs
+
+-- Whether two ballots are the same.
+abbrev pub same_ballot : Ballot → Ballot → Bool
+same_ballot a b = eqb a.era b.era && eqb a.view b.view
+
+-- Whether every vote is at a ballot.
+abbrev pub all_at : List Voted → Ballot → Bool
+all_at [] _ = true
+all_at (v ∷ vs) b = same_ballot v.at b && all_at vs b
+
+-- A choice at a slot: a strict majority of votes, every one at one ballot.
+abbrev pub is_choice : List Member → List Voted → Ballot → Bool
+is_choice members votes b = is_majority members (ids votes) && all_at votes b
+
+-- A member's votes in a list are all at one ballot.
+abbrev pub one_ballot : List Voted → Type 0
+one_ballot votes = (v w : Voted) → member_of v.id (ids votes) ≡ true → member_of w.id (ids votes) ≡ true → same_ballot v.at w.at ≡ true
+
+-- The identities of one list of votes after another are one list after the other.
+pub ids-append : (first second : List Voted) → (id : ℕ) → member_of id (ids (first ++ second)) ≡ member_of id (ids first) || member_of id (ids second)
+ids-append [] second id = grind
+ids-append (v ∷ first) second id = ap (λ b. eqb v.id id || b) (ids-append first second id) ∙ grind
+
+-- A member whose identity is among the votes is a vote with that identity.
+pub ids-member : (votes : List Voted) → (id : ℕ) → member_of id (ids votes) ≡ true → (v : Voted) × (v.id ≡ id)
+ids-member [] id found = absurd (grind found)
+ids-member (v ∷ votes) id found = cases (eqb v.id id) (λ same. (v, grind same)) (λ other. ids-member votes id (grind (other, found)))
+
+-- Members of one list vote at one ballot in a list of two.
+pub one_ballot-left : (first second : List Voted) → one_ballot (first ++ second) → one_ballot first
+one_ballot-left first second one v w v-in w-in = one v w (grind (ids-append first second v.id, v-in)) (grind (ids-append first second w.id, w-in))
+
+pub one_ballot-right : (first second : List Voted) → one_ballot (first ++ second) → one_ballot second
+one_ballot-right first second one v w v-in w-in = one v w (grind (ids-append first second v.id, v-in)) (grind (ids-append first second w.id, w-in))
+
+-- The tail of a list of votes keeps the one-ballot rule.
+pub one_ballot-tail : (w : Voted) → (votes : List Voted) → one_ballot (w ∷ votes) → one_ballot votes
+one_ballot-tail w votes one v x v-in x-in = one v x (grind v-in) (grind x-in)
+
+-- A vote of a list all at one ballot, whose members vote at one ballot, is at that ballot.
+pub all_at-then : (votes : List Voted) → one_ballot votes → (b : Ballot) → (v : Voted) → all_at votes b ≡ true → member_of v.id (ids votes) ≡ true → same_ballot v.at b ≡ true
+all_at-then [] _ _ v all found = absurd (grind found)
+all_at-then (w ∷ votes) one b v all found =
+  cases (eqb v.id w.id)
+    (λ same. grind (all, one w v (grind same) (grind found)))
+    (λ other. all_at-then votes (one_ballot-tail w votes one) b v (grind all) (grind (other, found)))
+
+-- Two choices at one slot, by members each of whom votes at one ballot, are at the same ballot.
+pub choices-agree : (members : List Member) → (first second : List Voted) → one_ballot (first ++ second) → (b1 b2 : Ballot) → is_choice members first b1 ≡ true → is_choice members second b2 ≡ true → b1.era ≡ b2.era × b1.view ≡ b2.view
+choices-agree members first second one b1 b2 first-most second-most =
+  let shared = overlap members (ids first) (ids second) (grind first-most) (grind second-most) in
+  let in-first : member_of shared.0.id (ids first) ≡ true = shared.1.0 in
+  let in-second : member_of shared.0.id (ids second) ≡ true = shared.1.1 in
+  let x = ids-member first shared.0.id in-first in
+  let y = ids-member second shared.0.id in-second in
+  let x-at-b1 = all_at-then first (one_ballot-left first second one) b1 x.0 (grind first-most) (ap (λ n. member_of n (ids first)) x.1 ∙ in-first) in
+  let y-at-b2 = all_at-then second (one_ballot-right first second one) b2 y.0 (grind second-most) (ap (λ n. member_of n (ids second)) y.1 ∙ in-second) in
+  let x-in-first : member_of x.0.id (ids first) ≡ true = ap (λ n. member_of n (ids first)) x.1 ∙ in-first in
+  let y-in-second : member_of y.0.id (ids second) ≡ true = ap (λ n. member_of n (ids second)) y.1 ∙ in-second in
+  let x-at-y = one x.0 y.0
+    (ids-append first second x.0.id ∙ ap (λ c. c || member_of x.0.id (ids second)) x-in-first)
+    (ids-append first second y.0.id ∙ ap (λ c. member_of y.0.id (ids first) || c) y-in-second ∙ grind) in
+  (grind (x-at-b1, y-at-b2, x-at-y), grind (x-at-b1, y-at-b2, x-at-y))
+
+-- A head and, unless the list is empty, the rest: the model of the code's list.
+abbrev pub joined : Entry → Option (List Entry) → List Entry
+joined _ None = []
+joined head (Some tail) = head ∷ tail
+
+-- The list of entries the code's list models.
+abbrev pub EntryList : Type 0
+EntryList = List Entry
+
+-- Whether a list of entries is empty.
+abbrev pub is_nil : List Entry → Bool
+is_nil [] = true
+is_nil (x ∷ xs) = false
+
+-- The entry at a place of the list.
+abbrev pub nth : List Entry → ℕ → Option Entry
+nth [] _ = None
+nth (x ∷ xs) zero = Some x
+nth (x ∷ xs) (suc i) = nth xs i
+
+-- The list with an entry appended.
+abbrev pub appended : List Entry → Entry → List Entry
+appended [] e = [ e ]
+appended (x ∷ xs) e = x ∷ appended xs e
+
+-- The list with the entry at a place replaced.
+abbrev pub replaced : List Entry → ℕ → Entry → List Entry
+replaced [] _ _ = []
+replaced (x ∷ xs) zero e = e ∷ xs
+replaced (x ∷ xs) (suc i) e = x ∷ replaced xs i e
+
+-- Whether one ballot is later than another: a later era, or the same era and a later view.
+abbrev pub later : Ballot → Ballot → Bool
+later a b = ltb b.era a.era || (eqb b.era a.era && ltb b.view a.view)
+
+-- Whether an existing entry may be replaced: only by a later ballot, or by
+-- the same ballot carrying the same value, which is a retransmission.
+abbrev pub replacement_allowed : Option Entry → Ballot → ℕ → Bool
+replacement_allowed None _ _ = false
+replacement_allowed (Some previous) b value = later b previous.at || (same_ballot previous.at b && eqb previous.value value)
+
+-- A replica's state: the promised ballot and the entries in slot order.
+pub record State : Type 0 where
+  pub promised : Ballot
+  pub entries : List Entry
+  pub committed : ℕ
+  pub applied : ℕ
+
+-- The state of a replica that has promised no ballot and holds no entry.
+abbrev pub initial : State
+initial = record { promised = record { era = 0; view = 0 }; entries = []; committed = 0; applied = 0 }
+
+-- Every entry is at a ballot the replica has not promised past.
+abbrev pub sound : Ballot → List Entry → Bool
+sound _ [] = true
+sound b (e ∷ es) = not (later e.at b) && sound b es
+
+-- The ballot order is transitive.
+pub later-trans : (a b c : Ballot) → later a b ≡ true → later b c ≡ true → later a c ≡ true
+later-trans a b c ab bc = grind (ab, bc)
+
+-- An entry at a ballot no later than the bound keeps a sound list sound.
+pub sound-appended : (b : Ballot) → (es : List Entry) → (e : Entry) → sound b es ≡ true → later e.at b ≡ false → sound b (appended es e) ≡ true
+sound-appended b [] e sound not-later = grind not-later
+sound-appended b (x ∷ xs) e sound not-later = grind (sound-appended b xs e (grind sound) not-later)
+
+-- A replacement at a ballot no later than the bound keeps a sound list sound.
+pub sound-replaced : (b : Ballot) → (es : List Entry) → (i : ℕ) → (e : Entry) → sound b es ≡ true → later e.at b ≡ false → sound b (replaced es i e) ≡ true
+sound-replaced b [] _ e _ not-later = refl
+sound-replaced b (x ∷ xs) zero e sound not-later = grind (sound, not-later)
+sound-replaced b (x ∷ xs) (suc i) e sound not-later = grind (sound-replaced b xs i e (grind sound) not-later)
+
+-- A replacement keeps the length.
+pub length-replaced : (es : List Entry) → (i : ℕ) → (e : Entry) → length (replaced es i e) ≡ length es
+length-replaced [] _ _ = refl
+length-replaced (x ∷ xs) zero _ = refl
+length-replaced (x ∷ xs) (suc i) e = ap (λ n. suc n) (length-replaced xs i e)
+
+-- A ballot no later than the old one is no later than a fresh one.
+pub not-later-raise : (old fresh at : Ballot) → later fresh old ≡ true → later at old ≡ false → later at fresh ≡ false
+not-later-raise old fresh at fresh-later not-old = grind (later-trans at fresh old, fresh-later, not-old)
+
+-- A sound list stays sound under a later ballot.
+pub sound-raise : (old fresh : Ballot) → (es : List Entry) → later fresh old ≡ true → sound old es ≡ true → sound fresh es ≡ true
+sound-raise old fresh [] _ _ = refl
+sound-raise old fresh (e ∷ es) fresh-later sound = grind (sound-raise old fresh es fresh-later (grind sound), not-later-raise old fresh e.at fresh-later (grind sound))
+-- The Boolean order says what the arithmetic says.
+pub ltb-true : (a b : ℕ) → ltb a b ≡ true → a < b
+ltb-true a b found = ltb→lt a b (subst T (sym found) tt)
+
+-- No ballot is later than itself.
+pub later-irrefl : (a : Ballot) → later a a ≡ false
+later-irrefl a = grind
+
+-- No ballot is both later than another and later than it.
+pub later-asym : (a b : Ballot) → later a b ≡ true → later b a ≡ false
+later-asym a b ab = grind ab
+
+-- No later than is transitive.
+pub later-le-trans : (low high higher : Ballot) → later high low ≡ false → later higher high ≡ false → later higher low ≡ false
+later-le-trans low high higher high-low higher-high = grind (ltb-true, later-trans _ _ _, later-asym _ _)
+
+-- A phase-one report: a member's highest acceptance at the slot, if any.
+pub record Report : Type 0 where
+  pub id : ℕ
+  pub highest : Option Entry
+
+-- The one entry of an optional entry, or none.
+abbrev pub spread : Option Entry → List Entry
+spread None = []
+spread (Some e) = [ e ]
+
+-- The entries the reports carry, in their order.
+abbrev pub carried : List Report → List Entry
+carried [] = []
+carried (r ∷ rs) = spread r.highest ++ carried rs
+
+-- The greater of two entries by ballot.
+abbrev pub greater : Entry → Entry → Entry
+greater e best = cond (later e.at best.at) e best
+
+-- The greatest of a starting entry and a list by ballot. Each step carries
+-- the greater so far into the rest.
+abbrev pub greatest : Entry → List Entry → Entry
+greatest best [] = best
+greatest best (e ∷ es) = greatest (greater e best) es
+
+-- The entry a proposer learns from the reports: the greatest reported.
+abbrev pub learned : Entry → List Report → Entry
+learned none reports = greatest none (carried reports)
+
+-- Membership of an entry in a list of entries.
+abbrev pub member_of-e : Entry → List Entry → Bool
+member_of-e _ [] = false
+member_of-e e (x ∷ xs) = cond (eqb x.slot e.slot) (cond (eqb x.at.era e.at.era) (eqb x.at.view e.at.view) false) false || member_of-e e xs
+
+-- The greatest of a list is no higher than its start.
+pub greatest-keeps : (best : Entry) → (es : List Entry) → later best.at (greatest best es).at ≡ false
+greatest-keeps best [] = later-irrefl best.at
+greatest-keeps best (e ∷ es) = grind (greatest-keeps (greater e best) es, later-asym _ _)
+
+-- The greatest of a list is no lower than any entry of the list.
+pub greatest-at-least : (best : Entry) → (es : List Entry) → (e : Entry) → member_of-e e es ≡ true → later e.at (greatest best es).at ≡ false
+greatest-at-least best [] e member = absurd (grind member)
+greatest-at-least best (x ∷ xs) e member =
+  cases (member_of-e e xs)
+    (λ in-tail. grind (greatest-at-least (greater x best) xs e in-tail))
+    (λ not-in-tail. grind (member, not-in-tail, greatest-keeps (greater x best) xs, later-le-trans _ _ _))
+
+-- What a proposer learns is at least the ballot of any entry the reports carry.
+pub learned-reaches : (none : Entry) → (reports : List Report) → (e : Entry) → member_of-e e (carried reports) ≡ true → (b : Ballot) → later b e.at ≡ false → later b (learned none reports).at ≡ false
+learned-reaches none reports e is-carried b at-least-b =
+  let found : Entry = learned none reports in
+  let at-least-greatest : later e.at found.at ≡ false = greatest-at-least none (carried reports) e is-carried in
+  later-le-trans found.at e.at b at-least-greatest at-least-b
+
+-- Every acceptance the abstract state holds is below the promised ballot.
+pub sound-nth : (p : Ballot) → (es : List Entry) → (i : ℕ) → (e : Entry) → sound p es ≡ true → nth es i ≡ Some e → later e.at p ≡ false
+sound-nth p [] i e sound found = absurd (none-ne-some e found)
+sound-nth p (x ∷ xs) zero e sound found = grind (sound, found)
+sound-nth p (x ∷ xs) (suc i) e sound found = sound-nth p xs i e (grind sound) found
+
+-- The bound-promise premise of the model: every acceptance this replica
+-- reports is strictly below the new ballot. A free promise is the empty case.
+-- The era bound is a property of the configuration, not of this local state.
+abbrev pub PromiseGuard : State → Ballot → Type 0
+PromiseGuard s b = (i : ℕ) → (e : Entry) → nth s.entries i ≡ Some e → later b e.at ≡ true
+
+-- The concrete promise guard establishes the model's bound-promise guard.
+pub prepare-promise-guard : (s : State) → (b : Ballot) → sound s.promised s.entries ≡ true → later b s.promised ≡ true → PromiseGuard s b
+prepare-promise-guard s b sound-state fresh i e found =
+  let below = sound-nth s.promised s.entries i e sound-state found in
+  grind (below, fresh, later-trans e.at b s.promised, later-asym e.at b)
+
+-- No ballot this replica has promised forbids acceptance at the current
+-- promised ballot. This is the acceptance guard's no-higher-promise premise.
+abbrev pub NoHigherPromise : State → Ballot → Bool
+NoHigherPromise s b = not (later s.promised b)
+
+pub accept-no-higher : (s : State) → (b : Ballot) → same_ballot b s.promised ≡ true → NoHigherPromise s b ≡ true
+accept-no-higher s b same = grind (same, later-irrefl b)
+
+-- The first n entries of a list.
+abbrev pub taken : List Entry → ℕ → List Entry
+taken [] _ = []
+taken (x ∷ xs) zero = []
+taken (x ∷ xs) (suc n) = x ∷ taken xs n
+
+-- One list of entries after another.
+abbrev pub concat : List Entry → List Entry → List Entry
+concat [] ys = ys
+concat (x ∷ xs) ys = x ∷ concat xs ys
+
+-- View-change installation: the entries below base stay, the suffix replaces
+-- the rest. This is Lean's ViewChange.install on the concrete journal.
+abbrev pub installed : List Entry → ℕ → List Entry → List Entry
+installed entries base suffix = concat (taken entries base) suffix
+
+-- Taking at most the whole length has exactly that many entries.
+pub length-taken : (es : List Entry) → (n : ℕ) → n ≤ length es → length (taken es n) ≡ n
+length-taken [] n bound = grind bound
+length-taken (x ∷ xs) zero bound = refl
+length-taken (x ∷ xs) (suc n) bound = ap (λ k. suc k) (length-taken xs n (grind bound))
+
+-- Concatenation adds lengths.
+pub length-concat : (xs ys : List Entry) → length (concat xs ys) ≡ length xs + length ys
+length-concat [] ys = omega
+length-concat (x ∷ xs) ys = grind (length-concat xs ys)
+
+-- Lookup below the kept prefix is unchanged.
+pub nth-taken : (es : List Entry) → (n i : ℕ) → (e : Entry) → i < n → nth es i ≡ Some e → nth (taken es n) i ≡ Some e
+nth-taken [] n i e below found = absurd (none-ne-some e found)
+nth-taken (x ∷ xs) zero i e below found = absurd (grind below)
+nth-taken (x ∷ xs) (suc n) zero e below found = found
+nth-taken (x ∷ xs) (suc n) (suc i) e below found = nth-taken xs n i e (grind below) found
+
+-- Lookup in the first part of a concatenation is unchanged.
+pub nth-concat-left : (xs ys : List Entry) → (i : ℕ) → (e : Entry) → i < length xs → nth xs i ≡ Some e → nth (concat xs ys) i ≡ Some e
+nth-concat-left [] ys i e below found = absurd (grind below)
+nth-concat-left (x ∷ xs) ys zero e below found = found
+nth-concat-left (x ∷ xs) ys (suc i) e below found = nth-concat-left xs ys i e (grind below) found
+
+-- Lookup past the first part of a concatenation is the second part.
+pub nth-concat-right : (xs ys : List Entry) → (i : ℕ) → nth (concat xs ys) (length xs + i) ≡ nth ys i
+nth-concat-right [] ys i = grind
+nth-concat-right (x ∷ xs) ys i = grind (nth-concat-right xs ys i)
+
+-- Installation keeps every entry below base.
+pub install-keeps-below : (es suffix : List Entry) → (base i : ℕ) → (e : Entry) → base ≤ length es → i < base → nth es i ≡ Some e → nth (installed es base suffix) i ≡ Some e
+install-keeps-below es suffix base i e starts below found =
+  nth-concat-left (taken es base) suffix i e (subst (λ n. i < n) (sym (length-taken es base starts)) below) (nth-taken es base i e below found)
+
+-- Installation takes every entry of the suffix.
+pub install-takes-suffix : (es suffix : List Entry) → (base i : ℕ) → base ≤ length es → nth (installed es base suffix) (base + i) ≡ nth suffix i
+install-takes-suffix es suffix base i starts =
+  subst (λ n. nth (installed es base suffix) (n + i) ≡ nth suffix i) (length-taken es base starts) (nth-concat-right (taken es base) suffix i)
+
+-- The journal frontiers: application is below commitment, which is below
+-- the entries physically held.
+abbrev pub Frontiers : ℕ → ℕ → List Entry → Bool
+Frontiers committed applied entries = leb applied committed && leb committed (length entries)
+
+-- A sufficiently long install preserves the journal frontiers.
+pub install-frontiers : (es suffix : List Entry) → (base committed applied : ℕ) → base ≤ length es → committed ≤ base + length suffix → Frontiers committed applied es ≡ true → Frontiers committed applied (installed es base suffix) ≡ true
+install-frontiers es suffix base committed applied starts keeps frontiers =
+  grind (frontiers, length-concat (taken es base) suffix, length-taken es base starts)
+
+-- Taking a prefix and joining lists preserve soundness at one ballot.
+pub sound-taken : (b : Ballot) → (es : List Entry) → (n : ℕ) → sound b es ≡ true → sound b (taken es n) ≡ true
+sound-taken b [] n sound-es = refl
+sound-taken b (x ∷ xs) zero sound-es = refl
+sound-taken b (x ∷ xs) (suc n) sound-es = grind (sound-taken b xs n (grind sound-es))
+
+pub sound-concat : (b : Ballot) → (xs ys : List Entry) → sound b xs ≡ true → sound b ys ≡ true → sound b (concat xs ys) ≡ true
+sound-concat b [] ys sound-xs sound-ys = sound-ys
+sound-concat b (x ∷ xs) ys sound-xs sound-ys = grind (sound-concat b xs ys (grind sound-xs) sound-ys)
+
+pub sound-installed : (b : Ballot) → (es suffix : List Entry) → (base : ℕ) → sound b es ≡ true → sound b suffix ≡ true → sound b (installed es base suffix) ≡ true
+sound-installed b es suffix base sound-es sound-suffix = sound-concat b (taken es base) suffix (sound-taken b es base sound-es) sound-suffix
+
+-- A view-change report's model.
+pub record ViewReportValue : Type 0 where
+  pub retained : ℕ
+  pub entries : List Entry
+
+-- The model of the code's immutable report list.
+abbrev pub ReportList : Type 0
+ReportList = List ViewReportValue
+
+abbrev pub report_joined : ViewReportValue → Option (List ViewReportValue) → List ViewReportValue
+report_joined _ None = []
+report_joined head (Some tail) = head ∷ tail
+
+-- Every report's cached journal is within the machine's length domain.
+abbrev pub bounded_reports : List ViewReportValue → Bool
+bounded_reports [] = true
+bounded_reports (r ∷ rs) = ltb (length r.entries) (2 ^ 64) && bounded_reports rs
+
+-- Lean's Ranked: retained view first, then journal length.
+abbrev pub higher_report : ViewReportValue → ViewReportValue → Bool
+higher_report a b = ltb b.retained a.retained || (eqb b.retained a.retained && ltb (length b.entries) (length a.entries))
+
+abbrev pub bottom_report : ViewReportValue
+bottom_report = record { retained = 0; entries = [] }
+
+abbrev pub greater_report : ViewReportValue → ViewReportValue → ViewReportValue
+greater_report r best = elim (higher_report r best) [ true ↦ r | false ↦ best ]
+
+-- The selected report: bottom for none, otherwise the greatest by Ranked.
+abbrev pub selected : List ViewReportValue → ViewReportValue
+selected [] = bottom_report
+selected (r ∷ rs) = greater_report r (selected rs)
+
+-- The rank order laws are premises of selection, as the ballot order's laws
+-- are premises of learning. The concrete pair order meets them.
+pub record RankOrder : Type 0 where
+  pub irrefl : (a : ViewReportValue) → higher_report a a ≡ false
+  pub asym : (a b : ViewReportValue) → higher_report a b ≡ true → higher_report b a ≡ false
+  pub le-trans : (low high higher : ViewReportValue) → higher_report high low ≡ false → higher_report higher high ≡ false → higher_report higher low ≡ false
+
+pub greater-report-later : (r best : ViewReportValue) → higher_report r best ≡ true → greater_report r best ≡ r
+greater-report-later r best is-later = grind is-later
+
+pub greater-report-not-later : (r best : ViewReportValue) → higher_report r best ≡ false → greater_report r best ≡ best
+greater-report-not-later r best not-later = grind not-later
+
+pub greater-report-at-least : (order : RankOrder) → (r best other : ViewReportValue) → higher_report other best ≡ false → higher_report other (greater_report r best) ≡ false
+greater-report-at-least order r best other other-below = cases (higher_report r best)
+  (λ r-later. subst (λ g. higher_report other g ≡ false) (sym (greater-report-later r best r-later)) (order.le-trans r best other (order.asym r best r-later) other-below))
+  (λ r-not-later. subst (λ g. higher_report other g ≡ false) (sym (greater-report-not-later r best r-not-later)) other-below)
+
+pub greater-report-ge : (order : RankOrder) → (r best : ViewReportValue) → higher_report r (greater_report r best) ≡ false
+greater-report-ge order r best = cases (higher_report r best)
+  (λ is-later. subst (λ g. higher_report r g ≡ false) (sym (greater-report-later r best is-later)) (order.irrefl r))
+  (λ not-later. subst (λ g. higher_report r g ≡ false) (sym (greater-report-not-later r best not-later)) not-later)
+
+-- Selection outranks the head and the selection of the rest. Induction gives
+-- Lean's Selected premise for every report in the list.
+pub selected-bounded : (rs : List ViewReportValue) → bounded_reports rs ≡ true → length (selected rs).entries < 2 ^ 64
+selected-bounded [] bounded = omega
+selected-bounded (r ∷ rs) bounded = cases (higher_report r (selected rs))
+  (λ is-later. subst (λ g. length g.entries < 2 ^ 64) (sym (greater-report-later r (selected rs) is-later)) (ltb-true _ _ (grind bounded)))
+  (λ not-later. subst (λ g. length g.entries < 2 ^ 64) (sym (greater-report-not-later r (selected rs) not-later)) (selected-bounded rs (grind bounded)))
+
+pub selected-head : (order : RankOrder) → (r : ViewReportValue) → (rs : List ViewReportValue) → higher_report r (selected (r ∷ rs)) ≡ false
+selected-head order r rs = greater-report-ge order r (selected rs)
+
+pub selected-rest : (order : RankOrder) → (r : ViewReportValue) → (rs : List ViewReportValue) → higher_report (selected rs) (selected (r ∷ rs)) ≡ false
+selected-rest order r rs = greater-report-at-least order r (selected rs) (selected rs) (order.irrefl (selected rs))
+
+-- The rank-only form used at the foreign boundary. It chooses the same
+-- retained-view/length order without copying the journals.
+abbrev pub select_suffix : List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+select_suffix [] [] _ best _ _ = best
+select_suffix (r ∷ rs) (l ∷ ls) at best best-retained best-length =
+  select_suffix rs ls (at + 1)
+    (cond (ltb best-retained r || (eqb best-retained r && ltb best-length l)) at best)
+    (cond (ltb best-retained r || (eqb best-retained r && ltb best-length l)) r best-retained)
+    (cond (ltb best-retained r || (eqb best-retained r && ltb best-length l)) l best-length)
+select_suffix _ _ _ best _ _ = best
+
+abbrev pub selected_index : List ℕ → List ℕ → ℕ
+selected_index [] [] = 0
+selected_index (r ∷ rs) (l ∷ ls) = select_suffix rs ls 1 0 r l
+selected_index _ _ = 0

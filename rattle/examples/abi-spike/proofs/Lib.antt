@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget, length, min, ◌≤◌, ◌≡◌
+from std.Path use ◌∙◌, subst, ap, sym
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.spike.specs use sum-snoc, take-all, take-succ
+from Rattle.spike.crate.needs use spike_sum-loop-i-preserved-goal, spike_sum-add-total-allowed-goal
+
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub ruleset default_tactic = (auto)
+
+pub spike_sum-loop-i-preserved {𝓁} : spike_sum-loop-i-preserved-goal {𝓁}
+spike_sum-loop-i-preserved known = grind (take-all _, take-succ known.args.buf.now known.loop-i.i known.element-buf.value known.element-buf.is, sum-snoc _ _)
+
+pub spike_sum-add-total-allowed {𝓁} : spike_sum-add-total-allowed-goal {𝓁}
+spike_sum-add-total-allowed known = grind (known.requires known.loop-i.i (subst (λ x. known.loop-i.i ≤ x) (known.len.ensures.value) (known.loop-i.is-between)), known.loop-i.invariant)
+

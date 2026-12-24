@@ -51,14 +51,15 @@ Only if the leader crashes does the leadership change through the standard VR ph
 Both Raft and (multi-)Paxos rely upon writes to stable storage on the quorum voting path.
 UVR is ``diskless'' as it writes a boot fence marker upon start up that is overwritten upon clean shutdown so that a node crash can be detected to initiate reincarnation.
 The accompanying artefacts include a Rust implementation of UVR with an embeddable reconfiguration solver,
-a formal specification written in Lean, and a Maelstrom fault injection harness.
+which forms the basis for future production work, a formal specification written in Lean 4 with its safety theorem checked,
+a Maelstrom fault injection harness, and a specification of the same core as a Rattle component with proofs in AnTT.
 A demonstration application is discussed as a complete working example.
 \end{abstract}
 
 \begin{IEEEkeywords}
 consensus, strong consistency, crash-stop reincarnation, diskless recovery,
 reconfiguration, state machine replication, leader overlap, fault tolerance,
-Viewstamped Replication, Paxos
+Viewstamped Replication, Paxos, formal verification, Lean 4, Rattle
 \end{IEEEkeywords}
 
 \section{Introduction}
@@ -179,7 +180,7 @@ named refusals. The same functions validate proposed transitions and execute
 committed ones. Exhaustive transition matrices and generated reconfiguration
 streams exercise those public paths; Maelstrom exercises the integrated
 replicated key-value node under faults. Lean proves arithmetic and agreement
-lemmas, while TLA+ checks finite safety models. Each layer states and checks
+lemmas, while TLA+ checks finite safety models. The core is also specified as a Rattle component with proofs in AnTT~\cite{rattle-arm64,lucas2026}. Each layer states and checks
 its properties through the accompanying public artefacts. The
 accompanying advisory-lock service is the demonstration of crash
 reincarnation in a fixed five-host topology. A failed host restarts under a fresh logical
@@ -237,7 +238,16 @@ UVR retains VRR's normal message processing and view-change protocol. The
 material differences are dynamic membership, identity fencing and the
 execution of a reconfiguration schedule. Presenting those differences against
 the complete system model, rather than as isolated optimisations, makes the
-host's obligations explicit~\cite{howard2020}.
+host's obligations explicit~\cite{howard2020}. Howard and Mortier settle the
+Paxos-versus-Raft comparison with an inductive safety argument stated in
+prose~\cite{howard2020}. UVR goes further. Its reconfiguration step, which
+Raft and Paxos each handle by a bounded pipeline or a stop-the-world change,
+is a single fused commit under a stable leader, and that step's safety is a
+theorem checked by Lean 4~\cite{lean4} rather than a sketch. The same model
+drives a second implementation. The sans-I/O core is specified as a Rattle
+component whose proofs are written in AnTT~\cite{rattle-arm64,lucas2026}, so
+that the implementation is verified against the model rather than tested
+against it.
 
 It retains the standard Viewstamped Replication Revisited (VRR) phase-two protocol for both normal client operations and cluster reconfiguration operations.
 It uses the VRR phase-one protocol for leader rotation when a leader crashes.
@@ -1195,6 +1205,8 @@ accessed 7 September 2026.
 \bibitem{artifact} S. Massey, ``Unbounded Viewstamped Replication for Diskless Crash Recovery --- Extended Version,'' 2026. [Online]. Available: \url{https://unboundedviewstampedreplication.github.io/uvr-core/uvr-extended.pdf}
 \bibitem{uvr-core} S. Massey, ``UnboundedViewstampedReplication/uvr-core: the Unbounded Viewstamped Replication core repository,'' 2026. [Online]. Available: \url{https://github.com/UnboundedViewstampedReplication/uvr-core}
 \bibitem{lean4} L. de Moura and S. Ullrich, ``The Lean 4 theorem prover and programming language,'' in \emph{Automated Deduction -- CADE 28}, 2021, pp. 625--635, doi: \href{https://doi.org/10.1007/978-3-030-79876-5_37}{10.1007/978-3-030-79876-5\_37}.
+\bibitem{rattle-arm64} parasxos, ``Rattle for ARM64 Linux,'' 2026. [Online]. Available: \url{https://github.com/parasxos/rattle-arm64}
+\bibitem{lucas2026} K. Lucas \emph{et al.}, ``LLMs are making formal software verification feasible at a much larger scale,'' Anthropic, Oct. 2026. [Online]. Available: \url{https://www.anthropic.com/research/formal-verification}
 \bibitem{ewd720} E. W. Dijkstra, ``Why correctness must be a mathematical concern,'' inaugural lecture, Nov. 18, 1979. [Online]. Available: \url{https://www.cs.utexas.edu/~EWD/transcriptions/EWD07xx/EWD720.html}
 \bibitem{ewd1215} E. W. Dijkstra, ``Courtesy Dr. Birgit Schieder,'' EWD1215, Austin, Sep. 17, 1995. [Online]. Available: \url{https://www.cs.utexas.edu/~EWD/transcriptions/EWD12xx/EWD1215.html}
 \bibitem{hoare1969} C. A. R. Hoare, ``An axiomatic basis for computer programming,'' \emph{Communications of the ACM}, vol. 12, no. 10, pp. 576--580, 1969, doi: \href{https://doi.org/10.1145/363235.363237}{10.1145/363235.363237}.

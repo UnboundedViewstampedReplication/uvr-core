@@ -5,6 +5,8 @@
 /.state/
 # Scratch and item ledger. Never committed (decision P1).
 .tmp/
+# Long-lived local Rattle toolchain, regenerable with make rattle-toolchain.
+.rattle/
 # Unreferenced or copyright-sensitive corpus material parked out of the tracked
 # tree; see study/README.md.
 study/agent366-papers-offline/

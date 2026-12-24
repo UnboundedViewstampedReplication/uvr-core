@@ -1,0 +1,25 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rattle//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_library")
+
+rattle_library(
+    name = "uvr_core",
+    proved = True,
+    deps = ["@rattle//library/std"],
+)
+
+rattle_exports(
+    name = "uvr_core_exports",
+    crate = ":uvr_core",
+)
+
+cc_binary(
+    name = "uvr_core_image",
+    linkshared = True,
+    deps = [":uvr_core_exports"],
+)
+
+rattle_join(
+    name = "uvr_core_lib",
+    crate = ":uvr_core",
+    image = ":uvr_core_image",
+)

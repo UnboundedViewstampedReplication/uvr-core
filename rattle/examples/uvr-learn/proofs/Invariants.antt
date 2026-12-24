@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget, ℕ, length
+from RattleOwnership.References use RefValue
+from Rattle.learn.contracts use Reports-Value
+
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+abbrev pub greatest_of-size {𝓁} : (reports : RefValue Reports-Value) → ℕ
+greatest_of-size reports = length reports.now
+
+abbrev pub Reports-impl-Drop-drop-size {𝓁} : (it : Reports-Value) → ℕ
+Reports-impl-Drop-drop-size it = length it

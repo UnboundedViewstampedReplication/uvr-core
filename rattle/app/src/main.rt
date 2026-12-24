@@ -1,0 +1,584 @@
+#![dialect(Rust)]
+
+// A volatile integer lin-kv experiment in one compilation unit. It is not the
+// full UVR implementation: membership changes, durable state and reincarnation
+// are deliberately absent. Peers speak compact, private text datagrams rather
+// than the Rust implementation's normative binary wire protocol.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, Write};
+use std::string::String;
+use std::vec::Vec;
+
+#[derive(Clone, PartialEq, Eq)]
+struct Op {
+    kind: u8,
+    key: u64,
+    from: u64,
+    to: u64,
+    client: String,
+    msg_id: u64,
+}
+
+impl Op {
+    fn text(&self) -> String {
+        format!("kind={};key={};from={};to={};client={};msg={}", self.kind, self.key, self.from, self.to, self.client, self.msg_id)
+    }
+
+    fn parse(text: &str) -> Option<Op> {
+        Some(Op {
+            kind: text_field(text, "kind")?.parse::<u8>().ok()?,
+            key: text_field(text, "key")?.parse::<u64>().ok()?,
+            from: text_field(text, "from")?.parse::<u64>().ok()?,
+            to: text_field(text, "to")?.parse::<u64>().ok()?,
+            client: text_field(text, "client")?,
+            msg_id: text_field(text, "msg")?.parse::<u64>().ok()?,
+        })
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Entry {
+    view: u64,
+    op: Op,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Out {
+    dest: String,
+    text: String,
+}
+
+struct Evidence {
+    from: String,
+    suffix: Vec<Entry>,
+}
+
+struct Node {
+    me: String,
+    members: Vec<String>,
+    view: u64,
+    fenced: bool,
+    normal: bool,
+    ticks: u64,
+    last_primary: u64,
+    log: Vec<Entry>,
+    votes: BTreeMap<usize, BTreeSet<String>>,
+    committed: usize,
+    applied: usize,
+    kv: BTreeMap<u64, u64>,
+    results: Vec<String>,
+    fences: BTreeSet<String>,
+    evidence: Vec<Evidence>,
+    answered: BTreeSet<(String, u64)>,
+}
+
+fn out(dest: &str, text: String) -> Out {
+    Out { dest: dest.to_string(), text }
+}
+
+fn number(name: &str, value: u64) -> String {
+    format!("{name}={value};")
+}
+
+fn ack(view: u64, slot: usize, from: &str) -> String {
+    format!("prepare_ok;{}slot={};from={};", number("view", view), slot, from)
+}
+
+impl Node {
+    fn new(me: String, mut members: Vec<String>) -> Node {
+        members.sort();
+        Node {
+            me,
+            members,
+            view: 0,
+            fenced: false,
+            normal: false,
+            ticks: 0,
+            last_primary: 0,
+            log: Vec::new(),
+            votes: BTreeMap::new(),
+            committed: 0,
+            applied: 0,
+            kv: BTreeMap::new(),
+            results: Vec::new(),
+            fences: BTreeSet::new(),
+            evidence: Vec::new(),
+            answered: BTreeSet::new(),
+        }
+    }
+
+    fn leader(&self) -> &String {
+        &self.members[self.view as usize % self.members.len()]
+    }
+
+    fn leads(&self) -> bool {
+        self.normal && self.leader() == &self.me
+    }
+
+    fn quorum(&self) -> usize {
+        self.members.len() / 2 + 1
+    }
+
+    fn prepare_text(&self, slot: usize, entry: &Entry) -> String {
+        format!("prepare;{}slot={};{}", number("view", self.view), slot, entry.op.text())
+    }
+
+    fn committed_through(&self, suffix: &[Entry]) -> usize {
+        let mut frontier = self.committed;
+        while frontier < suffix.len() && suffix[frontier].view < self.view {
+            frontier += 1;
+        }
+        frontier
+    }
+
+    fn select_history(&mut self) {
+        let selected = self.evidence.iter().max_by_key(|it| self.committed_through(&it.suffix)).unwrap().suffix.clone();
+        let committed = self.committed_through(&selected);
+        self.install(&selected, committed);
+        self.committed = committed;
+    }
+
+    fn broadcast_prepares(&mut self, from: usize) -> Vec<Out> {
+        let mut output = Vec::new();
+        for slot in from..self.log.len() {
+            if self.log[slot].view == self.view {
+                let text = self.prepare_text(slot, &self.log[slot].clone());
+                self.votes.entry(slot).or_default().insert(self.me.clone());
+                for peer in self.members.clone() {
+                    if peer != self.me {
+                        output.push(out(peer.as_str(), text.clone()));
+                    }
+                }
+            }
+        }
+        self.advance(output)
+    }
+
+    fn install(&mut self, suffix: &[Entry], committed: usize) {
+        for (slot, entry) in suffix.iter().enumerate() {
+            if slot < self.log.len() {
+                self.log[slot] = entry.clone();
+            } else {
+                self.log.push(entry.clone());
+            }
+        }
+        self.log.truncate(suffix.len());
+        self.committed = committed.min(self.log.len());
+        self.apply_committed();
+    }
+
+    fn start_view(&mut self) -> Vec<Out> {
+        let view = self.view;
+        let committed = self.committed;
+        let suffix = self.log.clone();
+        let log_text = encode_log(&suffix);
+        self.normal = true;
+        self.fenced = false;
+        self.fences.clear();
+        self.evidence.clear();
+        self.last_primary = self.ticks;
+        self.votes.clear();
+        let text = format!("start_view;{}committed={};accepted={};log={}", number("view", view), committed, suffix.len(), log_text);
+        self.members.iter().filter(|peer| **peer != self.me).map(|peer| out(peer, text.clone())).collect()
+    }
+
+    fn begin_view_change(&mut self) -> Vec<Out> {
+        self.view += 1;
+        self.fenced = true;
+        self.normal = false;
+        self.fences.clear();
+        self.fences.insert(self.me.clone());
+        self.evidence.clear();
+        self.votes.clear();
+        self.last_primary = self.ticks;
+        let text = format!("start_view_change;{}", number("view", self.view));
+        self.members.iter().filter(|peer| **peer != self.me).map(|peer| out(peer, text.clone())).collect()
+    }
+
+    fn on_tick(&mut self) -> Vec<Out> {
+        self.ticks += 1;
+        if self.leads() {
+            let committed = self.committed;
+            let view = self.view;
+            return self.members.iter().filter(|peer| **peer != self.me).map(|peer| out(peer, format!("commit;{}committed={};", number("view", view), committed))).collect();
+        }
+        if self.ticks > self.last_primary + 12 {
+            return self.begin_view_change();
+        }
+        Vec::new()
+    }
+
+    fn submit(&mut self, op: Op) -> Vec<Out> {
+        if !self.leads() {
+            return vec![out(self.leader().clone(), format!("proxy;{}", op.text()))];
+        }
+        self.log.push(Entry { view: self.view, op });
+        self.broadcast_prepares(self.log.len() - 1)
+    }
+
+    fn prepare(&mut self, from: &str, view: u64, slot: usize, op: Op) -> Vec<Out> {
+        if self.fenced || view != self.view || from != self.leader() || slot > self.log.len() {
+            return Vec::new();
+        }
+        if slot == self.log.len() {
+            self.log.push(Entry { view, op });
+        } else if self.log[slot].view != view || self.log[slot].op != op {
+            return Vec::new();
+        }
+        self.normal = true;
+        self.last_primary = self.ticks;
+        vec![out(from, ack(view, slot, &self.me))]
+    }
+
+    fn prepare_ok(&mut self, from: &str, view: u64, slot: usize) -> Vec<Out> {
+        if !self.leads() || view != self.view || slot >= self.log.len() || self.log[slot].view != view {
+            return Vec::new();
+        }
+        self.votes.entry(slot).or_default().insert(from.to_string());
+        self.advance(Vec::new())
+    }
+
+    fn advance(&mut self, mut output: Vec<Out>) -> Vec<Out> {
+        if !self.leads() {
+            return output;
+        }
+        while self.committed < self.log.len()
+            && self.log[self.committed].view == self.view
+            && self.votes.get(&self.committed).map_or(0, BTreeSet::len) >= self.quorum()
+        {
+            self.committed += 1;
+            self.apply_committed();
+        }
+        let view = self.view;
+        let committed = self.committed;
+        for peer in self.members.clone() {
+            if peer != self.me {
+                output.push(out(&peer, format!("commit;{}committed={};", number("view", view), committed)));
+            }
+        }
+        output
+    }
+
+    fn commit(&mut self, from: &str, view: u64, committed: usize) -> Vec<Out> {
+        if self.fenced || view != self.view || from != self.leader() || committed > self.log.len() {
+            return Vec::new();
+        }
+        self.normal = true;
+        self.last_primary = self.ticks;
+        self.committed = committed;
+        self.apply_committed();
+        Vec::new()
+    }
+
+    fn apply_committed(&mut self) {
+        while self.applied < self.committed {
+            let op = self.log[self.applied].op.clone();
+            let result = match op.kind {
+                0 => match self.kv.get(&op.key) {
+                    Some(value) => format!("\"type\":\"read_ok\",\"value\":{value}"),
+                    None => "\"type\":\"error\",\"code\":20,\"text\":\"key does not exist\"".to_string(),
+                },
+                1 => "\"type\":\"write_ok\"".to_string(),
+                2 if !self.kv.contains_key(&op.key) => "\"type\":\"error\",\"code\":20,\"text\":\"key does not exist\"".to_string(),
+                2 if self.kv.get(&op.key) == Some(&op.from) => "\"type\":\"cas_ok\"".to_string(),
+                2 => "\"type\":\"error\",\"code\":22,\"text\":\"precondition failed\"".to_string(),
+                _ => "\"type\":\"error\",\"code\":11,\"text\":\"unknown operation\"".to_string(),
+            };
+            self.results.push(result);
+            self.applied += 1;
+            match op.kind {
+                1 => { self.kv.insert(op.key, op.to); }
+                2 if self.kv.get(&op.key) == Some(&op.from) => { self.kv.insert(op.key, op.to); }
+                _ => {}
+            }
+        }
+    }
+
+    fn on_view_change(&mut self, from: &str, view: u64) -> Vec<Out> {
+        if view <= self.view {
+            return Vec::new();
+        }
+        self.view = view;
+        self.fenced = true;
+        self.normal = false;
+        self.evidence.clear();
+        self.votes.clear();
+        self.fences.insert(self.me.clone());
+        self.fences.insert(from.to_string());
+        self.last_primary = self.ticks;
+        let mut outgoing = Vec::new();
+        for peer in self.members.clone() {
+            if peer != self.me {
+                outgoing.push(out(&peer, self.evidence_text()));
+            }
+        }
+        if self.leader() != &self.me {
+            return outgoing;
+        }
+        self.evidence.push(Evidence {
+            from: from.to_string(),
+            suffix: self.log.clone(),
+        });
+        self.evidence.push(Evidence {
+            from: self.me.clone(),
+            suffix: self.log.clone(),
+        });
+        if self.evidence.len() >= self.quorum() {
+            self.select_history();
+            outgoing.extend(self.start_view());
+        }
+        outgoing
+    }
+
+    fn evidence_text(&self) -> String {
+        format!("do_view_change;{}accepted={};committed={};log={}", number("view", self.view), self.log.len(), self.committed, encode_log(&self.log))
+    }
+
+    fn on_evidence(&mut self, from: &str, view: u64, accepted: usize, committed: usize, suffix: Vec<Entry>) -> Vec<Out> {
+        if view != self.view || self.leader() != &self.me {
+            return Vec::new();
+        }
+        if self.evidence.iter().any(|it| it.from == from) {
+            return Vec::new();
+        }
+        if accepted != suffix.len() || committed > suffix.len() {
+            return Vec::new();
+        }
+        self.evidence.push(Evidence { from: from.to_string(), suffix });
+        if self.evidence.len() < self.quorum() {
+            return Vec::new();
+        }
+        self.select_history();
+        self.start_view()
+    }
+
+    fn on_start_view(&mut self, from: &str, view: u64, accepted: usize, committed: usize, suffix: Vec<Entry>) -> Vec<Out> {
+        if view < self.view || from != &self.members[view as usize % self.members.len()] || accepted != suffix.len() {
+            return Vec::new();
+        }
+        if view == self.view && self.normal {
+            return Vec::new();
+        }
+        self.view = view;
+        self.install(&suffix, committed);
+        self.normal = true;
+        self.fenced = false;
+        self.last_primary = self.ticks;
+        self.votes.clear();
+        self.broadcast_prepares(self.committed)
+    }
+}
+
+fn encode_log(log: &[Entry]) -> String {
+    let mut result = String::new();
+    for entry in log {
+        result.push_str(format!("{}|{}|", entry.view, entry.op.text()).as_str());
+    }
+    result
+}
+
+fn decode_log(text: &str) -> Option<Vec<Entry>> {
+    let mut log = Vec::new();
+    if text.is_empty() {
+        return Some(log);
+    }
+    for part in text.split('|') {
+        if part.is_empty() {
+            continue;
+        }
+        let (view, op) = part.split_once(';')?;
+        log.push(Entry { view: view.parse::<u64>().ok()?, op: Op::parse(op)? });
+    }
+    Some(log)
+}
+
+fn text_field(text: &str, key: &str) -> Option<String> {
+    let marker = format!("{key}=");
+    let rest = text.split(marker.as_str()).nth(1)?;
+    Some(rest.split(';').next()?.to_string())
+}
+
+fn number_field(text: &str, key: &str) -> Option<u64> {
+    text_field(text, key)?.parse::<u64>().ok()
+}
+
+fn skip_space(text: &str, mut at: usize) -> usize {
+    while at < text.len() && matches!(text.as_bytes()[at], b' ' | b'\t' | b'\r' | b'\n') {
+        at += 1;
+    }
+    at
+}
+
+fn string_at(text: &str, start: usize) -> Option<(String, usize)> {
+    let bytes = text.as_bytes();
+    if bytes.get(start) != Some(&b'"') {
+        return None;
+    }
+    let mut at = start + 1;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'"' => return Some((String::from_utf8(bytes[start + 1..at].to_vec()).ok()?, at + 1)),
+            b'\\' | 0..=31 => return None,
+            _ => at += 1,
+        }
+    }
+    None
+}
+
+fn after_key<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    let quoted = format!("\"{key}\"");
+    let at = text.find(quoted.as_str())? + quoted.len();
+    text[at..].trim_start().strip_prefix(':').map(|rest| rest.trim_start())
+}
+
+fn json_text(text: &str, key: &str) -> Option<String> {
+    string_at(after_key(text, key)?, 0).map(|(value, _)| value)
+}
+
+fn json_number(text: &str, key: &str) -> Option<u64> {
+    let rest = after_key(text, key)?;
+    let mut end = 0;
+    while end < rest.len() && rest.as_bytes()[end].is_ascii_digit() {
+        end += 1;
+    }
+    rest[..end].parse::<u64>().ok()
+}
+
+fn json_array(text: &str, key: &str) -> Option<Vec<String>> {
+    let rest = after_key(text, key)?;
+    if !rest.starts_with('[') {
+        return None;
+    }
+    let mut at = skip_space(rest, 1);
+    let mut values = Vec::new();
+    if rest.as_bytes().get(at) == Some(&b']') {
+        return Some(values);
+    }
+    loop {
+        let (value, next) = string_at(rest, at)?;
+        values.push(value);
+        at = skip_space(rest, next);
+        match rest.as_bytes().get(at) {
+            Some(b',') => at = skip_space(rest, at + 1),
+            Some(b']') => return Some(values),
+            _ => return None,
+        }
+    }
+}
+
+fn json_op(text: &str, client: String, msg_id: u64) -> Option<Op> {
+    match json_text(text, "type")?.as_str() {
+        "read" => Some(Op { kind: 0, key: json_number(text, "key")?, from: 0, to: 0, client, msg_id }),
+        "write" => Some(Op { kind: 1, key: json_number(text, "key")?, from: 0, to: json_number(text, "value")?, client, msg_id }),
+        "cas" => Some(Op { kind: 2, key: json_number(text, "key")?, from: json_number(text, "from")?, to: json_number(text, "to")?, client, msg_id }),
+        _ => None,
+    }
+}
+
+fn write_json(node: &str, message: &Out, output: &mut impl Write) -> io::Result<()> {
+    let body = if message.text.starts_with('{') {
+        message.text.clone()
+    } else {
+        format!("{{\"type\":\"toy_uvr\",\"datagram\":\"{}\"}}", message.text)
+    };
+    writeln!(output, "{{\"src\":\"{node}\",\"dest\":\"{}\",\"body\":{body}}}", message.dest)?;
+    output.flush()
+}
+
+fn run() -> io::Result<()> {
+    let input = io::stdin();
+    let mut output = io::stdout().lock();
+    let mut node: Option<Node> = None;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if input.read_line(&mut line)? == 0 {
+            return Ok(());
+        }
+        let incoming = line.trim_end();
+        if incoming.is_empty() {
+            continue;
+        }
+        if node.is_none() {
+            if json_text(incoming, "type").as_deref() != Some("init") {
+                continue;
+            }
+            let me = json_text(incoming, "node_id").unwrap_or_default();
+            let members = json_array(incoming, "node_ids").unwrap_or_default();
+            if me.is_empty() || !members.contains(&me) {
+                continue;
+            }
+            let src = json_text(incoming, "src").unwrap_or_default();
+            let msg_id = json_number(incoming, "msg_id").unwrap_or(0);
+            let reply = Out { dest: src, text: format!("{{\"type\":\"init_ok\",\"in_reply_to\":{msg_id}}}") };
+            write_json(&me, &reply, &mut output)?;
+            node = Some(Node::new(me, members));
+            if node.as_ref().unwrap().leader() == &node.as_ref().unwrap().me {
+                node.as_mut().unwrap().normal = true;
+            }
+            continue;
+        }
+        let mut outgoing = Vec::new();
+        let current = node.as_mut().unwrap();
+        let me = current.me.clone();
+        let src = json_text(incoming, "src").unwrap_or_default();
+        if let Some(datagram) = json_text(incoming, "datagram") {
+            let kind = datagram.split(';').next().unwrap_or("");
+            let view = number_field(&datagram, "view").unwrap_or(0);
+            match kind {
+                "prepare" => {
+                    if let (Some(slot), Some(op)) = (number_field(&datagram, "slot"), Op::parse(&datagram)) {
+                        outgoing = current.prepare(&src, view, slot as usize, op);
+                    }
+                }
+                "prepare_ok" => {
+                    if let (Some(slot), Some(from)) = (number_field(&datagram, "slot"), text_field(&datagram, "from")) {
+                        outgoing = current.prepare_ok(&from, view, slot as usize);
+                    }
+                }
+                "commit" => {
+                    if let Some(committed) = number_field(&datagram, "committed") {
+                        outgoing = current.commit(&src, view, committed as usize);
+                    }
+                }
+                "start_view_change" => outgoing = current.on_view_change(&src, view),
+                "do_view_change" => {
+                    if let (Some(accepted), Some(committed), Some(log)) = (number_field(&datagram, "accepted"), number_field(&datagram, "committed"), decode_log(text_field(&datagram, "log").unwrap_or_default().as_str())) {
+                        outgoing = current.on_evidence(&src, view, accepted as usize, committed as usize, log);
+                    }
+                }
+                "start_view" => {
+                    if let (Some(accepted), Some(committed), Some(log)) = (number_field(&datagram, "accepted"), number_field(&datagram, "committed"), decode_log(text_field(&datagram, "log").unwrap_or_default().as_str())) {
+                        outgoing = current.on_start_view(&src, view, accepted as usize, committed as usize, log);
+                    }
+                }
+                "proxy" => {
+                    if let Some(op) = Op::parse(&datagram) {
+                        outgoing = current.submit(op);
+                    }
+                }
+                _ => {}
+            }
+        } else if json_text(incoming, "type").as_deref() == Some("tick") {
+            outgoing = current.on_tick();
+        } else if let (Some(client), Some(msg_id)) = (json_text(incoming, "src"), json_number(incoming, "msg_id")) {
+            if let Some(op) = json_op(incoming, client.clone(), msg_id) {
+                outgoing = current.submit(op);
+            }
+        }
+        let answers: Vec<(usize, Op)> = current.log[..current.committed].iter().enumerate().filter(|(_, entry)| entry.op.client.starts_with('c') && !current.answered.contains(&(entry.op.client.clone(), entry.op.msg_id))).map(|(slot, entry)| (slot, entry.op.clone())).collect();
+        for (slot, op) in answers {
+            let body = format!("\"in_reply_to\":{},{}", op.msg_id, current.results[slot]);
+            outgoing.push(out(op.client.as_str(), format!("{{{body}}}")));
+            current.answered.insert((op.client.clone(), op.msg_id));
+        }
+        for message in &outgoing {
+            write_json(&me, message, &mut output)?;
+        }
+    }
+}
+
+fn main() {
+    run().expect("lin-kv IO failed");
+}

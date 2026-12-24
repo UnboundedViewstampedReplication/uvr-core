@@ -1,0 +1,103 @@
+#![dialect(Rust)]
+
+//! Phase one of a view change: what a proposer learns from the replicas'
+//! reports. Each report carries the member's highest acceptance at the slot,
+//! if any. The proposer's value is the greatest of those by ballot.
+
+/// A ballot: an era and a view within it.
+#[derive(Copy, Clone, Drop)]
+pub struct Ballot {
+    pub era: u32,
+    pub view: u32,
+}
+
+/// An accepted entry: its slot, its ballot and its value.
+#[derive(Copy, Clone, Drop)]
+pub struct Entry {
+    pub slot: u64,
+    pub at: Ballot,
+    pub value: u64,
+}
+
+/// A member's report of its highest acceptance at the slot, if any.
+#[derive(Copy, Clone, Drop)]
+pub struct Report {
+    pub id: u64,
+    pub highest: Option<Entry>,
+}
+
+/// The reports of a phase-one quorum, as an association list.
+#[derive(Drop)]
+#[total]
+pub struct Reports {
+    pub head: Report,
+    pub tail: Option<Box<Reports>>,
+}
+
+use core::marker::Model;
+use std::alloc::Heap;
+
+impl Model for Reports {
+    ghost Value = { specs.ReportList };
+    ghost Reports = { λ head tail. specs.joined head tail };
+    ghost any = { [] };
+}
+
+/// No reports.
+#[total]
+pub fn empty() -> Reports
+    ensures { result ≡ [] }
+{
+    Reports { head: Report { id: 0, highest: None }, tail: None }
+}
+
+/// One report followed by the rest.
+#[total]
+pub fn with(head: Report, tail: Reports) -> Reports
+    ensures { result ≡ head ∷ tail }
+{
+    Reports { head, tail: Some(Box::new(tail)) }
+}
+
+/// Whether the first ballot is later than the second: a later era, or the
+/// same era and a later view.
+#[total]
+pub fn later(a: Ballot, b: Ballot) -> bool
+    ensures { result ≡ specs.later a b }
+{
+    b.era < a.era || (b.era == a.era && b.view < a.view)
+}
+
+/// The greater of two entries by ballot.
+#[total]
+pub fn greater(e: Entry, best: Entry) -> Entry
+    ensures { result ≡ specs.greater e best }
+{
+    if later(e.at, best.at) { e } else { best }
+}
+
+/// The bottom entry: no acceptance.
+#[total]
+pub fn bottom() -> Entry
+    ensures { result ≡ specs.bottom }
+{
+    Entry { slot: 0, at: Ballot { era: 0, view: 0 }, value: 0 }
+}
+
+/// The greatest entry carried by the reports, or the bottom entry if there
+/// are none. The value the proposer must propose is this entry's value.
+#[total]
+pub fn greatest_of(reports: &Reports) -> Entry
+    ensures { result ≡ specs.greatest_of specs.bottom reports.now }
+{
+    match &reports.tail {
+        None => bottom(),
+        Some(tail) => {
+            let mut best = greatest_of(tail);
+            if let Some(e) = reports.head.highest {
+                best = greater(e, best);
+            }
+            best
+        }
+    }
+}

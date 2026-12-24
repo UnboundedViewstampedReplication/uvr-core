@@ -1,0 +1,222 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['**']
+    tags:
+      - 'v*'
+    # A docs-only push proves nothing about the code: a changed .md file
+    # runs no compiler, no test and no lint. The gate still runs on every
+    # pull request, which is where the branch rules read their required
+    # checks, and path filters are not evaluated for tag pushes, so the
+    # release path is untouched.
+    paths-ignore:
+      - 'docs/**'
+      - 'paper/**'
+      - '*.md'
+
+permissions:
+  contents: read
+
+# A proof that passes with a compile warning is no proof. Every lane in
+# every job compiles with warnings denied: rustc and rustdoc treat any
+# warning as an error, so a pushed tree that emits one fails the gate
+# exactly as the pre-push hook fails it, in any feature combination.
+env:
+  RUSTFLAGS: "-D warnings"
+  RUSTDOCFLAGS: "-D warnings"
+
+# Cancel previous runs when a new commit is pushed to the same PR/branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  push-gate:
+    name: ${{ github.ref_type == 'tag' && 'Release gate' || 'Fast gate' }}
+    if: github.event_name == 'push' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ github.ref_type == 'tag' && 45 || 4 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          components: rustfmt, clippy
+      - name: Install Lean toolchain manager
+        if: github.ref_type == 'tag'
+        run: sudo apt-get update && sudo apt-get install --yes elan
+      - name: Verify the pushed ref
+        run: printf '%s %s %s %s\n' "$GITHUB_REF" "$GITHUB_SHA" "$GITHUB_REF" "$GITHUB_SHA" | .githooks/pre-push
+
+  gate:
+    name: ${{ matrix.target_key }}
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 4
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, target_key: linux-amd64}
+          - {os: blacksmith-4vcpu-ubuntu-2404-arm, target_key: linux-arm64}
+          - {os: macos-latest, target_key: macos}
+    steps:
+      - uses: actions/checkout@v4
+      # One toolchain: CI builds with exactly the toolchain the crate is
+      # built and released with locally (recorded in AGENTS.md and
+      # Cargo.toml's rust-version). There is no separate MSRV lane and no
+      # deliberate older pin: a toolchain exists to build this code, and a
+      # version CI does not share with the developers hides lint drift
+      # until it blocks a release.
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          components: rustfmt, clippy
+      - name: Ensure ripgrep
+        shell: bash
+        run: |
+          if ! command -v rg >/dev/null; then
+            if [ "${{ runner.os }}" = "Linux" ]; then
+              sudo apt-get update && sudo apt-get install --yes ripgrep
+            else
+              brew install ripgrep
+            fi
+          fi
+      # The generated compliance corpus is a committed file, and a
+      # reference change that moves a corpus byte is a change nobody can
+      # see in a review. This step is the named, visible form of the sync
+      # gate: it runs the exporter (the same `make` target) and fails the
+      # pull request on any diff. It runs before the long verification
+      # gate so a stale corpus is the reported failure, not a buried one,
+      # and it restores nothing and writes nothing outside the exporter's
+      # own output: the working tree is left exactly as the exporter left
+      # it, for `git diff` to judge.
+      - name: The generated compliance artefacts are current
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --features serde --test compliance -- --ignored export_corpus
+          git diff --exit-code -- tests/compliance/corpus
+      # The repository verification gate, run exactly as it is run locally.
+      - name: Verification gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --check
+          cargo clippy --all-targets --all-features -- -D warnings
+          # The test lane runs fast first, then slow: the default-feature
+          # run compiles the maelstrom adapter tests to nothing and never
+          # boots the harness (the library, not the harness, is the
+          # deliverable); the second, slower run is the full feature set,
+          # driving the real maelstrom-lin-kv binary end to end and building
+          # the sysadmin_tool operator binary its format tests spawn. The `uvr`
+          # demo example is excluded from both: it links the vendored
+          # TigerBeetle static library, which build.sh builds on the host
+          # that packages tagged releases, and no runner checkout carries
+          # that artifact.
+          cargo test --lib --bins --tests
+          cargo test --all-features --lib --bins --tests
+          # The doc tests under every feature, so a feature-gated module's
+          # proofs are run rather than skipped, and the documentation build
+          # itself: a doc link that no longer resolves and an unescaped type
+          # placeholder are warnings rustdoc denies like any other, and no
+          # other lane notices either.
+          cargo test --all-features --doc
+          cargo doc --no-deps --all-features
+          if rg -n '#\[cfg\(test\)\]|mod tests' src; then exit 1; fi
+          if rg -in 'paxos' src/ tests/; then exit 1; fi
+          # `item[0-9]` is scratch-work numbering: forbidden in the product
+          # tree, exempt in the committed evidence archives (study/, the
+          # literature and its dated extractions, and the dated formal/
+          # reports and lab book).
+          ! (git ls-files | rg -v '^maelstrom|^study/|^formal/|\.github/' | xargs rg -n 'item[0-9]')
+
+  zig:
+    name: zig
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # The vendored Zig suite: bootstrap fetches the pinned TigerBeetle
+      # tree and its Zig 0.14.1 into .zig/ (gitignored; nothing on the
+      # build path depends on scratch space), then build.sh compiles the
+      # static library and runs the module tests over the real IO layer.
+      - name: Bootstrap and run the vendored Zig suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          make zig
+
+  publish-release:
+    name: Publish release
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: push-gate
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    # Regenerate the corpus, archive it, publish: no build of its own, so
+    # the bound is generous and still finite.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # The pinned toolchain, as every other lane: the exporters compile
+      # the crate, so the tag path builds it with the one toolchain the
+      # crate is built and released with locally. No rustfmt and no
+      # clippy component: this job regenerates artefacts, it does not
+      # lint or test.
+      - uses: dtolnay/rust-toolchain@1.96.0
+      # The check, before anything reads the manifest: cargo reads
+      # Cargo.toml to compile the exporters below, and the release
+      # carries the tag's own version. The version bump is part of the
+      # change that earns the release, so the manifest the tag points at
+      # already declares the tag's version; the job verifies it and
+      # fails closed. A forgotten bump blocks the release instead of
+      # shipping a lie: no version line to read, or a manifest version
+      # that is not the tag, aborts the release. Nothing is ever
+      # stamped, committed, or pushed back from here.
+      - name: Verify the manifest carries the tag's version
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME#v}"
+          DECLARED=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ -z "$DECLARED" ]; then
+            echo "no manifest version reads" >&2
+            exit 1
+          fi
+          if [ "$TAG" != "$DECLARED" ]; then
+            echo "tag v$TAG does not match the manifest's declared version $DECLARED" >&2
+            exit 1
+          fi
+          echo "the manifest declares $DECLARED for tag v$TAG"
+      # The documented exporter, byte for byte the `make corpus-export`
+      # target: the corpus from the reference behaviour. It is a `cargo
+      # test` invocation of an #[ignore]d exporter, so this step compiles
+      # the library and the test target in debug and runs it. Nothing is
+      # packaged for release on a tag: no release build, no platform
+      # archive, no matrix.
+      - name: Regenerate the compliance artefacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --features serde --test compliance -- --ignored export_corpus
+      # The release's one attachment: the generated compliance corpus and
+      # nothing else. The corpus directory is wholly generated. The
+      # listing is in the log because the release body does not enumerate
+      # the archive.
+      - name: Archive the compliance artefacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip --quiet --recurse-paths "uvr-compliance-${GITHUB_REF_NAME}.zip" \
+            tests/compliance/corpus
+          unzip -l "uvr-compliance-${GITHUB_REF_NAME}.zip"
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: .github/release-body.md
+          generate_release_notes: true
+          files: uvr-compliance-${{ github.ref_name }}.zip

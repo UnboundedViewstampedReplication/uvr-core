@@ -1,0 +1,80 @@
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use ThisTarget, ℕ, take, length, ◌≤◌, ◌≡◌, ◌-◌
+use Rattle.uvr_core.crate.given as given
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleOwnership.References use RefValue, MutValue
+from Rattle.uvr_core.contracts use List-Value, Reports-Value
+from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-given, install-given
+from Rattle.uvr_core.specs use weight_sum as spec_weight_sum
+from Rattle.uvr_core.specs use mass
+from Rattle.uvr_core.specs use member_of as member_in
+
+abbrev pub member_of {𝓁} : member_of-given {𝓁, _}
+member_of = record {
+  loop-i = λ now.
+    now.found ≡ member_in now.args.v (take now.i now.args.votes.now) ×
+    ((length now.args.votes.now ≤ now.i) → (now.found ≡ member_in now.args.v now.args.votes.now));
+}
+
+abbrev pub tally {𝓁} : tally-given {𝓁, _}
+tally = record {
+  loop-i = λ now.
+    now.sum ≡ mass (take now.i now.args.members.now) now.args.votes.now ×
+    ((length now.args.members.now ≤ now.i) → (now.sum ≡ mass now.args.members.now now.args.votes.now));
+}
+
+abbrev pub weight_sum {𝓁} : weight_sum-given {𝓁, _}
+weight_sum = record {
+  loop-i = λ now.
+    now.sum ≡ spec_weight_sum (take now.i now.args.members.now) ×
+    ((length now.args.members.now ≤ now.i) → (now.sum ≡ spec_weight_sum now.args.members.now));
+}
+
+abbrev pub length-size {𝓁} : given.length-size-type {𝓁}
+length-size it = length it.now
+
+abbrev pub nth-size {𝓁} : given.nth-size-type {𝓁}
+nth-size _ i = i
+
+abbrev pub appended-size {𝓁} : given.appended-size-type {𝓁}
+appended-size it _ = suc (length it.now)
+
+abbrev pub replaced-size {𝓁} : given.replaced-size-type {𝓁}
+replaced-size it _ _ = suc (length it.now)
+
+abbrev pub copied-size {𝓁} : given.copied-size-type {𝓁}
+copied-size it = suc (length it.now)
+
+abbrev pub List-impl-Drop-drop-size {𝓁} : (it : List-Value) → ℕ
+List-impl-Drop-drop-size it = length it
+
+abbrev pub Reports-impl-Drop-drop-size {𝓁} : (it : Reports-Value) → ℕ
+Reports-impl-Drop-drop-size it = length it
+
+abbrev pub reports_length-size {𝓁} : given.reports_length-size-type {𝓁}
+reports_length-size reports = length reports.now
+
+abbrev pub select-size {𝓁} : given.select-size-type {𝓁}
+select-size reports = length reports.now
+
+abbrev pub list_of_slice-size {𝓁} : given.list_of_slice-size-type {𝓁}
+list_of_slice-size entries = length entries.now
+
+abbrev pub select_suffix-size {𝓁} : given.select_suffix-size-type {𝓁}
+select_suffix-size retained _ _ _ _ _ = length retained.now
+
+abbrev pub taken-size {𝓁} : given.taken-size-type {𝓁}
+taken-size it _ = length it.now
+
+abbrev pub concat-size {𝓁} : given.concat-size-type {𝓁}
+concat-size it _ = length it.now
+
+abbrev pub sound_entries-size {𝓁} : given.sound_entries-size-type {𝓁}
+sound_entries-size _ entries = length entries.now
+
+abbrev pub install {𝓁} : install-given {𝓁, _}
+install = record {
+  loop-i = λ now. now.i ≤ now.suffix_length;
+  loop-i-measure = λ now. now.suffix_length - now.i;
+}
