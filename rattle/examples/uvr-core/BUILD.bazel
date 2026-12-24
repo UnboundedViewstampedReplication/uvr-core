@@ -3,4 +3,5 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "uvr_core",
     proved = True,
+    deps = ["@rattle//library/std"],
 )

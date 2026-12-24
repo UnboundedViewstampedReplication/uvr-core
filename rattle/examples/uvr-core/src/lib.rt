@@ -92,3 +92,36 @@ pub fn propose(it: &mut Acceptor, b: Ballot, value: u64) -> Outcome
         Outcome::Refused
     }
 }
+
+/// A journal of operations in slot order. Slot `i` is `entries[i]`, so the
+/// journal is contiguous by construction: there is no gap to represent.
+#[derive(Drop)]
+pub struct Journal {
+    pub entries: Vec<u64>,
+}
+
+/// An empty journal.
+#[total]
+pub fn empty() -> Journal
+    ensures { result.entries ≡ [] }
+{
+    Journal { entries: Vec::new() }
+}
+
+/// A replica appends an operation only at the first free slot. A proposal
+/// for any other slot is refused and leaves the journal as it was, which is
+/// the cumulative acknowledgement's requirement: an acknowledgement for a
+/// slot vouches for every slot below it.
+#[total]
+pub fn append(it: &mut Journal, slot: u64, op: u64) -> bool
+    ensures { result ≡ true → it.new.entries ≡ it.old.entries ++ [ op ] }
+    ensures { result ≡ false → it.new.entries ≡ it.old.entries }
+    ensures { result ≡ eqb slot (length it.old.entries) }
+{
+    let len: u64 = it.entries.len() as u64;
+    if slot == len {
+        it.entries.push(op);
+        return true;
+    }
+    false
+}
