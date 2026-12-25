@@ -1,0 +1,356 @@
+#![dialect(Rust)]
+
+//! Constructive weighted reconfiguration. The pure functions below compute a
+//! legal path and its slot/era/view certificate; `main` owns the host's file
+//! and console I/O. Canonical prior art: `src/solve.rs` and paper §7.
+
+#[derive(Copy, Clone, Drop)]
+pub struct Member {
+    pub node: u64,
+    pub weight: u32,
+}
+
+#[derive(Clone, Drop)]
+pub struct Configuration {
+    pub era: u32,
+    pub order: Vec<Member>,
+}
+
+#[derive(Clone, Drop)]
+pub enum Operation {
+    Increment(u64),
+    Decrement(u64),
+    Double,
+    Halve,
+    Join { node: u64, position: u32 },
+    Leave(u64),
+    Nominate { from: u32, offset: u32 },
+}
+
+#[derive(Copy, Clone, Debug, Drop)]
+pub enum Refusal {
+    NotAMember,
+    DuplicateNode,
+    MembershipCap,
+    EmptyConfiguration,
+    ZeroTotal,
+    WeightCap,
+    WeightUnderflow,
+    UnevenHalve,
+    DoubleOverflow,
+    AlreadyAMember,
+    BadPosition,
+    PositiveWeight,
+    SolitaryNomination,
+    EraExhausted,
+    SlotExhausted,
+    ViewExhausted,
+}
+
+#[derive(Clone, Drop)]
+pub struct Step {
+    pub slot: u64,
+    pub era: u32,
+    pub view: u32,
+    pub ops: Vec<Operation>,
+}
+
+fn copy_configuration(it: &Configuration) -> Configuration {
+    Configuration { era: it.era, order: it.order.clone() }
+}
+
+fn weight_of(it: &Configuration, node: u64) -> u32 {
+    for member in &it.order {
+        if member.node == node {
+            return member.weight;
+        }
+    }
+    0
+}
+
+fn member_named(it: &Configuration, node: u64) -> bool {
+    for member in &it.order {
+        if member.node == node {
+            return true;
+        }
+    }
+    false
+}
+
+fn total(it: &Configuration) -> u32 {
+    let mut sum = 0;
+    for member in &it.order {
+        sum += member.weight;
+    }
+    sum
+}
+
+fn same_shape(a: &Configuration, b: &Configuration) -> bool {
+    if a.order.len() != b.order.len() {
+        return false;
+    }
+    for i in 0..a.order.len() {
+        if a.order[i].node != b.order[i].node || a.order[i].weight != b.order[i].weight {
+            return false;
+        }
+    }
+    true
+}
+
+fn primary(it: &Configuration, view: u32) -> Option<u64> {
+    let mut voters: Vec<u64> = Vec::new();
+    for member in &it.order {
+        if 0 < member.weight {
+            voters.push(member.node);
+        }
+    }
+    if voters.len() == 0 {
+        None
+    } else {
+        Some(voters[view as usize % voters.len()])
+    }
+}
+
+fn apply(it: &Configuration, op: &Operation) -> Result<Configuration, Refusal> {
+    let mut next = copy_configuration(it);
+    match op {
+        Operation::Increment(node) => {
+            let mut found = false;
+            for i in 0..next.order.len() {
+                if next.order[i].node == *node {
+                    found = true;
+                    if next.order[i].weight == 2 {
+                        return Err(Refusal::WeightCap);
+                    }
+                    next.order[i].weight += 1;
+                }
+            }
+            if !found {
+                return Err(Refusal::NotAMember);
+            }
+        }
+        Operation::Decrement(node) => {
+            let mut found = false;
+            for i in 0..next.order.len() {
+                if next.order[i].node == *node {
+                    found = true;
+                    if next.order[i].weight == 0 {
+                        return Err(Refusal::WeightUnderflow);
+                    }
+                    next.order[i].weight -= 1;
+                }
+            }
+            if !found {
+                return Err(Refusal::NotAMember);
+            }
+            if total(&next) == 0 {
+                return Err(Refusal::ZeroTotal);
+            }
+        }
+        Operation::Double => {
+            for i in 0..next.order.len() {
+                if 1 < next.order[i].weight {
+                    return Err(Refusal::DoubleOverflow);
+                }
+            }
+            for i in 0..next.order.len() {
+                next.order[i].weight *= 2;
+            }
+        }
+        Operation::Halve => {
+            for i in 0..next.order.len() {
+                if next.order[i].weight % 2 != 0 {
+                    return Err(Refusal::UnevenHalve);
+                }
+            }
+            for i in 0..next.order.len() {
+                next.order[i].weight /= 2;
+            }
+        }
+        Operation::Join { node, position } => {
+            if member_named(it, *node) {
+                return Err(Refusal::AlreadyAMember);
+            }
+            if it.order.len() == 16 {
+                return Err(Refusal::MembershipCap);
+            }
+            if *position as usize > it.order.len() {
+                return Err(Refusal::BadPosition);
+            }
+            next.order.insert(*position as usize, Member { node: *node, weight: 0 });
+        }
+        Operation::Leave(node) => {
+            let mut found = false;
+            let mut at = 0;
+            for i in 0..next.order.len() {
+                if next.order[i].node == *node {
+                    found = true;
+                    at = i;
+                }
+            }
+            if !found {
+                return Err(Refusal::NotAMember);
+            }
+            if next.order[at].weight != 0 {
+                return Err(Refusal::PositiveWeight);
+            }
+            if next.order.len() == 1 {
+                return Err(Refusal::EmptyConfiguration);
+            }
+            next.order.remove(at);
+        }
+        Operation::Nominate { .. } => return Err(Refusal::SolitaryNomination),
+    }
+    if next.order.len() == 0 || total(&next) == 0 {
+        return Err(Refusal::ZeroTotal);
+    }
+    next.era = next.era.checked_add(1).ok_or(Refusal::EraExhausted)?;
+    Ok(next)
+}
+
+pub fn initialise(members: &[(u64, u32)]) -> Result<Configuration, Refusal> {
+    if members.len() == 0 || 16 < members.len() {
+        return Err(Refusal::MembershipCap);
+    }
+    let mut order: Vec<Member> = Vec::new();
+    for i in 0..members.len() {
+        if members[i].1 > 2 {
+            return Err(Refusal::WeightCap);
+        }
+        for j in 0..i {
+            if members[j].0 == members[i].0 {
+                return Err(Refusal::DuplicateNode);
+            }
+        }
+        order.push(Member { node: members[i].0, weight: 1 });
+    }
+    let mut out = Configuration { era: 1, order };
+    for (node, weight) in members {
+        while weight_of(&out, *node) != *weight {
+            let op = if weight_of(&out, *node) < *weight {
+                Operation::Increment(*node)
+            } else {
+                Operation::Decrement(*node)
+            };
+            out = apply(&out, &op)?;
+        }
+    }
+    Ok(out)
+}
+
+fn candidates(current: &Configuration, target: &Configuration) -> Vec<Operation> {
+    let mut ops: Vec<Operation> = Vec::new();
+    for member in &target.order {
+        if !member_named(current, member.node) {
+            let position = target.order.iter().position(|it| it.node == member.node).unwrap() as u32;
+            ops.push(Operation::Join { node: member.node, position });
+        }
+        if weight_of(current, member.node) < member.weight {
+            ops.push(Operation::Increment(member.node));
+        } else if member.weight < weight_of(current, member.node) {
+            ops.push(Operation::Decrement(member.node));
+        }
+    }
+    for member in &current.order {
+        if !member_named(target, member.node) && current.order.len() > 2 {
+            if member.weight == 0 {
+                ops.push(Operation::Leave(member.node));
+            } else {
+                ops.push(Operation::Decrement(member.node));
+            }
+        }
+    }
+    if current.order.iter().all(|it| it.weight < 2) {
+        ops.push(Operation::Double);
+    }
+    if current.order.iter().all(|it| it.weight % 2 == 0) {
+        ops.push(Operation::Halve);
+    }
+    ops
+}
+
+fn visited(visited: &[Configuration], current: &Configuration) -> bool {
+    for old in visited {
+        if same_shape(old, current) {
+            return true;
+        }
+    }
+    false
+}
+
+fn search(
+    current: &Configuration,
+    target: &Configuration,
+    seen: &mut Vec<Configuration>,
+    path: &mut Vec<Operation>,
+) -> bool {
+    if same_shape(current, target) {
+        return true;
+    }
+    if visited(seen, current) {
+        return false;
+    }
+    seen.push(copy_configuration(current));
+    for op in candidates(current, target) {
+        if let Ok(next) = apply(current, &op) {
+            if search(&next, target, seen, path) {
+                path.push(op);
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub fn solve(current: &Configuration, target: &Configuration) -> Option<Vec<Operation>> {
+    let mut path = Vec::new();
+    if search(current, target, &mut Vec::new(), &mut path) {
+        path.reverse();
+        Some(path)
+    } else {
+        None
+    }
+}
+
+pub fn fold(
+    path: &[Operation],
+    current: &Configuration,
+    start: (u32, u32, u64),
+) -> Result<Vec<Step>, Refusal> {
+    let (mut era, mut view, mut slot) = start;
+    let mut base = copy_configuration(current);
+    let mut steps: Vec<Step> = Vec::new();
+    for op in path {
+        era = era.checked_add(1).ok_or(Refusal::EraExhausted)?;
+        slot = slot.checked_add(1).ok_or(Refusal::SlotExhausted)?;
+        let after = apply(&base, op)?;
+        let mut ops = vec![op.clone()];
+        if !matches!(op, Operation::Double | Operation::Halve) {
+            if let Some(leader) = primary(&base, view) {
+                for offset in 1..=2 * base.order.len() as u32 + 2 {
+                    let candidate = view.checked_add(offset).ok_or(Refusal::ViewExhausted)?;
+                    if primary(&after, candidate) == Some(leader) {
+                        ops.push(Operation::Nominate { from: view, offset });
+                        view = candidate;
+                        break;
+                    }
+                }
+            }
+        }
+        steps.push(Step { slot, era, view, ops });
+        base = after;
+    }
+    Ok(steps)
+}
+
+pub fn render(op: &Operation) -> String {
+    match op {
+        Operation::Increment(node) => format!("increment {node}"),
+        Operation::Decrement(node) => format!("decrement {node}"),
+        Operation::Double => "double".to_string(),
+        Operation::Halve => "halve".to_string(),
+        Operation::Join { node, position } => format!("join {node} at {position}"),
+        Operation::Leave(node) => format!("leave {node}"),
+        Operation::Nominate { from, offset } => format!("nominate {from} +{offset}"),
+    }
+}
