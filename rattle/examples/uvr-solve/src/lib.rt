@@ -4,19 +4,25 @@
 //! legal path and its slot/era/view certificate; `main` owns the host's file
 //! and console I/O. Canonical prior art: `src/solve.rs` and paper §7.
 
-#[derive(Copy, Clone, Drop)]
+#[derive(Copy, Clone, Debug, Drop)]
 pub struct Member {
     pub node: u64,
     pub weight: u32,
 }
 
-#[derive(Clone, Drop)]
+#[derive(Clone, Debug, Drop)]
 pub struct Configuration {
     pub era: u32,
     pub order: Vec<Member>,
 }
 
-#[derive(Clone, Drop)]
+#[derive(Clone, Debug, Drop)]
+pub enum Unreachable {
+    OutsideSearchDomain,
+    SearchExhausted,
+}
+
+#[derive(Clone, Debug, Drop)]
 pub enum Operation {
     Increment(u64),
     Decrement(u64),
@@ -47,12 +53,45 @@ pub enum Refusal {
     ViewExhausted,
 }
 
-#[derive(Clone, Drop)]
+#[derive(Clone, Debug, Drop)]
 pub struct Step {
     pub slot: u64,
     pub era: u32,
     pub view: u32,
     pub ops: Vec<Operation>,
+}
+
+#[derive(Clone, Debug, Drop)]
+pub struct Certificate {
+    pub initial: Configuration,
+    pub target: Configuration,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Clone, Debug, Drop)]
+pub enum CertificateRefusal {
+    OutsideSearchDomain,
+    InitialEra,
+    InitialSlot,
+    EmptyStep,
+    InvalidBatch,
+    Step {
+        index: usize,
+        refusal: Refusal,
+    },
+    SlotSuccession {
+        index: usize,
+    },
+    EraSuccession {
+        index: usize,
+    },
+    StepMismatch {
+        index: usize,
+    },
+    Target {
+        declared: Configuration,
+        computed: Configuration,
+    },
 }
 
 fn copy_configuration(it: &Configuration) -> Configuration {
@@ -302,13 +341,33 @@ fn search(
     false
 }
 
-pub fn solve(current: &Configuration, target: &Configuration) -> Option<Vec<Operation>> {
+fn legal_configuration(it: &Configuration) -> bool {
+    if it.order.len() == 0 || 16 < it.order.len() || total(it) == 0 {
+        return false;
+    }
+    for i in 0..it.order.len() {
+        if 2 < it.order[i].weight {
+            return false;
+        }
+        for j in 0..i {
+            if it.order[j].node == it.order[i].node {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+pub fn solve(current: &Configuration, target: &Configuration) -> Result<Vec<Operation>, Unreachable> {
+    if !legal_configuration(current) || !legal_configuration(target) {
+        return Err(Unreachable::OutsideSearchDomain);
+    }
     let mut path = Vec::new();
     if search(current, target, &mut Vec::new(), &mut path) {
         path.reverse();
-        Some(path)
+        Ok(path)
     } else {
-        None
+        Err(Unreachable::SearchExhausted)
     }
 }
 
@@ -317,18 +376,26 @@ pub fn fold(
     current: &Configuration,
     start: (u32, u32, u64),
 ) -> Result<Vec<Step>, Refusal> {
+    fold_indexed(path, current, start).map_err(|(_, refusal)| refusal)
+}
+
+fn fold_indexed(
+    path: &[Operation],
+    current: &Configuration,
+    start: (u32, u32, u64),
+) -> Result<Vec<Step>, (usize, Refusal)> {
     let (mut era, mut view, mut slot) = start;
     let mut base = copy_configuration(current);
     let mut steps: Vec<Step> = Vec::new();
-    for op in path {
-        era = era.checked_add(1).ok_or(Refusal::EraExhausted)?;
-        slot = slot.checked_add(1).ok_or(Refusal::SlotExhausted)?;
-        let after = apply(&base, op)?;
+    for (index, op) in path.iter().enumerate() {
+        era = era.checked_add(1).ok_or((index, Refusal::EraExhausted))?;
+        slot = slot.checked_add(1).ok_or((index, Refusal::SlotExhausted))?;
+        let after = apply(&base, op).map_err(|refusal| (index, refusal))?;
         let mut ops = vec![op.clone()];
         if !matches!(op, Operation::Double | Operation::Halve) {
             if let Some(leader) = primary(&base, view) {
                 for offset in 1..=2 * base.order.len() as u32 + 2 {
-                    let candidate = view.checked_add(offset).ok_or(Refusal::ViewExhausted)?;
+                    let candidate = view.checked_add(offset).ok_or((index, Refusal::ViewExhausted))?;
                     if primary(&after, candidate) == Some(leader) {
                         ops.push(Operation::Nominate { from: view, offset });
                         view = candidate;
@@ -343,6 +410,133 @@ pub fn fold(
     Ok(steps)
 }
 
+fn same_operation(a: &Operation, b: &Operation) -> bool {
+    match (a, b) {
+        (Operation::Increment(x), Operation::Increment(y)) => x == y,
+        (Operation::Decrement(x), Operation::Decrement(y)) => x == y,
+        (Operation::Double, Operation::Double) => true,
+        (Operation::Halve, Operation::Halve) => true,
+        (Operation::Join { node: x, position: px }, Operation::Join { node: y, position: py }) => {
+            x == y && px == py
+        }
+        (Operation::Leave(x), Operation::Leave(y)) => x == y,
+        (Operation::Nominate { from: fx, offset: ox }, Operation::Nominate { from: fy, offset: oy }) => {
+            fx == fy && ox == oy
+        }
+        _ => false,
+    }
+}
+
+fn same_step(a: &Step, b: &Step) -> bool {
+    if a.slot != b.slot || a.era != b.era || a.view != b.view || a.ops.len() != b.ops.len() {
+        return false;
+    }
+    for i in 0..a.ops.len() {
+        if !same_operation(&a.ops[i], &b.ops[i]) {
+            return false;
+        }
+    }
+    true
+}
+
+fn carrier(step: &Step) -> Result<Operation, CertificateRefusal> {
+    match step.ops.as_slice() {
+        [] => Err(CertificateRefusal::EmptyStep),
+        [op] => {
+            if matches!(op, Operation::Nominate { .. }) {
+                Err(CertificateRefusal::InvalidBatch)
+            } else {
+                Ok(op.clone())
+            }
+        }
+        [op, Operation::Nominate { .. }] => {
+            if matches!(op, Operation::Double | Operation::Halve | Operation::Nominate { .. }) {
+                Err(CertificateRefusal::InvalidBatch)
+            } else {
+                Ok(op.clone())
+            }
+        }
+        _ => Err(CertificateRefusal::InvalidBatch),
+    }
+}
+
+/// Replays a complete certificate through the same fold that emitted it.
+/// The first step supplies the pre-establishing era and slot; its nomination
+/// supplies the opening view, or its final view does when it has no rider.
+pub fn validate(
+    current: &Configuration,
+    declared_target: &Configuration,
+    steps: &[Step],
+) -> Result<Certificate, CertificateRefusal> {
+    if !legal_configuration(current) || !legal_configuration(declared_target) {
+        return Err(CertificateRefusal::OutsideSearchDomain);
+    }
+    if steps.len() == 0 {
+        if !same_shape(current, declared_target) {
+            let mut computed = copy_configuration(current);
+            computed.era = declared_target.era;
+            return Err(CertificateRefusal::Target { declared: declared_target.clone(), computed });
+        }
+        return Ok(Certificate {
+            initial: current.clone(),
+            target: current.clone(),
+            steps: Vec::new(),
+        });
+    }
+
+    let first = &steps[0];
+    if first.era == 0 {
+        return Err(CertificateRefusal::InitialEra);
+    }
+    if first.slot == 0 {
+        return Err(CertificateRefusal::InitialSlot);
+    }
+    let mut path = Vec::new();
+    let mut opening_view = first.view;
+    for (index, step) in steps.iter().enumerate() {
+        let op = carrier(step)?;
+        if index == 0 {
+            if let Operation::Nominate { from, .. } = step.ops[1] {
+                opening_view = from;
+            }
+        }
+        path.push(op);
+    }
+    let start = (first.era - 1, opening_view, first.slot - 1);
+    let computed_steps = fold_indexed(&path, current, start).map_err(|(index, refusal)| {
+        CertificateRefusal::Step { index, refusal }
+    })?;
+    for (index, (declared, computed)) in steps.iter().zip(computed_steps.iter()).enumerate() {
+        if declared.slot != computed.slot {
+            return Err(CertificateRefusal::SlotSuccession { index });
+        }
+        if declared.era != computed.era {
+            return Err(CertificateRefusal::EraSuccession { index });
+        }
+        if !same_step(declared, computed) {
+            return Err(CertificateRefusal::StepMismatch { index });
+        }
+    }
+    let mut computed_target = current.clone();
+    for op in &path {
+        computed_target = apply(&computed_target, op).map_err(|refusal| {
+            CertificateRefusal::Step { index: path.len() - 1, refusal }
+        })?;
+    }
+    computed_target.era = declared_target.era;
+    if !same_shape(&computed_target, declared_target) {
+        return Err(CertificateRefusal::Target {
+            declared: declared_target.clone(),
+            computed: computed_target,
+        });
+    }
+    Ok(Certificate {
+        initial: current.clone(),
+        target: declared_target.clone(),
+        steps: steps.to_vec(),
+    })
+}
+
 pub fn render(op: &Operation) -> String {
     match op {
         Operation::Increment(node) => format!("increment {node}"),
@@ -352,5 +546,116 @@ pub fn render(op: &Operation) -> String {
         Operation::Join { node, position } => format!("join {node} at {position}"),
         Operation::Leave(node) => format!("leave {node}"),
         Operation::Nominate { from, offset } => format!("nominate {from} +{offset}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn grid(size: usize, bits: usize) -> Configuration {
+        let mut members = Vec::new();
+        for node in 1..=size {
+            members.push((node as u64, 1 + ((bits >> (node - 1)) & 1) as u32));
+        }
+        initialise(&members).unwrap()
+    }
+
+    #[test]
+    fn every_fixed_grid_pair_round_trips() {
+        for size in [3, 5] {
+            let count = 1 << size;
+            for current in 0..count {
+                for target in 0..count {
+                    let current = grid(size, current);
+                    let target = grid(size, target);
+                    let path = solve(&current, &target).unwrap();
+                    let steps = fold(&path, &current, (7, 3, 10)).unwrap();
+                    let certificate = validate(&current, &target, &steps).unwrap();
+                    assert_eq!(certificate.steps.len(), steps.len());
+                    assert_eq!(certificate.target.order.len(), target.order.len());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stale_target_is_refused() {
+        let current = grid(3, 0);
+        let target = grid(3, 7);
+        let path = solve(&current, &target).unwrap();
+        let steps = fold(&path, &current, (1, 0, 1)).unwrap();
+        assert!(matches!(validate(&current, &grid(3, 3), &steps), Err(CertificateRefusal::Target { .. })));
+    }
+
+    #[test]
+    fn malformed_certificates_are_refused_by_name() {
+        let current = grid(3, 0);
+        let empty = Step { slot: 1, era: 2, view: 0, ops: Vec::new() };
+        assert!(matches!(validate(&current, &current, &[empty]), Err(CertificateRefusal::EmptyStep)));
+        let solitary = Step {
+            slot: 1,
+            era: 2,
+            view: 1,
+            ops: vec![Operation::Nominate { from: 0, offset: 1 }],
+        };
+        assert!(matches!(validate(&current, &current, &[solitary]), Err(CertificateRefusal::InvalidBatch)));
+    }
+
+    #[test]
+    fn every_ballot_and_operation_field_is_replayed() {
+        let current = grid(3, 0);
+        let target = grid(3, 7);
+        let path = solve(&current, &target).unwrap();
+        let steps = fold(&path, &current, (1, 0, 1)).unwrap();
+
+        let mut changed = steps.clone();
+        changed[1].slot += 1;
+        assert!(matches!(validate(&current, &target, &changed), Err(CertificateRefusal::SlotSuccession { index: 1 })));
+
+        let mut changed = steps.clone();
+        changed[1].era += 1;
+        assert!(matches!(validate(&current, &target, &changed), Err(CertificateRefusal::EraSuccession { index: 1 })));
+
+        let mut changed = steps.clone();
+        changed[0].view += 1;
+        assert!(matches!(validate(&current, &target, &changed), Err(CertificateRefusal::StepMismatch { index: 0 })));
+
+        let mut changed = steps.clone();
+        if let Some(Operation::Nominate { offset, .. }) = changed[0].ops.last_mut() {
+            *offset += 1;
+        }
+        assert!(matches!(validate(&current, &target, &changed), Err(CertificateRefusal::StepMismatch { index: 0 })));
+    }
+
+    #[test]
+    fn singleton_target_exhausts_the_declared_search() {
+        let current = grid(3, 0);
+        let target = initialise(&[(2, 1)]).unwrap();
+        assert!(matches!(solve(&current, &target), Err(Unreachable::SearchExhausted)));
+    }
+
+    #[test]
+    fn stale_initial_configuration_is_refused() {
+        let current = grid(3, 0);
+        let target = grid(3, 7);
+        let path = solve(&current, &target).unwrap();
+        let steps = fold(&path, &current, (1, 0, 1)).unwrap();
+        assert!(validate(&grid(3, 1), &target, &steps).is_err());
+    }
+
+    #[test]
+    fn exhausted_search_has_a_named_result() {
+        let current = grid(3, 0);
+        let mut target = Configuration { era: 99, order: current.order.clone() };
+        target.order.push(Member { node: 9, weight: 3 });
+        assert!(matches!(solve(&current, &target), Err(Unreachable::OutsideSearchDomain)));
+    }
+
+    #[test]
+    fn overflow_is_a_named_refusal() {
+        let current = grid(3, 0);
+        assert!(matches!(fold(&[Operation::Double], &current, (u32::MAX, 0, 1)), Err(Refusal::EraExhausted)));
+        assert!(matches!(fold(&[Operation::Double], &current, (1, 0, u64::MAX)), Err(Refusal::SlotExhausted)));
     }
 }

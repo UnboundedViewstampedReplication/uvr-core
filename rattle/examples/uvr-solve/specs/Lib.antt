@@ -1,0 +1,158 @@
+pub mod Model
+
+from Prim.Native.Nat use zero, suc, ℕ
+from std.Path use refl
+from native.List use get_elem?
+from native.Bool use eqb, ltb
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ,
+    ◌%◌, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌
+from Rattle.uvr_solve_core.types use Configuration, Member, Operation, Step-Type
+
+abbrev pub same_member : Member → Member → Bool
+same_member a b = eqb a.node b.node && eqb a.weight b.weight
+
+abbrev pub same_order : List Member → List Member → Bool
+same_order [] [] = true
+same_order (a ∷ xs) (b ∷ ys) = same_member a b && same_order xs ys
+same_order _ _ = false
+
+-- Configuration equality for solving ignores era: the target's era is not a
+-- constraint, while membership order and every weight are exact.
+abbrev pub same_shape : Configuration → Configuration → Bool
+same_shape a b = same_order a.order b.order
+
+abbrev pub member_named : ℕ → List Member → Bool
+member_named _ [] = false
+member_named node (m ∷ ms) = eqb m.node node || member_named node ms
+
+abbrev pub distinct : List Member → Bool
+distinct [] = true
+distinct (m ∷ ms) = not (member_named m.node ms) && distinct ms
+
+abbrev pub total : List Member → ℕ
+total [] = 0
+total (m ∷ ms) = m.weight + total ms
+
+abbrev pub legal_configuration : Configuration → Bool
+legal_configuration c = ltb 0 (length c.order) && leb (length c.order) 16 &&
+    ltb 0 (total c.order) && distinct c.order &&
+    all_weights c.order
+  where
+    all_weights : List Member → Bool
+    all_weights [] = true
+    all_weights (m ∷ ms) = leb m.weight 2 && all_weights ms
+
+-- The search can introduce only identities named by an endpoint. With at most
+-- 16 positions and three weights per position, this is a finite domain even
+-- though the node identity type itself is infinite.
+abbrev pub in_search_domain : Configuration → Configuration → Configuration → Bool
+in_search_domain initial target c = legal_configuration c &&
+    all_named c.order
+  where
+    all_named : List Member → Bool
+    all_named [] = true
+    all_named (m ∷ ms) = (member_named m.node initial.order ||
+        member_named m.node target.order) && all_named ms
+
+abbrev pub same_operation : Operation → Operation → Bool
+same_operation (Operation.Increment a) (Operation.Increment b) = eqb a b
+same_operation (Operation.Decrement a) (Operation.Decrement b) = eqb a b
+same_operation Operation.Double Operation.Double = true
+same_operation Operation.Halve Operation.Halve = true
+same_operation (Operation.Join a p) (Operation.Join b q) = eqb a b && eqb p q
+same_operation (Operation.Leave a) (Operation.Leave b) = eqb a b
+same_operation (Operation.Nominate a u) (Operation.Nominate b v) = eqb a b && eqb u v
+same_operation _ _ = false
+
+abbrev pub same_operations : List Operation → List Operation → Bool
+same_operations [] [] = true
+same_operations (a ∷ xs) (b ∷ ys) = same_operation a b && same_operations xs ys
+same_operations _ _ = false
+
+abbrev pub same_step : Step-Type → Step-Type → Bool
+same_step a b = eqb a.slot b.slot && eqb a.era b.era && eqb a.view b.view &&
+    same_operations a.ops b.ops
+
+abbrev pub scaling : Operation → Bool
+scaling Operation.Double = true
+scaling Operation.Halve = true
+scaling _ = false
+
+abbrev pub nomination : Operation → Bool
+nomination (Operation.Nominate _ _) = true
+nomination _ = false
+
+-- A step is a carrier alone or a non-scaling carrier followed by one rider.
+-- Genesis, nested batches and solitary nominations are not certificate steps.
+abbrev pub step_shape : Step-Type → Bool
+step_shape s = step_ops s.ops
+  where
+    step_ops : List Operation → Bool
+    step_ops [ Operation.Nominate _ _ ] = false
+    step_ops [ op ] = not (nomination op)
+    step_ops [ op, Operation.Nominate _ _ ] = not (scaling op) && not (nomination op)
+    step_ops _ = false
+
+abbrev pub voters : List Member → List Member
+voters [] = []
+voters (m ∷ ms) = cond (ltb 0 m.weight) (m ∷ voters ms) (voters ms)
+
+abbrev pub option_node : Option Member → Option ℕ
+option_node None = None
+option_node (Some member) = Some member.node
+
+abbrev pub primary_at : List Member → ℕ → Option ℕ
+primary_at members view = option_node (get_elem? (voters members) (view % length (voters members)))
+
+abbrev pub selects : Option ℕ → ℕ → Bool
+selects (Some elected) leader = eqb elected leader
+selects None _ = false
+
+abbrev pub first_preserving_offset : List Member → List Member → ℕ → ℕ → ℕ → Option ℕ
+first_preserving_offset previous next view leader limit = search_from (limit + 1) 1
+  where
+    search_from : ℕ → ℕ → Option ℕ
+    search_from zero _ = None
+    search_from (suc fuel) offset = cond (ltb limit offset) None
+      (cond (selects (primary_at next (view + offset)) leader) (Some offset) (search_from fuel (offset + 1)))
+
+abbrev pub least_preserving_offset : List Member → List Member → ℕ → ℕ → ℕ → Bool
+least_preserving_offset previous next view leader offset =
+    selects (first_preserving_offset previous next view leader 34) offset
+
+-- Entry, preservation and exit assertions for the repetitive construct.
+abbrev pub entry : Configuration → Configuration → Bool
+entry current target = legal_configuration current && legal_configuration target
+
+abbrev pub preserves_primary : Configuration → Configuration → ℕ → ℕ → ℕ → Bool
+preserves_primary previous next view from offset = leader_at (primary_at previous.order view)
+  where
+    leader_at : Option ℕ → Bool
+    leader_at None = false
+    leader_at (Some leader) = least_preserving_offset previous.order next.order from leader offset
+
+abbrev pub view_law : Configuration → Configuration → ℕ → Step-Type → Bool
+view_law previous next previous_view s = view_ops previous next previous_view s.ops
+  where
+    view_ops : Configuration → Configuration → ℕ → List Operation → Bool
+    view_ops _ _ previous_view [ op ] = not (nomination op) && eqb s.view previous_view
+    view_ops previous next previous_view [ op, Operation.Nominate from offset ] =
+        not (scaling op) && not (nomination op) && eqb from previous_view &&
+        eqb s.view (from + offset) && preserves_primary previous next previous_view from offset
+    view_ops _ _ _ _ = false
+
+abbrev pub preservation : Configuration → Configuration → ℕ → Step-Type → Bool
+preservation previous next previous_view s = legal_configuration previous && legal_configuration next &&
+    eqb next.era (previous.era + 1) && eqb s.era next.era && view_law previous next previous_view s
+
+abbrev pub step_succession : Step-Type → Step-Type → Bool
+step_succession previous next = eqb next.slot (previous.slot + 1) &&
+    eqb next.era (previous.era + 1)
+
+abbrev pub certificate_shape : Configuration → Configuration → List Step-Type → Bool
+certificate_shape current target steps = entry current target && all_steps steps
+  where
+    all_steps : List Step-Type → Bool
+    all_steps [] = true
+    all_steps (s ∷ ss) = step_shape s && all_steps ss

@@ -7,6 +7,13 @@ use uvr_solve_core::{fold, initialise, render, solve, Configuration};
 
 fn parse(path: &str) -> Result<(Configuration, u32, u32), String> {
     let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    parse_text(path, &text)
+}
+
+// SYSTEM is deliberately opaque here: the standalone certificate models node
+// identity and weight, not the Rust tool's host-identifier boundary. Rust's
+// CLI parses SYSTEM as a non-zero u128; this CLI accepts any non-empty token.
+fn parse_text(path: &str, text: &str) -> Result<(Configuration, u32, u32), String> {
     let mut era = None;
     let mut view = None;
     let mut members: Vec<(u64, u32)> = Vec::new();
@@ -60,9 +67,14 @@ fn run(arguments: &[String]) -> u8 {
             return 1;
         }
     };
-    let answer = solve(&current.0, &target)
-        .ok_or("unreachable".to_string())
-        .and_then(|path| fold(&path, &current.0, (current.1, current.2, slot)).map_err(|error| format!("fold refused: {error:?}")));
+    let answer = match solve(&current.0, &target) {
+        Ok(path) => fold(&path, &current.0, (current.1, current.2, slot))
+            .map_err(|error| format!("fold refused: {error:?}")),
+        Err(uvr_solve_core::Unreachable::OutsideSearchDomain) => {
+            Err("unreachable: outside-search-domain".to_string())
+        }
+        Err(uvr_solve_core::Unreachable::SearchExhausted) => Err("unreachable".to_string()),
+    };
     match answer {
         Ok(steps) => {
             for step in steps {
@@ -81,4 +93,22 @@ fn run(arguments: &[String]) -> u8 {
 fn main() -> u8 {
     let arguments: Vec<String> = std::env::args().collect();
     run(&arguments)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_tokens_are_deliberately_opaque() {
+        let text = "era 4 view 9\nnode 1 not-a-host 2\nnode 2 0 1\n";
+        let parsed = parse_text("opaque-system", text);
+        assert!(parsed.is_ok());
+    }
+
+    #[test]
+    fn malformed_numeric_fields_are_refused() {
+        let text = "era nope view 0\nnode 1 host 1\n";
+        assert!(parse_text("bad-era", text).is_err());
+    }
 }

@@ -1,0 +1,105 @@
+from Prim.Native.Nat use zero, suc, ℕ
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true,
+    ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌
+from Rattle.uvr_solve_core.types use Configuration, Member, Operation
+from Rattle.uvr_solve_core.specs use member_named, same_shape, total
+
+abbrev pub map_members : (List Member → List Member) → Option (List Member) → Option (List Member)
+map_members _ None = None
+map_members f (Some value) = Some (f value)
+
+abbrev pub weight_of : ℕ → List Member → ℕ
+weight_of _ [] = 0
+weight_of node (m ∷ ms) = cond (eqb m.node node) m.weight (weight_of node ms)
+
+abbrev pub increment_member : ℕ → List Member → Option (List Member)
+increment_member _ [] = None
+increment_member node (m ∷ ms) = cond (eqb m.node node)
+    (cond (ltb m.weight 2) (Some (record m { weight = m.weight + 1 } ∷ ms)) None)
+    (map_members (λ rest. m ∷ rest) (increment_member node ms))
+
+abbrev pub decrement_member : ℕ → List Member → Option (List Member)
+decrement_member _ [] = None
+decrement_member node (m ∷ ms) = cond (eqb m.node node)
+    (cond (ltb 0 m.weight) (Some (record m { weight = m.weight - 1 } ∷ ms)) None)
+    (map_members (λ rest. m ∷ rest) (decrement_member node ms))
+
+abbrev pub all_below_two : List Member → Bool
+all_below_two [] = true
+all_below_two (m ∷ ms) = ltb m.weight 2 && all_below_two ms
+
+abbrev pub all_even : List Member → Bool
+all_even [] = true
+all_even (m ∷ ms) = eqb (m.weight % 2) 0 && all_even ms
+
+abbrev pub double_members : List Member → List Member
+double_members [] = []
+double_members (m ∷ ms) = record m { weight = m.weight * 2 } ∷ double_members ms
+
+abbrev pub halve_members : List Member → List Member
+halve_members [] = []
+halve_members (m ∷ ms) = record m { weight = m.weight / 2 } ∷ halve_members ms
+
+abbrev pub insert_member : ℕ → Member → List Member → Option (List Member)
+insert_member zero m ms = Some (m ∷ ms)
+insert_member (suc position) m [] = None
+insert_member (suc position) m (head ∷ rest) =
+    map_members (λ tail. head ∷ tail) (insert_member position m rest)
+
+abbrev pub remove_member : ℕ → List Member → Option (List Member)
+remove_member _ [] = None
+remove_member node (m ∷ ms) = cond (eqb m.node node)
+    (cond (eqb m.weight 0) (Some ms) None)
+    (map_members (λ rest. m ∷ rest) (remove_member node ms))
+
+abbrev pub option_config : Configuration → Option (List Member) → Option Configuration
+option_config _ None = None
+option_config c (Some order) = Some (record c { order = order; era = c.era + 1 })
+
+abbrev pub option_nonzero : Configuration → Option (List Member) → Option Configuration
+option_nonzero _ None = None
+option_nonzero c (Some order) = cond (ltb 0 (total order))
+    (Some (record c { order = order; era = c.era + 1 })) None
+
+-- The executable-independent legality authority. Every constructor either
+-- returns the exact next ordered membership and the next era, or None.
+abbrev pub apply : Configuration → Operation → Option Configuration
+apply c (Operation.Increment node) = option_config c (increment_member node c.order)
+apply c (Operation.Decrement node) = option_nonzero c (decrement_member node c.order)
+apply c Operation.Double = cond (all_below_two c.order)
+    (option_config c (Some (double_members c.order))) None
+apply c Operation.Halve = cond (all_even c.order)
+    (option_nonzero c (Some (halve_members c.order))) None
+apply c (Operation.Join node position) = cond (not (member_named node c.order))
+    (cond (ltb (length c.order) 16)
+        (cond (leb position (length c.order))
+            (option_config c (insert_member position (record { node = node; weight = 0 }) c.order))
+            None) None) None
+apply c (Operation.Leave node) = cond (ltb 1 (length c.order))
+    (option_nonzero c (remove_member node c.order)) None
+apply _ (Operation.Nominate _ _) = None
+
+abbrev pub continue_replay : (ℕ → Configuration → List Operation → Option Configuration) → Option Configuration → List Operation → Option Configuration
+continue_replay _ None _ = None
+continue_replay recurse (Some next) rest = recurse 0 next rest
+
+abbrev pub replay_fuel : ℕ → Configuration → List Operation → Option Configuration
+replay_fuel fuel current path = go fuel current path
+  where
+    go : ℕ → Configuration → List Operation → Option Configuration
+    go _ c [] = Some c
+    go zero _ _ = None
+    go (suc fuel) c (op ∷ rest) = continue_replay (λ _ next tail. go fuel next tail) (apply c op) rest
+
+abbrev pub replay : Configuration → List Operation → Option Configuration
+replay c path = replay_fuel (length path) c path
+
+-- A legal path ends at the target's exact shape. Target era is deliberately
+-- absent from the relation.
+abbrev pub option_shape : Option Configuration → Configuration → Bool
+option_shape None _ = false
+option_shape (Some reached) target = same_shape reached target
+
+abbrev pub path_sound : Configuration → Configuration → List Operation → Bool
+path_sound current target path = option_shape (replay current path) target
