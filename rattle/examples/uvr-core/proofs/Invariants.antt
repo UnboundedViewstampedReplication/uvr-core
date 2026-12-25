@@ -2,7 +2,7 @@
 -- G14 and G15 define the frontiers. G21 defines the promise fence.
 -- G25 defines journal order. G26 defines committed finality.
 from Prim.Native.Nat use suc
-from RattleGenerated.Prelude use ThisTarget, ℕ, take, length, ◌≤◌, ◌≡◌, ◌-◌, true, ◌∷◌
+from RattleGenerated.Prelude use ThisTarget, ℕ, take, length, ◌≤◌, ◌≡◌, ◌-◌, ◌^◌, true, ◌∷◌, List
 from RattleGenerated.Prelude use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌
 use Rattle.uvr_core.crate.given as given
 mod invariants ⦃this_target : ThisTarget⦄ where
@@ -14,10 +14,10 @@ from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-gi
 from Rattle.uvr_core.specs use weight_sum as spec_weight_sum
 from Rattle.uvr_core.specs use mass, ids as spec_ids, all_for as spec_all_for, positive_count as spec_positive_count
 from Rattle.uvr_core.specs use same_members as spec_same_members, same_members-snoc, same_batch_operations as spec_same_batch_operations, same_batch_operations-snoc
-from Rattle.uvr_core.types use ClientVoted
+from Rattle.uvr_core.types use ClientVoted, Member
 from Rattle.uvr_core.specs use client_ids, client_ids-snoc
 from Rattle.uvr_core.specs use member_of as member_in
-from Rattle.uvr_core.specs use nth
+from Rattle.uvr_core.specs use nth, proposal_backup_votes, sound, Slotted, Frontiers, KeepsCommitted, Backed
 
 abbrev pub propose {𝓁} : given.propose-given {𝓁, _}
 propose = record { loop-i = λ now. now.i ≤ length now.args.it.old.proposals; }
@@ -31,6 +31,48 @@ record_vote = record {
 abbrev pub proposal_has_quorum {𝓁} : given.proposal_has_quorum-given {𝓁, _}
 proposal_has_quorum = record {
   loop-i = λ now. now.votes ≡ now.fields_of-it.self_id ∷ take now.i now.fields_of-proposal.oks;
+}
+
+abbrev pub proposal_votes {𝓁} : given.proposal_votes-given {𝓁, _}
+proposal_votes = record {
+  loop-i = λ now. now.votes ≡ record { id = now.args.self_id; slot = now.fields_of-proposal.slot; at = now.fields_of-proposal.ballot; payload = now.fields_of-proposal.value } ∷
+    proposal_backup_votes now.fields_of-proposal.ballot now.fields_of-proposal.slot now.fields_of-proposal.value (take now.i now.fields_of-proposal.oks);
+  loop-i-measure = λ now. length now.fields_of-proposal.oks - now.i;
+}
+
+abbrev pub release_client_slots {𝓁} : given.release_client_slots-given {𝓁, _}
+release_client_slots = record {
+  loop-cursor = λ now. now.args.from ≤ now.cursor × now.cursor ≤ now.fields_of-it.committed ×
+    (now.args.it.old.applied ≤ now.args.it.old.committed → now.fields_of-it.applied ≤ now.fields_of-it.committed);
+  loop-cursor-measure = λ now. now.fields_of-it.committed - now.cursor;
+}
+
+abbrev pub receive_prepare_ok {𝓁} : given.receive_prepare_ok-given {𝓁, _}
+receive_prepare_ok = record {
+  loop-covered = λ now. now.fields_of-it.committed ≤ now.covered × now.covered ≤ now.args.slot;
+  loop-covered-measure = λ now. now.args.slot - now.covered;
+  loop-covered-then-committed-slot = λ now.
+    (Frontiers now.args.it.old.committed now.args.it.old.applied now.args.it.old.entries ≡ true →
+      Backed now.args.it.old.members now.args.it.old → Backed now.args.it.old.members now.it.old) ×
+    length now.it.old.entries < 2 ^ 64 × now.it.old.committed ≤ now.covered × now.covered ≤ now.args.slot ×
+    now.it.old.entries ≡ now.it-initial.old.entries × now.it.old.promised ≡ now.it-initial.old.promised ×
+    now.it.old.members ≡ now.it-initial.old.members × now.it.old.committed ≡ now.it-initial.old.committed ×
+    now.it.old.applied ≡ now.it-initial.old.applied ×
+    (sound now.args.it.old.promised now.args.it.old.entries ≡ true → sound now.it.old.promised now.it.old.entries ≡ true) ×
+    (Frontiers now.args.it.old.committed now.args.it.old.applied now.args.it.old.entries ≡ true → KeepsCommitted now.args.it.old now.it.old) ×
+    (Slotted now.args.it.old.entries ≡ true → Slotted now.it.old.entries ≡ true);
+  loop-covered-then-committed-slot-measure = λ now. now.args.slot - now.covered;
+  loop-frontier = λ now.
+    (Frontiers now.args.it.old.committed now.args.it.old.applied now.args.it.old.entries ≡ true →
+      Backed now.args.it.old.members now.args.it.old → Backed now.args.it.old.members now.it.old) ×
+    (Frontiers now.args.it.old.committed now.args.it.old.applied now.args.it.old.entries ≡ true → Frontiers now.it.old.committed now.it.old.applied now.it.old.entries ≡ true) ×
+    length now.it.old.entries < 2 ^ 64 × now.old_committed ≤ now.frontier × now.frontier ≡ now.it.old.committed × now.frontier ≤ length now.it.old.entries ×
+    now.it.old.entries ≡ now.args.it.old.entries × now.it.old.promised ≡ now.args.it.old.promised ×
+    now.it.old.members ≡ now.args.it.old.members × now.it.old.self_id ≡ now.args.it.old.self_id ×
+    (sound now.args.it.old.promised now.args.it.old.entries ≡ true → sound now.it.old.promised now.it.old.entries ≡ true) ×
+    (Frontiers now.args.it.old.committed now.args.it.old.applied now.args.it.old.entries ≡ true → KeepsCommitted now.args.it.old now.it.old) ×
+    (Slotted now.args.it.old.entries ≡ true → Slotted now.it.old.entries ≡ true);
+  loop-frontier-measure = λ now. length now.it.entries - now.frontier;
 }
 
 abbrev pub record_view_report {𝓁} : given.record_view_report-given {𝓁, _}
@@ -116,6 +158,9 @@ client_votes = record {
 
 abbrev pub member_named-size {𝓁} : given.member_named-size-type {𝓁}
 member_named-size _ members = length members.now
+
+abbrev pub id_named-size {𝓁} : given.id_named-size-type {𝓁}
+id_named-size _ ids = length ids.now
 
 abbrev pub distinct_members-size {𝓁} : given.distinct_members-size-type {𝓁}
 distinct_members-size members = length members.now

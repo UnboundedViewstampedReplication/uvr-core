@@ -1,4 +1,4 @@
-use crate::{accept, all_for, appended, client_entry, client_voted, copied, genesis, nth, same_payload, same_system, Ballot, BatchOperation, ClientEntry, ClientVoted, Entry, EntryPayload, Member, Operation, SystemOperation, Voted};
+use crate::{accept, all_for, appended, client_entry, client_voted, copied, genesis, nth, same_payload, same_system, Ballot, BatchOperation, ClientEntry, ClientVoted, Entry, EntryPayload, Input, Member, Message, Operation, Outcome, SystemOperation, Voted};
 
 #[test]
 fn system_payload_survives_acceptance_lookup_and_copy() {
@@ -105,6 +105,111 @@ fn conflicting_proposal_reuse_is_refused_and_outstanding_slots_are_cumulative() 
     let outstanding = crate::outstanding_proposals(&replica);
     assert!(outstanding.len() == 1);
     assert!(replica.proposals[outstanding[0]].slot == 2);
+}
+
+#[test]
+fn receive_path_proposes_accepts_and_commits_in_order() {
+    let members = [
+        Member { system: crate::HostId { value: 1 }, node: 1, weight: 1 },
+        Member { system: crate::HostId { value: 2 }, node: 2, weight: 1 },
+        Member { system: crate::HostId { value: 3 }, node: 3, weight: 1 },
+    ];
+    let mut primary = genesis(&members, 1);
+    let proposed = crate::transition(&mut primary, Input::Propose { operation: Operation { id: 7, payload: 8 } });
+    let outputs = match proposed {
+        Outcome::Proposed { outputs, changes } => {
+            assert!(outputs.len() == 2);
+            assert!(changes.progress.is_none() && changes.history.len() == 1);
+            outputs
+        }
+        _ => panic!("proposal refused"),
+    };
+    let prepare = match &outputs[0] {
+        crate::Output::Send { message, .. } => message.clone(),
+        _ => panic!("proposal did not send"),
+    };
+    let mut backup = genesis(&members, 2);
+    let accepted = crate::transition(&mut backup, Input::Receive { from: 1, message: prepare });
+    match accepted {
+        Outcome::Accepted { send, changes } => {
+            assert!(changes.progress.is_none() && changes.history.len() == 1);
+            assert!(matches!(send, crate::Output::Send { to: 1, .. }));
+        }
+        _ => panic!("prepare refused"),
+    }
+    let committed = crate::transition(&mut primary, Input::Receive {
+        from: 2,
+        message: Message::PrepareOk { slot: 1, ballot: Ballot { era: 0, view: 0 } },
+    });
+    match committed {
+        Outcome::Committed { outputs, changes } => {
+            assert!(primary.committed == 1 && primary.applied == 1);
+            assert!(changes.progress.is_some());
+            assert!(outputs.len() == 3);
+            match &outputs[0] {
+                crate::Output::Apply { slot: 1, .. } => {}
+                _ => panic!("first output was not the slot-one application"),
+            }
+            match &outputs[1] {
+                crate::Output::Send { to: 2, .. } => {}
+                _ => panic!("second output was not the first commit announcement"),
+            }
+            match &outputs[2] {
+                crate::Output::Send { to: 3, .. } => {}
+                _ => panic!("third output was not the second commit announcement"),
+            }
+        }
+        _ => panic!("acknowledgement refused"),
+    }
+}
+
+#[test]
+fn receive_path_refusals_are_named_and_atomic() {
+    let members = [
+        Member { system: crate::HostId { value: 1 }, node: 1, weight: 1 },
+        Member { system: crate::HostId { value: 2 }, node: 2, weight: 1 },
+    ];
+    let mut backup = genesis(&members, 2);
+    let entry = crate::LogEntry {
+        slot: 2,
+        at: Ballot { era: 0, view: 0 },
+        payload: EntryPayload::Client(Operation { id: 1, payload: 2 }),
+    };
+    let outcome = crate::transition(&mut backup, Input::Receive {
+        from: 1,
+        message: Message::Prepare { ballot: Ballot { era: 0, view: 0 }, entry, committed: 0 },
+    });
+    assert!(matches!(outcome, Outcome::Refused(crate::Refusal::GapDetected)));
+    assert!(crate::length(&backup.entries) == 0 && backup.committed == 0 && backup.applied == 0);
+}
+
+#[test]
+fn receive_path_rejects_duplicate_votes_and_clamps_commit() {
+    let members = [
+        Member { system: crate::HostId { value: 1 }, node: 1, weight: 1 },
+        Member { system: crate::HostId { value: 2 }, node: 2, weight: 1 },
+    ];
+    let mut primary = genesis(&members, 1);
+    assert!(matches!(crate::transition(&mut primary, Input::Propose { operation: Operation { id: 1, payload: 2 } }), Outcome::Proposed { .. }));
+    let vote = Input::Receive { from: 2, message: Message::PrepareOk { slot: 1, ballot: Ballot { era: 0, view: 0 } } };
+    assert!(matches!(crate::transition(&mut primary, vote.clone()), Outcome::Committed { .. }));
+    assert!(matches!(crate::transition(&mut primary, vote), Outcome::Refused(crate::Refusal::SlotNotOutstanding)));
+
+    let mut backup = genesis(&members, 2);
+    assert!(matches!(crate::transition(&mut backup, Input::Receive {
+        from: 1,
+        message: Message::Prepare {
+            ballot: Ballot { era: 0, view: 0 },
+            entry: crate::LogEntry { slot: 1, at: Ballot { era: 0, view: 0 }, payload: EntryPayload::Client(Operation { id: 3, payload: 4 }) },
+            committed: 0,
+        },
+    }), Outcome::Accepted { .. }));
+    let outcome = crate::transition(&mut backup, Input::Receive {
+        from: 1,
+        message: Message::Commit { committed: 99, ballot: Ballot { era: 0, view: 0 } },
+    });
+    assert!(matches!(outcome, Outcome::Committed { .. }));
+    assert!(backup.committed == 1 && backup.applied == 1);
 }
 
 #[test]

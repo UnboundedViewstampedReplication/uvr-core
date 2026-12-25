@@ -184,6 +184,17 @@ remainder.
 
 ### 5.3 Outputs
 
+The local transition contract proves the structural invariants: soundness,
+slot ordering, frontier bounds, and preservation of previously committed
+entries. On the primary quorum-driven path it constructs choice evidence from
+`Proposal { slot, ballot, value, oks }` and the primary's exact local journal
+acceptance, and preserves `Backed` for newly committed entries. A backup's
+carried `Commit` frontier has no vote-bearing payload, so its `Backed`
+justification is not a backup-local theorem: authenticated non-Byzantine
+primaries emit `Commit` only after quorum evidence, and the reachable-history
+global refinement establishes that fact. The universal local boundary
+therefore does not claim to derive global evidence from a carried datagram.
+
 The output alphabet is equally small:
 
 ```text

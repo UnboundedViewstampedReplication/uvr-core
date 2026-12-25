@@ -6,7 +6,7 @@
 //! state and its outputs. This crate holds the vocabulary a history is
 //! written in (ballots and their order), the configuration and its quorum
 //! family, the immutable list of accepted entries, and the replica's
-//! handlers for a promise and an acceptance.
+//! handlers for proposal, prepare, acknowledgement, commit and view change.
 //!
 //! Canonical protocol terms live in `docs/uvr-durability-model.md §1.4`.
 //! Comments below cite their stable glossary item and paper terminology.
@@ -125,7 +125,7 @@ pub struct EraProof {
 }
 
 /// The closed semantic message vocabulary of the public boundary.
-#[derive(Drop)]
+#[derive(Clone, Drop)]
 pub enum Message {
     /// The primary's phase-two proposal (VRR \textsc{Prepare}): the entry at
     /// its slot and the primary's committed frontier piggybacked (§13.3).
@@ -182,11 +182,18 @@ pub struct ProgressRecord {
     pub applied: Slot,
 }
 
+/// The logical changes a transition requires before publication.
+#[derive(Drop)]
+pub struct Changes {
+    pub progress: Option<ProgressRecord>,
+    pub history: Vec<HistoryWrite>,
+}
+
 /// The logical durability intent of a transition.
 #[derive(Drop)]
 pub enum PersistenceIntent {
     Unchanged,
-    Changes { progress: Option<ProgressRecord>, history: Vec<HistoryWrite> },
+    Changes(Changes),
 }
 
 /// Named refusal reasons for illegal inputs, after the Rust core's
@@ -209,6 +216,8 @@ pub enum Refusal {
     EraDiscipline,
     /// The ballot is not later than any ballot already promised.
     StaleBallot,
+    /// A proposal or acknowledgement reached a node that is not the view's primary.
+    NotPrimary,
     /// A PrepareOk arrived at a node that is not the primary.
     PrepareOkNotPrimary,
     /// A PrepareOk names a slot that is not outstanding above committed.
@@ -482,6 +491,18 @@ pub fn member_named(v: u64, members: &[Member]) -> bool
         false
     } else {
         members[0].node == v || member_named(v, &members[1..])
+    }
+}
+
+/// Whether an identity occurs in a vote list.
+#[total]
+fn id_named(v: u64, ids: &[u64]) -> bool
+    ensures { result ≡ specs.named v ids.now }
+{
+    if ids.len() == 0 {
+        false
+    } else {
+        ids[0] == v || id_named(v, &ids[1..])
     }
 }
 
@@ -988,6 +1009,11 @@ pub fn propose(it: &mut Replica, slot: Slot, ballot: Ballot, value: EntryPayload
     ensures { it.new.eras ≡ it.old.eras }
     ensures { specs.proposals_valid it.old.self_id it.old.members it.old.proposals ≡ true → specs.proposals_valid it.new.self_id it.new.members it.new.proposals ≡ true }
     ensures { result ≡ true → specs.exact_at it.new.entries slot ballot value ≡ true }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
+    ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
+    ensures { it.new.members ≡ it.old.members }
 {
     if it.self_id != leader(&it.members, ballot.view as u64) {
         return false;
@@ -1013,7 +1039,15 @@ pub fn record_vote(it: &mut Replica, slot: Slot, ballot: Ballot, from: NodeId) -
     requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
     ensures { result ≡ false → it.new ≡ it.old }
     ensures { it.new.eras ≡ it.old.eras }
+    ensures { it.new.entries ≡ it.old.entries }
+    ensures { it.new.promised ≡ it.old.promised }
+    ensures { it.new.retained ≡ it.old.retained }
+    ensures { it.new.members ≡ it.old.members }
+    ensures { it.new.committed ≡ it.old.committed }
+    ensures { it.new.applied ≡ it.old.applied }
+    ensures { it.new.self_id ≡ it.old.self_id }
     ensures { specs.proposals_valid it.old.self_id it.old.members it.old.proposals ≡ true → specs.proposals_valid it.new.self_id it.new.members it.new.proposals ≡ true }
+    ensures { (members : List Member) → specs.Backed members it.old → specs.Backed members it.new }
 {
     if from == it.self_id || it.self_id != leader(&it.members, ballot.view as u64) || !positive_voter(from, &it.members) {
         return false;
@@ -1094,6 +1128,72 @@ pub fn proposal_has_quorum(it: &Replica, proposal: &Proposal) -> bool
     is_quorum(&it.members, &votes)
 }
 
+/// The exact choice evidence carried by a proposal: the primary's local
+/// acceptance followed by each distinct backup acknowledgement.
+#[total]
+pub fn proposal_votes(self_id: NodeId, proposal: &Proposal) -> Vec<Voted>
+    ensures { result ≡ specs.proposal_votes self_id proposal.now }
+{
+    let mut votes: Vec<Voted> = Vec::new();
+    votes.push(Voted { id: self_id, slot: proposal.slot, at: proposal.ballot, payload: copy_payload(&proposal.value) });
+    for i in 0..proposal.oks.len() {
+        votes.push(Voted { id: proposal.oks[i], slot: proposal.slot, at: proposal.ballot, payload: copy_payload(&proposal.value) });
+    }
+    votes
+}
+
+/// Adds the arriving acknowledgement only when the acknowledged slot covers
+/// this proposal. The returned record is evidence for the quorum check; the
+/// replica's recorded votes are updated separately after the cascade.
+#[total]
+fn proposal_with_vote(proposal: &Proposal, from: NodeId, through: Slot, slot: Slot) -> Proposal
+    ensures { result.slot ≡ proposal.now.slot }
+    ensures { result.ballot ≡ proposal.now.ballot }
+    ensures { result.value ≡ proposal.now.value }
+    ensures { slot ≤ through → result.oks ≡ proposal.now.oks ++ [ from ] }
+    ensures { through < slot → result.oks ≡ proposal.now.oks }
+{
+    let mut voted = copy_proposal(proposal);
+    if slot <= through {
+        voted.oks.push(from);
+    }
+    voted
+}
+
+/// Advances one primary slot using its proposal evidence, then releases the
+/// newly committed client prefix. The existing `commit` contract carries the
+/// quorum and Backed proof.
+#[total]
+fn commit_next(it: &mut Replica, proposal: &Proposal, outputs: &mut Vec<Output>) -> bool
+    requires { it.old.committed < 2 ^ 64 - 1 }
+    requires { length it.old.entries < 2 ^ 64 }
+    requires { 0 < specs.positive_count it.old.members }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
+    requires { (i : ℕ) → i < length it.old.members → specs.weight_at it.old.members i < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.weight_sum (take k it.old.members) ≤ 2 ^ 64 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (it.old.self_id ∷ proposal.now.oks) ≤ 2 ^ 63 - 2 ^ 32 }
+    ensures { result ≡ false → it.new ≡ it.old }
+    ensures { result ≡ true → it.new.committed ≡ it.old.committed + 1 }
+    ensures { it.new.entries ≡ it.old.entries }
+    ensures { it.new.promised ≡ it.old.promised }
+    ensures { it.new.members ≡ it.old.members }
+    ensures { it.old.applied ≤ it.old.committed → it.new.applied ≤ it.new.committed }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed it.old.members it.old → specs.Backed it.new.members it.new }
+    ensures { it.new.self_id ≡ it.old.self_id }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
+{
+    let votes = proposal_votes(it.self_id, proposal);
+    let members = clone_members(&it.members);
+    if !commit(it, proposal.slot, &members, &votes) {
+        return false;
+    }
+    release_client_slots(it, it.committed - 1, outputs);
+    true
+}
+
 /// Every outstanding proposal above the committed frontier, in cumulative
 /// slot order. The returned indices address the original proposal vector.
 #[total]
@@ -1121,6 +1221,7 @@ pub fn prepare(it: &mut Replica, b: Ballot) -> bool
     ensures { it.new.applied ≡ it.old.applied }
     ensures { result ≡ false → it.new ≡ it.old }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { it.new.members ≡ it.old.members }
 {
     if later(b, it.promised) {
         it.promised = b;
@@ -1172,6 +1273,7 @@ pub fn accept(it: &mut Replica, from: u64, slot: u64, b: Ballot, value: EntryPay
     ensures { it.new.eras ≡ it.old.eras }
     ensures { it.new.proposals ≡ it.old.proposals }
     ensures { it.new.self_id ≡ it.old.self_id }
+    ensures { length it.new.entries < 2 ^ 64 }
 {
     if 0 < positive_count(&it.members) && from == leader(&it.members, b.view as u64) && b.era == it.promised.era && b.view == it.promised.view {
         let e = Entry { slot, at: b, payload: value.clone() };
@@ -1218,6 +1320,7 @@ pub fn commit(it: &mut Replica, slot: u64, members: &[Member], votes: &[Voted]) 
     ensures { it.new.applied ≡ it.old.applied }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Frontiers it.new.committed it.new.applied it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members.now it.old → specs.Backed members.now it.new }
+    ensures { it.new.self_id ≡ it.old.self_id }
 {
     if !distinct_members(members) {
         return false;
@@ -1516,54 +1619,440 @@ pub fn select_index(retained: &[u64], lengths: &[u64]) -> usize
     select_suffix(&retained[1..], &lengths[1..], 1, 0, retained[0], lengths[0])
 }
 
-/// The inputs of the sans-I/O core: one protocol message at a time.
+/// The inputs of the sans-I/O core: one host event or protocol message at a time.
 /// Glossary §1.4 G38, Sans-I/O outcome, and G40, Termination is not liveness.
 #[derive(Drop)]
 #[total]
 pub enum Input {
-    /// A replica is asked to promise a ballot.
-    Prepare { ballot: Ballot },
-    /// A replica is asked to accept an operation at a slot and ballot.
-    Accept { from: u64, slot: u64, ballot: Ballot, value: EntryPayload },
+    Propose { operation: Operation },
+    Receive { from: NodeId, message: Message },
+    Tick { at: Tick },
+    RequestViewChange { target: Ballot },
+    Applied { slot: Slot },
+    Checkpointed { through: Slot },
 }
 
-/// What the core did with an input.
-/// Glossary §1.4 G38, Sans-I/O outcome, and G39, Atomic refusal.
+/// What the core did with an input, including the outputs and logical changes
+/// that must be published atomically.
 #[derive(Drop)]
 pub enum Outcome {
-    /// The guard refused the input; the state is unchanged.
-    Refused,
-    /// The ballot was promised.
-    Promised,
-    /// The operation was accepted.
-    Accepted,
+    Refused(Refusal),
+    Proposed { outputs: Vec<Output>, changes: Changes },
+    Accepted { send: Output, changes: Changes },
+    Committed { outputs: Vec<Output>, changes: Changes },
+    Observed { changes: Changes },
 }
 
-/// The public transition of the sans-I/O core. Each input is one guarded
-/// step of the model, or a refusal that changes nothing.
-/// Glossary §1.4 G38, Sans-I/O outcome, G39, Atomic refusal and G40, Termination is not liveness.
 #[total]
-pub fn transition(it: &mut Replica, input: Input) -> Outcome
+fn same_ballot(a: Ballot, b: Ballot) -> bool {
+    a.era == b.era && a.view == b.view
+}
+
+#[total]
+fn unchanged_changes() -> Changes {
+    Changes { progress: None, history: Vec::new() }
+}
+
+#[total]
+fn progress_changes(it: &Replica, old_promised: Ballot, old_retained: Ballot, old_committed: Slot, old_applied: Slot) -> Changes {
+    if old_promised.era == it.promised.era && old_promised.view == it.promised.view
+        && old_retained.era == it.retained.era && old_retained.view == it.retained.view
+        && old_committed == it.committed && old_applied == it.applied
+    {
+        unchanged_changes()
+    } else {
+        Changes {
+            progress: Some(ProgressRecord {
+                promised: it.promised,
+                retained: it.retained,
+                committed: it.committed,
+                applied: it.applied,
+            }),
+            history: Vec::new(),
+        }
+    }
+}
+
+#[total]
+fn prepare_message(ballot: Ballot, entry: LogEntry, committed: Slot) -> Message {
+    Message::Prepare { ballot, entry, committed }
+}
+
+#[total]
+fn prepare_ok_message(ballot: Ballot, slot: Slot) -> Message {
+    Message::PrepareOk { slot, ballot }
+}
+
+#[total]
+fn commit_message(ballot: Ballot, committed: Slot) -> Message {
+    Message::Commit { committed, ballot }
+}
+
+#[total]
+fn send_to(to: NodeId, era: Era, message: Message) -> Output {
+    Output::Send { to, era, message }
+}
+
+#[total]
+fn backups(it: &Replica) -> Vec<NodeId> {
+    let mut out: Vec<NodeId> = Vec::new();
+    for member in &it.members {
+        if member.node != it.self_id {
+            out.push(member.node);
+        }
+    }
+    out
+}
+
+/// Advances application over the newly committed contiguous prefix. System
+/// entries advance the frontier without an application upcall.
+#[total]
+fn release_client_slots(it: &mut Replica, from: Slot, outputs: &mut Vec<Output>)
+    requires { from ≤ it.old.committed }
+    ensures { it.new.entries ≡ it.old.entries }
+    ensures { it.new.promised ≡ it.old.promised }
+    ensures { it.new.members ≡ it.old.members }
+    ensures { it.new.committed ≡ it.old.committed }
+    ensures { it.old.applied ≤ it.old.committed → it.new.applied ≤ it.new.committed }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
+    ensures { (members : List Member) → specs.Backed members it.old → specs.Backed members it.new }
+    ensures { it.new.self_id ≡ it.old.self_id }
+{
+    let mut cursor = from;
+    while cursor < it.committed {
+        let next = cursor + 1;
+        match nth(&it.entries, next - 1) {
+            Some(entry) => match entry.payload {
+                EntryPayload::Client(operation) => outputs.push(Output::Apply { slot: next, operation }),
+                EntryPayload::System(_) => {}
+            },
+            None => break,
+        }
+        cursor = next;
+        it.applied = next;
+    }
+}
+
+#[total]
+fn advance_commit(it: &mut Replica, carried: Slot, outputs: &mut Vec<Output>)
+    requires { length it.old.entries < 2 ^ 64 }
+    ensures { it.new.entries ≡ it.old.entries }
+    ensures { it.new.promised ≡ it.old.promised }
+    ensures { it.new.members ≡ it.old.members }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
+    ensures { (members : List Member) → specs.Backed members it.old → carried ≤ it.old.committed → specs.Backed members it.new }
+{
+    let accepted = length(&it.entries);
+    let target = if carried < accepted { carried } else { accepted };
+    if it.committed < target {
+        let old = it.committed;
+        it.committed = target;
+        release_client_slots(it, old, outputs);
+    }
+}
+
+#[total]
+fn announce_commit(it: &Replica, outputs: &mut Vec<Output>) {
+    let message = commit_message(it.promised, it.committed);
+    for to in backups(it) {
+        outputs.push(send_to(to, it.promised.era, message.clone()));
+    }
+}
+
+#[total]
+fn receive_prepare(it: &mut Replica, from: NodeId, ballot: Ballot, entry: LogEntry, carried: Slot) -> Outcome
     requires { length it.old.entries < 2 ^ 64 - 1 }
     requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
     ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
-    ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
+    ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → carried ≤ it.old.committed → specs.Backed members it.new }
+    ensures { it.new.members ≡ it.old.members }
+{
+    if positive_count(&it.members) == 0 || from != leader(&it.members, ballot.view as u64) {
+        return Outcome::Refused(Refusal::SenderNotPrimary);
+    }
+    if !same_ballot(ballot, it.promised) || !same_ballot(ballot, entry.at) {
+        return Outcome::Refused(Refusal::StaleBallot);
+    }
+    if entry.slot <= it.committed {
+        return Outcome::Refused(Refusal::StaleSlot);
+    }
+    if !(entry.at.era == ballot.era || ballot.era.checked_add(1) == Some(entry.at.era)) {
+        return Outcome::Refused(Refusal::EraDiscipline);
+    }
+    let accepted = length(&it.entries);
+    let mut history: Vec<HistoryWrite> = Vec::new();
+    if entry.slot == accepted + 1 {
+        let value = entry.payload.clone();
+        if !accept(it, from, entry.slot, ballot, value) {
+            return Outcome::Refused(Refusal::GapDetected);
+        }
+        history.push(HistoryWrite::Accept { from: entry.slot, through: entry.slot });
+    } else if entry.slot <= accepted {
+        match nth(&it.entries, entry.slot - 1) {
+            Some(previous) => {
+                let same = same_ballot(previous.at, ballot) && same_payload(&previous.payload, &entry.payload);
+                if !later(ballot, previous.at) && !same {
+                    return Outcome::Refused(Refusal::ConflictingEntry);
+                }
+                if !accept(it, from, entry.slot, ballot, entry.payload.clone()) {
+                    return Outcome::Refused(Refusal::ConflictingEntry);
+                }
+                if later(ballot, previous.at) {
+                    history.push(HistoryWrite::InstallSuffix { from: entry.slot, through: entry.slot });
+                }
+            }
+            None => return Outcome::Refused(Refusal::GapDetected),
+        }
+    } else {
+        return Outcome::Refused(Refusal::GapDetected);
+    }
+    let old_committed = it.committed;
+    let old_applied = it.applied;
+    let send = send_to(from, ballot.era, prepare_ok_message(ballot, entry.slot));
+    let mut outputs: Vec<Output> = Vec::new();
+    advance_commit(it, carried, &mut outputs);
+    let mut changes = progress_changes(it, it.promised, it.retained, old_committed, old_applied);
+    changes.history = history;
+    if it.committed != old_committed {
+        outputs.insert(0, send);
+        Outcome::Committed { outputs, changes }
+    } else {
+        Outcome::Accepted { send, changes }
+    }
+}
+
+#[total]
+fn proposal_at<'a>(it: &'a Replica, slot: Slot, ballot: Ballot) -> Option<&'a Proposal> {
+    for proposal in &it.proposals {
+        if proposal.slot == slot && same_ballot(proposal.ballot, ballot) {
+            return Some(proposal);
+        }
+    }
+    None
+}
+
+#[total]
+fn receive_prepare_ok(it: &mut Replica, from: NodeId, slot: Slot, ballot: Ballot) -> Outcome
+    requires { length it.old.entries < 2 ^ 64 }
+    requires { 0 < specs.positive_count it.old.members }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
+    requires { (i : ℕ) → i < length it.old.members → specs.weight_at it.old.members i < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.weight_sum (take k it.old.members) ≤ 2 ^ 64 - 2 ^ 32 }
+    requires { (p : specs.ProposalValue) → (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (it.old.self_id ∷ p.oks) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (v : ℕ) → (p : specs.ProposalValue) → (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (it.old.self_id ∷ v ∷ p.oks) ≤ 2 ^ 63 - 2 ^ 32 }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed it.old.members it.old → specs.Backed it.new.members it.new }
+{
+    if positive_count(&it.members) == 0 || it.self_id != leader(&it.members, ballot.view as u64) {
+        return Outcome::Refused(Refusal::PrepareOkNotPrimary);
+    }
+    if !same_ballot(ballot, it.promised) {
+        return Outcome::Refused(Refusal::ViewMismatch);
+    }
+    if slot <= it.committed || slot > length(&it.entries) {
+        return Outcome::Refused(Refusal::SlotNotOutstanding);
+    }
+    let proposal = proposal_at(it, slot, ballot);
+    if proposal.is_none() {
+        return Outcome::Refused(Refusal::SlotNotOutstanding);
+    }
+    if from == it.self_id {
+        return Outcome::Refused(Refusal::DuplicatePrepareOk);
+    }
+    if !positive_voter(from, &it.members) {
+        return Outcome::Refused(Refusal::SenderNotPrimary);
+    }
+    let duplicate = match proposal {
+        Some(proposal) => id_named(from, &proposal.oks),
+        None => false,
+    };
+    if duplicate {
+        return Outcome::Refused(Refusal::DuplicatePrepareOk);
+    }
+    let mut covered = it.committed;
+    while covered < slot {
+        let next = covered + 1;
+        match proposal_at(it, next, ballot) {
+            Some(proposal) => {
+                if id_named(from, &proposal.oks) {
+                    return Outcome::Refused(Refusal::DuplicatePrepareOk);
+                }
+            }
+            None => {}
+        }
+        covered = next;
+    }
+    let old_committed = it.committed;
+    let old_applied = it.applied;
+    let mut outputs: Vec<Output> = Vec::new();
+    let mut frontier = it.committed;
+    while frontier < length(&it.entries) {
+        let next = frontier + 1;
+        let proposal = match proposal_at(it, next, ballot) {
+            Some(held) => {
+                if held.slot != next || !same_ballot(held.ballot, ballot) {
+                    break;
+                }
+                let base = Proposal {
+                    slot: next,
+                    ballot,
+                    value: held.value.clone(),
+                    oks: held.oks.clone(),
+                };
+                proposal_with_vote(&base, from, slot, next)
+            }
+            None => break,
+        };
+        if !proposal_has_quorum(it, &proposal) {
+            break;
+        }
+        if !commit_next(it, &proposal, &mut outputs) {
+            break;
+        }
+        frontier = it.committed;
+    }
+    if it.committed < slot {
+        covered = it.committed;
+        while covered < slot {
+            let next = covered + 1;
+            match proposal_at(it, next, ballot) {
+                Some(_) => {
+                    let _accepted = record_vote(it, next, ballot, from);
+                }
+                None => {}
+            }
+            covered = next;
+        }
+    }
+    if it.committed > old_committed {
+        announce_commit(it, &mut outputs);
+    }
+    let changes = progress_changes(it, it.promised, it.retained, old_committed, old_applied);
+    Outcome::Committed { outputs, changes }
+}
+
+#[total]
+fn receive_commit(it: &mut Replica, from: NodeId, carried: Slot, ballot: Ballot) -> Outcome
+    requires { length it.old.entries < 2 ^ 64 }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
+    ensures { specs.Backed it.old.members it.old → carried ≤ it.old.committed → specs.Backed it.new.members it.new }
+{
+    if positive_count(&it.members) == 0 || from != leader(&it.members, ballot.view as u64) {
+        return Outcome::Refused(Refusal::SenderNotPrimary);
+    }
+    if !same_ballot(ballot, it.promised) {
+        return Outcome::Refused(Refusal::ViewMismatch);
+    }
+    let old_committed = it.committed;
+    let old_applied = it.applied;
+    let mut outputs: Vec<Output> = Vec::new();
+    advance_commit(it, carried, &mut outputs);
+    let changes = progress_changes(it, it.promised, it.retained, old_committed, old_applied);
+    Outcome::Committed { outputs, changes }
+}
+
+#[total]
+fn receive(it: &mut Replica, from: NodeId, message: Message) -> Outcome
+    requires { length it.old.entries < 2 ^ 64 - 1 }
+    requires { 0 < specs.positive_count it.old.members }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
+    requires { (i : ℕ) → i < length it.old.members → specs.weight_at it.old.members i < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.weight_sum (take k it.old.members) ≤ 2 ^ 64 - 2 ^ 32 }
+    requires { (p : specs.ProposalValue) → (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (it.old.self_id ∷ p.oks) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (v : ℕ) → (p : specs.ProposalValue) → (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (it.old.self_id ∷ v ∷ p.oks) ≤ 2 ^ 63 - 2 ^ 32 }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed it.old.members it.old → specs.carried_message it.old message ≡ false → specs.Backed it.new.members it.new }
+{
+    match message {
+        Message::Prepare { ballot, entry, committed } => receive_prepare(it, from, ballot, entry, committed),
+        Message::PrepareOk { slot, ballot } => receive_prepare_ok(it, from, slot, ballot),
+        Message::Commit { committed, ballot } => receive_commit(it, from, committed, ballot),
+        Message::StartViewChange { ballot } => {
+            let old = it.promised;
+            if prepare(it, ballot) { Outcome::Observed { changes: progress_changes(it, old, it.retained, it.committed, it.applied) } } else { Outcome::Refused(Refusal::StaleBallot) }
+        }
+        Message::DoViewChange { .. } => Outcome::Refused(Refusal::StaleEvidence),
+        Message::StartView { .. } => Outcome::Refused(Refusal::InstallRefused),
+        Message::Install { .. } => Outcome::Refused(Refusal::InstallRefused),
+        Message::Transfer { .. } => Outcome::Refused(Refusal::InstallRefused),
+    }
+}
+
+/// The public transition of the sans-I/O core. Each input is one guarded step,
+/// or a named refusal that changes nothing.
+#[total]
+pub fn transition(it: &mut Replica, input: Input) -> Outcome
+    requires { length it.old.entries < 2 ^ 64 - 1 }
+    requires { 0 < specs.positive_count it.old.members }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
+    requires { (i : ℕ) → i < length it.old.members → specs.weight_at it.old.members i < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.weight_sum (take k it.old.members) ≤ 2 ^ 64 - 2 ^ 32 }
+    requires { (p : specs.ProposalValue) → (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (it.old.self_id ∷ p.oks) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (v : ℕ) → (p : specs.ProposalValue) → (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (it.old.self_id ∷ v ∷ p.oks) ≤ 2 ^ 63 - 2 ^ 32 }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed it.old.members it.old → specs.carried_commit it.old input ≡ false → specs.Backed it.new.members it.new }
 {
     match input {
-        Input::Prepare { ballot } => {
-            if prepare(it, ballot) {
-                Outcome::Promised
+        Input::Propose { operation } => {
+            if positive_count(&it.members) == 0 || it.self_id != leader(&it.members, it.promised.view as u64) {
+                return Outcome::Refused(if positive_count(&it.members) == 0 { Refusal::NoPrimary } else { Refusal::NotPrimary });
+            }
+            let slot = length(&it.entries) + 1;
+            let value = EntryPayload::Client(operation);
+            if !propose(it, slot, it.promised, value.clone()) {
+                return Outcome::Refused(Refusal::GapDetected);
+            }
+            let entry = LogEntry { slot, at: it.promised, payload: value };
+            let message = prepare_message(it.promised, entry, it.committed);
+            let mut outputs: Vec<Output> = Vec::new();
+            for to in backups(it) {
+                outputs.push(send_to(to, it.promised.era, message.clone()));
+            }
+            let mut changes = unchanged_changes();
+            changes.history.push(HistoryWrite::Accept { from: slot, through: slot });
+            Outcome::Proposed { outputs, changes }
+        }
+        Input::Receive { from, message } => receive(it, from, message),
+        Input::Tick { at: _at } => Outcome::Observed { changes: unchanged_changes() },
+        Input::RequestViewChange { target } => {
+            if later(target, it.promised) {
+                let old = it.promised;
+                if prepare(it, target) {
+                    Outcome::Observed { changes: progress_changes(it, old, it.retained, it.committed, it.applied) }
+                } else {
+                    Outcome::Refused(Refusal::StaleBallot)
+                }
             } else {
-                Outcome::Refused
+                Outcome::Refused(Refusal::StaleBallot)
             }
         }
-        Input::Accept { from, slot, ballot, value } => {
-            if accept(it, from, slot, ballot, value) {
-                Outcome::Accepted
+        Input::Applied { slot } => {
+            if slot <= it.applied {
+                Outcome::Observed { changes: unchanged_changes() }
             } else {
-                Outcome::Refused
+                Outcome::Refused(Refusal::UnexpectedApplied)
+            }
+        }
+        Input::Checkpointed { through } => {
+            if through <= it.applied {
+                Outcome::Observed { changes: unchanged_changes() }
+            } else {
+                Outcome::Refused(Refusal::CheckpointExceedsApplied)
             }
         }
     }

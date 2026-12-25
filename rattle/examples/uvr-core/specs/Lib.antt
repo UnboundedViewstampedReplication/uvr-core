@@ -8,7 +8,7 @@ from std.Option use none-ne-some, some, some-injective
 from native.Bool use eqb-eq-true_iff, ltb-eq-false_iff
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌^◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌≢◌, ◌∷◌
-from Rattle.uvr_core.types use Ballot, Batch, BatchOperation, Client, ClientVoted, Decrement, Double, Entry, EntryPayload, Halve, HostId, Increment, Init, Join, Leave, Member, Nominate, Operation, System, SystemOperation, Input, Prepare, Accept, Voted, Void
+from Rattle.uvr_core.types use Ballot, Batch, BatchOperation, Client, ClientVoted, Decrement, Double, Entry, EntryPayload, Halve, HostId, Increment, Init, Join, Leave, Member, Nominate, Operation, System, SystemOperation, Input, Receive, Voted, Void, Message as TypeMessage, Prepare, Commit
 
 -- Whether two operations are identical: the same identity and the same opaque
 -- payload.
@@ -154,8 +154,7 @@ payload_size (Client _) = 1
 payload_size (System _) = 1
 
 abbrev pub input_size : Input → ℕ
-input_size (Prepare _) = 1
-input_size (Accept _ _ _ value) = 1 + payload_size value
+input_size _ = 1
 
 -- Whether two entry payloads are identical.
 abbrev pub same_payload : EntryPayload → EntryPayload → Bool
@@ -574,6 +573,29 @@ ProposalInv self_id members p = distinct_ids p.oks && all_voters members p.oks &
 abbrev pub proposal_quorum : ℕ → List Member → List Entry → ProposalValue → Bool
 proposal_quorum self_id members es p = eqb self_id (leader members p.ballot.view) && exact_at es p.slot p.ballot p.value && is_majority members (self_id ∷ p.oks)
 
+abbrev pub proposal_backup_votes : Ballot → ℕ → EntryPayload → List ℕ → List Voted
+proposal_backup_votes _ _ _ [] = []
+proposal_backup_votes b slot value (from ∷ rest) = record { id = from; slot = slot; at = b; payload = value } ∷ proposal_backup_votes b slot value rest
+
+abbrev pub proposal_votes : ℕ → ProposalValue → List Voted
+proposal_votes self_id p = record { id = self_id; slot = p.slot; at = p.ballot; payload = p.value } ∷ proposal_backup_votes p.ballot p.slot p.value p.oks
+
+pub proposal_backup_votes-snoc : (b : Ballot) → (slot : ℕ) → (value : EntryPayload) → (oks : List ℕ) → (from : ℕ) →
+  proposal_backup_votes b slot value (oks ++ [ from ]) ≡ proposal_backup_votes b slot value oks ++ [ record { id = from; slot = slot; at = b; payload = value } ]
+unfolding proposal_backup_votes
+proposal_backup_votes-snoc b slot value [] from = refl
+proposal_backup_votes-snoc b slot value (x ∷ xs) from = grind (proposal_backup_votes-snoc b slot value xs from)
+
+pub proposal_backup_votes-ids : (b : Ballot) → (slot : ℕ) → (value : EntryPayload) → (oks : List ℕ) →
+  ids (proposal_backup_votes b slot value oks) ≡ oks
+unfolding proposal_backup_votes ids
+proposal_backup_votes-ids b slot value [] = refl
+proposal_backup_votes-ids b slot value (from ∷ rest) = grind (proposal_backup_votes-ids b slot value rest)
+
+pub proposal_votes-ids : (self_id : ℕ) → (p : ProposalValue) → ids (proposal_votes self_id p) ≡ self_id ∷ p.oks
+unfolding proposal_votes ids
+proposal_votes-ids self_id p = grind (proposal_backup_votes-ids p.ballot p.slot p.value p.oks)
+
 abbrev pub proposals_valid : ℕ → List Member → List ProposalValue → Bool
 proposals_valid _ _ [] = true
 proposals_valid self_id ms (p ∷ ps) = ProposalInv self_id ms p && proposals_valid self_id ms ps
@@ -718,6 +740,10 @@ pub length-replaced : (es : List Entry) → (i : ℕ) → (e : Entry) → length
 length-replaced [] _ _ = refl
 length-replaced (x ∷ xs) zero _ = refl
 length-replaced (x ∷ xs) (suc i) e = ap (λ n. suc n) (length-replaced xs i e)
+
+pub length-appended : (es : List Entry) → (e : Entry) → length (appended es e) ≡ length es + 1
+length-appended [] e = refl
+length-appended (x ∷ xs) e = grind (length-appended xs e)
 
 -- A ballot no later than the old one is no later than a fresh one.
 pub not-later-raise : (old fresh at : Ballot) → later fresh old ≡ true → later at old ≡ false → later at fresh ≡ false
@@ -1274,6 +1300,18 @@ pub data Message : Type 0 where
   install : Slot → List Entry → Message
   transfer : List Entry → Message
   select : List ViewReportValue → Message
+
+-- A carried frontier can advance only on a Prepare or Commit message. Its
+-- global Backed justification is reachable-history refinement, not a
+-- backup-local consequence of the datagram.
+abbrev pub carried_message : State → TypeMessage → Bool
+carried_message s (Prepare _ _ committed) = ltb s.committed committed
+carried_message s (Commit committed _) = ltb s.committed committed
+carried_message _ _ = false
+
+abbrev pub carried_commit : State → Input → Bool
+carried_commit s (Receive _ message) = carried_message s message
+carried_commit _ _ = false
 
 abbrev pub evidence_kind_well_formed : EvidenceKindValue → Bool
 evidence_kind_well_formed ordinary = true
