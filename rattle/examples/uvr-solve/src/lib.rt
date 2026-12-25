@@ -1,4 +1,10 @@
+#![targets("x86_64-linux", "aarch64-linux")]
 #![dialect(Rust)]
+
+ghost { from Rattle.uvr_solve_core.types use Configuration, Folded, Refusal, Step, Step-Type as Step_Type };
+ghost { from Rattle.uvr_solve_core.specs.Model use apply as model_apply };
+ghost { from Rattle.uvr_solve_core.specs use member_named as model_member_named, total as model_total, primary_at, voters as spec_voters, fold_model, fold_step, selects };
+ghost { from native.List use take };
 
 //! Constructive weighted reconfiguration. The pure functions below compute a
 //! legal path and its slot/era/view certificate; `main` owns the host's file
@@ -54,6 +60,12 @@ pub enum Refusal {
 }
 
 #[derive(Clone, Debug, Drop)]
+pub struct Folded {
+    pub step: Step,
+    pub next: Configuration,
+}
+
+#[derive(Clone, Debug, Drop)]
 pub struct Step {
     pub slot: u64,
     pub era: u32,
@@ -94,7 +106,9 @@ pub enum CertificateRefusal {
     },
 }
 
-fn copy_configuration(it: &Configuration) -> Configuration {
+fn copy_configuration(it: &Configuration) -> Configuration
+    ensures { result ≡ it.now }
+{
     Configuration { era: it.era, order: it.order.clone() }
 }
 
@@ -107,19 +121,27 @@ fn weight_of(it: &Configuration, node: u64) -> u32 {
     0
 }
 
-fn member_named(it: &Configuration, node: u64) -> bool {
-    for member in &it.order {
-        if member.node == node {
+fn member_named(it: &Configuration, node: u64) -> bool
+    ensures { result ≡ model_member_named node it.now.order }
+{
+    let mut i = 0;
+    while i < it.order.len() {
+        if it.order[i].node == node {
             return true;
         }
+        i += 1;
     }
     false
 }
 
-fn total(it: &Configuration) -> u32 {
+fn total(it: &Configuration) -> u32
+    ensures { result ≡ model_total it.now.order }
+{
     let mut sum = 0;
-    for member in &it.order {
-        sum += member.weight;
+    let mut i = 0;
+    while i < it.order.len() {
+        sum += it.order[i].weight;
+        i += 1;
     }
     sum
 }
@@ -136,12 +158,16 @@ fn same_shape(a: &Configuration, b: &Configuration) -> bool {
     true
 }
 
-fn primary(it: &Configuration, view: u32) -> Option<u64> {
+fn primary(it: &Configuration, view: u32) -> Option<u64>
+    ensures { result ≡ specs.primary_at it.now.order view }
+{
     let mut voters: Vec<u64> = Vec::new();
-    for member in &it.order {
-        if 0 < member.weight {
-            voters.push(member.node);
+    let mut i = 0;
+    while i < it.order.len() {
+        if 0 < it.order[i].weight {
+            voters.push(it.order[i].node);
         }
+        i += 1;
     }
     if voters.len() == 0 {
         None
@@ -150,7 +176,10 @@ fn primary(it: &Configuration, view: u32) -> Option<u64> {
     }
 }
 
-fn apply(it: &Configuration, op: &Operation) -> Result<Configuration, Refusal> {
+pub fn apply(it: &Configuration, op: &Operation) -> Result<Configuration, Refusal>
+    ensures success { (next : Configuration) → result ≡ Ok next → model_apply it.now op.now ≡ Some next }
+    ensures refusal { (error : Refusal) → result ≡ Err error → model_apply it.now op.now ≡ None }
+{
     let mut next = copy_configuration(it);
     match op {
         Operation::Increment(node) => {
@@ -158,10 +187,11 @@ fn apply(it: &Configuration, op: &Operation) -> Result<Configuration, Refusal> {
             for i in 0..next.order.len() {
                 if next.order[i].node == *node {
                     found = true;
-                    if next.order[i].weight == 2 {
+                    if 2 <= next.order[i].weight {
                         return Err(Refusal::WeightCap);
                     }
                     next.order[i].weight += 1;
+                    break;
                 }
             }
             if !found {
@@ -177,6 +207,7 @@ fn apply(it: &Configuration, op: &Operation) -> Result<Configuration, Refusal> {
                         return Err(Refusal::WeightUnderflow);
                     }
                     next.order[i].weight -= 1;
+                    break;
                 }
             }
             if !found {
@@ -210,7 +241,7 @@ fn apply(it: &Configuration, op: &Operation) -> Result<Configuration, Refusal> {
             if member_named(it, *node) {
                 return Err(Refusal::AlreadyAMember);
             }
-            if it.order.len() == 16 {
+            if 16 <= it.order.len() {
                 return Err(Refusal::MembershipCap);
             }
             if *position as usize > it.order.len() {
@@ -225,6 +256,7 @@ fn apply(it: &Configuration, op: &Operation) -> Result<Configuration, Refusal> {
                 if next.order[i].node == *node {
                     found = true;
                     at = i;
+                    break;
                 }
             }
             if !found {
@@ -375,37 +407,72 @@ pub fn fold(
     path: &[Operation],
     current: &Configuration,
     start: (u32, u32, u64),
-) -> Result<Vec<Step>, Refusal> {
+) -> Result<Vec<Step>, Refusal>
+    ensures success { (steps : List Step_Type) → result ≡ Ok steps → fold_model path.now current.now start.0 start.1 start.2 ≡ Some steps }
+    ensures refusal { (error : Refusal) → result ≡ Err error → fold_model path.now current.now start.0 start.1 start.2 ≡ None }
+{
     fold_indexed(path, current, start).map_err(|(_, refusal)| refusal)
+}
+
+fn elects(primary: Option<u64>, leader: u64) -> bool
+    ensures { result ≡ specs.selects primary leader }
+{
+    match primary {
+        Some(elected) => elected == leader,
+        None => false,
+    }
+}
+
+fn fold_one(
+    base: &Configuration,
+    op: &Operation,
+    era: u32,
+    view: u32,
+    slot: u64,
+) -> Result<Folded, Refusal>
+    ensures success { (pair : Folded) → result ≡ Ok pair → fold_step base.now op.now era view slot ≡ Some (pair.step, pair.next) }
+    ensures refusal { (error : Refusal) → result ≡ Err error → fold_step base.now op.now era view slot ≡ None }
+{
+    let era = era.checked_add(1).ok_or(Refusal::EraExhausted)?;
+    let slot = slot.checked_add(1).ok_or(Refusal::SlotExhausted)?;
+    let after = apply(base, op)?;
+    let mut ops = vec![op.clone()];
+    if !matches!(op, Operation::Double | Operation::Halve) {
+        if let Some(leader) = primary(base, view) {
+            let mut offset = 1;
+            while offset <= 34 {
+                let candidate = view.checked_add(offset).ok_or(Refusal::ViewExhausted)?;
+                if elects(primary(&after, candidate), leader) {
+                    ops.push(Operation::Nominate { from: view, offset });
+                    return Ok(Folded { step: Step { slot, era, view: candidate, ops }, next: after });
+                }
+                offset += 1;
+            }
+        }
+    }
+    Ok(Folded { step: Step { slot, era, view, ops }, next: after })
 }
 
 fn fold_indexed(
     path: &[Operation],
     current: &Configuration,
     start: (u32, u32, u64),
-) -> Result<Vec<Step>, (usize, Refusal)> {
+) -> Result<Vec<Step>, (usize, Refusal)>
+    ensures success { (steps : List Step_Type) → result ≡ Ok steps → fold_model path.now current.now start.0 start.1 start.2 ≡ Some steps }
+    ensures refusal { (error : ℕ × Refusal) → result ≡ Err error → fold_model path.now current.now start.0 start.1 start.2 ≡ None }
+{
     let (mut era, mut view, mut slot) = start;
     let mut base = copy_configuration(current);
     let mut steps: Vec<Step> = Vec::new();
-    for (index, op) in path.iter().enumerate() {
-        era = era.checked_add(1).ok_or((index, Refusal::EraExhausted))?;
-        slot = slot.checked_add(1).ok_or((index, Refusal::SlotExhausted))?;
-        let after = apply(&base, op).map_err(|refusal| (index, refusal))?;
-        let mut ops = vec![op.clone()];
-        if !matches!(op, Operation::Double | Operation::Halve) {
-            if let Some(leader) = primary(&base, view) {
-                for offset in 1..=2 * base.order.len() as u32 + 2 {
-                    let candidate = view.checked_add(offset).ok_or((index, Refusal::ViewExhausted))?;
-                    if primary(&after, candidate) == Some(leader) {
-                        ops.push(Operation::Nominate { from: view, offset });
-                        view = candidate;
-                        break;
-                    }
-                }
-            }
-        }
-        steps.push(Step { slot, era, view, ops });
-        base = after;
+    let mut i = 0;
+    while i < path.len() {
+        let folded = fold_one(&base, &path[i], era, view, slot).map_err(|refusal| (i, refusal))?;
+        era = folded.step.era;
+        view = folded.step.view;
+        slot = folded.step.slot;
+        steps.push(folded.step);
+        base = folded.next;
+        i += 1;
     }
     Ok(steps)
 }
@@ -653,9 +720,107 @@ mod tests {
     }
 
     #[test]
-    fn overflow_is_a_named_refusal() {
+    fn every_operation_refusal_is_named() {
+        let unit = Configuration {
+            era: 4,
+            order: vec![Member { node: 1, weight: 1 }, Member { node: 2, weight: 1 }],
+        };
+        let capped = Configuration {
+            era: 4,
+            order: vec![Member { node: 1, weight: 2 }, Member { node: 2, weight: 1 }],
+        };
+        let learner = Configuration {
+            era: 4,
+            order: vec![Member { node: 1, weight: 1 }, Member { node: 2, weight: 0 }],
+        };
+        let full = Configuration {
+            era: 4,
+            order: (1..=16).map(|node| Member { node, weight: 1 }).collect(),
+        };
+        assert!(matches!(apply(&unit, &Operation::Increment(9)), Err(Refusal::NotAMember)));
+        assert!(matches!(apply(&unit, &Operation::Decrement(9)), Err(Refusal::NotAMember)));
+        assert!(matches!(apply(&unit, &Operation::Leave(9)), Err(Refusal::NotAMember)));
+        assert!(matches!(apply(&unit, &Operation::Join { node: 1, position: 0 }), Err(Refusal::AlreadyAMember)));
+        assert!(matches!(apply(&full, &Operation::Join { node: 17, position: 16 }), Err(Refusal::MembershipCap)));
+        assert!(matches!(apply(&unit, &Operation::Join { node: 3, position: 3 }), Err(Refusal::BadPosition)));
+        assert!(matches!(apply(&capped, &Operation::Increment(1)), Err(Refusal::WeightCap)));
+        assert!(matches!(apply(&learner, &Operation::Decrement(2)), Err(Refusal::WeightUnderflow)));
+        assert!(matches!(apply(&capped, &Operation::Double), Err(Refusal::DoubleOverflow)));
+        assert!(matches!(apply(&unit, &Operation::Halve), Err(Refusal::UnevenHalve)));
+        assert!(matches!(apply(&unit, &Operation::Leave(1)), Err(Refusal::PositiveWeight)));
+        assert!(matches!(apply(&unit, &Operation::Nominate { from: 0, offset: 1 }), Err(Refusal::SolitaryNomination)));
+        let singleton = Configuration { era: 4, order: vec![Member { node: 1, weight: 1 }] };
+        assert!(matches!(apply(&singleton, &Operation::Decrement(1)), Err(Refusal::ZeroTotal)));
+        let empty = Configuration { era: 4, order: vec![Member { node: 1, weight: 0 }] };
+        assert!(matches!(apply(&empty, &Operation::Leave(1)), Err(Refusal::EmptyConfiguration)));
+        let exhausted = Configuration { era: u32::MAX, order: unit.order.clone() };
+        assert!(matches!(apply(&exhausted, &Operation::Increment(1)), Err(Refusal::EraExhausted)));
+    }
+
+    #[test]
+    fn scaling_is_exact_and_membership_order_is_exact() {
+        let current = Configuration {
+            era: 8,
+            order: vec![
+                Member { node: 3, weight: 0 },
+                Member { node: 1, weight: 2 },
+                Member { node: 2, weight: 0 },
+            ],
+        };
+        let halved = apply(&current, &Operation::Halve).unwrap();
+        assert_eq!(halved.era, 9);
+        assert_eq!(halved.order.iter().map(|m| (m.node, m.weight)).collect::<Vec<_>>(),
+            vec![(3, 0), (1, 1), (2, 0)]);
+        let doubled = apply(&halved, &Operation::Double).unwrap();
+        assert_eq!(doubled.order.iter().map(|m| (m.node, m.weight)).collect::<Vec<_>>(),
+            vec![(3, 0), (1, 2), (2, 0)]);
+        let front = apply(&current, &Operation::Join { node: 4, position: 0 }).unwrap();
+        let middle = apply(&current, &Operation::Join { node: 4, position: 2 }).unwrap();
+        let back = apply(&current, &Operation::Join { node: 4, position: 3 }).unwrap();
+        assert_eq!(front.order.iter().map(|m| m.node).collect::<Vec<_>>(), vec![4, 3, 1, 2]);
+        assert_eq!(middle.order.iter().map(|m| m.node).collect::<Vec<_>>(), vec![3, 1, 4, 2]);
+        assert_eq!(back.order.iter().map(|m| m.node).collect::<Vec<_>>(), vec![3, 1, 2, 4]);
+        assert_eq!(apply(&back, &Operation::Leave(4)).unwrap().order.iter().map(|m| m.node).collect::<Vec<_>>(),
+            vec![3, 1, 2]);
+    }
+
+    #[test]
+    fn fold_is_deterministic_and_nomination_shares_the_carrier_era() {
+        let current = grid(3, 0);
+        let path = vec![Operation::Join { node: 4, position: 3 }, Operation::Leave(4), Operation::Double];
+        let first = fold(&path, &current, (7, 3, 10)).unwrap();
+        let second = fold(&path, &current, (7, 3, 10)).unwrap();
+        assert_eq!(first.len(), 3);
+        assert_eq!(same_step(&first[0], &second[0]), true);
+        assert_eq!(same_step(&first[1], &second[1]), true);
+        assert_eq!(same_step(&first[2], &second[2]), true);
+        assert_eq!((first[0].slot, first[0].era, first[0].view), (11, 8, 6));
+        assert_eq!(first[0].ops.len(), 2);
+        assert!(matches!(first[0].ops[1], Operation::Nominate { .. }));
+        assert_eq!((first[1].slot, first[1].era), (12, 9));
+        assert_eq!(first[1].ops.len(), 2);
+        assert!(matches!(first[1].ops[1], Operation::Nominate { .. }));
+        assert_eq!((first[2].slot, first[2].era, first[2].view), (13, 10, first[1].view));
+        assert_eq!(first[2].ops.len(), 1);
+        assert!(matches!(first[2].ops[0], Operation::Double));
+        assert_eq!(validate(&current, &current, &[]).unwrap().steps.len(), 0);
+    }
+
+    #[test]
+    fn fold_overflow_refusals_are_named_at_the_first_step() {
         let current = grid(3, 0);
         assert!(matches!(fold(&[Operation::Double], &current, (u32::MAX, 0, 1)), Err(Refusal::EraExhausted)));
         assert!(matches!(fold(&[Operation::Double], &current, (1, 0, u64::MAX)), Err(Refusal::SlotExhausted)));
+        assert!(matches!(fold(&[Operation::Increment(1)], &current, (1, u32::MAX, 1)), Err(Refusal::ViewExhausted)));
+        assert!(matches!(fold(&[Operation::Increment(9)], &current, (1, 0, 1)), Err(Refusal::NotAMember)));
     }
+
+    #[test]
+    fn initialise_refusals_are_named() {
+        assert!(matches!(initialise(&[]), Err(Refusal::MembershipCap)));
+        assert!(matches!(initialise(&[(1, 1), (1, 2)]), Err(Refusal::DuplicateNode)));
+        assert!(matches!(initialise(&[(1, 3)]), Err(Refusal::WeightCap)));
+        assert!(matches!(initialise(&((1..=17).map(|node| (node, 1)).collect::<Vec<_>>())), Err(Refusal::MembershipCap)));
+    }
+
 }

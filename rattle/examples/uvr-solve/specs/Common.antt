@@ -1,0 +1,46 @@
+from Prim.Native.Nat use suc, zero, ℕ
+from native.List use get_elem?, take
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+from RattleGenerated.Prelude use Bool, List, None, Some, [], eqb, false, length, true, ◌+◌, ◌++◌, ◌<◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌
+from Rattle.uvr_solve_core.types use Configuration, Member
+
+abbrev pub same_member : Member → Member → Bool
+same_member a b = eqb a.node b.node && eqb a.weight b.weight
+
+abbrev pub same_order : List Member → List Member → Bool
+same_order [] [] = true
+same_order (a ∷ xs) (b ∷ ys) = same_member a b && same_order xs ys
+same_order _ _ = false
+
+abbrev pub same_shape : Configuration → Configuration → Bool
+same_shape a b = same_order a.order b.order
+
+abbrev pub member_named : ℕ → List Member → Bool
+member_named _ [] = false
+member_named node (m ∷ ms) = eqb m.node node || member_named node ms
+
+abbrev pub total : List Member → ℕ
+total [] = 0
+total (m ∷ ms) = m.weight + total ms
+
+pub plus-one : (n : ℕ) → suc n + 1 ≡ suc (n + 1)
+plus-one n = omega
+
+pub found-within : {A : Type 0} → (xs : List A) → (i : ℕ) → (x : A) →
+    get_elem? xs i ≡ Some x → i < length xs
+found-within [] i x found = absurd (none-ne-some x found)
+found-within (y ∷ ys) zero x found = omega
+found-within (y ∷ ys) (suc i) x found = omega (found-within ys i x found)
+
+pub take-succ : {A : Type 0} → (xs : List A) → (i : ℕ) → (x : A) →
+    get_elem? xs i ≡ Some x → take (i + 1) xs ≡ take i xs ++ [ x ]
+take-succ [] i x found = absurd (none-ne-some x found)
+take-succ (y ∷ ys) zero x found = ap (λ z. [ z ]) (some-injective y x found)
+take-succ (y ∷ ys) (suc i) x found =
+  subst (λ k. take k (y ∷ ys) ≡ y ∷ (take i ys ++ [ x ])) (sym (plus-one i))
+    (ap (λ rest. y ∷ rest) (take-succ ys i x found))
+
+pub take-all : {A : Type 0} → (xs : List A) → take (length xs) xs ≡ xs
+take-all [] = refl
+take-all (x ∷ xs) = ap (λ rest. x ∷ rest) (take-all xs)

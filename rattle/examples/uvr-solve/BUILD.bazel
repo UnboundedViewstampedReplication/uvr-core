@@ -7,6 +7,7 @@ rattle_library(
 
 rattle_binary(
     name = "uvr_solve",
+    proofs = [],
     deps = [
         ":uvr_solve_core",
         "@rattle//library/std",

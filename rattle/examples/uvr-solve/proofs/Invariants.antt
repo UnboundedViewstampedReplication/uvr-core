@@ -1,0 +1,64 @@
+from RattleGenerated.Prelude use Bool, None, Some, ThisTarget, false, ⊤, true, ◌≤◌, ◌<◌, ◌+◌, ◌-◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from std.Path use ◌≡◌
+from Rattle.uvr_solve_core.crate.given use apply-given, fold_indexed-given, fold_one-given, member_named-given, primary-given, total-given
+from Rattle.uvr_solve_core.specs.Model use
+    all_below_two, all_even, double_through, find_index, halve_through
+from Rattle.uvr_solve_core.specs use fold_offset, fold_trace, total as spec_total, voter_nodes
+from Rattle.uvr_solve_core.types use Configuration, Operation
+from native.List use length, take
+
+abbrev pub apply {𝓁} : apply-given {𝓁, _}
+apply = record {
+  loop-i = λ now.
+    (now.found ≡ true → find_index now.node.now (take now.i now.args.it.now.order) ≡ Some now.i) ×
+    (now.found ≡ false → find_index now.node.now (take now.i now.args.it.now.order) ≡ None) ×
+    now.next ≡ now.args.it.now;
+  loop-i-in-Decrement = λ now.
+    (now.found ≡ true → find_index now.node.now (take now.i now.args.it.now.order) ≡ Some now.i) ×
+    (now.found ≡ false → find_index now.node.now (take now.i now.args.it.now.order) ≡ None) ×
+    now.next ≡ now.args.it.now;
+  loop-i-in-Double = λ now. all_below_two (take now.i now.args.it.now.order) ≡ true;
+  loop-i-in-Double-2 = λ now. now.next.order ≡ double_through now.i now.args.it.now.order;
+  loop-i-in-Halve = λ now. all_even (take now.i now.args.it.now.order) ≡ true;
+  loop-i-in-Halve-2 = λ now. now.next.order ≡ halve_through now.i now.args.it.now.order;
+  loop-i-in-Leave = λ now.
+    (now.found ≡ true → find_index now.node.now (take now.i now.args.it.now.order) ≡ Some now.at) ×
+    (now.found ≡ false → find_index now.node.now (take now.i now.args.it.now.order) ≡ None) ×
+    now.next ≡ now.args.it.now;
+}
+
+abbrev pub member_named {𝓁} : member_named-given {𝓁, _}
+member_named = record {
+  loop-i = λ now. (find_index now.args.node (take now.i now.args.it.now.order) ≡ None) ×
+    now.i ≤ length now.args.it.now.order;
+}
+
+abbrev pub total {𝓁} : total-given {𝓁, _}
+total = record {
+  loop-i = λ now. (now.sum ≡ spec_total (take now.i now.args.it.now.order)) ×
+    now.i ≤ length now.args.it.now.order;
+}
+
+abbrev pub primary {𝓁} : primary-given {𝓁, _}
+primary = record {
+  loop-i = λ now. (now.voters ≡ voter_nodes (take now.i now.args.it.now.order)) ×
+    now.i ≤ length now.args.it.now.order;
+}
+
+abbrev pub fold_one {𝓁} : fold_one-given {𝓁, _}
+fold_one = record {
+  loop-offset = λ now. (1 ≤ now.offset) × (now.offset ≤ 35) ×
+    (fold_offset now.args.base.now.order now.after.order
+      (now.offset - 1) now.args.view now.leader 1 ≡ Some None);
+}
+
+abbrev pub fold_indexed {𝓁} : fold_indexed-given {𝓁, _}
+fold_indexed = record {
+  loop-i = λ now. (now.i ≤ length now.args.path.now) ×
+    (fold_trace (take now.i now.args.path.now) now.args.current.now
+      now.args.start.0 now.args.start.1 now.args.start.2 ≡
+      Some (now.base, now.view, now.era, now.slot, now.steps));
+}

@@ -1,38 +1,21 @@
+pub mod Common
 pub mod Model
 
 from Prim.Native.Nat use zero, suc, ℕ
-from std.Path use refl
-from native.List use get_elem?
+from std.Path use refl, subst
+from native.List use get_elem?, take
 from native.Bool use eqb, ltb
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ,
-    ◌%◌, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, Err, Ok, Result,
+    ◌%◌, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌, ◌-◌, ◌^◌
 from Rattle.uvr_solve_core.types use Configuration, Member, Operation, Step-Type
 
-abbrev pub same_member : Member → Member → Bool
-same_member a b = eqb a.node b.node && eqb a.weight b.weight
-
-abbrev pub same_order : List Member → List Member → Bool
-same_order [] [] = true
-same_order (a ∷ xs) (b ∷ ys) = same_member a b && same_order xs ys
-same_order _ _ = false
-
--- Configuration equality for solving ignores era: the target's era is not a
--- constraint, while membership order and every weight are exact.
-abbrev pub same_shape : Configuration → Configuration → Bool
-same_shape a b = same_order a.order b.order
-
-abbrev pub member_named : ℕ → List Member → Bool
-member_named _ [] = false
-member_named node (m ∷ ms) = eqb m.node node || member_named node ms
+pub from Rattle.uvr_solve_core.specs.Common use same_member, same_order, same_shape, member_named, total, take-succ
+from Rattle.uvr_solve_core.specs.Model use option_cases
 
 abbrev pub distinct : List Member → Bool
 distinct [] = true
 distinct (m ∷ ms) = not (member_named m.node ms) && distinct ms
-
-abbrev pub total : List Member → ℕ
-total [] = 0
-total (m ∷ ms) = m.weight + total ms
 
 abbrev pub legal_configuration : Configuration → Bool
 legal_configuration c = ltb 0 (length c.order) && leb (length c.order) 16 &&
@@ -98,28 +81,442 @@ abbrev pub voters : List Member → List Member
 voters [] = []
 voters (m ∷ ms) = cond (ltb 0 m.weight) (m ∷ voters ms) (voters ms)
 
+abbrev pub voter_nodes : List Member → List ℕ
+voter_nodes [] = []
+voter_nodes (m ∷ ms) = cond (ltb 0 m.weight) (m.node ∷ voter_nodes ms) (voter_nodes ms)
+
+pub voter_nodes-append : (xs : List Member) → (m : Member) →
+    voter_nodes (xs ++ [ m ]) ≡ cond (ltb 0 m.weight) (voter_nodes xs ++ [ m.node ]) (voter_nodes xs)
+unfolding voter_nodes
+voter_nodes-append [] m = grind
+voter_nodes-append (x ∷ xs) m = grind (voter_nodes-append xs m)
+
+pub voter_nodes-take-step : (ms : List Member) → (i : ℕ) → (m : Member) →
+    get_elem? ms i ≡ Some m →
+    voter_nodes (take (i + 1) ms) ≡ cond (ltb 0 m.weight)
+        (voter_nodes (take i ms) ++ [ m.node ]) (voter_nodes (take i ms))
+voter_nodes-take-step ms i m at =
+  let extended : take (i + 1) ms ≡ take i ms ++ [ m ] = take-succ ms i m at in
+  rw (extended, voter_nodes-append)
+
 abbrev pub option_node : Option Member → Option ℕ
 option_node None = None
 option_node (Some member) = Some member.node
 
 abbrev pub primary_at : List Member → ℕ → Option ℕ
-primary_at members view = option_node (get_elem? (voters members) (view % length (voters members)))
+primary_at members view = get_elem? (voter_nodes members) (view % length (voter_nodes members))
 
 abbrev pub selects : Option ℕ → ℕ → Bool
 selects (Some elected) leader = eqb elected leader
 selects None _ = false
 
+abbrev pub preserving_from : List Member → List Member → ℕ → ℕ → ℕ → ℕ → Option ℕ
+preserving_from previous next zero _ _ _ = None
+preserving_from previous next (suc fuel) view leader offset =
+    cond (selects (primary_at next (view + offset)) leader) (Some offset)
+        (preserving_from previous next fuel view leader (offset + 1))
+
 abbrev pub first_preserving_offset : List Member → List Member → ℕ → ℕ → ℕ → Option ℕ
-first_preserving_offset previous next view leader limit = search_from (limit + 1) 1
-  where
-    search_from : ℕ → ℕ → Option ℕ
-    search_from zero _ = None
-    search_from (suc fuel) offset = cond (ltb limit offset) None
-      (cond (selects (primary_at next (view + offset)) leader) (Some offset) (search_from fuel (offset + 1)))
+first_preserving_offset previous next view leader limit = preserving_from previous next limit view leader 1
+
+pub cond_true : {A : Type 0} → (x y : A) → cond true x y ≡ x
+cond_true _ _ = refl
+
+pub cond_false : {A : Type 0} → (x y : A) → cond false x y ≡ y
+cond_false _ _ = refl
+
+pub bool_cases : {A : Type 0} → (b : Bool) → (b ≡ true → A) → (b ≡ false → A) → A
+bool_cases true if-true _ = if-true refl
+bool_cases false _ if-false = if-false refl
+
+pub preserving_from-none-extend : (previous next : List Member) → (view leader : ℕ) →
+    (fuel offset : ℕ) → preserving_from previous next fuel view leader offset ≡ None →
+    selects (primary_at next (view + (offset + fuel))) leader ≡ false →
+    preserving_from previous next (suc fuel) view leader offset ≡ None
+unfolding preserving_from
+preserving_from-none-extend previous next view leader zero offset absent missed =
+  let missed' : selects (primary_at next (view + offset)) leader ≡ false = grind missed in
+  rw (preserving_from, missed')
+preserving_from-none-extend previous next view leader (suc fuel) offset absent missed =
+  bool_cases (selects (primary_at next (view + offset)) leader)
+    (λ hit. absurd (grind (hit, absent)))
+    (λ miss.
+      let tail : preserving_from previous next fuel view leader (offset + 1) ≡ None =
+        grind (miss, absent) in
+      let tail-missed : selects (primary_at next (view + ((offset + 1) + fuel))) leader ≡ false =
+        grind missed in
+      rw (miss, preserving_from-none-extend previous next view leader fuel (offset + 1) tail tail-missed))
+
+pub preserving_from-at : (previous next : List Member) → (view leader : ℕ) →
+    (fuel offset skipped : ℕ) → skipped < fuel →
+    preserving_from previous next skipped view leader offset ≡ None →
+    selects (primary_at next (view + (offset + skipped))) leader ≡ true →
+    preserving_from previous next fuel view leader offset ≡ Some (offset + skipped)
+unfolding preserving_from
+preserving_from-at previous next view leader zero offset skipped bound absent hit = absurd (grind bound)
+preserving_from-at previous next view leader (suc fuel) offset zero _ absent hit =
+  bool_cases (selects (primary_at next (view + (offset + 0))) leader)
+    (λ same. grind (same, hit))
+    (λ miss. absurd (grind (miss, hit)))
+preserving_from-at previous next view leader (suc fuel) offset (suc skipped) bound absent hit =
+  bool_cases (selects (primary_at next (view + (offset + 0))) leader)
+    (λ same. absurd (grind (same, absent)))
+    (λ miss.
+      let tail-absent : preserving_from previous next skipped view leader (offset + 1) ≡ None =
+        grind (miss, absent) in
+      let tail-hit : selects (primary_at next (view + ((offset + 1) + skipped))) leader ≡ true =
+        grind hit in
+      grind (preserving_from-at previous next view leader fuel (offset + 1) skipped
+        (omega) tail-absent tail-hit))
+
+abbrev pub fold_offset : List Member → List Member → ℕ → ℕ → ℕ → ℕ → Option (Option ℕ)
+fold_offset previous next zero _ _ _ = Some None
+fold_offset previous next (suc fuel) view leader offset =
+    cond (ltb (view + offset) (2 ^ 32))
+        (cond (selects (primary_at next (view + offset)) leader) (Some (Some offset))
+            (fold_offset previous next fuel view leader (offset + 1)))
+        None
+
+pub fold_offset-none-extend : (previous next : List Member) → (view leader : ℕ) →
+    (fuel offset : ℕ) → fold_offset previous next fuel view leader offset ≡ Some None →
+    ltb (view + (offset + fuel)) (2 ^ 32) ≡ true →
+    selects (primary_at next (view + (offset + fuel))) leader ≡ false →
+    fold_offset previous next (suc fuel) view leader offset ≡ Some None
+unfolding fold_offset
+fold_offset-none-extend previous next view leader zero offset absent room missed =
+  let missed' : selects (primary_at next (view + offset)) leader ≡ false = grind missed in
+  let room' : ltb (view + offset) (2 ^ 32) ≡ true = grind room in
+  rw (fold_offset, missed', room')
+fold_offset-none-extend previous next view leader (suc fuel) offset absent room missed =
+  bool_cases (ltb (view + offset) (2 ^ 32))
+    (λ fits.
+      bool_cases (selects (primary_at next (view + offset)) leader)
+        (λ hit. absurd (grind (hit, absent)))
+        (λ miss.
+          let tail : fold_offset previous next fuel view leader (offset + 1) ≡ Some None =
+            grind (miss, absent) in
+          let tail-room : ltb (view + ((offset + 1) + fuel)) (2 ^ 32) ≡ true = grind room in
+          let tail-missed : selects (primary_at next (view + ((offset + 1) + fuel))) leader ≡ false =
+            grind missed in
+          rw (fits, miss, fold_offset-none-extend previous next view leader fuel (offset + 1)
+            tail tail-room tail-missed)))
+    (λ no-room.
+      let collapsed : fold_offset previous next (suc fuel) view leader offset ≡ None =
+        rw no-room in
+      absurd (grind (collapsed, absent)))
+
+pub fold_offset-none-overflow : (previous next : List Member) → (view leader : ℕ) →
+    (fuel offset : ℕ) → fold_offset previous next fuel view leader offset ≡ Some None →
+    ltb (view + (offset + fuel)) (2 ^ 32) ≡ false →
+    fold_offset previous next (suc fuel) view leader offset ≡ None
+unfolding fold_offset
+fold_offset-none-overflow previous next view leader zero offset absent no-room =
+  let no-room' : ltb (view + offset) (2 ^ 32) ≡ false = grind no-room in
+  rw (fold_offset, no-room')
+fold_offset-none-overflow previous next view leader (suc fuel) offset absent no-room =
+  bool_cases (ltb (view + offset) (2 ^ 32))
+    (λ fits.
+      bool_cases (selects (primary_at next (view + offset)) leader)
+        (λ hit. absurd (grind (hit, absent)))
+        (λ miss.
+          let tail : fold_offset previous next fuel view leader (offset + 1) ≡ Some None =
+            grind (miss, absent) in
+          let tail-no-room : ltb (view + ((offset + 1) + fuel)) (2 ^ 32) ≡ false = grind no-room in
+          rw (fits, cond_true, miss, cond_false,
+            fold_offset-none-overflow previous next view leader fuel (offset + 1) tail tail-no-room)))
+    (λ no-room-now.
+      let collapsed : fold_offset previous next (suc fuel) view leader offset ≡ None =
+        rw (fold_offset, no-room-now) in
+      absurd (grind (collapsed, absent)))
+
+pub fold_offset-none-overflow-to : (previous next : List Member) → (view leader : ℕ) →
+    (fuel offset limit : ℕ) → fuel < limit →
+    fold_offset previous next fuel view leader offset ≡ Some None →
+    ltb (view + (offset + fuel)) (2 ^ 32) ≡ false →
+    fold_offset previous next limit view leader offset ≡ None
+unfolding fold_offset
+fold_offset-none-overflow-to previous next view leader zero offset zero within absent no-room = absurd (grind within)
+fold_offset-none-overflow-to previous next view leader (suc fuel) offset zero within absent no-room = absurd (grind within)
+fold_offset-none-overflow-to previous next view leader zero offset (suc limit) within absent no-room =
+  let no-room' : ltb (view + offset) (2 ^ 32) ≡ false = grind no-room in
+  rw (fold_offset, no-room')
+fold_offset-none-overflow-to previous next view leader (suc fuel) offset (suc limit) within absent no-room =
+  bool_cases (ltb (view + offset) (2 ^ 32))
+    (λ fits.
+      bool_cases (selects (primary_at next (view + offset)) leader)
+        (λ hit. absurd (grind (hit, absent)))
+        (λ miss.
+          let tail : fold_offset previous next fuel view leader (offset + 1) ≡ Some None =
+            grind (miss, absent) in
+          let tail-no-room : ltb (view + ((offset + 1) + fuel)) (2 ^ 32) ≡ false = grind no-room in
+          rw (fits, cond_true, miss, cond_false,
+            fold_offset-none-overflow-to previous next view leader fuel (offset + 1) limit
+              (omega) tail tail-no-room)))
+    (λ no-room-now.
+      let collapsed : fold_offset previous next (suc limit) view leader offset ≡ None =
+        rw (fold_offset, no-room-now) in
+      collapsed)
+
+pub fold_offset-at : (previous next : List Member) → (view leader : ℕ) →
+    (fuel offset skipped : ℕ) → skipped < fuel →
+    fold_offset previous next skipped view leader offset ≡ Some None →
+    ltb (view + (offset + skipped)) (2 ^ 32) ≡ true →
+    selects (primary_at next (view + (offset + skipped))) leader ≡ true →
+    fold_offset previous next fuel view leader offset ≡ Some (Some (offset + skipped))
+unfolding fold_offset
+fold_offset-at previous next view leader zero offset skipped bound absent room hit = absurd (grind bound)
+fold_offset-at previous next view leader (suc fuel) offset zero _ absent room hit =
+  let hit' : selects (primary_at next (view + offset)) leader ≡ true = grind hit in
+  let room' : ltb (view + offset) (2 ^ 32) ≡ true = grind room in
+  grind (fold_offset, room', hit')
+fold_offset-at previous next view leader (suc fuel) offset (suc skipped) bound absent room hit =
+  bool_cases (ltb (view + offset) (2 ^ 32))
+    (λ fits.
+      bool_cases (selects (primary_at next (view + offset)) leader)
+        (λ same. absurd (grind (same, absent)))
+        (λ miss.
+          let tail : fold_offset previous next skipped view leader (offset + 1) ≡ Some None =
+            grind (miss, absent) in
+          let tail-room : ltb (view + ((offset + 1) + skipped)) (2 ^ 32) ≡ true = grind room in
+          let tail-hit : selects (primary_at next (view + ((offset + 1) + skipped))) leader ≡ true =
+            grind hit in
+          let found = fold_offset-at previous next view leader fuel (offset + 1) skipped
+            (omega) tail tail-room tail-hit in
+          let arithmetic : offset + 1 + skipped ≡ offset + suc skipped = omega in
+          rw (fits, cond_true, miss, cond_false)
+            (subst (λ X. fold_offset previous next fuel view leader (offset + 1) ≡ Some (Some X))
+              arithmetic found)))
+    (λ no-room.
+      let collapsed : fold_offset previous next (suc skipped) view leader offset ≡ None =
+        rw no-room in
+      absurd (grind (collapsed, absent)))
 
 abbrev pub least_preserving_offset : List Member → List Member → ℕ → ℕ → ℕ → Bool
 least_preserving_offset previous next view leader offset =
     selects (first_preserving_offset previous next view leader 34) offset
+
+abbrev pub option_map : {A B : Type 0} → (A → B) → Option A → Option B
+option_map _ None = None
+option_map f (Some value) = Some (f value)
+
+abbrev pub fold_step_offset : Configuration → Operation → Configuration → ℕ → ℕ → ℕ → Option ℕ → Option (Step-Type × Configuration)
+fold_step_offset current op next era view slot None =
+    Some (record { slot = slot + 1; era = era + 1; view = view; ops = [ op ] }, next)
+fold_step_offset current op next era view slot (Some offset) =
+    cond (ltb (view + offset) (2 ^ 32))
+        (Some (record { slot = slot + 1; era = era + 1; view = view + offset;
+            ops = [ op, Operation.Nominate view offset ] }, next))
+        None
+
+abbrev pub fold_step_unscaled : Configuration → Operation → Configuration → ℕ → ℕ → ℕ → Option ℕ → Option (Step-Type × Configuration)
+fold_step_unscaled current op next era view slot None =
+    Some (record { slot = slot + 1; era = era + 1; view = view; ops = [ op ] }, next)
+fold_step_unscaled current op next era view slot (Some leader) =
+    elim (fold_offset current.order next.order 34 view leader 1)
+        [ None ↦ None
+        | Some None ↦ Some (record { slot = slot + 1; era = era + 1; view = view; ops = [ op ] }, next)
+        | Some (Some offset) ↦ fold_step_offset current op next era view slot (Some offset) ]
+
+abbrev pub fold_step_body : Configuration → Operation → Configuration → ℕ → ℕ → ℕ → Option (Step-Type × Configuration)
+fold_step_body current op next era view slot =
+    cond (scaling op)
+        (Some (record { slot = slot + 1; era = era + 1; view = view; ops = [ op ] }, next))
+        (fold_step_unscaled current op next era view slot (primary_at current.order view))
+
+pub fold_step_unscaled-def : (current : Configuration) → (op : Operation) →
+    (next : Configuration) → (era view slot : ℕ) → (leader : ℕ) →
+    fold_step_unscaled current op next era view slot (Some leader) ≡
+    elim (fold_offset current.order next.order 34 view leader 1)
+        [ None ↦ None
+        | Some None ↦ Some (record { slot = slot + 1; era = era + 1; view = view; ops = [ op ] }, next)
+        | Some (Some offset) ↦ fold_step_offset current op next era view slot (Some offset) ]
+fold_step_unscaled-def _ _ _ _ _ _ _ = refl
+
+pub fold_step_body-def : (current : Configuration) → (op : Operation) →
+    (next : Configuration) → (era view slot : ℕ) →
+    fold_step_body current op next era view slot ≡
+    cond (scaling op)
+        (Some (record { slot = slot + 1; era = era + 1; view = view; ops = [ op ] }, next))
+        (fold_step_unscaled current op next era view slot (primary_at current.order view))
+fold_step_body-def _ _ _ _ _ _ = refl
+
+abbrev pub fold_step : Configuration → Operation → ℕ → ℕ → ℕ → Option (Step-Type × Configuration)
+fold_step current op era view slot = cond (ltb era (2 ^ 32 - 1))
+    (cond (ltb slot (2 ^ 64 - 1))
+        (elim (Model.apply current op)
+            [ None ↦ None
+            | Some next ↦ fold_step_body current op next era view slot ])
+        None) None
+
+abbrev pub fold_trace : List Operation → Configuration → ℕ → ℕ → ℕ → Option (Configuration × ℕ × ℕ × ℕ × List Step-Type)
+fold_trace [] current era view slot = Some (current, view, era, slot, [])
+fold_trace (op ∷ rest) current era view slot =
+    elim (fold_step current op era view slot)
+        [ None ↦ None
+        | Some pair ↦ option_map
+            (λ tail. (tail.0, tail.1, tail.2, tail.3, pair.0 ∷ tail.4))
+            (fold_trace rest pair.1 (era + 1) pair.0.view (slot + 1)) ]
+
+abbrev pub fold_model : List Operation → Configuration → ℕ → ℕ → ℕ → Option (List Step-Type)
+fold_model ops current era view slot =
+    option_map (λ trace. trace.4) (fold_trace ops current era view slot)
+
+pub fold_step-succession : (current : Configuration) → (op : Operation) →
+    (era view slot : ℕ) → (pair : Step-Type × Configuration) →
+    fold_step current op era view slot ≡ Some pair →
+    pair.0.era ≡ era + 1 × pair.0.slot ≡ slot + 1
+unfolding fold_step fold_step_body fold_step_unscaled fold_step_offset
+fold_step-succession current op era view slot pair hit =
+  bool_cases (ltb era (2 ^ 32 - 1))
+    (λ era-room.
+      bool_cases (ltb slot (2 ^ 64 - 1))
+        (λ slot-room.
+          option_cases (Model.apply current op)
+            (λ none. absurd (grind (hit, none)))
+            (λ next applied.
+              let hit' = rw (era-room, slot-room, applied) at hit in
+              bool_cases (scaling op)
+                (λ scaled. grind (hit', scaled))
+                (λ unscaled.
+                  let hit'' = rw unscaled at hit' in
+                  option_cases (primary_at current.order view)
+                    (λ no-leader. grind (hit'', no-leader))
+                    (λ leader elected.
+                      let hit''' = rw elected at hit'' in
+                      option_cases (fold_offset current.order next.order 34 view leader 1)
+                        (λ none. absurd (grind (hit''', none)))
+                        (λ offset scanned.
+                          let hit'''' = rw scanned at hit''' in
+                          option_cases offset
+                            (λ none. grind (hit'''', none))
+                            (λ offset some-offset.
+                              let hit''''' = rw some-offset at hit'''' in
+                              bool_cases (ltb (view + offset) (2 ^ 32))
+                                (λ room. grind (hit''''', room))
+                                (λ no-room. absurd (grind (hit''''', no-room)))))))))
+        (λ no-room. absurd (grind (hit, no-room))))
+    (λ no-room. absurd (grind (hit, no-room)))
+
+pub elim-option-map : {A B C : Type 0} → (f : A → B) → (g : B → Option C) → (o : Option A) →
+    elim (option_map f o) [ None ↦ None | Some y ↦ g y ] ≡
+      elim o [ None ↦ None | Some x ↦ g (f x) ]
+elim-option-map f g None = refl
+elim-option-map f g (Some x) = refl
+
+pub fold_trace-map-step : (previous : List Operation) → (current : Configuration) →
+    (previous-era previous-view previous-slot : ℕ) → (op : Operation) →
+    (leader-step : Step-Type) →
+    option_map {A = Configuration × ℕ × ℕ × ℕ × List Step-Type}
+      {B = Configuration × ℕ × ℕ × ℕ × List Step-Type}
+      (λ tail. (tail.0, tail.1, tail.2, tail.3, leader-step ∷ tail.4))
+      (elim (fold_trace previous current previous-era previous-view previous-slot)
+        [ None ↦ None
+        | Some trace ↦ option_map
+            (λ pair. (pair.1, pair.0.view, trace.2 + 1, trace.3 + 1, trace.4 ++ [ pair.0 ]))
+            (fold_step trace.0 op trace.2 trace.1 trace.3) ]) ≡
+    elim (fold_trace previous current previous-era previous-view previous-slot)
+      [ None ↦ None
+      | Some trace ↦ elim (fold_step trace.0 op trace.2 trace.1 trace.3)
+          [ None ↦ None
+          | Some pair ↦ Some (pair.1, pair.0.view, trace.2 + 1, trace.3 + 1,
+              leader-step ∷ (trace.4 ++ [ pair.0 ])) ] ]
+unfolding option_map
+fold_trace-map-step previous current previous-era previous-view previous-slot op leader-step =
+  option_cases (fold_trace previous current previous-era previous-view previous-slot)
+    (λ none. rw none)
+    (λ trace traced.
+      option_cases (fold_step trace.0 op trace.2 trace.1 trace.3)
+        (λ none. grind (traced, none))
+        (λ pair stepped.
+          let succession = fold_step-succession trace.0 op trace.2 trace.1 trace.3 pair stepped in
+          grind (traced, stepped, succession.0, succession.1)))
+pub fold_trace-cons : (head op : Operation) → (prefix : List Operation) →
+    (current : Configuration) → (era view slot : ℕ) → (pair : Step-Type × Configuration) →
+    fold_step current head era view slot ≡ Some pair →
+    fold_trace (head ∷ prefix) current era view slot ≡ option_map
+      (λ tail. (tail.0, tail.1, tail.2, tail.3, pair.0 ∷ tail.4))
+      (fold_trace prefix pair.1 (era + 1) pair.0.view (slot + 1))
+unfolding fold_trace
+fold_trace-cons head op prefix current era view slot pair hit = rw hit
+
+pub result_cases : {A B C : Type 0} → (r : Result A B) →
+    ((err : B) → r ≡ Err err → C) → ((value : A) → r ≡ Ok value → C) → C
+result_cases (Err err) if-err _ = if-err err refl
+result_cases (Ok value) _ if-ok = if-ok value refl
+
+pub fold_trace-singleton : (op : Operation) → (current : Configuration) →
+    (era view slot : ℕ) →
+    fold_trace [ op ] current era view slot ≡
+      elim (fold_step current op era view slot)
+        [ None ↦ None
+        | Some pair ↦ Some (pair.1, pair.0.view, era + 1, slot + 1, [ pair.0 ]) ]
+unfolding fold_trace
+fold_trace-singleton op current era view slot =
+  option_cases (fold_step current op era view slot)
+    (λ none. rw none)
+    (λ pair some.
+      let succession = fold_step-succession current op era view slot pair some in
+      rw (some, succession.0, succession.1))
+
+pub fold_trace-snoc : (prefix : List Operation) → (op : Operation) →
+    (current : Configuration) → (era view slot : ℕ) →
+    fold_trace (prefix ++ [ op ]) current era view slot ≡
+      elim (fold_trace prefix current era view slot)
+        [ None ↦ None
+        | Some trace ↦ elim (fold_step trace.0 op trace.2 trace.1 trace.3)
+            [ None ↦ None
+            | Some pair ↦ Some (pair.1, pair.0.view, trace.2 + 1, trace.3 + 1,
+                trace.4 ++ [ pair.0 ]) ] ]
+fold_trace-snoc [] op current era view slot = fold_trace-singleton op current era view slot
+fold_trace-snoc (head ∷ prefix) op current era view slot =
+  option_cases (fold_step current head era view slot)
+    (λ none. rw none)
+    (λ pair some.
+      let succession = fold_step-succession current head era view slot pair some in
+      let snoc = fold_trace-snoc prefix op pair.1 pair.0.era pair.0.view pair.0.slot in
+      let snoc' = rw (succession.0, succession.1) at snoc in
+      let commute = fold_trace-map-step prefix pair.1 (era + 1) pair.0.view (slot + 1)
+        op pair.0 in
+      let cons = fold_trace-cons head op prefix current era view slot pair some in
+      let cons-tail = fold_trace-cons head op (prefix ++ [ op ]) current era view slot pair some in
+      let map-elim = elim-option-map
+        {A = Configuration × ℕ × ℕ × ℕ × List Step-Type}
+        {B = Configuration × ℕ × ℕ × ℕ × List Step-Type}
+        {C = Configuration × ℕ × ℕ × ℕ × List Step-Type}
+        (λ tail. (tail.0, tail.1, tail.2, tail.3, pair.0 ∷ tail.4))
+        (λ tail. option_map
+          (λ next. (next.1, next.0.view, tail.2 + 1, tail.3 + 1, tail.4 ++ [ next.0 ]))
+          (fold_step tail.0 op tail.2 tail.1 tail.3))
+        (fold_trace prefix pair.1 (era + 1) pair.0.view (slot + 1)) in
+      rw (cons-tail, cons, map-elim, snoc', commute))
+
+pub fold_trace-append-none-left : (prefix rest : List Operation) → (current : Configuration) →
+    (era view slot : ℕ) → fold_trace prefix current era view slot ≡ None →
+    fold_trace (prefix ++ rest) current era view slot ≡ None
+unfolding fold_trace
+fold_trace-append-none-left [] rest current era view slot absent = absurd (grind absent)
+fold_trace-append-none-left (op ∷ prefix) rest current era view slot absent =
+  option_cases (fold_step current op era view slot)
+    (λ none. rw none)
+    (λ pair some.
+      let succession = fold_step-succession current op era view slot pair some in
+      let collapsed = fold_trace-append-none-left prefix rest pair.1 pair.0.era pair.0.view pair.0.slot
+        (grind (absent, succession.0, succession.1)) in
+      let collapsed' = rw (succession.0, succession.1) at collapsed in
+      rw (some, collapsed') (grind))
+
+pub fold_trace-take-snoc : (path : List Operation) → (i : ℕ) → (op : Operation) →
+    get_elem? path i ≡ Some op → (current : Configuration) → (era view slot : ℕ) →
+    fold_trace (take (i + 1) path) current era view slot ≡
+      elim (fold_trace (take i path) current era view slot)
+        [ None ↦ None
+        | Some trace ↦ elim (fold_step trace.0 op trace.2 trace.1 trace.3)
+            [ None ↦ None
+            | Some pair ↦ Some (pair.1, pair.0.view, trace.2 + 1, trace.3 + 1, trace.4 ++ [ pair.0 ]) ] ]
+fold_trace-take-snoc path i op at current era view slot =
+  let extended : take (i + 1) path ≡ take i path ++ [ op ] =
+    rw (take-succ path i op at) in
+  rw extended (fold_trace-snoc (take i path) op current era view slot)
 
 -- Entry, preservation and exit assertions for the repetitive construct.
 abbrev pub entry : Configuration → Configuration → Bool
