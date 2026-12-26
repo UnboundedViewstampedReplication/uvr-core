@@ -1,7 +1,0 @@
-load("@rattle//bazel:rules.bzl", "rattle_library")
-
-rattle_library(
-    name = "learn",
-    proved = True,
-    deps = ["@rattle//library/std"],
-)

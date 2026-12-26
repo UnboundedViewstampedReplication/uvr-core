@@ -7,6 +7,9 @@
 //! `docs/architecture.md` S4). This module exposes volatile state
 //! (`docs/uvr-durability-model.md` §7) and the normative wire codec through a
 //! concurrent C ABI (`docs/uvr-durability-model.md` §12).
+//!
+//! This module is the C ABI boundary for the Rust implementation and the
+//! extension point for future non-Rust implementations.
 
 #![allow(unsafe_code)]
 #![allow(missing_docs)]

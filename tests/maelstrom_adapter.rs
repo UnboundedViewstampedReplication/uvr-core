@@ -34,7 +34,6 @@ use serde_json::{Value, json};
 /// file compiles: the feature that gates the file gates the bin target.
 const BINARY: &str = env!("CARGO_BIN_EXE_maelstrom-lin-kv");
 
-/// The same recorded transport can drive the Rattle differential host.
 fn binary() -> PathBuf {
     std::env::var_os("UVR_MAELSTROM_BINARY")
         .map(PathBuf::from)

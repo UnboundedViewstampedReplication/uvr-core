@@ -142,8 +142,8 @@ panic**. In a proved core each bound is a proof obligation, a `requires` or a
 `src/quorum-check.rs:269` ("the fast scan and the thorough pass decide the
 same predicate") and `src/configuration-model.rs:693` ("genesis and batch
 operations never reach the in-era applier"). Both state an invariant of the
-code's own control flow. In Rattle: the exhaustive `match` makes the second
-unrepresentable; the first is a theorem that two implementations agree.
+code's own control flow. An exhaustive `match` can make the second
+unrepresentable; a theorem can state that two implementations agree.
 **Class: latent panic, removable by construction.**
 
 ### 3.4 Sticky faults (`Fault::IllegalTransition` and friends)
@@ -202,7 +202,7 @@ and to the promise steps. Their local selection and install obligations are
 
 ## 5. Summary
 
-| Class | Sites | In the Rattle core |
+| Class | Sites | Proof obligation |
 | --- | --- | --- |
 | Restriction (drop what the model allows) | ingress slot filter, status gate, boot fence, contiguous-prefix rule, era discipline, all view-change/transfer/recovery refusals | Each is a `requires` on its handler; the host boundary drops the rest. Sound, and a smaller state space. |
 | Refinement (the model's own guard, or a non-event) | ballot floor, conflicting entry, duplicate, unknown sender, learner, non-primary, malformed | Each is one Lean guard or not an event. |
@@ -211,18 +211,17 @@ and to the promise steps. Their local selection and install obligations are
 | Host fault (indeterminate persistence) | `IndeterminatePersistence` | Host obligation per RFC section 9. |
 | Phases with no global transition | view change, state transfer, reincarnation | The local obligations of the first two are `UVR.Core.ViewChange`; the phase-one promise is the model's step for the transition (section 7). |
 
-The Rattle core is therefore smaller than the Rust core in every dimension
-that matters for proof: no post-hoc legality gate, no fault state, no
-`expect`, no filter inside a handler. What remains is a state record with an
-invariant, one pure function per `GStep`, and a refusal value for inputs the
-guard does not admit.
+A proved implementation carries these obligations in its state and
+transition proofs. The Rust core instead checks the runtime invariants and
+refuses or faults when a check fails.
 
 ## 6. How the code establishes the model's guards
 
 The global history states its guards as facts. A replica has only messages,
 so each guard has a counterpart in the code: the evidence by which a replica
 accepts that the fact holds. These counterparts are refinements when the
-evidence matches the fact, and each states a premise the Rattle core carries.
+evidence matches the fact, and each states a premise a proved implementation
+carries.
 
 | Grade | Rule | Rust enforcement | Model |
 | --- | --- | --- | --- |
@@ -235,14 +234,14 @@ evidence matches the fact, and each states a premise the Rattle core carries.
 | 3 | Nothing observable is released before the state supporting it is stable | plan/publish/confirm, three-way stability | Absent by design: the model is of a volatile protocol and says so | Host obligation (RFC section 9); not a model gap |
 
 What the grades mean. Grade 1 rules are how a replica establishes a
-guard the history states as a fact: the code has the evidence, and the Rattle
-core carries the correspondence as a premise of its handlers. Grade 2 rules
-are already the history's own facts, and the code's check is the same fact
-read from a message. Grade 3 is outside the model on purpose.
+guard the history states as a fact: the code has the evidence, and a proved
+implementation carries the correspondence as a premise of its handlers.
+Grade 2 rules are already the history's own facts, and the code's check is
+the same fact read from a message. Grade 3 is outside the model on purpose.
 
-The Rattle core proves the local obligations of `UVR.Core.Journal`,
-`UVR.Core.Commit` and `UVR.Core.ViewChange` as invariants of its own state,
-with the same premises.
+The local obligations of `UVR.Core.Journal`, `UVR.Core.Commit` and
+`UVR.Core.ViewChange` are stated and proved in the Lean model with the same
+premises.
 
 ## 7. Standing
 
@@ -255,11 +254,11 @@ family of the new ballot's era, which is what makes the third quorum overlap
 (`QII_e` with `QI_{e+1}`) the view-change protocol's requirement, as the paper
 states. The reports themselves are the existing promise steps.
 
-**The premises of the selection theorem are obligations of the port.** That
-reports of one view agree on their common prefix, that an accepted slot
-survives an install, and that a primary's counted acknowledgements imply the
-history's acceptances are proved from definitions in the model or carried as
-named premises of the Rattle handlers.
+**The premises of the selection theorem are obligations of a proved
+implementation.** That reports of one view agree on their common prefix,
+that an accepted slot survives an install, and that a primary's counted
+acknowledgements imply the history's acceptances are proved from definitions
+in the model or carried as named premises of proved handlers.
 
 **Recovery and crash detection are the host's.** The core is sans-I/O and
 diskless on its critical path. How a host detects a crash, by a boot fence
@@ -285,11 +284,11 @@ whose membership selected its sender.
 
 **Proof replaces crash-on-corruption.** The Rust crate checks invariants after
 each transition and kills the process on a violation (`invariant::legal`,
-`expect`, `unreachable!`). That is what an unproved implementation must do. The
-Rattle core proves each transition preserves the invariant, so the gate, the
-fault state and the aborts have no counterpart there. This is the purpose of the port.
+`expect`, `unreachable!`). That is what an unproved implementation must do. A
+proved implementation instead establishes that each transition preserves the
+invariant, so the gate, fault state and aborts have no counterpart there.
 
 **The publication handshake is a style difference.** The Rust crate's plan,
 publish and confirm steps and its persistence effects express the host's
-durability contract in code. The Rattle core expresses the same contract by
+durability contract in code. A proved core can express the same contract by
 returning a candidate state and a persistence intent.

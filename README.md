@@ -108,18 +108,6 @@ repository of the [organisation](https://github.com/orgs/UnboundedViewstampedRep
 - **TLA+ models.** `formal/uvr-tla/`.
 - **Maelstrom harness.** `maelstrom/`; the `lin-kv` node checked for
   linearisability under partitions, crashes and pauses.
-- **Rattle specification.** `rattle/` vendors
-  [rattle-aarch64](https://github.com/UnboundedViewstampedReplication/rattle-aarch64)
-  (Apache 2.0, a fork of [anthropics/rattle](https://github.com/anthropics/rattle)).
-  Upstream is the first research preview of Rattle, released on 17 December
-  2026; the fork is pinned to that release (commit `3237c149`). It is a
-  research preview and is not for production use. The `uvr-core` crate is
-  under `rattle/examples/`. `docs/rattle-core-rfc.md` specifies the core
-  as a Rattle component with proofs in AnTT. Its guards and handler
-  contracts carry checked proofs; cross-ballot agreement, era discipline and
-  view-change evidence remain open obligations (#264, #254, #255).
-  `docs/rattle-proof-loop.md` describes the proof loop. The approach
-  follows [Lucas et al., Oct. 2026](https://www.anthropic.com/research/formal-verification).
 - **UPaxos.** [upaxos-membership](https://github.com/UnboundedViewstampedReplication/upaxos-membership),
   Turner's reconfiguration work that UVR builds on.
 - **Boot fence.** [tbio-core](https://github.com/UnboundedViewstampedReplication/tbio-core),
@@ -155,13 +143,7 @@ I probably will publish a stable release simply at some point to show that the s
 
 The authors of this project would like to thank  [TigerBeetle](https://github.com/tigerbeetle/tigerbeetle) for their open-source contributions, excellent documentation, and code. You folks rock!
 
-This project also uses the following open-source tools for testing and validation:
-
-- **[Rattle](https://github.com/anthropics/rattle)**, a dependently typed
-  language for verified programs, and its proof assistant AnTT, created by
-  [Keane Lucas, Aengus Lynch, and colleagues](https://www.anthropic.com/research/formal-verification)
-  (Lucas et al., Oct. 2026), first released as a research preview on
-  17 December 2026 and used here through the ARM64 fork. Apache License 2.0.
+This project uses the following open-source tools for testing and validation:
 
 - **[Maelstrom](https://github.com/jepsen-io/maelstrom)**, a workbench for learning
   distributed systems by writing your own, created by [Kyle Kingsbury](https://jepsen.io)
