@@ -1,5 +1,11 @@
 pub mod Common
 pub mod Model
+pub mod Domain
+pub mod Search
+
+pub from Rattle.uvr_solve_core.specs.Domain use legal_configuration, in_search_domain, u32_limit, order_legal
+pub from Rattle.uvr_solve_core.specs.Search use candidate_model, target_member_ops, current_member_ops, search_named
+pub from Rattle.uvr_solve_core.specs.Model use all_below_two, all_even, double_members, halve_members
 
 from Prim.Native.Nat use zero, suc, ℕ
 from std.Path use refl, subst
@@ -12,31 +18,6 @@ from Rattle.uvr_solve_core.types use Configuration, Member, Operation, Step-Type
 
 pub from Rattle.uvr_solve_core.specs.Common use same_member, same_order, same_shape, member_named, total, take-succ
 from Rattle.uvr_solve_core.specs.Model use option_cases
-
-abbrev pub distinct : List Member → Bool
-distinct [] = true
-distinct (m ∷ ms) = not (member_named m.node ms) && distinct ms
-
-abbrev pub legal_configuration : Configuration → Bool
-legal_configuration c = ltb 0 (length c.order) && leb (length c.order) 16 &&
-    ltb 0 (total c.order) && distinct c.order &&
-    all_weights c.order
-  where
-    all_weights : List Member → Bool
-    all_weights [] = true
-    all_weights (m ∷ ms) = leb m.weight 2 && all_weights ms
-
--- The search can introduce only identities named by an endpoint. With at most
--- 16 positions and three weights per position, this is a finite domain even
--- though the node identity type itself is infinite.
-abbrev pub in_search_domain : Configuration → Configuration → Configuration → Bool
-in_search_domain initial target c = legal_configuration c &&
-    all_named c.order
-  where
-    all_named : List Member → Bool
-    all_named [] = true
-    all_named (m ∷ ms) = (member_named m.node initial.order ||
-        member_named m.node target.order) && all_named ms
 
 abbrev pub same_operation : Operation → Operation → Bool
 same_operation (Operation.Increment a) (Operation.Increment b) = eqb a b

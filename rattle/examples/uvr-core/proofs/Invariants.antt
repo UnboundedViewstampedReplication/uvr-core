@@ -3,12 +3,12 @@
 -- G25 defines journal order. G26 defines committed finality.
 from Prim.Native.Nat use suc
 from RattleGenerated.Prelude use ThisTarget, ℕ, take, length, ◌≤◌, ◌≡◌, ◌-◌, ◌^◌, true, ◌∷◌, List
-from RattleGenerated.Prelude use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, cond, eqb
 use Rattle.uvr_core.crate.given as given
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleOwnership.References use RefValue, MutValue
-from Rattle.uvr_core.contracts use List-Value, Reports-Value, Entry-Value, EntryPayload-Value, SystemOperation-Value, Voted-Value, Input-Value
+from Rattle.uvr_core.contracts use List-Value, Reports-Value, Entry-Value, EntryPayload-Value, SystemOperation-Value, Voted-Value, BoundaryInput-Value
 from Rattle.uvr_core.specs use payload_size, input_size, proposal_prefix, voter, named
 from Rattle.uvr_core.crate.given use member_of-given, tally-given, weight_sum-given, install-given
 from Rattle.uvr_core.specs use weight_sum as spec_weight_sum
@@ -18,6 +18,7 @@ from Rattle.uvr_core.types use ClientVoted, Member
 from Rattle.uvr_core.specs use client_ids, client_ids-snoc
 from Rattle.uvr_core.specs use member_of as member_in
 from Rattle.uvr_core.specs use nth, proposal_backup_votes, sound, Slotted, Frontiers, KeepsCommitted, Backed
+from Rattle.uvr_core.specs use report_ranks, report_lengths, evidence_ids, bounded_view_reports
 
 abbrev pub propose {𝓁} : given.propose-given {𝓁, _}
 propose = record { loop-i = λ now. now.i ≤ length now.args.it.old.proposals; }
@@ -73,6 +74,50 @@ receive_prepare_ok = record {
     (Frontiers now.args.it.old.committed now.args.it.old.applied now.args.it.old.entries ≡ true → KeepsCommitted now.args.it.old now.it.old) ×
     (Slotted now.args.it.old.entries ≡ true → Slotted now.it.old.entries ≡ true);
   loop-frontier-measure = λ now. length now.it.entries - now.frontier;
+}
+
+abbrev pub reseed_proposals {𝓁} : given.reseed_proposals-given {𝓁, _}
+reseed_proposals = record {
+  loop-slot = λ now. now.fields_of-it.committed < now.slot × now.slot ≤ length now.fields_of-it.entries ×
+    now.fields_of-it.entries ≡ now.fields_of-it-initial.entries;
+  loop-slot-measure = λ now. length now.fields_of-it.entries + 1 - now.slot;
+}
+
+abbrev pub entries_of_list {𝓁} : given.entries_of_list-given {𝓁, _}
+entries_of_list = record {
+  loop-cursor = λ now. now.cursor ≤ length now.args.entries.now;
+  loop-cursor-measure = λ now. length now.args.entries - now.cursor;
+}
+
+abbrev pub fence_quorum {𝓁} : given.fence_quorum-given {𝓁, _}
+fence_quorum = record {
+  loop-i = λ now. now.votes ≡ cond (eqb now.args.from now.fields_of-it.self_id)
+    (now.fields_of-it.self_id ∷ take now.i now.fields_of-it.fences)
+    (now.fields_of-it.self_id ∷ now.args.from ∷ take now.i now.fields_of-it.fences);
+}
+
+abbrev pub evidence_quorum {𝓁} : given.evidence_quorum-given {𝓁, _}
+evidence_quorum = record {
+  loop-i = λ now. now.votes ≡ evidence_ids now.fields_of-it.self_id now.args.incoming (take now.i now.fields_of-it.view_reports);
+}
+
+abbrev pub era_proof {𝓁} : given.era_proof-given {𝓁, _}
+era_proof = record {
+  loop-i = λ now. now.i ≤ length now.fields_of-it.eras;
+  loop-j = λ now. now.j ≤ length now.fields_of-it.entries;
+}
+
+abbrev pub clone_replica {𝓁} : given.clone_replica-given {𝓁, _}
+clone_replica = record {
+  loop-i = λ now. now.reports ≡ take now.i now.args.it.now.view_reports ×
+    now.i ≤ length now.args.it.now.view_reports;
+}
+
+abbrev pub selection_index {𝓁} : given.selection_index-given {𝓁, _}
+selection_index = record {
+  loop-i = λ now. now.retained ≡ report_ranks (take now.i now.args.it.now.view_reports) ×
+    now.lengths ≡ report_lengths (take now.i now.args.it.now.view_reports) ×
+    now.i ≤ length now.args.it.now.view_reports;
 }
 
 abbrev pub record_view_report {𝓁} : given.record_view_report-given {𝓁, _}
@@ -218,8 +263,8 @@ EntryPayload-impl-Drop-drop-size it = payload_size it
 abbrev pub Voted-impl-Drop-drop-size {𝓁} : (it : Voted-Value) → ℕ
 Voted-impl-Drop-drop-size it = 1 + payload_size it.payload
 
-abbrev pub Input-impl-Drop-drop-size {𝓁} : (it : Input-Value) → ℕ
-Input-impl-Drop-drop-size it = input_size it
+abbrev pub BoundaryInput-impl-Drop-drop-size {𝓁} : (it : BoundaryInput-Value) → ℕ
+BoundaryInput-impl-Drop-drop-size it = input_size it
 
 abbrev pub List-impl-Drop-drop-size {𝓁} : (it : List-Value) → ℕ
 List-impl-Drop-drop-size it = length it

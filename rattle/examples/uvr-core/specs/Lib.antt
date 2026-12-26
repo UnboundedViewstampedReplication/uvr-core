@@ -8,7 +8,7 @@ from std.Option use none-ne-some, some, some-injective
 from native.Bool use eqb-eq-true_iff, ltb-eq-false_iff
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, take, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌^◌, ◌++◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌||◌, ◌≢◌, ◌∷◌
-from Rattle.uvr_core.types use Ballot, Batch, BatchOperation, Client, ClientVoted, Decrement, Double, Entry, EntryPayload, Halve, HostId, Increment, Init, Join, Leave, Member, Nominate, Operation, System, SystemOperation, Input, Receive, Voted, Void, Message as TypeMessage, Prepare, Commit
+from Rattle.uvr_core.types use Ballot, Batch, BatchOperation, Client, ClientVoted, Decrement, Double, Entry, EntryPayload, Halve, HostId, Increment, Init, Join, Leave, Member, Nominate, Operation, System, SystemOperation, Voted, Void
 
 -- Whether two operations are identical: the same identity and the same opaque
 -- payload.
@@ -152,9 +152,6 @@ same_system-eq _ _ same = absurd (grind same)
 abbrev pub payload_size : EntryPayload → ℕ
 payload_size (Client _) = 1
 payload_size (System _) = 1
-
-abbrev pub input_size : Input → ℕ
-input_size _ = 1
 
 -- Whether two entry payloads are identical.
 abbrev pub same_payload : EntryPayload → EntryPayload → Bool
@@ -679,7 +676,10 @@ proposal_inv-prefix self_id ms p = go self_id ms p.oks
     go self_id ms (x ∷ xs) = grind (go self_id ms xs, named-cons self_id x xs)
 
 pub record ViewReportValue : Type 0 where
-  pub retained : ℕ
+  pub retained : Ballot
+  pub accepted : ℕ
+  pub committed : ℕ
+  pub base : ℕ
   pub entries : List Entry
 
 pub record ViewChangeReportValue : Type 0 where
@@ -699,16 +699,79 @@ pub record State : Type 0 where
   pub self_id : ℕ
   pub eras : List EraRecordValue
   pub proposals : List ProposalValue
+  pub fences : List ℕ
   pub view_reports : List ViewChangeReportValue
+
+abbrev pub report_ids : List ViewChangeReportValue → List ℕ
+report_ids [] = []
+report_ids (r ∷ rs) = r.from ∷ report_ids rs
+
+abbrev pub report_ids_except : ℕ → List ViewChangeReportValue → List ℕ
+report_ids_except _ [] = []
+report_ids_except self (r ∷ rs) = cond (eqb r.from self) (report_ids_except self rs) (r.from ∷ report_ids_except self rs)
+
+abbrev pub fence_ids : ℕ → ℕ → List ℕ → List ℕ
+fence_ids self incoming fences = self ∷ incoming ∷ fences
+
+abbrev pub has_own_report : ℕ → List ViewChangeReportValue → Bool
+has_own_report _ [] = false
+has_own_report self (r ∷ rs) = cond (eqb r.from self) true (has_own_report self rs)
+
+abbrev pub evidence_ids : ℕ → Option ℕ → List ViewChangeReportValue → List ℕ
+evidence_ids self None reports = self ∷ report_ids_except self reports
+evidence_ids self (Some incoming) reports = cond (eqb incoming self) (self ∷ report_ids_except self reports) (self ∷ incoming ∷ report_ids_except self reports)
+
+abbrev pub report_ranks : List ViewChangeReportValue → List ℕ
+report_ranks [] = []
+report_ranks (r ∷ rs) = (r.report.retained.era * 2 ^ 32 + r.report.retained.view) ∷ report_ranks rs
+
+abbrev pub report_lengths : List ViewChangeReportValue → List ℕ
+report_lengths [] = []
+report_lengths (r ∷ rs) = length r.report.entries ∷ report_lengths rs
+
+pub report_ranks-snoc : (rs : List ViewChangeReportValue) → (r : ViewChangeReportValue) → report_ranks (rs ++ [ r ]) ≡ report_ranks rs ++ [ r.report.retained.era * 2 ^ 32 + r.report.retained.view ]
+report_ranks-snoc [] r = refl
+report_ranks-snoc (x ∷ xs) r = grind (report_ranks-snoc xs r)
+
+pub report_lengths-snoc : (rs : List ViewChangeReportValue) → (r : ViewChangeReportValue) → report_lengths (rs ++ [ r ]) ≡ report_lengths rs ++ [ length r.report.entries ]
+report_lengths-snoc [] r = refl
+report_lengths-snoc (x ∷ xs) r = grind (report_lengths-snoc xs r)
+
+pub report_ids_except-snoc : (self : ℕ) → (rs : List ViewChangeReportValue) → (r : ViewChangeReportValue) → report_ids_except self (rs ++ [ r ]) ≡ cond (eqb r.from self) (report_ids_except self rs) (report_ids_except self rs ++ [ r.from ])
+report_ids_except-snoc self [] r = refl
+report_ids_except-snoc self (x ∷ xs) r = grind (report_ids_except-snoc self xs r)
+
+pub evidence_ids-snoc-none : (self : ℕ) → (rs : List ViewChangeReportValue) → (r : ViewChangeReportValue) → evidence_ids self None (rs ++ [ r ]) ≡ cond (eqb r.from self) (evidence_ids self None rs) (evidence_ids self None rs ++ [ r.from ])
+evidence_ids-snoc-none self [] r = grind
+evidence_ids-snoc-none self (x ∷ xs) r = grind (evidence_ids-snoc-none self xs r)
+
+pub evidence_ids-snoc-some : (self incoming : ℕ) → (rs : List ViewChangeReportValue) → (r : ViewChangeReportValue) → evidence_ids self (Some incoming) (rs ++ [ r ]) ≡ cond (eqb r.from self) (evidence_ids self (Some incoming) rs) (evidence_ids self (Some incoming) rs ++ [ r.from ])
+evidence_ids-snoc-some self incoming [] r = grind
+evidence_ids-snoc-some self incoming (x ∷ xs) r = grind (evidence_ids-snoc-some self incoming xs r)
 
 abbrev pub bounded_view_reports : List ViewChangeReportValue → Bool
 bounded_view_reports [] = true
 bounded_view_reports (r ∷ rs) = ltb (length r.report.entries) (2 ^ 64) && bounded_view_reports rs
 
+pub bounded_view_reports-take : (rs : List ViewChangeReportValue) → (k : ℕ) → bounded_view_reports rs ≡ true → bounded_view_reports (take k rs) ≡ true
+bounded_view_reports-take [] zero bounded = refl
+bounded_view_reports-take [] (suc k) bounded = refl
+bounded_view_reports-take (r ∷ rs) zero bounded = refl
+bounded_view_reports-take (r ∷ rs) (suc k) bounded = grind (bounded_view_reports-take rs k (grind bounded))
+
+pub bounded_view_reports-get : (rs : List ViewChangeReportValue) → (k : ℕ) → (r : ViewChangeReportValue) → bounded_view_reports rs ≡ true → get_elem? rs k ≡ Some r → bounded_view_reports [ r ] ≡ true
+bounded_view_reports-get [] k r bounded present = absurd (grind present)
+bounded_view_reports-get (x ∷ xs) zero r bounded present = grind (bounded, present)
+bounded_view_reports-get (x ∷ xs) (suc k) r bounded present = bounded_view_reports-get xs k r (grind bounded) present
+
+pub bounded_view_reports-snoc : (rs : List ViewChangeReportValue) → (r : ViewChangeReportValue) → bounded_view_reports rs ≡ true → length r.report.entries < 2 ^ 64 → bounded_view_reports (rs ++ [ r ]) ≡ true
+bounded_view_reports-snoc [] r empty length-r = grind length-r
+bounded_view_reports-snoc (x ∷ xs) r bounded length-r = grind (bounded_view_reports-snoc xs r (grind bounded) length-r)
+
 -- The state of a replica that has promised no ballot and holds no entry.
 -- A replica of a configuration that has promised no ballot and holds no entry.
 abbrev pub initial_with : List Member → ℕ → State
-initial_with members self_id = record { members = members; promised = record { era = 0; view = 0 }; retained = record { era = 0; view = 0 }; entries = []; committed = 0; applied = 0; self_id = self_id; eras = []; proposals = []; view_reports = [] }
+initial_with members self_id = record { members = members; promised = record { era = 0; view = 0 }; retained = record { era = 0; view = 0 }; entries = []; committed = 0; applied = 0; self_id = self_id; eras = []; proposals = []; fences = []; view_reports = [] }
 
 -- The state of a replica of no configuration that has promised no ballot and holds no entry.
 abbrev pub initial : State
@@ -1123,10 +1186,10 @@ bounded_reports (r ∷ rs) = ltb (length r.entries) (2 ^ 64) && bounded_reports 
 -- Lean's Ranked: retained view first, then journal length.
 -- Glossary §1.4 G12, Retained-view selection.
 abbrev pub higher_report : ViewReportValue → ViewReportValue → Bool
-higher_report a b = ltb b.retained a.retained || (eqb b.retained a.retained && ltb (length b.entries) (length a.entries))
+higher_report a b = later a.retained b.retained || ((eqb a.retained.era b.retained.era && eqb a.retained.view b.retained.view) && ltb (length b.entries) (length a.entries))
 
 abbrev pub bottom_report : ViewReportValue
-bottom_report = record { retained = 0; entries = [] }
+bottom_report = record { retained = record { era = 0; view = 0 }; accepted = 0; committed = 0; base = 0; entries = [] }
 
 abbrev pub greater_report : ViewReportValue → ViewReportValue → ViewReportValue
 greater_report r best = elim (higher_report r best) [ true ↦ r | false ↦ best ]
@@ -1282,7 +1345,7 @@ abbrev pub era_proof_well_formed : EraProofValue → Bool
 era_proof_well_formed proof = word_well_formed proof.committed_at && system_operation_well_formed proof.operation
 
 abbrev pub view_report_well_formed : ViewReportValue → Bool
-view_report_well_formed report = word_well_formed report.retained && (list_well_formed report.entries && entries_well_formed report.entries)
+view_report_well_formed report = ballot_well_formed report.retained && word_well_formed report.accepted && word_well_formed report.committed && word_well_formed report.base && (list_well_formed report.entries && entries_well_formed report.entries)
 
 abbrev pub view_reports_well_formed : List ViewReportValue → Bool
 view_reports_well_formed [] = true
@@ -1295,23 +1358,21 @@ pub data Message : Type 0 where
   prepare_ok : Slot → Ballot → Message
   commit : Slot → Ballot → Message
   start_view_change : Ballot → Message
-  do_view_change : Ballot → Slot → Slot → List Entry → EvidenceKindValue → EraProofValue → Message
+  do_view_change : Ballot → Ballot → Slot → Slot → List Entry → EvidenceKindValue → EraProofValue → Message
   start_view : Ballot → List Entry → Slot → Slot → EraProofValue → Message
   install : Slot → List Entry → Message
   transfer : List Entry → Message
   select : List ViewReportValue → Message
 
--- A carried frontier can advance only on a Prepare or Commit message. Its
--- global Backed justification is reachable-history refinement, not a
--- backup-local consequence of the datagram.
-abbrev pub carried_message : State → TypeMessage → Bool
-carried_message s (Prepare _ _ committed) = ltb s.committed committed
-carried_message s (Commit committed _) = ltb s.committed committed
-carried_message _ _ = false
-
-abbrev pub carried_commit : State → Input → Bool
-carried_commit s (Receive _ message) = carried_message s message
-carried_commit _ _ = false
+-- View-change commitment is justified by collected evidence and reachable
+-- history refinement, not by a backup-local vote payload.
+abbrev pub carried_boundary_message : State → Message → Bool
+carried_boundary_message s (prepare _ _ committed) = ltb s.committed committed
+carried_boundary_message s (commit committed _) = ltb s.committed committed
+carried_boundary_message s (start_view_change _) = true
+carried_boundary_message s (do_view_change _ _ _ _ _ _ _) = true
+carried_boundary_message s (start_view _ _ _ _ _) = true
+carried_boundary_message _ _ = false
 
 abbrev pub evidence_kind_well_formed : EvidenceKindValue → Bool
 evidence_kind_well_formed ordinary = true
@@ -1322,8 +1383,8 @@ message_well_formed (prepare b e committed) = ballot_well_formed b && entry_well
 message_well_formed (prepare_ok slot b) = word_well_formed slot && ballot_well_formed b
 message_well_formed (commit committed b) = word_well_formed committed && ballot_well_formed b
 message_well_formed (start_view_change b) = ballot_well_formed b
-message_well_formed (do_view_change retained accepted committed suffix kind proof) =
-  ballot_well_formed retained && word_well_formed accepted && word_well_formed committed &&
+message_well_formed (do_view_change target retained accepted committed suffix kind proof) =
+  ballot_well_formed target && ballot_well_formed retained && word_well_formed accepted && word_well_formed committed &&
     (list_well_formed suffix && (entries_well_formed suffix && (evidence_kind_well_formed kind && era_proof_well_formed proof)))
 message_well_formed (start_view b suffix accepted committed proof) =
   ballot_well_formed b && list_well_formed suffix && (entries_well_formed suffix &&
@@ -1342,6 +1403,14 @@ pub data BoundaryInput : Type 0 where
   request_view_change : Ballot → BoundaryInput
   applied : Slot → BoundaryInput
   checkpointed : Slot → BoundaryInput
+
+abbrev pub input_size : BoundaryInput → ℕ
+input_size _ = 1
+
+abbrev pub carried_boundary_input : State → BoundaryInput → Bool
+carried_boundary_input s (receive _ message) = carried_boundary_message s message
+carried_boundary_input s (request_view_change _) = true
+carried_boundary_input _ _ = false
 
 abbrev pub WellFormed : BoundaryInput → Bool
 WellFormed (propose op) = operation_well_formed op
@@ -1464,7 +1533,7 @@ view_change_reports_well_formed [] = true
 view_change_reports_well_formed (report ∷ reports) = view_change_report_well_formed report && view_change_reports_well_formed reports
 
 abbrev pub StateBounds : State → Bool
-StateBounds s = list_well_formed s.members && members_well_formed s.members && ballot_well_formed s.promised && ballot_well_formed s.retained && (list_well_formed s.entries && entries_well_formed s.entries) && word_well_formed s.committed && word_well_formed s.applied && word_well_formed s.self_id && (list_well_formed s.eras && era_records_well_formed s.eras) && (list_well_formed s.proposals && proposals_well_formed s.proposals) && (list_well_formed s.view_reports && view_change_reports_well_formed s.view_reports)
+StateBounds s = list_well_formed s.members && members_well_formed s.members && ballot_well_formed s.promised && ballot_well_formed s.retained && (list_well_formed s.entries && entries_well_formed s.entries) && word_well_formed s.committed && word_well_formed s.applied && word_well_formed s.self_id && (list_well_formed s.eras && era_records_well_formed s.eras) && (list_well_formed s.proposals && proposals_well_formed s.proposals) && (list_well_formed s.fences && ids_well_formed s.fences) && (list_well_formed s.view_reports && view_change_reports_well_formed s.view_reports)
 
 abbrev pub accepted_well_formed : Accepted → Bool
 accepted_well_formed it = StateBounds it.new && persistence_well_formed it.persistence && (list_well_formed it.outputs && outputs_well_formed it.outputs)

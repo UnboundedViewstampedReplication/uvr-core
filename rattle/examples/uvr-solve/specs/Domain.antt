@@ -1,0 +1,58 @@
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, leb, length, ltb, not, true, ◌&&◌, ◌≡◌, ◌||◌, ◌∷◌
+from Prim.Native.Nat use ℕ
+from std.List use List, Mem, Mem-prop, Memᴰ, [], mem-cons_self, mem-cons_of_mem, eq-or-mem_of_mem-cons, not-mem-nil, ◌∷◌
+use std.Logic.Or
+from std.Path use refl
+from Rattle.uvr_solve_core.types use Configuration, Member
+from Rattle.uvr_solve_core.specs.Common use member_named, total
+
+abbrev pub u32_limit : ℕ
+u32_limit = 4294967296
+
+abbrev pub distinct : List Member → Bool
+distinct [] = true
+distinct (m ∷ ms) = not (member_named m.node ms) && distinct ms
+
+abbrev pub all_weights : List Member → Bool
+all_weights [] = true
+all_weights (m ∷ ms) = leb m.weight 2 && all_weights ms
+
+abbrev pub order_legal : List Member → Bool
+order_legal ms = distinct ms && all_weights ms
+
+abbrev pub legal_configuration : Configuration → Bool
+legal_configuration c = ltb 0 (length c.order) && leb (length c.order) 16 &&
+    ltb 0 (total c.order) && order_legal c.order
+
+abbrev pub all_named : Configuration → Configuration → List Member → Bool
+all_named initial target [] = true
+all_named initial target (m ∷ ms) = (member_named m.node initial.order ||
+    member_named m.node target.order) && all_named initial target ms
+
+abbrev pub in_search_domain : Configuration → Configuration → Configuration → Bool
+in_search_domain initial target c = legal_configuration c && all_named initial target c.order
+
+pub all-named-left : (initial target : Configuration) → (ms : List Member) →
+    all_named initial initial ms ≡ true → all_named initial target ms ≡ true
+unfolding all_named
+all-named-left initial target [] named = refl
+all-named-left initial target (m ∷ ms) named =
+  grind (all-named-left initial target ms (grind named))
+
+pub mem-member-named : (ms : List Member) → (m : Member) → Mem m ms → member_named m.node ms ≡ true
+unfolding member_named
+mem-member-named [] m present = absurd (not-mem-nil present)
+mem-member-named (x ∷ xs) m present =
+  Or.elim hlevel (eq-or-mem_of_mem-cons present)
+    (λ same. grind same)
+    (λ tail. grind (mem-member-named xs m tail))
+
+pub all-named-self-members : (c : Configuration) → (ms : List Member) →
+    ((m : Member) → Mem m ms → member_named m.node c.order ≡ true) →
+    all_named c c ms ≡ true
+unfolding all_named
+all-named-self-members c [] named = refl
+all-named-self-members c (m ∷ ms) named =
+  grind (named m mem-cons_self, all-named-self-members c ms
+    (λ x inside. named x (mem-cons_of_mem m inside)))
+

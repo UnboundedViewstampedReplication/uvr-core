@@ -126,7 +126,7 @@ pub struct EraProof {
 
 /// The closed semantic message vocabulary of the public boundary.
 #[derive(Clone, Drop)]
-pub enum Message {
+pub enum BoundaryMessage {
     /// The primary's phase-two proposal (VRR \textsc{Prepare}): the entry at
     /// its slot and the primary's committed frontier piggybacked (§13.3).
     /// Acceptance is the receiver's processing of this message.
@@ -137,28 +137,67 @@ pub enum Message {
     Commit { committed: Slot, ballot: Ballot },
     StartViewChange { ballot: Ballot },
     DoViewChange {
+        target: Ballot,
         retained: Ballot,
         accepted: Slot,
         committed: Slot,
-        suffix: Vec<LogEntry>,
+        suffix: Vec<Entry>,
         evidence: EvidenceKind,
         era_proof: EraProof,
     },
     StartView {
         ballot: Ballot,
-        suffix: Vec<LogEntry>,
+        suffix: Vec<Entry>,
         accepted: Slot,
         committed: Slot,
         era_proof: EraProof,
     },
-    Install { base: Slot, suffix: Vec<LogEntry> },
-    Transfer { source: Vec<LogEntry> },
+    Install { base: Slot, suffix: Vec<Entry> },
+    Transfer { source: Vec<Entry> },
+}
+
+impl Model for LogEntry {
+    ghost Value = { Rattle.uvr_core.types.Entry };
+    ghost LogEntry = { λ slot at payload. record { slot = slot; at = at; payload = payload } };
+}
+
+impl Model for EvidenceKind {
+    ghost Value = { specs.EvidenceKindValue };
+    ghost Ordinary = { specs.ordinary };
+    ghost Planned = { specs.planned };
+}
+
+impl Model for EraProof {
+    ghost Value = { specs.EraProofValue };
+    ghost EraProof = { λ op committed_at. record { operation = op; committed_at = committed_at } };
+}
+
+impl Model for BoundaryMessage {
+    ghost Value = { specs.Message };
+    ghost Prepare = { λ ballot entry committed. specs.prepare ballot entry committed };
+    ghost PrepareOk = { λ slot ballot. specs.prepare_ok slot ballot };
+    ghost Commit = { λ committed ballot. specs.commit committed ballot };
+    ghost StartViewChange = { λ ballot. specs.start_view_change ballot };
+    ghost DoViewChange = { λ target retained accepted committed suffix evidence era_proof. specs.do_view_change target retained accepted committed suffix evidence era_proof };
+    ghost StartView = { λ ballot suffix accepted committed era_proof. specs.start_view ballot suffix accepted committed era_proof };
+    ghost Install = { λ base suffix. specs.install base suffix };
+    ghost Transfer = { λ source. specs.transfer source };
+}
+
+impl Model for BoundaryInput {
+    ghost Value = { specs.BoundaryInput };
+    ghost Propose = { λ operation. specs.propose operation };
+    ghost Receive = { λ from message. specs.receive from message };
+    ghost Tick = { λ at. specs.tick at };
+    ghost RequestViewChange = { λ target. specs.request_view_change target };
+    ghost Applied = { λ slot. specs.applied slot };
+    ghost Checkpointed = { λ through. specs.checkpointed through };
 }
 
 /// An ordered external output of a transition.
 #[derive(Drop)]
 pub enum Output {
-    Send { to: NodeId, era: Era, message: Message },
+    Send { to: NodeId, era: Era, message: BoundaryMessage },
     Apply { slot: Slot, operation: Operation },
 }
 
@@ -232,6 +271,8 @@ pub enum Refusal {
     StartViewFromStaleView,
     /// An installed history that would drop or conflict with committed slots.
     InstallRefused,
+    /// An era whose establishing record or committed operation is unavailable.
+    UnevaluableEra { era: Era },
     /// A system operation the configuration fold refuses (#269 semantics).
     InvalidSystemOperation,
     /// The configuration names no positive-weight voter, so no primary exists.
@@ -922,12 +963,13 @@ pub struct Replica {
     pub self_id: u64,
     pub eras: Vec<EraRecord>,
     pub proposals: Vec<Proposal>,
+    pub fences: Vec<NodeId>,
     pub view_reports: Vec<ViewChangeReport>,
 }
 
 impl Model for Replica {
     ghost Value = { specs.State };
-    ghost Replica = { λ members promised retained entries committed applied self_id eras proposals view_reports. record { members = members; promised = promised; retained = retained; entries = entries; committed = committed; applied = applied; self_id = self_id; eras = eras; proposals = proposals; view_reports = view_reports } };
+    ghost Replica = { λ members promised retained entries committed applied self_id eras proposals fences view_reports. record { members = members; promised = promised; retained = retained; entries = entries; committed = committed; applied = applied; self_id = self_id; eras = eras; proposals = proposals; fences = fences; view_reports = view_reports } };
 }
 
 /// A fresh replica of a configuration: no ballot promised, no entry.
@@ -940,7 +982,7 @@ pub fn genesis(members: &[Member], self_id: u64) -> Replica
     for i in 0..members.len() {
         owned.push(members[i]);
     }
-    Replica { members: owned, promised: Ballot { era: 0, view: 0 }, retained: Ballot { era: 0, view: 0 }, entries: nil(), committed: 0, applied: 0, self_id, eras: Vec::new(), proposals: Vec::new(), view_reports: Vec::new() }
+    Replica { members: owned, promised: Ballot { era: 0, view: 0 }, retained: Ballot { era: 0, view: 0 }, entries: nil(), committed: 0, applied: 0, self_id, eras: Vec::new(), proposals: Vec::new(), fences: Vec::new(), view_reports: Vec::new() }
 }
 
 /// Owns an exact copy of an era record.
@@ -1075,17 +1117,26 @@ pub fn record_vote(it: &mut Replica, slot: Slot, ballot: Ballot, from: NodeId) -
     true
 }
 
-/// Collects one attributed view-change report for a ballot later than the
-/// current promise. A sender reports once; zero-weight and foreign senders
-/// cannot contribute evidence.
+/// Collects one attributed view-change report for a fenced target ballot.
+/// A sender reports once; zero-weight and foreign senders cannot contribute
+/// evidence, and a target ahead of the promise is not yet fenced.
 #[total]
 pub fn record_view_report(it: &mut Replica, from: NodeId, target: Ballot, report: ViewReport) -> bool
+    requires { length report.entries < 2 ^ 64 }
     ensures { result ≡ false → it.new ≡ it.old }
     ensures { result ≡ true → length it.new.view_reports ≡ length it.old.view_reports + 1 }
     ensures { it.new.eras ≡ it.old.eras }
     ensures { it.new.proposals ≡ it.old.proposals }
 {
-    if !later(target, it.promised) || !positive_voter(from, &it.members) {
+    let Some(accepted) = report.base.checked_add(length(&report.entries)) else { return false; };
+    let Some(first) = report.base.checked_add(1) else { return false; };
+    let Some(_end) = first.checked_add(length(&report.entries)) else { return false; };
+    if !later(it.promised, target) || !positive_voter(from, &it.members)
+        || report.committed > report.accepted
+        || accepted != report.accepted
+        || !slotted_from(first, &report.entries)
+        || !sound_entries(target, &report.entries)
+    {
         return false;
     }
     for i in 0..it.view_reports.len() {
@@ -1428,8 +1479,11 @@ pub fn start_view(it: &mut Replica, b: Ballot, base: u64, suffix: List) -> bool
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
     ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
     ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
+    ensures { length it.new.entries < 2 ^ 64 }
 {
-    if !later(b, it.promised) {
+    if !later(b, it.promised)
+        && !(same_ballot(b, it.promised) && (it.fences.len() > 0 || it.view_reports.len() > 0))
+    {
         return false;
     }
     let view_reports = core::mem::replace(&mut it.view_reports, Vec::new());
@@ -1443,14 +1497,41 @@ pub fn start_view(it: &mut Replica, b: Ballot, base: u64, suffix: List) -> bool
         self_id: it.self_id,
         eras: it.eras.iter().map(copy_era).collect(),
         proposals: it.proposals.iter().map(copy_proposal).collect(),
+        fences: it.fences.clone(),
         view_reports,
     };
     if install(&mut candidate, base, suffix) {
+        candidate.fences = Vec::new();
+        candidate.view_reports = Vec::new();
         *it = candidate;
         true
     } else {
         it.view_reports = candidate.view_reports;
         false
+    }
+}
+
+#[total]
+fn reseed_proposals(it: &mut Replica, ballot: Ballot)
+    requires { length it.old.entries < 2 ^ 64 }
+    ensures { it.new.entries ≡ it.old.entries }
+    ensures { it.new.promised ≡ it.old.promised }
+    ensures { it.new.retained ≡ it.old.retained }
+    ensures { it.new.members ≡ it.old.members }
+    ensures { it.new.committed ≡ it.old.committed }
+    ensures { it.new.applied ≡ it.old.applied }
+    ensures { it.new.self_id ≡ it.old.self_id }
+{
+    it.proposals = Vec::new();
+    if it.committed < length(&it.entries) {
+        let mut slot = it.committed + 1;
+        while slot <= length(&it.entries) {
+            match nth(&it.entries, slot - 1) {
+                Some(entry) => it.proposals.push(Proposal { slot, ballot, value: entry.payload.clone(), oks: Vec::new() }),
+                None => break,
+            }
+            slot += 1;
+        }
     }
 }
 
@@ -1482,13 +1563,16 @@ pub fn transfer(it: &mut Replica, source: &List) -> bool
 /// Glossary §1.4 G12, Retained-view selection, and G22, Greatest reported vote.
 #[derive(Drop)]
 pub struct ViewReport {
-    pub retained: u64,
+    pub retained: Ballot,
+    pub accepted: Slot,
+    pub committed: Slot,
+    pub base: Slot,
     pub entries: List,
 }
 
 impl Model for ViewReport {
     ghost Value = { specs.ViewReportValue };
-    ghost ViewReport = { λ retained entries. record { retained = retained; entries = entries } };
+    ghost ViewReport = { λ retained accepted committed base entries. record { retained = retained; accepted = accepted; committed = committed; base = base; entries = entries } };
 }
 
 #[total]
@@ -1519,7 +1603,7 @@ impl Model for Reports {
 pub fn reports_nil() -> Reports
     ensures { result ≡ [] }
 {
-    Reports { head: ViewReport { retained: 0, entries: nil() }, tail: None }
+    Reports { head: ViewReport { retained: Ballot { era: 0, view: 0 }, accepted: 0, committed: 0, base: 0, entries: nil() }, tail: None }
 }
 
 /// Glossary §1.4 G11, Phase-one view change.
@@ -1552,7 +1636,8 @@ pub fn higher_report(a: &ViewReport, b: &ViewReport) -> bool
 {
     let a_length = length(&a.entries);
     let b_length = length(&b.entries);
-    b.retained < a.retained || (b.retained == a.retained && b_length < a_length)
+    later(a.retained, b.retained)
+        || (same_ballot(a.retained, b.retained) && b_length < a_length)
 }
 
 /// Glossary §1.4 G12, Retained-view selection.
@@ -1561,7 +1646,13 @@ pub fn copy_report(report: &ViewReport) -> ViewReport
     requires { length report.now.entries < 2 ^ 64 }
     ensures { result ≡ report.now }
 {
-    ViewReport { retained: report.retained, entries: copied(&report.entries) }
+    ViewReport {
+        retained: report.retained,
+        accepted: report.accepted,
+        committed: report.committed,
+        base: report.base,
+        entries: copied(&report.entries),
+    }
 }
 
 /// Selects the report no other report outranks.
@@ -1572,7 +1663,7 @@ pub fn select(reports: &Reports) -> ViewReport
     ensures { result ≡ specs.selected reports.now }
 {
     match &reports.tail {
-        None => ViewReport { retained: 0, entries: nil() },
+        None => ViewReport { retained: Ballot { era: 0, view: 0 }, accepted: 0, committed: 0, base: 0, entries: nil() },
         Some(tail) => {
             let best = select(tail);
             if higher_report(&reports.head, &best) {
@@ -1623,9 +1714,9 @@ pub fn select_index(retained: &[u64], lengths: &[u64]) -> usize
 /// Glossary §1.4 G38, Sans-I/O outcome, and G40, Termination is not liveness.
 #[derive(Drop)]
 #[total]
-pub enum Input {
+pub enum BoundaryInput {
     Propose { operation: Operation },
-    Receive { from: NodeId, message: Message },
+    Receive { from: NodeId, message: BoundaryMessage },
     Tick { at: Tick },
     RequestViewChange { target: Ballot },
     Applied { slot: Slot },
@@ -1644,7 +1735,9 @@ pub enum Outcome {
 }
 
 #[total]
-fn same_ballot(a: Ballot, b: Ballot) -> bool {
+fn same_ballot(a: Ballot, b: Ballot) -> bool
+    ensures { result ≡ (eqb a.era b.era && eqb a.view b.view) }
+{
     a.era == b.era && a.view == b.view
 }
 
@@ -1674,22 +1767,22 @@ fn progress_changes(it: &Replica, old_promised: Ballot, old_retained: Ballot, ol
 }
 
 #[total]
-fn prepare_message(ballot: Ballot, entry: LogEntry, committed: Slot) -> Message {
-    Message::Prepare { ballot, entry, committed }
+fn prepare_message(ballot: Ballot, entry: LogEntry, committed: Slot) -> BoundaryMessage {
+    BoundaryMessage::Prepare { ballot, entry, committed }
 }
 
 #[total]
-fn prepare_ok_message(ballot: Ballot, slot: Slot) -> Message {
-    Message::PrepareOk { slot, ballot }
+fn prepare_ok_message(ballot: Ballot, slot: Slot) -> BoundaryMessage {
+    BoundaryMessage::PrepareOk { slot, ballot }
 }
 
 #[total]
-fn commit_message(ballot: Ballot, committed: Slot) -> Message {
-    Message::Commit { committed, ballot }
+fn commit_message(ballot: Ballot, committed: Slot) -> BoundaryMessage {
+    BoundaryMessage::Commit { committed, ballot }
 }
 
 #[total]
-fn send_to(to: NodeId, era: Era, message: Message) -> Output {
+fn send_to(to: NodeId, era: Era, message: BoundaryMessage) -> Output {
     Output::Send { to, era, message }
 }
 
@@ -1963,52 +2056,542 @@ fn receive_commit(it: &mut Replica, from: NodeId, carried: Slot, ballot: Ballot)
 }
 
 #[total]
-fn receive(it: &mut Replica, from: NodeId, message: Message) -> Outcome
+fn fence_quorum(it: &Replica, from: NodeId) -> bool
+    requires { (i : ℕ) → i < length it.now.members → specs.weight_at it.now.members i < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.now.members → specs.weight_sum (take k it.now.members) ≤ 2 ^ 64 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.now.members → specs.mass (take k it.now.members) (it.now.self_id ∷ from ∷ it.now.fences) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.now.members → specs.mass (take k it.now.members) (it.now.self_id ∷ it.now.fences) ≤ 2 ^ 63 - 2 ^ 32 }
+    ensures { result ≡ specs.is_majority it.now.members (specs.fence_ids it.now.self_id from it.now.fences) }
+{
+    let mut votes: Vec<NodeId> = Vec::new();
+    votes.push(it.self_id);
+    if from != it.self_id {
+        votes.push(from);
+    }
+    for i in 0..it.fences.len() {
+        votes.push(it.fences[i]);
+    }
+    is_quorum(&it.members, &votes)
+}
+
+#[total]
+fn evidence_quorum(it: &Replica, incoming: Option<NodeId>) -> bool
+    requires { (i : ℕ) → i < length it.now.members → specs.weight_at it.now.members i < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.now.members → specs.weight_sum (take k it.now.members) ≤ 2 ^ 64 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.now.members → specs.mass (take k it.now.members) (specs.evidence_ids it.now.self_id incoming it.now.view_reports) ≤ 2 ^ 63 - 2 ^ 32 }
+    ensures { result ≡ specs.is_majority it.now.members (specs.evidence_ids it.now.self_id incoming it.now.view_reports) }
+{
+    let mut votes: Vec<NodeId> = Vec::new();
+    votes.push(it.self_id);
+    match incoming {
+        Some(from) => if from != it.self_id { votes.push(from); },
+        None => {},
+    }
+    for i in 0..it.view_reports.len() {
+        if it.view_reports[i].from != it.self_id {
+            votes.push(it.view_reports[i].from);
+        }
+    }
+    is_quorum(&it.members, &votes)
+}
+
+#[total]
+fn era_proof(it: &Replica, era: Era) -> Option<EraProof>
+    requires { length it.now.entries < 2 ^ 64 }
+{
+    for i in 0..it.eras.len() {
+        let record = &it.eras[i];
+        if record.era == era {
+            for j in 0..length(&it.entries) {
+                match nth(&it.entries, j) {
+                    Some(entry) => match entry.payload {
+                        EntryPayload::System(operation) => {
+                            if entry.slot <= it.committed && entry.at.era == era && same_system(&operation, &record.establishing_operation) {
+                                return Some(EraProof { op: record.establishing_operation.clone(), committed_at: entry.slot });
+                            }
+                        }
+                        EntryPayload::Client(_) => {},
+                    },
+                    None => break,
+                }
+            }
+        }
+    }
+    None
+}
+
+#[total]
+fn own_report(it: &Replica) -> ViewReport
+    requires { length it.now.entries < 2 ^ 64 }
+{
+    ViewReport {
+        retained: it.retained,
+        accepted: length(&it.entries),
+        committed: it.committed,
+        base: 0,
+        entries: copied(&it.entries),
+    }
+}
+
+#[total]
+fn proof_matches(it: &Replica, era: Era, proof: &EraProof) -> bool {
+    for i in 0..it.eras.len() {
+        let record = &it.eras[i];
+        if record.era == era && same_system(&proof.op, &record.establishing_operation) {
+            return true;
+        }
+    }
+    false
+}
+
+#[total]
+fn history_changes(base: Slot, through: Slot) -> Changes {
+    let mut changes = unchanged_changes();
+    if base < through {
+        changes.history.push(HistoryWrite::InstallSuffix { from: base + 1, through });
+    }
+    changes
+}
+
+#[total]
+fn suffix_contiguous(base: Slot, suffix: &[Entry]) -> bool {
+    if suffix.len() == 0 {
+        return true;
+    }
+    let Some(first) = base.checked_add(1) else { return false; };
+    let Some(_end) = first.checked_add(suffix.len() as u64) else { return false; };
+    slotted_from(first, &list_of_slice(suffix))
+}
+
+#[total]
+fn clone_replica(it: &Replica) -> Replica
+    requires { length it.now.entries < 2 ^ 64 }
+    requires { specs.bounded_view_reports it.now.view_reports ≡ true }
+    ensures { result ≡ it.now }
+{
+    let mut reports: Vec<ViewChangeReport> = Vec::new();
+    for i in 0..it.view_reports.len() {
+        reports.push(copy_view_change_report(&it.view_reports[i]));
+    }
+    Replica {
+        members: clone_members(&it.members),
+        promised: it.promised,
+        retained: it.retained,
+        entries: copied(&it.entries),
+        committed: it.committed,
+        applied: it.applied,
+        self_id: it.self_id,
+        eras: it.eras.iter().map(copy_era).collect(),
+        proposals: it.proposals.iter().map(copy_proposal).collect(),
+        fences: it.fences.clone(),
+        view_reports: reports,
+    }
+}
+
+#[total]
+fn has_own_report(it: &Replica) -> bool {
+    for i in 0..it.view_reports.len() {
+        if it.view_reports[i].from == it.self_id { return true; }
+    }
+    false
+}
+
+#[total]
+fn selected_commit(it: &Replica, selected: &ViewReport) -> Slot {
+    let mut winner = selected.committed;
+    for i in 0..it.view_reports.len() {
+        if winner < it.view_reports[i].report.committed {
+            winner = it.view_reports[i].report.committed;
+        }
+    }
+    if selected.accepted < winner { selected.accepted } else { winner }
+}
+
+#[total]
+fn send_all(it: &Replica, era: Era, message: BoundaryMessage) -> Vec<Output> {
+    let mut outputs: Vec<Output> = Vec::new();
+    for to in backups(it) {
+        outputs.push(send_to(to, era, message.clone()));
+    }
+    outputs
+}
+
+#[total]
+fn entries_of_list(entries: &List) -> Vec<Entry>
+    requires { length entries.now < 2 ^ 64 }
+{
+    let mut out: Vec<Entry> = Vec::new();
+    let mut cursor: u64 = 0;
+    while cursor < length(entries) {
+        match nth(entries, cursor) {
+            Some(entry) => out.push(entry),
+            None => break,
+        }
+        cursor += 1;
+    }
+    out
+}
+
+#[total]
+fn fence_known(it: &Replica, from: NodeId) -> bool {
+    for i in 0..it.fences.len() {
+        if it.fences[i] == from { return true; }
+    }
+    false
+}
+
+#[total]
+fn selection_index(it: &Replica) -> usize
+    requires { specs.bounded_view_reports it.now.view_reports ≡ true }
+    requires { length it.now.view_reports < 2 ^ 32 }
+{
+    let mut retained: Vec<u64> = Vec::new();
+    let mut lengths: Vec<u64> = Vec::new();
+    for i in 0..it.view_reports.len() {
+        let ballot = it.view_reports[i].report.retained;
+        retained.push(((ballot.era as u64) << 32) | ballot.view as u64);
+        lengths.push(length(&it.view_reports[i].report.entries));
+    }
+    select_index(&retained, &lengths)
+}
+
+#[total]
+fn continue_attempt(it: &mut Replica, from: NodeId, proof: Option<EraProof>, mut outputs: Vec<Output>, fence_ready: bool, evidence_ready: bool, report_own: bool, old_promised: Ballot, old_retained: Ballot, old_committed: Slot, old_applied: Slot) -> Outcome
+    requires { length it.old.entries < 2 ^ 64 - 1 }
+    requires { specs.bounded_view_reports it.old.view_reports ≡ true }
+    requires { 0 < specs.positive_count it.old.members }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
+    requires { fence_ready ≡ specs.is_majority it.old.members (specs.fence_ids it.old.self_id from it.old.fences) }
+    requires { evidence_ready ≡ ((specs.has_own_report it.old.self_id it.old.view_reports || fence_ready) && specs.is_majority it.old.members (specs.evidence_ids it.old.self_id None it.old.view_reports)) }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
+{
+    let target = it.promised;
+    if !fence_ready {
+        if outputs.len() == 0 {
+            return Outcome::Observed { changes: progress_changes(it, old_promised, old_retained, old_committed, old_applied) };
+        }
+        return Outcome::Committed { outputs, changes: progress_changes(it, old_promised, old_retained, old_committed, old_applied) };
+    }
+    let proof = match proof {
+        Some(proof) => proof,
+        None => match era_proof(it, target.era) {
+            Some(proof) => proof,
+            None => return Outcome::Refused(Refusal::UnevaluableEra { era: target.era }),
+        },
+    };
+    if it.self_id != leader(&it.members, target.view as u64) {
+        if report_own {
+            let message = BoundaryMessage::DoViewChange {
+                target,
+                retained: it.retained,
+                accepted: length(&it.entries),
+                committed: it.committed,
+                suffix: entries_of_list(&it.entries),
+                evidence: EvidenceKind::Ordinary,
+                era_proof: proof,
+            };
+            outputs.push(send_to(leader(&it.members, target.view as u64), target.era, message));
+        }
+        return Outcome::Committed { outputs, changes: progress_changes(it, old_promised, old_retained, old_committed, old_applied) };
+    }
+    if !has_own_report(it) || !evidence_ready {
+        return Outcome::Committed { outputs, changes: progress_changes(it, old_promised, old_retained, old_committed, old_applied) };
+    }
+    if it.view_reports.len() as u64 >= 2 ^ 32 {
+        return Outcome::Refused(Refusal::StaleEvidence);
+    }
+    let index = selection_index(it);
+    if index >= it.view_reports.len() {
+        return Outcome::Refused(Refusal::StaleEvidence);
+    }
+    let selected = copy_report(&it.view_reports[index].report);
+    let winner_commit = selected_commit(it, &selected);
+    let Some(end) = selected.base.checked_add(length(&selected.entries)) else { return Outcome::Refused(Refusal::InstallRefused); };
+    if end != selected.accepted {
+        return Outcome::Refused(Refusal::InstallRefused);
+    }
+    if selected.base > length(&it.entries) {
+        return Outcome::Observed { changes: progress_changes(it, old_promised, old_retained, old_committed, old_applied) };
+    }
+    if !start_view(it, target, selected.base, copied(&selected.entries)) {
+        return Outcome::Refused(Refusal::InstallRefused);
+    }
+    advance_commit(it, winner_commit, &mut outputs);
+    reseed_proposals(it, target);
+    let mut changes = progress_changes(it, old_promised, old_retained, old_committed, old_applied);
+    changes.history = history_changes(selected.base, selected.accepted).history;
+    let message = BoundaryMessage::StartView {
+        ballot: target,
+        suffix: entries_of_list(&selected.entries),
+        accepted: selected.accepted,
+        committed: winner_commit,
+        era_proof: proof,
+    };
+    for to in backups(it) {
+        outputs.push(send_to(to, target.era, message.clone()));
+    }
+    Outcome::Committed { outputs, changes }
+}
+
+#[total]
+fn enter_view_change(original: &mut Replica, from: NodeId, target: Ballot) -> Outcome
+    requires { length original.old.entries < 2 ^ 64 - 1 }
+    requires { specs.bounded_view_reports original.old.view_reports ≡ true }
+    requires { 0 < specs.positive_count original.old.members }
+    requires { (k : ℕ) → k ≤ length original.old.members → specs.positive_count (take k original.old.members) ≤ 2 ^ 64 - 2 }
+    requires { (i : ℕ) → i < length original.old.members → specs.weight_at original.old.members i < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length original.old.members → specs.weight_sum (take k original.old.members) ≤ 2 ^ 64 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length original.old.members → specs.mass (take k original.old.members) (original.old.self_id ∷ original.old.fences) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length original.old.members → specs.mass (take k original.old.members) (original.old.self_id ∷ from ∷ original.old.fences) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length original.old.members → specs.mass (take k original.old.members) (specs.evidence_ids original.old.self_id None original.old.view_reports) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length original.old.members → specs.mass (take k original.old.members) (specs.evidence_ids original.old.self_id (Some from) original.old.view_reports) ≤ 2 ^ 63 - 2 ^ 32 }
+    ensures { specs.sound original.old.promised original.old.entries ≡ true → specs.sound original.new.promised original.new.entries ≡ true }
+    ensures { specs.Frontiers original.old.committed original.old.applied original.old.entries ≡ true → specs.KeepsCommitted original.old original.new }
+    ensures { specs.Slotted original.old.entries ≡ true → specs.Slotted original.new.entries ≡ true }
+{
+    if !positive_voter(from, &original.members) {
+        return Outcome::Refused(Refusal::StaleViewChange);
+    }
+    if later(original.promised, target) || (same_ballot(original.promised, target) && original.fences.len() == 0 && original.view_reports.len() == 0) {
+        return Outcome::Refused(Refusal::StaleViewChange);
+    }
+    let old_promised = original.promised;
+    let old_retained = original.retained;
+    let old_committed = original.committed;
+    let old_applied = original.applied;
+    let mut owned = clone_replica(original);
+    let entering = later(target, owned.promised);
+    let mut outputs: Vec<Output> = Vec::new();
+    if entering {
+        if !prepare(&mut owned, target) {
+            return Outcome::Refused(Refusal::StaleViewChange);
+        }
+        owned.fences = Vec::new();
+        owned.view_reports = Vec::new();
+        outputs = send_all(&owned, target.era, BoundaryMessage::StartViewChange { ballot: target });
+    }
+    let fence_ready = fence_quorum(&owned, from);
+    let evidence_ready = evidence_quorum(&owned, None);
+    let mut report_own = false;
+    if fence_ready && !has_own_report(&owned) {
+        owned.view_reports.push(ViewChangeReport { from: owned.self_id, target: owned.promised, report: own_report(&owned) });
+        report_own = true;
+    }
+    if !fence_known(&owned, from) && from != owned.self_id {
+        owned.fences.push(from);
+    }
+    let outcome = continue_attempt(&mut owned, from, None, outputs, fence_ready, evidence_ready, report_own, old_promised, old_retained, old_committed, old_applied);
+    match outcome {
+        Outcome::Refused(refusal) => Outcome::Refused(refusal),
+        _ => { *original = owned; outcome }
+    }
+}
+
+#[total]
+fn receive_do_view_change(original: &mut Replica, from: NodeId, target: Ballot, retained: Ballot, accepted: Slot, committed: Slot, suffix: Vec<Entry>, evidence: EvidenceKind, proof: EraProof) -> Outcome
+    requires { length original.old.entries < 2 ^ 64 - 1 }
+    requires { specs.bounded_view_reports original.old.view_reports ≡ true }
+    requires { 0 < specs.positive_count original.old.members }
+    requires { (k : ℕ) → k ≤ length original.old.members → specs.positive_count (take k original.old.members) ≤ 2 ^ 64 - 2 }
+    requires { (i : ℕ) → i < length original.old.members → specs.weight_at original.old.members i < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length original.old.members → specs.weight_sum (take k original.old.members) ≤ 2 ^ 64 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length original.old.members → specs.mass (take k original.old.members) (original.old.self_id ∷ original.old.fences) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length original.old.members → specs.mass (take k original.old.members) (original.old.self_id ∷ from ∷ original.old.fences) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length original.old.members → specs.mass (take k original.old.members) (specs.evidence_ids original.old.self_id None original.old.view_reports) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length original.old.members → specs.mass (take k original.old.members) (specs.evidence_ids original.old.self_id (Some from) original.old.view_reports) ≤ 2 ^ 63 - 2 ^ 32 }
+    ensures { specs.sound original.old.promised original.old.entries ≡ true → specs.sound original.new.promised original.new.entries ≡ true }
+    ensures { specs.Frontiers original.old.committed original.old.applied original.old.entries ≡ true → specs.KeepsCommitted original.old original.new }
+    ensures { specs.Slotted original.old.entries ≡ true → specs.Slotted original.new.entries ≡ true }
+{
+    match evidence {
+        EvidenceKind::Planned => return Outcome::Refused(Refusal::StaleEvidence),
+        EvidenceKind::Ordinary => {},
+    }
+    if !positive_voter(from, &original.members)
+        || !same_ballot(target, original.promised)
+        || original.fences.len() == 0
+        || original.self_id != leader(&original.members, target.view as u64)
+        || committed > accepted
+        || proof.committed_at == 0 || accepted < proof.committed_at
+        || suffix.len() as u64 > accepted
+        || !suffix_contiguous(accepted - suffix.len() as u64, &suffix)
+        || !proof_matches(original, target.era, &proof)
+    {
+        return Outcome::Refused(Refusal::StaleEvidence);
+    }
+    for i in 0..original.view_reports.len() {
+        if original.view_reports[i].from == from {
+            return Outcome::Refused(Refusal::StaleEvidence);
+        }
+    }
+    let mut owned = clone_replica(original);
+    let it = &mut owned;
+    let base = accepted - suffix.len() as u64;
+    let Some(first) = base.checked_add(1) else { return Outcome::Refused(Refusal::StaleEvidence); };
+    let Some(_end) = first.checked_add(suffix.len() as u64) else { return Outcome::Refused(Refusal::StaleEvidence); };
+    let entries = list_of_slice(&suffix);
+    if !slotted_from(first, &entries) || !sound_entries(target, &entries) {
+        return Outcome::Refused(Refusal::StaleEvidence);
+    }
+    let fence_ready = fence_quorum(it, it.self_id);
+    let evidence_ready = if fence_ready { evidence_quorum(it, Some(from)) } else { false };
+    let mut report_own = false;
+    if fence_ready && !has_own_report(it) {
+        it.view_reports.push(ViewChangeReport { from: it.self_id, target, report: own_report(it) });
+        report_own = true;
+    }
+    it.view_reports.push(ViewChangeReport {
+        from,
+        target,
+        report: ViewReport { retained, accepted, committed, base, entries },
+    });
+    let old_promised = original.promised;
+    let old_retained = original.retained;
+    let old_committed = original.committed;
+    let old_applied = original.applied;
+    let outputs: Vec<Output> = Vec::new();
+    let self_id = it.self_id;
+    let outcome = continue_attempt(it, self_id, Some(proof), outputs, fence_ready, evidence_ready, report_own, old_promised, old_retained, old_committed, old_applied);
+    match outcome {
+        Outcome::Refused(refusal) => Outcome::Refused(refusal),
+        _ => {
+            *original = owned;
+            outcome
+        }
+    }
+}
+
+#[total]
+fn receive_start_view(it: &mut Replica, from: NodeId, ballot: Ballot, suffix: Vec<Entry>, accepted: Slot, committed: Slot, proof: EraProof) -> Outcome
     requires { length it.old.entries < 2 ^ 64 - 1 }
     requires { 0 < specs.positive_count it.old.members }
     requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
     requires { (i : ℕ) → i < length it.old.members → specs.weight_at it.old.members i < 2 ^ 32 }
     requires { (k : ℕ) → k ≤ length it.old.members → specs.weight_sum (take k it.old.members) ≤ 2 ^ 64 - 2 ^ 32 }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
+    ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → committed ≤ it.old.committed → specs.Backed members it.new }
+{
+    if positive_count(&it.members) == 0 || from != leader(&it.members, ballot.view as u64) {
+        return Outcome::Refused(Refusal::SenderNotPrimary);
+    }
+    if later(it.promised, ballot) {
+        return Outcome::Refused(Refusal::StartViewFromStaleView);
+    }
+    if accepted != suffix.len() as u64 || suffix.len() as u64 > accepted || committed > accepted || proof.committed_at == 0 || accepted < proof.committed_at || !suffix_contiguous(accepted - suffix.len() as u64, &suffix) || !proof_matches(it, ballot.era, &proof) {
+        return Outcome::Refused(Refusal::InstallRefused);
+    }
+    let base = accepted - suffix.len() as u64;
+    let old_promised = it.promised;
+    let old_retained = it.retained;
+    let old_committed = it.committed;
+    let old_applied = it.applied;
+    if !start_view(it, ballot, base, list_of_slice(&suffix)) {
+        return Outcome::Refused(Refusal::InstallRefused);
+    }
+    let mut outputs: Vec<Output> = Vec::new();
+    advance_commit(it, committed, &mut outputs);
+    reseed_proposals(it, ballot);
+    let mut changes = progress_changes(it, old_promised, old_retained, old_committed, old_applied);
+    changes.history = history_changes(base, accepted).history;
+    Outcome::Committed { outputs, changes }
+}
+
+#[total]
+fn receive_install(it: &mut Replica, base: Slot, suffix: Vec<Entry>) -> Outcome
+    requires { length it.old.entries < 2 ^ 64 - 1 }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
+    ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
+{
+    if length(&it.entries) >= 2 ^ 64 - 1 || suffix.len() as u64 >= 2 ^ 64 || !suffix_contiguous(base, &suffix) {
+        return Outcome::Refused(Refusal::InstallRefused);
+    }
+    let Some(through) = base.checked_add(suffix.len() as u64) else {
+        return Outcome::Refused(Refusal::InstallRefused);
+    };
+    if !install(it, base, list_of_slice(&suffix)) {
+        return Outcome::Refused(Refusal::InstallRefused);
+    }
+    Outcome::Observed { changes: history_changes(base, through) }
+}
+
+#[total]
+fn receive_transfer(it: &mut Replica, source: Vec<Entry>) -> Outcome
+    requires { length it.old.entries < 2 ^ 64 - 1 }
+    ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
+    ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
+    ensures { (members : List Member) → specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed members it.old → specs.Backed members it.new }
+{
+    if length(&it.entries) >= 2 ^ 64 - 1 || source.len() as u64 >= 2 ^ 64 || !suffix_contiguous(0, &source) {
+        return Outcome::Refused(Refusal::InstallRefused);
+    }
+    let through = source.len() as u64;
+    if !transfer(it, &list_of_slice(&source)) {
+        return Outcome::Refused(Refusal::InstallRefused);
+    }
+    Outcome::Observed { changes: history_changes(0, through) }
+}
+
+#[total]
+fn receive(it: &mut Replica, from: NodeId, message: BoundaryMessage) -> Outcome
+    requires { length it.old.entries < 2 ^ 64 - 1 }
+    requires { specs.bounded_view_reports it.old.view_reports ≡ true }
+    requires { 0 < specs.positive_count it.old.members }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
+    requires { (i : ℕ) → i < length it.old.members → specs.weight_at it.old.members i < 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.weight_sum (take k it.old.members) ≤ 2 ^ 64 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (it.old.self_id ∷ it.old.fences) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (from : ℕ) → (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (it.old.self_id ∷ from ∷ it.old.fences) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (specs.evidence_ids it.old.self_id None it.old.view_reports) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (from : ℕ) → (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (specs.evidence_ids it.old.self_id (Some from) it.old.view_reports) ≤ 2 ^ 63 - 2 ^ 32 }
     requires { (p : specs.ProposalValue) → (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (it.old.self_id ∷ p.oks) ≤ 2 ^ 63 - 2 ^ 32 }
     requires { (v : ℕ) → (p : specs.ProposalValue) → (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (it.old.self_id ∷ v ∷ p.oks) ≤ 2 ^ 63 - 2 ^ 32 }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
     ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
-    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed it.old.members it.old → specs.carried_message it.old message ≡ false → specs.Backed it.new.members it.new }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed it.old.members it.old → specs.carried_boundary_message it.old message ≡ false → specs.Backed it.new.members it.new }
 {
     match message {
-        Message::Prepare { ballot, entry, committed } => receive_prepare(it, from, ballot, entry, committed),
-        Message::PrepareOk { slot, ballot } => receive_prepare_ok(it, from, slot, ballot),
-        Message::Commit { committed, ballot } => receive_commit(it, from, committed, ballot),
-        Message::StartViewChange { ballot } => {
-            let old = it.promised;
-            if prepare(it, ballot) { Outcome::Observed { changes: progress_changes(it, old, it.retained, it.committed, it.applied) } } else { Outcome::Refused(Refusal::StaleBallot) }
-        }
-        Message::DoViewChange { .. } => Outcome::Refused(Refusal::StaleEvidence),
-        Message::StartView { .. } => Outcome::Refused(Refusal::InstallRefused),
-        Message::Install { .. } => Outcome::Refused(Refusal::InstallRefused),
-        Message::Transfer { .. } => Outcome::Refused(Refusal::InstallRefused),
+        BoundaryMessage::Prepare { ballot, entry, committed } => receive_prepare(it, from, ballot, entry, committed),
+        BoundaryMessage::PrepareOk { slot, ballot } => receive_prepare_ok(it, from, slot, ballot),
+        BoundaryMessage::Commit { committed, ballot } => receive_commit(it, from, committed, ballot),
+        BoundaryMessage::StartViewChange { ballot } => enter_view_change(it, from, ballot),
+        BoundaryMessage::DoViewChange { target, retained, accepted, committed, suffix, evidence, era_proof } => receive_do_view_change(it, from, target, retained, accepted, committed, suffix, evidence, era_proof),
+        BoundaryMessage::StartView { ballot, suffix, accepted, committed, era_proof } => receive_start_view(it, from, ballot, suffix, accepted, committed, era_proof),
+        BoundaryMessage::Install { base, suffix } => receive_install(it, base, suffix),
+        BoundaryMessage::Transfer { source } => receive_transfer(it, source),
     }
 }
 
 /// The public transition of the sans-I/O core. Each input is one guarded step,
 /// or a named refusal that changes nothing.
 #[total]
-pub fn transition(it: &mut Replica, input: Input) -> Outcome
+pub fn transition(it: &mut Replica, input: BoundaryInput) -> Outcome
     requires { length it.old.entries < 2 ^ 64 - 1 }
+    requires { specs.bounded_view_reports it.old.view_reports ≡ true }
     requires { 0 < specs.positive_count it.old.members }
     requires { (k : ℕ) → k ≤ length it.old.members → specs.positive_count (take k it.old.members) ≤ 2 ^ 64 - 2 }
     requires { (i : ℕ) → i < length it.old.members → specs.weight_at it.old.members i < 2 ^ 32 }
     requires { (k : ℕ) → k ≤ length it.old.members → specs.weight_sum (take k it.old.members) ≤ 2 ^ 64 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (it.old.self_id ∷ it.old.fences) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (from : ℕ) → (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (it.old.self_id ∷ from ∷ it.old.fences) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (specs.evidence_ids it.old.self_id None it.old.view_reports) ≤ 2 ^ 63 - 2 ^ 32 }
+    requires { (from : ℕ) → (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (specs.evidence_ids it.old.self_id (Some from) it.old.view_reports) ≤ 2 ^ 63 - 2 ^ 32 }
     requires { (p : specs.ProposalValue) → (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (it.old.self_id ∷ p.oks) ≤ 2 ^ 63 - 2 ^ 32 }
     requires { (v : ℕ) → (p : specs.ProposalValue) → (k : ℕ) → k ≤ length it.old.members → specs.mass (take k it.old.members) (it.old.self_id ∷ v ∷ p.oks) ≤ 2 ^ 63 - 2 ^ 32 }
     ensures { specs.sound it.old.promised it.old.entries ≡ true → specs.sound it.new.promised it.new.entries ≡ true }
     ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.KeepsCommitted it.old it.new }
     ensures { specs.Slotted it.old.entries ≡ true → specs.Slotted it.new.entries ≡ true }
-    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed it.old.members it.old → specs.carried_commit it.old input ≡ false → specs.Backed it.new.members it.new }
+    ensures { specs.Frontiers it.old.committed it.old.applied it.old.entries ≡ true → specs.Backed it.old.members it.old → specs.carried_boundary_input it.old input ≡ false → specs.Backed it.new.members it.new }
 {
     match input {
-        Input::Propose { operation } => {
+        BoundaryInput::Propose { operation } => {
             if positive_count(&it.members) == 0 || it.self_id != leader(&it.members, it.promised.view as u64) {
                 return Outcome::Refused(if positive_count(&it.members) == 0 { Refusal::NoPrimary } else { Refusal::NotPrimary });
             }
@@ -2027,28 +2610,17 @@ pub fn transition(it: &mut Replica, input: Input) -> Outcome
             changes.history.push(HistoryWrite::Accept { from: slot, through: slot });
             Outcome::Proposed { outputs, changes }
         }
-        Input::Receive { from, message } => receive(it, from, message),
-        Input::Tick { at: _at } => Outcome::Observed { changes: unchanged_changes() },
-        Input::RequestViewChange { target } => {
-            if later(target, it.promised) {
-                let old = it.promised;
-                if prepare(it, target) {
-                    Outcome::Observed { changes: progress_changes(it, old, it.retained, it.committed, it.applied) }
-                } else {
-                    Outcome::Refused(Refusal::StaleBallot)
-                }
-            } else {
-                Outcome::Refused(Refusal::StaleBallot)
-            }
-        }
-        Input::Applied { slot } => {
+        BoundaryInput::Receive { from, message } => receive(it, from, message),
+        BoundaryInput::Tick { at: _at } => Outcome::Observed { changes: unchanged_changes() },
+        BoundaryInput::RequestViewChange { target } => enter_view_change(it, it.self_id, target),
+        BoundaryInput::Applied { slot } => {
             if slot <= it.applied {
                 Outcome::Observed { changes: unchanged_changes() }
             } else {
                 Outcome::Refused(Refusal::UnexpectedApplied)
             }
         }
-        Input::Checkpointed { through } => {
+        BoundaryInput::Checkpointed { through } => {
             if through <= it.applied {
                 Outcome::Observed { changes: unchanged_changes() }
             } else {

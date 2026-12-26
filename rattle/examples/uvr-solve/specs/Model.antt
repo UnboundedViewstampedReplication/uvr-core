@@ -108,6 +108,14 @@ all_below_two-take-step ms i m prefix at light =
   let extended : take (i + 1) ms ≡ take i ms ++ [ m ] = take-succ ms i m at in
   rw (extended, all_below_two-append, prefix, light)
 
+pub all_below_two-at : (ms : List Member) → all_below_two ms ≡ true →
+    (i : ℕ) → (m : Member) → get_elem? ms i ≡ Some m → ltb m.weight 2 ≡ true
+unfolding all_below_two
+all_below_two-at [] full i m at = absurd (grind at)
+all_below_two-at (x ∷ xs) full zero m at = grind (full, at)
+all_below_two-at (x ∷ xs) full (suc i) m at =
+  all_below_two-at xs (grind full) i m at
+
 pub all_even-take-step : (ms : List Member) → (i : ℕ) → (m : Member) →
     all_even (take i ms) ≡ true → get_elem? ms i ≡ Some m → eqb (m.weight % 2) 0 ≡ true →
     all_even (take (i + 1) ms) ≡ true
@@ -197,6 +205,20 @@ halve_through-set zero (m ∷ ms) member at = grind at
 halve_through-set (suc i) (head ∷ ms) m at =
   grind (halve_through-set i ms m at)
 
+pub double-through-length-preserve : (i : ℕ) → (ms : List Member) →
+    length (double_through i ms) ≡ length ms
+unfolding double_through
+double-through-length-preserve zero ms = refl
+double-through-length-preserve (suc i) [] = refl
+double-through-length-preserve (suc i) (m ∷ ms) = grind (double-through-length-preserve i ms)
+
+pub halve-through-length-preserve : (i : ℕ) → (ms : List Member) →
+    length (halve_through i ms) ≡ length ms
+unfolding halve_through
+halve-through-length-preserve zero ms = refl
+halve-through-length-preserve (suc i) [] = refl
+halve-through-length-preserve (suc i) (m ∷ ms) = grind (halve-through-length-preserve i ms)
+
 pub double_through-length : (ms : List Member) →
     double_through (length ms) ms ≡ double_members ms
 unfolding double_through double_members
@@ -225,6 +247,19 @@ remove_member node (m ∷ ms) = cond (eqb m.node node)
 
 pub cond_false : {A : Type 0} → (x y : A) → cond false x y ≡ y
 cond_false _ _ = refl
+
+pub find-index-some-bound : (node : ℕ) → (ms : List Member) → (i : ℕ) →
+    find_index node ms ≡ Some i → i < length ms
+unfolding find_index
+find-index-some-bound node [] i found = absurd (grind found)
+find-index-some-bound node (m ∷ ms) i found =
+  bool_cases (eqb m.node node)
+    (λ same. grind (same, found))
+    (λ different.
+      let different' : is_eq (compare m.node node) ≡ false = different in
+      option_cases (find_index node ms)
+        (λ tail-none. absurd (grind (different', tail-none, found)))
+        (λ j tail-some. grind (find-index-some-bound node ms j tail-some)))
 
 pub find_index-at : (node : ℕ) → (ms : List Member) → (i : ℕ) → (m : Member) →
     find_index node (take i ms) ≡ None → get_elem? ms i ≡ Some m → m.node ≡ node →

@@ -178,6 +178,29 @@ check all applicable semantic guards, including:
 - the value-selection rule for a proposal;
 - the cross-era overlap conditions for a configuration change.
 
+`Receive` handles the complete semantic message alphabet. Entering or joining a
+view change broadcasts `StartViewChange`; `retained` remains the last normal-view
+ballot rather than becoming the proposed target. A fence quorum, including the
+node itself, precedes evidence collection. Each node then records its own
+retained ballot, accepted and committed frontiers, suffix and suffix base, and
+sends `DoViewChange` to `primary(target)`; the primary keeps its own evidence
+locally. `DoViewChange` is never a fence vote.
+
+At `primary(target)`, a distinct view-change evidence quorum selects history by
+the full retained ballot in lexicographic `(era, view)` order, then by accepted
+frontier. The winner's committed frontier is the maximum truthfully reported
+committed frontier, bounded by the selected acceptance. Installation uses the
+ordinary guarded suffix installation, re-seeds proposals for the uncommitted
+tail, applies the newly committed client prefix in slot order, and broadcasts
+`StartView` without forwarding it. Era proofs derive from a corresponding
+`EraRecord` and its committed establishing operation; an unavailable record or
+operation refuses as `UnevaluableEra` rather than manufacturing evidence.
+`StartView` derives the suffix base as `accepted - length(suffix)`. `Install` and
+`Transfer` use the same installation guard and publish
+`HistoryWrite::InstallSuffix`. Refusals are atomic and preserve the stale-view,
+stale-evidence and illegal-install names. Era-indexed quorum configuration and
+global history refinement are separate obligations.
+
 Malformed, stale, duplicate, conflicting, and unauthorised messages have
 explicit outcomes. No handler partially applies a message and then refuses the
 remainder.

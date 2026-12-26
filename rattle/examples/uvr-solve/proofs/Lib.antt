@@ -1,31 +1,145 @@
-from RattleGenerated.Prelude use Bool, Ok, Err, Result, None, Some, ThisTarget, [], cond, drop, eqb, false, inl, inr, length, ltb, take, true, ◌+◌, ◌++◌, ◌≤◌, ◌%◌, ◌-◌, ◌≡◌, ◌∷◌, ◌^◌
+from RattleGenerated.Prelude use Bool, Ok, Err, Result, None, Some, ThisTarget, [], cond, drop, eqb, false, inl, inr, length, ltb, take, true, ◌+◌, ◌++◌, ◌≤◌, ◌<◌, ◌%◌, ◌-◌, ◌≡◌, ◌∷◌, ◌^◌
 from Prim.Native.Nat use suc, ℕ
 from RattleDescriptions.Calls use ThisCall
 from RattleOwnership.References use RefValue
 from Rattle.uvr_solve_core.contracts use Configuration-Value
-from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
 from native.Nat use mod-eq_of_lt
 from native.List use get_elem?, length-eq-zero_iff, take-append-drop
 from RattleLanguage.Target use address_space
 from std.Path use ap, refl, subst, sym, ◌∙◌
 from Rattle.uvr_solve_core.crate.contracts use copy_configuration-ensures-as-written, member_named-ensures-as-written, total-ensures-as-written
-from Rattle.uvr_solve_core.specs.Common use take-all
+from Rattle.uvr_solve_core.specs.Common use take-all, same_order, same_order as model_same_order, found-within
+from Rattle.uvr_solve_core.specs.Search use same-order-length, same-shape-refl, shape-seen-append, unseen-shapes-smaller, in-universe, current_member_ops, target_member_ops, candidate_model, search-named-self, search_named, scaling_ops
+from Rattle.uvr_solve_core.specs.Domain use all_named, all-named-self-members, all-named-left, mem-member-named, in_search_domain, legal_configuration
+from Rattle.uvr_solve_core.specs.Model use weight_of
+from Rattle.uvr_solve_core.specs.Common use member_named
+from std.List use flat_map, append_assoc
 from Rattle.uvr_solve_core.specs use member_named as model_member_named, total as model_total, voter_nodes, voter_nodes-take-step, primary_at
 from Rattle.uvr_solve_core.specs use fold_offset, scaling, result_cases, fold_step-succession, fold_trace, fold_model, fold_trace-take-snoc, fold_trace-append-none-left, fold_step_body-def, fold_step_unscaled-def, selects, fold_offset-at, fold_offset-none-extend, fold_offset-none-overflow, fold_offset-none-overflow-to, fold_step, fold_step_body, fold_step_unscaled, fold_step_offset, cond_true
 from Rattle.uvr_solve_core.specs.Model use
-    all_below_two-refused-at, all_even-refused-at, all_below_two-take-step,
+    all_below_two-refused-at, all_even-refused-at, all_below_two-take-step, all_below_two-at, bool_cases,
     all_even-take-step, total-take-step, all_below_two, all_even, double_members, halve_members,
     increment_member, insert_member, remove_member, find_index-none-decrement,
     find_index-none-increment, find_index-none-remove, find_index-some-decrement,
     find_index-some-increment, find_index-some-remove, find_index-at,
-    find_index-none-take-step, find_index-none-iff-member-named,
+    find_index-none-take-step, find_index-none-iff-member-named, find-index-some-bound,
     find_index-some-iff-member-named, double_through-length, find_index, decrement_member,
-    double_through-set, halve_through-length, halve_through-set, member_named-find_index,
+    double_through-set, halve_through-length, halve_through-set, double-through-length-preserve, halve-through-length-preserve, member_named-find_index,
     double_through-get, halve_through-get, insert_member-eq, option_config-none-of-total-zero, option_config-some, apply as model_apply, option_config, option_nonzero, cond_false
 
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 use Rattle.uvr_solve_core.crate.needs as needs
+
+pub solve-search-requires {𝓁} : needs.solve-search-requires-goal {𝓁}
+solve-search-requires known =
+  grind (known.legal_configuration-else-not-legal_configuration.ensures.value,
+    known.if-not-legal_configuration-else-not-legal_configuration.is)
+
+pub candidates-returns {𝓁} : needs.candidates-returns-goal {𝓁}
+unfolding candidate_model scaling_ops flat_map
+candidates-returns known =
+  let current-eq : known.args.current.now.order ≡ known.deref-3.result.now = sym known.deref-3.ensures.value in
+  let even-eq : known.args.current.now.order ≡ known.deref-4.result.now = sym known.deref-4.ensures.value in
+  elim known.if-below_two.branch
+    [ inl below ↦
+      elim known.if-even_weights.branch
+        [ inl even ↦
+          rw (even.ops-is, even.push-then-even_weights.ensures.value,
+            below.ops-is, below.push.ensures.value, known.append.ensures.elements, known.deref.ensures.value, known.deref-2.ensures.value,
+            known.target_candidates-ops.ensures.value, known.current_candidates-departures.ensures.value)
+            (grind (append_assoc, known.deref.ensures.value, known.deref-2.ensures.value, current-eq, even-eq, below.if-below_two.is, even.if-even_weights.is,
+              known.below_two.ensures.value, known.even_weights.ensures.value))
+        | inr even ↦
+          rw (even.ops-is, below.ops-is, below.push.ensures.value, known.append.ensures.elements, known.deref.ensures.value, known.deref-2.ensures.value,
+            known.target_candidates-ops.ensures.value, known.current_candidates-departures.ensures.value)
+            (grind (append_assoc, known.deref.ensures.value, known.deref-2.ensures.value, current-eq, even-eq, below.if-below_two.is, even.if-even_weights.is,
+              known.below_two.ensures.value, known.even_weights.ensures.value)) ]
+    | inr below ↦
+      elim known.if-even_weights.branch
+        [ inl even ↦
+          rw (even.ops-is, even.push-then-even_weights.ensures.value, below.ops-is,
+            known.append.ensures.elements, known.deref.ensures.value, known.deref-2.ensures.value, known.target_candidates-ops.ensures.value,
+            known.current_candidates-departures.ensures.value)
+            (grind (append_assoc, known.deref.ensures.value, known.deref-2.ensures.value, current-eq, even-eq, below.if-below_two.is, even.if-even_weights.is,
+              known.below_two.ensures.value, known.even_weights.ensures.value))
+        | inr even ↦
+          rw (even.ops-is, below.ops-is, known.append.ensures.elements, known.deref.ensures.value, known.deref-2.ensures.value,
+            known.target_candidates-ops.ensures.value, known.current_candidates-departures.ensures.value)
+            (grind (known.deref.ensures.value, known.deref-2.ensures.value, current-eq, even-eq, below.if-below_two.is, even.if-even_weights.is,
+              known.below_two.ensures.value, known.even_weights.ensures.value)) ] ]
+
+pub target_candidates-position_of-requires {𝓁} : needs.target_candidates-position_of-requires-goal {𝓁}
+unfolding search_named
+target_candidates-position_of-requires known =
+  grind (known.requires, known.split_first.ensures.value, known.in-Some.is)
+
+pub target_candidates-returns {𝓁} : needs.target_candidates-returns-goal {𝓁}
+unfolding target_member_ops flat_map find_index weight_of member_named
+target_candidates-returns known =
+  elim known.match-split_first.branch
+    [ inl way ↦
+      elim way.if-not-member_named.branch
+        [ inl join ↦
+          elim way.if-weight_of-weight.branch
+            [ inl inc ↦ grind (known.split_first.ensures.value, way.in-Some.is, way.value-is,
+        way.append.ensures.elements, way.target_candidates-tail.ensures.value,
+        way.member_named.ensures.value, way.weight_of.ensures.value, way.new-ops.ensures.value, join.if-not-member_named.is, join.ops-is, join.deref.ensures.value, join.position_of.ensures.value,
+                join.push.ensures.value, inc.if-weight_of-weight.is, inc.ops-is, inc.push-then-weight_of-weight.ensures.value)
+            | inr not-inc ↦
+              elim not-inc.if-weight-weight_of.branch
+                [ inl dec ↦ grind (known.split_first.ensures.value, way.in-Some.is, way.value-is,
+        way.append.ensures.elements, way.target_candidates-tail.ensures.value,
+        way.member_named.ensures.value, way.weight_of.ensures.value, way.new-ops.ensures.value, join.if-not-member_named.is, join.ops-is, join.deref.ensures.value, join.position_of.ensures.value,
+                    join.push.ensures.value, not-inc.if-weight_of-weight.is, not-inc.ops-is, not-inc.weight_of-else-weight_of-weight.ensures.value, dec.if-weight-weight_of.is, dec.ops-is,
+                    dec.push-then-weight-weight_of.ensures.value)
+                | inr same ↦ grind (known.split_first.ensures.value, way.in-Some.is, way.value-is,
+        way.append.ensures.elements, way.target_candidates-tail.ensures.value,
+        way.member_named.ensures.value, way.weight_of.ensures.value, way.new-ops.ensures.value, join.if-not-member_named.is, join.ops-is, join.deref.ensures.value, join.position_of.ensures.value,
+                    join.push.ensures.value, not-inc.if-weight_of-weight.is, not-inc.ops-is, not-inc.weight_of-else-weight_of-weight.ensures.value, same.if-weight-weight_of.is, same.ops-is) ] ]
+        | inr no-join ↦
+          elim way.if-weight_of-weight.branch
+            [ inl inc ↦ grind (known.split_first.ensures.value, way.in-Some.is, way.value-is,
+        way.append.ensures.elements, way.target_candidates-tail.ensures.value,
+        way.member_named.ensures.value, way.weight_of.ensures.value, way.new-ops.ensures.value, no-join.if-not-member_named.is, no-join.ops-is, inc.if-weight_of-weight.is, inc.ops-is,
+                inc.push-then-weight_of-weight.ensures.value)
+            | inr not-inc ↦
+              elim not-inc.if-weight-weight_of.branch
+                [ inl dec ↦ grind (known.split_first.ensures.value, way.in-Some.is, way.value-is,
+        way.append.ensures.elements, way.target_candidates-tail.ensures.value,
+        way.member_named.ensures.value, way.weight_of.ensures.value, way.new-ops.ensures.value, no-join.if-not-member_named.is, no-join.ops-is, not-inc.if-weight_of-weight.is, not-inc.ops-is, not-inc.weight_of-else-weight_of-weight.ensures.value,
+                    dec.if-weight-weight_of.is, dec.ops-is, dec.push-then-weight-weight_of.ensures.value)
+                | inr same ↦ grind (known.split_first.ensures.value, way.in-Some.is, way.value-is,
+        way.append.ensures.elements, way.target_candidates-tail.ensures.value,
+        way.member_named.ensures.value, way.weight_of.ensures.value, way.new-ops.ensures.value, no-join.if-not-member_named.is, no-join.ops-is, not-inc.if-weight_of-weight.is, not-inc.ops-is, not-inc.weight_of-else-weight_of-weight.ensures.value,
+                    same.if-weight-weight_of.is, same.ops-is) ] ] ]
+    | inr way ↦ grind (known.split_first.ensures.value, way.in-None.is, way.value-is, way.new.ensures.value) ]
+
+pub current_candidates-returns {𝓁} : needs.current_candidates-returns-goal {𝓁}
+unfolding current_member_ops flat_map
+current_candidates-returns known =
+  elim known.match-split_first.branch
+    [ inl way ↦ grind (known.split_first.ensures.value, way.in-Some.is, way.value-is,
+        way.append.ensures.elements, way.current_candidates-tail.ensures.value,
+        way.after-if-not-member_named, way.member_named.ensures.value,
+        way.new-ops.ensures.value)
+    | inr way ↦ grind (known.split_first.ensures.value, way.in-None.is, way.value-is, way.new.ensures.value) ]
+
+pub position_of-add-allowed {𝓁} : needs.position_of-add-allowed-goal {𝓁}
+position_of-add-allowed known =
+  let bound : known.position_of.result < length known.in-Some.field-0.1.now =
+    find-index-some-bound known.args.node known.in-Some.field-0.1.now known.position_of.result
+      known.position_of.ensures.value in
+  let split-eq : length known.args.order.now ≡ suc (length known.in-Some.field-0.1.now) =
+    grind (known.split_first.ensures.value, known.in-Some.is) in
+  omega (known.requires, known.ranges-rest, bound, split-eq)
+
+pub same_order_shape-returns-then-len-len {𝓁} : needs.same_order_shape-returns-then-len-len-goal {𝓁}
+same_order_shape-returns-then-len-len known =
+  bool_cases (model_same_order known.args.a.now known.args.b.now)
+    (λ same. absurd (grind (same-order-length known.args.a.now known.args.b.now same, known.if-len-len)))
+    (λ different. sym different)
 
 pub copy_configuration-gives {𝓁} : (call : ThisCall) → (it : RefValue Configuration-Value) →
     (result : Configuration-Value) →
@@ -137,26 +251,6 @@ apply-returns-then-not-found-2-clause-refusal known error refused =
       let absent : find_index known.in-Decrement.field-0 known.args.it.now.order ≡ None =
         subst (λ xs. find_index known.in-Decrement.field-0 xs ≡ None) whole (inv.1 refl) in
       rw (known.in-Decrement.is, find_index-none-decrement known.in-Decrement.field-0 known.args.it.now.order absent) ]
-
-pub apply-loop-i-in-Double-2-preserved {𝓁} : needs.apply-loop-i-in-Double-2-preserved-goal {𝓁}
-apply-loop-i-in-Double-2-preserved known =
-  let original-at : get_elem? known.args.it.now.order known.loop-i-in-Double-2.i ≡ Some known.element-value.value =
-    grind (known.loop-i-in-Double-2.invariant, double_through-get known.loop-i-in-Double-2.i known.args.it.now.order,
-      known.element-value.is) in
-  let step : (known.loop-i-in-Double-2.i + 1) % address_space known.target ≡ known.loop-i-in-Double-2.i + 1 =
-    mod-eq_of_lt (omega (known.loop-i-in-Double-2.is-between, known.len-in-Double-2.range)) in
-  rw step (grind (known.loop-i-in-Double-2.invariant, known.end-value,
-    double_through-set known.loop-i-in-Double-2.i known.args.it.now.order known.element-value.value original-at))
-
-pub apply-loop-i-in-Halve-2-preserved {𝓁} : needs.apply-loop-i-in-Halve-2-preserved-goal {𝓁}
-apply-loop-i-in-Halve-2-preserved known =
-  let original-at : get_elem? known.args.it.now.order known.loop-i-in-Halve-2.i ≡ Some known.element-value.value =
-    grind (known.loop-i-in-Halve-2.invariant, halve_through-get known.loop-i-in-Halve-2.i known.args.it.now.order,
-      known.element-value.is) in
-  let step : (known.loop-i-in-Halve-2.i + 1) % address_space known.target ≡ known.loop-i-in-Halve-2.i + 1 =
-    mod-eq_of_lt (omega (known.loop-i-in-Halve-2.is-between, known.len-in-Halve-2.range)) in
-  rw step (grind (known.loop-i-in-Halve-2.invariant, known.end-value,
-    halve_through-set known.loop-i-in-Halve-2.i known.args.it.now.order known.element-value.value original-at))
 
 pub apply-returns-then-not-found-3-clause-refusal {𝓁} : needs.apply-returns-then-not-found-3-clause-refusal-goal {𝓁}
 unfolding model_apply option_config option_nonzero
@@ -275,31 +369,19 @@ apply-returns-then-total-eq0-2-clause-refusal known error refused =
       let copy-eq : known.copy_configuration-next.result ≡ known.args.it.now =
         subst (λ X. X) (copy_configuration-gives {𝓁} known.this-call known.args.it known.copy_configuration-next.result)
           known.copy_configuration-next.ensures.value in
-      let len-eq : length known.copy_configuration-next.result.order ≡ length known.args.it.now.order =
-        ap (λ (c : Configuration-Value). length c.order) copy-eq in
-      let ended : way.loop-i-in-Double.i ≡ length known.args.it.now.order =
-        omega (way.loop-i-in-Double.is-between, way.loop-i-in-Double-test.is, len-eq) in
       let below : all_below_two known.args.it.now.order ≡ true =
-        subst (λ xs. all_below_two xs ≡ true) (take-all known.args.it.now.order)
-          (subst (λ i. all_below_two (take i known.args.it.now.order) ≡ true) ended way.loop-i-in-Double.invariant) in
+        grind (copy-eq, way.below_two.ensures.value, way.if-not-below_two) in
       let doubled : double_members known.args.it.now.order ≡ known.match-op.next-order =
-        grind (ended, double_through-length known.args.it.now.order,
-          way.loop-i-in-Double-2.invariant, way.next-order-is) in
+        grind (copy-eq, way.double_members_rt-order.ensures.value, way.next-order-is) in
       rw (way.in-Double.is, below, doubled, option_config-none-of-total-zero known.args.it.now known.match-op.next-order zero)
     | inr (inr (inr (inl way))) ↦
       let copy-eq : known.copy_configuration-next.result ≡ known.args.it.now =
         subst (λ X. X) (copy_configuration-gives {𝓁} known.this-call known.args.it known.copy_configuration-next.result)
           known.copy_configuration-next.ensures.value in
-      let len-eq : length known.copy_configuration-next.result.order ≡ length known.args.it.now.order =
-        ap (λ (c : Configuration-Value). length c.order) copy-eq in
-      let ended : way.loop-i-in-Halve.i ≡ length known.args.it.now.order =
-        omega (way.loop-i-in-Halve.is-between, way.loop-i-in-Halve-test.is, len-eq) in
       let even : all_even known.args.it.now.order ≡ true =
-        subst (λ xs. all_even xs ≡ true) (take-all known.args.it.now.order)
-          (subst (λ i. all_even (take i known.args.it.now.order) ≡ true) ended way.loop-i-in-Halve.invariant) in
+        grind (copy-eq, way.even_weights.ensures.value, way.if-not-even_weights) in
       let halved : halve_members known.args.it.now.order ≡ known.match-op.next-order =
-        grind (ended, halve_through-length known.args.it.now.order,
-          way.loop-i-in-Halve-2.invariant, way.next-order-is) in
+        grind (copy-eq, way.halve_members_rt-order.ensures.value, way.next-order-is) in
       rw (way.in-Halve.is, even, halved, option_config-none-of-total-zero known.args.it.now known.match-op.next-order zero)
     | inr (inr (inr (inr (inl way)))) ↦
       let inserted = insert_member-eq way.in-Join.position
@@ -418,31 +500,19 @@ apply-returns-clause-success known next ok =
       let copy-eq : known.copy_configuration-next.result ≡ known.args.it.now =
         subst (λ X. X) (copy_configuration-gives {𝓁} known.this-call known.args.it known.copy_configuration-next.result)
           known.copy_configuration-next.ensures.value in
-      let len-eq : length known.copy_configuration-next.result.order ≡ length known.args.it.now.order =
-        ap (λ (c : Configuration-Value). length c.order) copy-eq in
-      let ended : way.loop-i-in-Double.i ≡ length known.args.it.now.order =
-        omega (way.loop-i-in-Double.is-between, way.loop-i-in-Double-test.is, len-eq) in
       let below : all_below_two known.args.it.now.order ≡ true =
-        subst (λ xs. all_below_two xs ≡ true) (take-all known.args.it.now.order)
-          (subst (λ i. all_below_two (take i known.args.it.now.order) ≡ true) ended way.loop-i-in-Double.invariant) in
+        grind (copy-eq, way.below_two.ensures.value, way.if-not-below_two) in
       let doubled : double_members known.args.it.now.order ≡ known.match-op.next-order =
-        grind (ended, double_through-length known.args.it.now.order,
-          way.loop-i-in-Double-2.invariant, way.next-order-is) in
+        grind (copy-eq, way.double_members_rt-order.ensures.value, way.next-order-is) in
       rw (way.in-Double.is, below, doubled, option_config-some known.args.it.now known.match-op.next-order positive era-room)
     | inr (inr (inr (inl way))) ↦
       let copy-eq : known.copy_configuration-next.result ≡ known.args.it.now =
         subst (λ X. X) (copy_configuration-gives {𝓁} known.this-call known.args.it known.copy_configuration-next.result)
           known.copy_configuration-next.ensures.value in
-      let len-eq : length known.copy_configuration-next.result.order ≡ length known.args.it.now.order =
-        ap (λ (c : Configuration-Value). length c.order) copy-eq in
-      let ended : way.loop-i-in-Halve.i ≡ length known.args.it.now.order =
-        omega (way.loop-i-in-Halve.is-between, way.loop-i-in-Halve-test.is, len-eq) in
       let even : all_even known.args.it.now.order ≡ true =
-        subst (λ xs. all_even xs ≡ true) (take-all known.args.it.now.order)
-          (subst (λ i. all_even (take i known.args.it.now.order) ≡ true) ended way.loop-i-in-Halve.invariant) in
+        grind (copy-eq, way.even_weights.ensures.value, way.if-not-even_weights) in
       let halved : halve_members known.args.it.now.order ≡ known.match-op.next-order =
-        grind (ended, halve_through-length known.args.it.now.order,
-          way.loop-i-in-Halve-2.invariant, way.next-order-is) in
+        grind (copy-eq, way.halve_members_rt-order.ensures.value, way.next-order-is) in
       rw (way.in-Halve.is, even, halved, option_config-some known.args.it.now known.match-op.next-order positive era-room)
     | inr (inr (inr (inr (inl way)))) ↦
       let inserted = insert_member-eq way.in-Join.position
@@ -734,13 +804,13 @@ fold_indexed-returns-clause-success known steps ok =
   let steps-eq : steps ≡ known.loop-i.steps = result-ok-injective ok refl in
   rw trace (rw steps-eq refl)
 
-pub ruleset default_tactic = (auto,
+pub ruleset default_tactic = (auto, with_elements, search-named-self,
     all_below_two-refused-at, all_even-refused-at, all_below_two-take-step,
     all_even-take-step, total-take-step, all_below_two, all_even, double_members, halve_members,
     insert_member, remove_member,
     find_index-none-decrement, find_index-none-increment, find_index-none-remove,
     find_index-some-decrement, find_index-some-increment, find_index-some-remove,
-    find_index-at, find_index-none-take-step, find_index-none-iff-member-named,
+    find_index-at, find_index-none-take-step, find_index-none-iff-member-named, find-index-some-bound,
     find_index-some-iff-member-named,
     double_through-length, double_through-set, halve_through-length, halve_through-set,
     member_named-find_index, double_through-get, halve_through-get, take-all, insert_member-eq,

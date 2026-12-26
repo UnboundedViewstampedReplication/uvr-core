@@ -2,9 +2,13 @@
 #![dialect(Rust)]
 
 ghost { from Rattle.uvr_solve_core.types use Configuration, Folded, Refusal, Step, Step-Type as Step_Type };
-ghost { from Rattle.uvr_solve_core.specs.Model use apply as model_apply };
+ghost { from Rattle.uvr_solve_core.specs.Model use apply as model_apply, find_index, all_below_two, all_even, double_members, halve_members, weight_of as model_weight_of };
+ghost { from Rattle.uvr_solve_core.specs.Search use shape_universe, unseen_shapes, shape_seen, candidate_model, target_member_ops, current_member_ops };
+ghost { from std.List use flat_map };
 ghost { from Rattle.uvr_solve_core.specs use member_named as model_member_named, total as model_total, primary_at, voters as spec_voters, fold_model, fold_step, selects };
 ghost { from native.List use take };
+ghost { from Rattle.uvr_solve_core.specs.Search use shape_universe, unseen_shapes, shape_seen };
+ghost { from Rattle.uvr_solve_core.specs.Common use same_shape as model_same_shape, same_order as model_same_order };
 
 //! Constructive weighted reconfiguration. The pure functions below compute a
 //! legal path and its slot/era/view certificate; `main` owns the host's file
@@ -106,21 +110,37 @@ pub enum CertificateRefusal {
     },
 }
 
+#[total]
 fn copy_configuration(it: &Configuration) -> Configuration
     ensures { result ≡ it.now }
 {
     Configuration { era: it.era, order: it.order.clone() }
 }
 
-fn weight_of(it: &Configuration, node: u64) -> u32 {
-    for member in &it.order {
-        if member.node == node {
-            return member.weight;
+#[total]
+fn weight_of_list(node: u64, members: &[Member]) -> u32
+    ensures { result ≡ model_weight_of node members.now }
+{
+    match members.split_first() {
+        Some((member, rest)) => {
+            if member.node == node {
+                member.weight
+            } else {
+                weight_of_list(node, rest)
+            }
         }
+        None => 0,
     }
-    0
 }
 
+#[total]
+fn weight_of(it: &Configuration, node: u64) -> u32
+    ensures { result ≡ model_weight_of node it.now.order }
+{
+    weight_of_list(node, &it.order)
+}
+
+#[total]
 fn member_named(it: &Configuration, node: u64) -> bool
     ensures { result ≡ model_member_named node it.now.order }
 {
@@ -134,30 +154,46 @@ fn member_named(it: &Configuration, node: u64) -> bool
     false
 }
 
-fn total(it: &Configuration) -> u32
+#[total]
+fn total(it: &Configuration) -> u128
     ensures { result ≡ model_total it.now.order }
 {
-    let mut sum = 0;
+    let mut sum: u128 = 0;
     let mut i = 0;
     while i < it.order.len() {
-        sum += it.order[i].weight;
+        sum += it.order[i].weight as u128;
         i += 1;
     }
     sum
 }
 
-fn same_shape(a: &Configuration, b: &Configuration) -> bool {
-    if a.order.len() != b.order.len() {
+#[total]
+fn same_order_shape(a: &[Member], b: &[Member]) -> bool
+    ensures { result ≡ model_same_order a.now b.now }
+{
+    if a.len() != b.len() {
         return false;
     }
-    for i in 0..a.order.len() {
-        if a.order[i].node != b.order[i].node || a.order[i].weight != b.order[i].weight {
-            return false;
+    match (a.split_first(), b.split_first()) {
+        (Some((left, rest_a)), Some((right, rest_b))) => {
+            if left.node != right.node || left.weight != right.weight {
+                false
+            } else {
+                same_order_shape(rest_a, rest_b)
+            }
         }
+        _ => true,
     }
-    true
 }
 
+#[total]
+fn same_shape(a: &Configuration, b: &Configuration) -> bool
+    ensures { result ≡ model_same_shape a.now b.now }
+{
+    same_order_shape(&a.order, &b.order)
+}
+
+#[total]
 fn primary(it: &Configuration, view: u32) -> Option<u64>
     ensures { result ≡ specs.primary_at it.now.order view }
 {
@@ -176,6 +212,7 @@ fn primary(it: &Configuration, view: u32) -> Option<u64>
     }
 }
 
+#[total]
 pub fn apply(it: &Configuration, op: &Operation) -> Result<Configuration, Refusal>
     ensures success { (next : Configuration) → result ≡ Ok next → model_apply it.now op.now ≡ Some next }
     ensures refusal { (error : Refusal) → result ≡ Err error → model_apply it.now op.now ≡ None }
@@ -218,24 +255,16 @@ pub fn apply(it: &Configuration, op: &Operation) -> Result<Configuration, Refusa
             }
         }
         Operation::Double => {
-            for i in 0..next.order.len() {
-                if 1 < next.order[i].weight {
-                    return Err(Refusal::DoubleOverflow);
-                }
+            if !below_two(&next.order) {
+                return Err(Refusal::DoubleOverflow);
             }
-            for i in 0..next.order.len() {
-                next.order[i].weight *= 2;
-            }
+            next.order = double_members_rt(&next.order);
         }
         Operation::Halve => {
-            for i in 0..next.order.len() {
-                if next.order[i].weight % 2 != 0 {
-                    return Err(Refusal::UnevenHalve);
-                }
+            if !even_weights(&next.order) {
+                return Err(Refusal::UnevenHalve);
             }
-            for i in 0..next.order.len() {
-                next.order[i].weight /= 2;
-            }
+            next.order = halve_members_rt(&next.order);
         }
         Operation::Join { node, position } => {
             if member_named(it, *node) {
@@ -309,52 +338,180 @@ pub fn initialise(members: &[(u64, u32)]) -> Result<Configuration, Refusal> {
     Ok(out)
 }
 
-fn candidates(current: &Configuration, target: &Configuration) -> Vec<Operation> {
-    let mut ops: Vec<Operation> = Vec::new();
-    for member in &target.order {
-        if !member_named(current, member.node) {
-            let position = target.order.iter().position(|it| it.node == member.node).unwrap() as u32;
-            ops.push(Operation::Join { node: member.node, position });
+#[total]
+fn double_members_rt(members: &[Member]) -> Vec<Member>
+    requires { specs.all_below_two members.now ≡ true }
+    ensures { result ≡ specs.double_members members.now }
+{
+    match members.split_first() {
+        Some((member, rest)) => {
+            prove! { ltb member.now.weight 2 ≡ true };
+            prove! { specs.all_below_two rest.now ≡ true };
+            let mut tail = double_members_rt(rest);
+            let mut out: Vec<Member> = Vec::new();
+            out.push(Member { node: member.node, weight: member.weight * 2 });
+            out.append(&mut tail);
+            out
         }
-        if weight_of(current, member.node) < member.weight {
-            ops.push(Operation::Increment(member.node));
-        } else if member.weight < weight_of(current, member.node) {
-            ops.push(Operation::Decrement(member.node));
-        }
+        None => Vec::new(),
     }
-    for member in &current.order {
-        if !member_named(target, member.node) && current.order.len() > 2 {
-            if member.weight == 0 {
-                ops.push(Operation::Leave(member.node));
+}
+
+#[total]
+fn halve_members_rt(members: &[Member]) -> Vec<Member>
+    requires { specs.all_even members.now ≡ true }
+    ensures { result ≡ specs.halve_members members.now }
+{
+    match members.split_first() {
+        Some((member, rest)) => {
+            prove! { specs.all_even rest.now ≡ true };
+            let mut tail = halve_members_rt(rest);
+            let mut out: Vec<Member> = Vec::new();
+            out.push(Member { node: member.node, weight: member.weight / 2 });
+            out.append(&mut tail);
+            out
+        }
+        None => Vec::new(),
+    }
+}
+
+#[total]
+fn position_of(order: &[Member], node: u64) -> u32
+    requires { model_member_named node order.now ≡ true }
+    requires { length order.now < specs.u32_limit }
+    ensures { find_index node order.now ≡ Some result }
+{
+    match order.split_first() {
+        Some((member, rest)) => {
+            if member.node == node {
+                0
             } else {
-                ops.push(Operation::Decrement(member.node));
+                position_of(rest, node) + 1
             }
         }
+        None => 0,
     }
-    if current.order.iter().all(|it| it.weight < 2) {
+}
+
+#[total]
+fn target_candidates(
+    current: &Configuration,
+    target: &Configuration,
+    members: &[Member],
+) -> Vec<Operation>
+    requires { length target.now.order < specs.u32_limit }
+    requires { specs.search_named target.now target.now members.now ≡ true }
+    ensures { result ≡ flat_map (specs.target_member_ops current.now target.now) members.now }
+{
+    match members.split_first() {
+        Some((member, rest)) => {
+            let mut ops: Vec<Operation> = Vec::new();
+            if !member_named(current, member.node) {
+                ops.push(Operation::Join { node: member.node, position: position_of(&target.order, member.node) });
+            }
+            if weight_of(current, member.node) < member.weight {
+                ops.push(Operation::Increment(member.node));
+            } else if member.weight < weight_of(current, member.node) {
+                ops.push(Operation::Decrement(member.node));
+            }
+            let mut tail = target_candidates(current, target, rest);
+            ops.append(&mut tail);
+            ops
+        }
+        None => Vec::new(),
+    }
+}
+
+#[total]
+fn current_candidates(
+    current: &Configuration,
+    target: &Configuration,
+    members: &[Member],
+) -> Vec<Operation>
+    ensures { result ≡ flat_map (specs.current_member_ops current.now target.now) members.now }
+{
+    match members.split_first() {
+        Some((member, rest)) => {
+            let mut ops: Vec<Operation> = Vec::new();
+            if !member_named(target, member.node) && current.order.len() > 2 {
+                if member.weight == 0 {
+                    ops.push(Operation::Leave(member.node));
+                } else {
+                    ops.push(Operation::Decrement(member.node));
+                }
+            }
+            let mut tail = current_candidates(current, target, rest);
+            ops.append(&mut tail);
+            ops
+        }
+        None => Vec::new(),
+    }
+}
+
+#[total]
+fn below_two(members: &[Member]) -> bool
+    ensures { result ≡ specs.all_below_two members.now }
+{
+    match members.split_first() {
+        Some((member, rest)) => member.weight < 2 && below_two(rest),
+        None => true,
+    }
+}
+
+#[total]
+fn even_weights(members: &[Member]) -> bool
+    ensures { result ≡ specs.all_even members.now }
+{
+    match members.split_first() {
+        Some((member, rest)) => member.weight % 2 == 0 && even_weights(rest),
+        None => true,
+    }
+}
+
+#[total]
+fn candidates(current: &Configuration, target: &Configuration) -> Vec<Operation>
+    requires { length target.now.order < specs.u32_limit }
+    ensures { result ≡ specs.candidate_model current.now target.now }
+{
+    let mut ops = target_candidates(current, target, &target.order);
+    let mut departures = current_candidates(current, target, &current.order);
+    ops.append(&mut departures);
+    if below_two(&current.order) {
         ops.push(Operation::Double);
     }
-    if current.order.iter().all(|it| it.weight % 2 == 0) {
+    if even_weights(&current.order) {
         ops.push(Operation::Halve);
     }
     ops
 }
 
-fn visited(visited: &[Configuration], current: &Configuration) -> bool {
-    for old in visited {
-        if same_shape(old, current) {
-            return true;
+#[total]
+fn visited(seen: &[Configuration], current: &Configuration) -> bool
+    ensures { result ≡ shape_seen seen.now current.now }
+{
+    match seen.split_first() {
+        Some((old, rest)) => {
+            if same_shape(old, current) {
+                true
+            } else {
+                visited(rest, current)
+            }
         }
+        None => false,
     }
-    false
 }
 
+#[total]
 fn search(
+    initial: &Configuration,
     current: &Configuration,
     target: &Configuration,
     seen: &mut Vec<Configuration>,
     path: &mut Vec<Operation>,
-) -> bool {
+) -> bool
+    requires { specs.legal_configuration target.now ≡ true }
+    ensures { length seen.new ≥ length seen.old }
+{
     if same_shape(current, target) {
         return true;
     }
@@ -364,7 +521,7 @@ fn search(
     seen.push(copy_configuration(current));
     for op in candidates(current, target) {
         if let Ok(next) = apply(current, &op) {
-            if search(&next, target, seen, path) {
+            if search(initial, &next, target, seen, path) {
                 path.push(op);
                 return true;
             }
@@ -373,21 +530,41 @@ fn search(
     false
 }
 
-fn legal_configuration(it: &Configuration) -> bool {
+#[total]
+fn member_named_list(node: u64, members: &[Member]) -> bool
+    ensures { result ≡ model_member_named node members.now }
+{
+    match members.split_first() {
+        Some((member, rest)) => member.node == node || member_named_list(node, rest),
+        None => false,
+    }
+}
+
+#[total]
+fn legal_order(members: &[Member]) -> bool
+    ensures { result ≡ specs.order_legal members.now }
+{
+    match members.split_first() {
+        Some((member, rest)) => {
+            if 2 < member.weight {
+                false
+            } else if member_named_list(member.node, rest) {
+                false
+            } else {
+                legal_order(rest)
+            }
+        }
+        None => true,
+    }
+}
+
+fn legal_configuration(it: &Configuration) -> bool
+    ensures { result ≡ specs.legal_configuration it.now }
+{
     if it.order.len() == 0 || 16 < it.order.len() || total(it) == 0 {
         return false;
     }
-    for i in 0..it.order.len() {
-        if 2 < it.order[i].weight {
-            return false;
-        }
-        for j in 0..i {
-            if it.order[j].node == it.order[i].node {
-                return false;
-            }
-        }
-    }
-    true
+    legal_order(&it.order)
 }
 
 pub fn solve(current: &Configuration, target: &Configuration) -> Result<Vec<Operation>, Unreachable> {
@@ -395,7 +572,7 @@ pub fn solve(current: &Configuration, target: &Configuration) -> Result<Vec<Oper
         return Err(Unreachable::OutsideSearchDomain);
     }
     let mut path = Vec::new();
-    if search(current, target, &mut Vec::new(), &mut path) {
+    if search(current, current, target, &mut Vec::new(), &mut path) {
         path.reverse();
         Ok(path)
     } else {

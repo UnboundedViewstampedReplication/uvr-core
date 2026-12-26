@@ -1,4 +1,4 @@
-use crate::{accept, all_for, appended, client_entry, client_voted, copied, genesis, nth, same_payload, same_system, Ballot, BatchOperation, ClientEntry, ClientVoted, Entry, EntryPayload, Input, Member, Message, Operation, Outcome, SystemOperation, Voted};
+use crate::{accept, all_for, appended, client_entry, client_voted, copied, genesis, nth, same_payload, same_system, Ballot, BatchOperation, ClientEntry, ClientVoted, Entry, EntryPayload, BoundaryInput, Member, BoundaryMessage, Operation, Outcome, SystemOperation, Voted};
 
 #[test]
 fn system_payload_survives_acceptance_lookup_and_copy() {
@@ -115,7 +115,7 @@ fn receive_path_proposes_accepts_and_commits_in_order() {
         Member { system: crate::HostId { value: 3 }, node: 3, weight: 1 },
     ];
     let mut primary = genesis(&members, 1);
-    let proposed = crate::transition(&mut primary, Input::Propose { operation: Operation { id: 7, payload: 8 } });
+    let proposed = crate::transition(&mut primary, BoundaryInput::Propose { operation: Operation { id: 7, payload: 8 } });
     let outputs = match proposed {
         Outcome::Proposed { outputs, changes } => {
             assert!(outputs.len() == 2);
@@ -129,7 +129,7 @@ fn receive_path_proposes_accepts_and_commits_in_order() {
         _ => panic!("proposal did not send"),
     };
     let mut backup = genesis(&members, 2);
-    let accepted = crate::transition(&mut backup, Input::Receive { from: 1, message: prepare });
+    let accepted = crate::transition(&mut backup, BoundaryInput::Receive { from: 1, message: prepare });
     match accepted {
         Outcome::Accepted { send, changes } => {
             assert!(changes.progress.is_none() && changes.history.len() == 1);
@@ -137,9 +137,9 @@ fn receive_path_proposes_accepts_and_commits_in_order() {
         }
         _ => panic!("prepare refused"),
     }
-    let committed = crate::transition(&mut primary, Input::Receive {
+    let committed = crate::transition(&mut primary, BoundaryInput::Receive {
         from: 2,
-        message: Message::PrepareOk { slot: 1, ballot: Ballot { era: 0, view: 0 } },
+        message: BoundaryMessage::PrepareOk { slot: 1, ballot: Ballot { era: 0, view: 0 } },
     });
     match committed {
         Outcome::Committed { outputs, changes } => {
@@ -175,9 +175,9 @@ fn receive_path_refusals_are_named_and_atomic() {
         at: Ballot { era: 0, view: 0 },
         payload: EntryPayload::Client(Operation { id: 1, payload: 2 }),
     };
-    let outcome = crate::transition(&mut backup, Input::Receive {
+    let outcome = crate::transition(&mut backup, BoundaryInput::Receive {
         from: 1,
-        message: Message::Prepare { ballot: Ballot { era: 0, view: 0 }, entry, committed: 0 },
+        message: BoundaryMessage::Prepare { ballot: Ballot { era: 0, view: 0 }, entry, committed: 0 },
     });
     assert!(matches!(outcome, Outcome::Refused(crate::Refusal::GapDetected)));
     assert!(crate::length(&backup.entries) == 0 && backup.committed == 0 && backup.applied == 0);
@@ -190,26 +190,170 @@ fn receive_path_rejects_duplicate_votes_and_clamps_commit() {
         Member { system: crate::HostId { value: 2 }, node: 2, weight: 1 },
     ];
     let mut primary = genesis(&members, 1);
-    assert!(matches!(crate::transition(&mut primary, Input::Propose { operation: Operation { id: 1, payload: 2 } }), Outcome::Proposed { .. }));
-    let vote = Input::Receive { from: 2, message: Message::PrepareOk { slot: 1, ballot: Ballot { era: 0, view: 0 } } };
+    assert!(matches!(crate::transition(&mut primary, BoundaryInput::Propose { operation: Operation { id: 1, payload: 2 } }), Outcome::Proposed { .. }));
+    let vote = BoundaryInput::Receive { from: 2, message: BoundaryMessage::PrepareOk { slot: 1, ballot: Ballot { era: 0, view: 0 } } };
     assert!(matches!(crate::transition(&mut primary, vote.clone()), Outcome::Committed { .. }));
     assert!(matches!(crate::transition(&mut primary, vote), Outcome::Refused(crate::Refusal::SlotNotOutstanding)));
 
     let mut backup = genesis(&members, 2);
-    assert!(matches!(crate::transition(&mut backup, Input::Receive {
+    assert!(matches!(crate::transition(&mut backup, BoundaryInput::Receive {
         from: 1,
-        message: Message::Prepare {
+        message: BoundaryMessage::Prepare {
             ballot: Ballot { era: 0, view: 0 },
             entry: crate::LogEntry { slot: 1, at: Ballot { era: 0, view: 0 }, payload: EntryPayload::Client(Operation { id: 3, payload: 4 }) },
             committed: 0,
         },
     }), Outcome::Accepted { .. }));
-    let outcome = crate::transition(&mut backup, Input::Receive {
+    let outcome = crate::transition(&mut backup, BoundaryInput::Receive {
         from: 1,
-        message: Message::Commit { committed: 99, ballot: Ballot { era: 0, view: 0 } },
+        message: BoundaryMessage::Commit { committed: 99, ballot: Ballot { era: 0, view: 0 } },
     });
     assert!(matches!(outcome, Outcome::Committed { .. }));
     assert!(backup.committed == 1 && backup.applied == 1);
+}
+
+#[test]
+fn receive_view_change_collects_evidence_and_broadcasts_selected_start_view() {
+    let members = [
+        Member { system: crate::HostId { value: 1 }, node: 0, weight: 1 },
+        Member { system: crate::HostId { value: 2 }, node: 1, weight: 1 },
+        Member { system: crate::HostId { value: 3 }, node: 2, weight: 1 },
+    ];
+    let mut primary = genesis(&members, 1);
+    let target = Ballot { era: 1, view: 1 };
+    let operation = SystemOperation::Increment(7);
+    assert!(crate::establish_era(&mut primary, crate::EraRecord {
+        era: 1, configuration: members.to_vec(), established_by: 1, establishing_operation: operation.clone(),
+    }));
+    assert!(accept(&mut primary, 1, 1, target, EntryPayload::System(operation)));
+    primary.committed = 1;
+    primary.applied = 1;
+    match crate::transition(&mut primary, BoundaryInput::Receive {
+        from: 0,
+        message: BoundaryMessage::StartViewChange { ballot: target },
+    }) {
+        Outcome::Committed { outputs, .. } => {
+            assert!(outputs.len() == 2);
+            assert!(matches!(&outputs[0], crate::Output::Send { message: BoundaryMessage::StartViewChange { .. }, .. }));
+        }
+        _ => panic!("view-change entry refused"),
+    }
+    assert!(primary.retained.era == 0 && primary.retained.view == 0);
+    let suffix = vec![
+        Entry { slot: 1, at: target, payload: EntryPayload::System(SystemOperation::Increment(7)) },
+        Entry { slot: 2, at: target, payload: EntryPayload::Client(Operation { id: 7, payload: 8 }) },
+    ];
+    let outcome = crate::transition(&mut primary, BoundaryInput::Receive {
+        from: 2,
+        message: BoundaryMessage::DoViewChange {
+            target,
+            retained: target,
+            accepted: 2,
+            committed: 2,
+            suffix,
+            evidence: crate::EvidenceKind::Ordinary,
+            era_proof: crate::EraProof { op: SystemOperation::Increment(7), committed_at: 1 },
+        },
+    });
+    match outcome {
+        Outcome::Committed { outputs, changes } => {
+            assert!(outputs.len() == 3);
+            assert!(matches!(&outputs[0], crate::Output::Apply { slot: 2, .. }));
+            assert!(changes.history.len() == 1);
+            assert!(matches!(changes.history[0], crate::HistoryWrite::InstallSuffix { from: 1, through: 2 }));
+            assert!(matches!(&outputs[1], crate::Output::Send { to: 0, era: 1, message: BoundaryMessage::StartView { .. } }));
+            assert!(primary.promised.era == 1 && primary.promised.view == 1);
+            assert!(primary.retained.era == 1 && primary.retained.view == 1);
+            assert!(primary.proposals.len() == 1 && primary.proposals[0].slot == 2);
+        }
+        _ => panic!("evidence quorum did not install and broadcast"),
+    }
+}
+
+#[test]
+fn receive_view_change_refusals_are_named_and_atomic() {
+    let members = [
+        Member { system: crate::HostId { value: 1 }, node: 0, weight: 1 },
+        Member { system: crate::HostId { value: 2 }, node: 1, weight: 1 },
+    ];
+    let mut replica = genesis(&members, 0);
+    let proof = crate::EraProof { op: SystemOperation::Void, committed_at: 0 };
+    assert!(matches!(crate::transition(&mut replica, BoundaryInput::Receive {
+        from: 1,
+        message: BoundaryMessage::DoViewChange {
+            target: Ballot { era: 0, view: 0 },
+            retained: Ballot { era: 0, view: 0 }, accepted: 0, committed: 0,
+            suffix: Vec::new(), evidence: crate::EvidenceKind::Ordinary, era_proof: proof,
+        },
+    }), Outcome::Refused(crate::Refusal::StaleEvidence)));
+    assert!(matches!(crate::transition(&mut replica, BoundaryInput::Receive {
+        from: 1,
+        message: BoundaryMessage::StartViewChange { ballot: Ballot { era: 0, view: 0 } },
+    }), Outcome::Refused(crate::Refusal::StaleViewChange)));
+    assert!(replica.promised.era == 0 && replica.promised.view == 0);
+    assert!(replica.fences.len() == 0 && replica.view_reports.len() == 0);
+}
+
+#[test]
+fn receive_install_and_transfer_use_the_history_guard() {
+    let members = [Member { system: crate::HostId { value: 1 }, node: 0, weight: 1 }];
+    let mut replica = genesis(&members, 0);
+    let entry = Entry { slot: 1, at: Ballot { era: 0, view: 0 }, payload: EntryPayload::Client(Operation { id: 1, payload: 2 }) };
+    assert!(matches!(crate::transition(&mut replica, BoundaryInput::Receive {
+        from: 0, message: BoundaryMessage::Transfer { source: vec![entry.clone()] },
+    }), Outcome::Observed { .. }));
+    replica.committed = 1;
+    replica.applied = 1;
+    let conflict = Entry { slot: 1, at: Ballot { era: 0, view: 0 }, payload: EntryPayload::Client(Operation { id: 1, payload: 3 }) };
+    assert!(matches!(crate::transition(&mut replica, BoundaryInput::Receive {
+        from: 0, message: BoundaryMessage::Install { base: 0, suffix: vec![conflict] },
+    }), Outcome::Refused(crate::Refusal::InstallRefused)));
+    assert!(same_payload(&nth(&replica.entries, 0).unwrap().payload, &entry.payload));
+}
+
+#[test]
+fn receive_start_view_releases_application_outputs_in_slot_order() {
+    let members = [Member { system: crate::HostId { value: 1 }, node: 0, weight: 1 }];
+    let mut replica = genesis(&members, 0);
+    let ballot = Ballot { era: 1, view: 0 };
+    assert!(crate::establish_era(&mut replica, crate::EraRecord {
+        era: 1, configuration: members.to_vec(), established_by: 0, establishing_operation: SystemOperation::Void,
+    }));
+    let suffix = vec![
+        Entry { slot: 1, at: ballot, payload: EntryPayload::System(SystemOperation::Void) },
+        Entry { slot: 2, at: ballot, payload: EntryPayload::Client(Operation { id: 1, payload: 2 }) },
+        Entry { slot: 3, at: ballot, payload: EntryPayload::Client(Operation { id: 3, payload: 4 }) },
+    ];
+    match crate::transition(&mut replica, BoundaryInput::Receive {
+        from: 0,
+        message: BoundaryMessage::StartView {
+            ballot, suffix, accepted: 3, committed: 3,
+            era_proof: crate::EraProof { op: SystemOperation::Void, committed_at: 1 },
+        },
+    }) {
+        Outcome::Committed { outputs, .. } => {
+            assert!(outputs.len() == 2);
+            assert!(matches!(&outputs[0], crate::Output::Apply { slot: 2, .. }));
+            assert!(matches!(&outputs[1], crate::Output::Apply { slot: 3, .. }));
+            assert!(replica.applied == 3);
+            assert!(replica.proposals.len() == 0);
+        }
+        _ => panic!("start view refused"),
+    }
+}
+
+#[test]
+fn receive_start_view_rejects_a_stale_primary_view() {
+    let members = [Member { system: crate::HostId { value: 1 }, node: 0, weight: 1 }];
+    let mut replica = genesis(&members, 0);
+    assert!(crate::prepare(&mut replica, Ballot { era: 2, view: 0 }));
+    assert!(matches!(crate::transition(&mut replica, BoundaryInput::Receive {
+        from: 0,
+        message: BoundaryMessage::StartView {
+            ballot: Ballot { era: 1, view: 0 }, suffix: Vec::new(), accepted: 0, committed: 0,
+            era_proof: crate::EraProof { op: SystemOperation::Void, committed_at: 0 },
+        },
+    }), Outcome::Refused(crate::Refusal::StartViewFromStaleView)));
 }
 
 #[test]
@@ -232,15 +376,15 @@ fn era_and_view_change_evidence_are_owned_and_borrowable() {
     assert!(crate::prepare(&mut replica, Ballot { era: 3, view: 1 }));
     assert!(replica.retained.era == 0);
     let target = Ballot { era: 3, view: 2 };
-    let report = crate::ViewReport { retained: 1, entries: crate::nil() };
+    let report = crate::ViewReport { retained: Ballot { era: 3, view: 1 }, accepted: 0, committed: 0, base: 0, entries: crate::nil() };
     assert!(crate::record_view_report(&mut replica, 1, target, crate::copy_report(&report)));
     assert!(!crate::record_view_report(&mut replica, 1, target, report));
-    assert!(!crate::record_view_report(&mut replica, 2, target, crate::ViewReport { retained: 1, entries: crate::nil() }));
-    assert!(!crate::record_view_report(&mut replica, 3, target, crate::ViewReport { retained: 1, entries: crate::nil() }));
+    assert!(!crate::record_view_report(&mut replica, 2, target, crate::ViewReport { retained: Ballot { era: 3, view: 1 }, accepted: 0, committed: 0, base: 0, entries: crate::nil() }));
+    assert!(!crate::record_view_report(&mut replica, 3, target, crate::ViewReport { retained: Ballot { era: 3, view: 1 }, accepted: 0, committed: 0, base: 0, entries: crate::nil() }));
     assert!(replica.view_reports.len() == 1);
     assert!(replica.view_reports[0].from == 1);
     assert!(crate::start_view(&mut replica, target, 0, crate::nil()));
     assert!(replica.retained.era == 3 && replica.retained.view == 2);
     assert!(replica.eras.len() == 1);
-    assert!(replica.view_reports.len() == 1);
+    assert!(replica.view_reports.len() == 0);
 }
