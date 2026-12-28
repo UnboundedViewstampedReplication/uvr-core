@@ -116,6 +116,43 @@ public final class UvrSolverTest {
         System.out.println("badJoin: joining an existing member refused");
     }
 
+    static void nominationAndCounters() {
+        // A replacement followed by a nomination rider: the rider consumes an
+        // operation and moves only the view, never era or slot.
+        UvrSolver.Config c0 = config(new long[]{1, 2, 3}, new long[]{1, 1, 1});
+        UvrSolver.Op[] plan = ops(
+            new UvrSolver.Op.Join(4),
+            new UvrSolver.Op.Increment(4),
+            new UvrSolver.Op.Decrement(3),
+            new UvrSolver.Op.Leave(3),
+            new UvrSolver.Op.Nominate(20, 5));
+        UvrSolver.Result r = allThree(c0, plan, "nomination");
+        check(r.remaining().length == 0, "nomination: the whole plan was consumed");
+        check(r.consumed() == 5, "nomination: five operations including the rider");
+        check(r.eras() == 4 && r.slots() == 4 && r.views() == 5,
+            "nomination: era and slot 4, view advanced by the rider's 5");
+        check(Arrays.equals(r.config().nodes(), new long[]{1, 2, 4}), "nomination: membership still replaced");
+        System.out.println("nomination: consumed 5, eras 4, slots 4, views 5");
+    }
+
+    static void badNomination() {
+        UvrSolver.Config c0 = config(new long[]{1, 2, 3}, new long[]{1, 1, 1});
+        UvrSolver.Result r = allThree(c0, ops(new UvrSolver.Op.Nominate(20, 0)), "badNomination");
+        check(r.consumed() == 0 && r.remaining().length == 1, "badNomination: zero offset refused");
+        check(r.eras() == 0 && r.slots() == 0 && r.views() == 0, "badNomination: no counter moved");
+        System.out.println("badNomination: zero offset refused before anything moved");
+    }
+
+    static void primaryRotation() {
+        long[] nodes = {1, 2, 3};
+        long[] weights = {1, 0, 2};
+        check(UvrSolver.primaryNode(nodes, weights, 0) == 1, "primary: view 0 elects node 1");
+        check(UvrSolver.primaryNode(nodes, weights, 1) == 3, "primary: view 1 elects node 3");
+        check(UvrSolver.primaryNode(nodes, weights, 2) == 1, "primary: view 2 wraps to node 1");
+        check(UvrSolver.primaryNode(nodes, new long[]{0, 0, 0}, 4) == -1, "primary: no voters means no primary");
+        System.out.println("primary: positive-weight voters rotate by view modulo their count");
+    }
+
     public static void main(String[] args) {
         replacement();
         scaling();
@@ -123,6 +160,9 @@ public final class UvrSolverTest {
         badDouble();
         badFirstOperation();
         badJoin();
+        nominationAndCounters();
+        badNomination();
+        primaryRotation();
         System.out.println("ALL TESTS PASSED");
     }
 }

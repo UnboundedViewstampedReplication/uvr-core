@@ -26,6 +26,13 @@
 ///   Leave:     the node is a member at weight 0.
 ///   Double:    global exact scaling by two; legal when every weight <= 1.
 ///   Halve:     global exact scaling by a half; legal when every weight even.
+///   Nominate:  an in-era rider: no membership change and no era or slot
+///              advance. It moves the view by a strictly positive offset that
+///              must not wrap the u32 view domain.
+///
+/// The counters are independent: every non-rider operation consumed advances
+/// era and slot by one, and every Nominate rider advances the view by its
+/// offset. `consumed` counts every operation, riders included.
 ///
 /// At the first illegal operation the fold stops making changes and passes
 /// the remaining tail through untouched, so the result names the first bad
@@ -38,7 +45,7 @@ public final class UvrSolver {
     private UvrSolver() {}
 
     /// The operation alphabet the reducer consumes. Data carriers only.
-    public sealed interface Op permits Op.Void, Op.Join, Op.Increment, Op.Decrement, Op.Leave, Op.Double, Op.Halve {
+    public sealed interface Op permits Op.Void, Op.Join, Op.Increment, Op.Decrement, Op.Leave, Op.Double, Op.Halve, Op.Nominate {
         record Void() implements Op {}
         record Join(long node) implements Op {}
         record Increment(long node) implements Op {}
@@ -46,6 +53,7 @@ public final class UvrSolver {
         record Leave(long node) implements Op {}
         record Double() implements Op {}
         record Halve() implements Op {}
+        record Nominate(long from, long offset) implements Op {}
     }
 
     /// A configuration: parallel arrays, nodes[i] votes with weights[i].
@@ -163,6 +171,11 @@ public final class UvrSolver {
     //@   (\result <==> (\forall int j; 0 <= j && j < weights.length; weights[j] <= 1));
     //@ ensures (op instanceof Op.Halve) ==>
     //@   (\result <==> (\forall int j; 0 <= j && j < weights.length; weights[j] % 2 == 0));
+    //@ ensures (op instanceof Op.Nominate) ==>
+    //@   (\result <==> (((Op.Nominate) op).from() >= 0
+    //@                && ((Op.Nominate) op).offset() > 0
+    //@                && ((Op.Nominate) op).from() <= 0xFFFFFFFFL
+    //@                && ((Op.Nominate) op).offset() <= 0xFFFFFFFFL - ((Op.Nominate) op).from()));
     //@ pure
     static boolean legal(long[] nodes, long[] weights, Op op) {
         return switch (op) {
@@ -176,7 +189,105 @@ public final class UvrSolver {
             case Op.Leave(long n) -> weightOf(nodes, weights, n) == 0;
             case Op.Double ignored -> allAtMostOne(weights);
             case Op.Halve ignored -> allEven(weights);
+            case Op.Nominate(long from, long offset) -> from >= 0 && offset > 0
+                && from <= 0xFFFFFFFFL && offset <= 0xFFFFFFFFL - from;
         };
+    }
+
+    /// The view movement of one operation: a Nominate rider's offset, zero
+    /// for everything else.
+    //@ requires op != null;
+    //@ assignable \nothing;
+    //@ ensures (op instanceof Op.Nominate) ==>
+    //@   (\result == ((Op.Nominate) op).offset());
+    //@ ensures (!(op instanceof Op.Nominate)) ==> \result == 0;
+    //@ pure
+    static long viewAdvance(Op op) {
+        return op instanceof Op.Nominate n ? n.offset() : 0;
+    }
+
+    /// Whether an operation establishes an era and a slot. A Nominate rider
+    /// travels inside an era step and establishes neither.
+    //@ requires op != null;
+    //@ assignable \nothing;
+    //@ ensures \result <==> !(op instanceof Op.Nominate);
+    //@ pure
+    static boolean advancesEraAndSlot(Op op) {
+        return !(op instanceof Op.Nominate);
+    }
+
+    /// The first positive-weight member's index, or -1 when nobody votes.
+    //@ requires weights != null;
+    //@ requires (\forall int j; 0 <= j && j < weights.length;
+    //@           0 <= weights[j] && weights[j] <= 2);
+    //@ assignable \nothing;
+    //@ ensures \result == -1 || (0 <= \result && \result < weights.length
+    //@                        && weights[\result] > 0);
+    //@ ensures \result == -1 ==>
+    //@   (\forall int j; 0 <= j && j < weights.length; weights[j] <= 0);
+    //@ pure
+    static int firstPositive(long[] weights) {
+        int i = 0;
+        //@ maintaining 0 <= i && i <= weights.length;
+        //@ maintaining (\forall int j; 0 <= j && j < i; weights[j] <= 0);
+        //@ decreasing weights.length - i;
+        while (i < weights.length) {
+            if (weights[i] > 0) {
+                return i;
+            }
+            i++;
+        }
+        return -1;
+    }
+
+    /// The serving primary at a view: positive-weight voters in configuration
+    /// order, indexed by view modulo their count. No voters means no primary.
+    //@ requires nodes != null && weights != null;
+    //@ requires nodes.length == weights.length;
+    //@ requires (\forall int j; 0 <= j && j < weights.length;
+    //@           0 <= weights[j] && weights[j] <= 2);
+    //@ requires view >= 0;
+    //@ assignable \nothing;
+    //@ ensures \result == -1 || (\exists int j; 0 <= j && j < nodes.length;
+    //@                        weights[j] > 0 && nodes[j] == \result);
+    //@ ensures (\forall int j; 0 <= j && j < weights.length; weights[j] <= 0) ==>
+    //@   \result == -1;
+    //@ pure
+    static long primaryNode(long[] nodes, long[] weights, long view) {
+        if (firstPositive(weights) < 0) {
+            return -1;
+        }
+        int count = 0;
+        int i = 0;
+        //@ maintaining 0 <= i && i <= weights.length;
+        //@ maintaining 0 <= count && count <= i;
+        //@ decreasing weights.length - i;
+        while (i < weights.length) {
+            if (weights[i] > 0) {
+                count++;
+            }
+            i++;
+        }
+        if (count == 0) {
+            return -1;
+        }
+        int wanted = (int) (view % count);
+        int seen = 0;
+        i = 0;
+        //@ maintaining 0 <= i && i <= weights.length;
+        //@ maintaining 0 <= wanted && wanted < count;
+        //@ maintaining 0 <= seen && seen <= wanted;
+        //@ decreasing weights.length - i;
+        while (i < weights.length) {
+            if (weights[i] > 0) {
+                if (seen == wanted) {
+                    return nodes[i];
+                }
+                seen++;
+            }
+            i++;
+        }
+        return -1;
     }
 
     /// Append one element to a primitive array, returning the fresh copy.
@@ -371,6 +482,7 @@ public final class UvrSolver {
             case Op.Leave(long n) -> leave(nodes, weights, n);
             case Op.Double ignored -> new Config(nodes, doubleAll(weights));
             case Op.Halve ignored -> new Config(nodes, halveAll(weights));
+            case Op.Nominate ignored -> new Config(nodes, weights);
         };
     }
 
@@ -578,7 +690,13 @@ public final class UvrSolver {
         long[] nodes = c0.nodes();
         long[] weights = c0.weights();
         int i = 0;
+        long eras = 0;
+        long slots = 0;
+        long views = 0;
         //@ maintaining 0 <= i && i <= ops.length;
+        //@ maintaining 0 <= eras && eras <= i;
+        //@ maintaining 0 <= slots && slots <= i;
+        //@ maintaining 0 <= views && views <= 0xFFFFFFFFL * i;
         //@ maintaining nodes.length == weights.length;
         //@ maintaining (\forall int j; 0 <= j && j < weights.length;
         //@              0 <= weights[j] && weights[j] <= 2);
@@ -588,9 +706,12 @@ public final class UvrSolver {
             Config next = applyOne(nodes, weights, ops[i]);
             nodes = next.nodes();
             weights = next.weights();
+            eras += advancesEraAndSlot(ops[i]) ? 1 : 0;
+            slots += advancesEraAndSlot(ops[i]) ? 1 : 0;
+            views += viewAdvance(ops[i]);
             i++;
         }
-        return new Result(new Config(nodes, weights), suffix(ops, i), i, i, i, 0);
+        return new Result(new Config(nodes, weights), suffix(ops, i), i, eras, slots, views);
     }
 
     /// Gallery two: for-each with a stop flag. Same contract, same fold; the
@@ -609,9 +730,15 @@ public final class UvrSolver {
         long[] nodes = c0.nodes();
         long[] weights = c0.weights();
         int consumed = 0;
+        long eras = 0;
+        long slots = 0;
+        long views = 0;
         boolean stopped = false;
         //@ maintaining 0 <= consumed && consumed <= \index;
         //@ maintaining \index <= ops.length;
+        //@ maintaining 0 <= eras && eras <= consumed;
+        //@ maintaining 0 <= slots && slots <= consumed;
+        //@ maintaining 0 <= views && views <= 0xFFFFFFFFL * consumed;
         //@ maintaining nodes.length == weights.length;
         //@ maintaining (\forall int j; 0 <= j && j < weights.length;
         //@              0 <= weights[j] && weights[j] <= 2);
@@ -624,9 +751,12 @@ public final class UvrSolver {
             Config next = applyOne(nodes, weights, op);
             nodes = next.nodes();
             weights = next.weights();
+            eras += advancesEraAndSlot(op) ? 1 : 0;
+            slots += advancesEraAndSlot(op) ? 1 : 0;
+            views += viewAdvance(op);
             consumed++;
         }
-        return new Result(new Config(nodes, weights), suffix(ops, consumed), consumed, consumed, consumed, 0);
+        return new Result(new Config(nodes, weights), suffix(ops, consumed), consumed, eras, slots, views);
     }
 
     /// Gallery three: head/tail recursion, the literal foldLeft shape. The
@@ -640,14 +770,19 @@ public final class UvrSolver {
     //@           0 <= c.weights()[j] && c.weights()[j] <= 2);
     //@ requires 0 <= consumed && consumed + tail.length < Integer.MAX_VALUE;
     //@ requires c.nodes().length + tail.length < Integer.MAX_VALUE;
+    //@ requires 0 <= eras && eras <= consumed;
+    //@ requires 0 <= slots && slots <= consumed;
+    //@ requires 0 <= views && views <= 0xFFFFFFFFL * consumed;
     //@ assignable \nothing;
     //@ ensures \result.consumed() >= consumed;
     //@ ensures \result.remaining().length == tail.length + consumed - \result.consumed();
-    static Result foldLeft(Config c, Op[] tail, int consumed) {
+    static Result foldLeft(Config c, Op[] tail, int consumed, long eras, long slots, long views) {
         if (tail.length == 0 || !legal(c.nodes(), c.weights(), tail[0])) {
-            return new Result(c, tail, consumed, consumed, consumed, 0);
+            return new Result(c, tail, consumed, eras, slots, views);
         }
-        return foldLeft(applyOne(c.nodes(), c.weights(), tail[0]), suffix(tail, 1), consumed + 1);
+        long step = advancesEraAndSlot(tail[0]) ? 1 : 0;
+        return foldLeft(applyOne(c.nodes(), c.weights(), tail[0]), suffix(tail, 1),
+            consumed + 1, eras + step, slots + step, views + viewAdvance(tail[0]));
     }
 
     /// Gallery three's entry point: the recursive fold from zero consumed.
@@ -661,6 +796,6 @@ public final class UvrSolver {
     //@ ensures 0 <= \result.consumed() && \result.consumed() <= ops.length;
     //@ ensures \result.remaining().length == ops.length - \result.consumed();
     static Result reduceRecursive(Config c0, Op[] ops) {
-        return foldLeft(c0, ops, 0);
+        return foldLeft(c0, ops, 0, 0, 0, 0);
     }
 }
