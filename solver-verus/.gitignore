@@ -2,3 +2,4 @@
 # committed.
 /target/
 /.tmp/
+/verus/runs/*.log

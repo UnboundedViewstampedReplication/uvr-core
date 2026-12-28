@@ -1,5 +1,0 @@
-$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --check UvrOverlap.java
-real 1.65
-user 3.40
-sys 0.71
-exit=0

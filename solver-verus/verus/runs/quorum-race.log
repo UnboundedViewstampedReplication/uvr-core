@@ -1,8 +1,0 @@
-techniques=direct prefix recursive induction ghost model
-cap_seconds=3600
-direct exit=0 wall_seconds=0.49 record=verus/runs/quorum-direct.log
-prefix exit=0 wall_seconds=0.54 record=verus/runs/quorum-prefix.log
-recursive exit=0 wall_seconds=0.51 record=verus/runs/quorum-recursive.log
-induction exit=0 wall_seconds=0.50 record=verus/runs/quorum-induction.log
-ghost exit=0 wall_seconds=0.48 record=verus/runs/quorum-ghost.log
-model exit=0 wall_seconds=0.49 record=verus/runs/quorum-model.log

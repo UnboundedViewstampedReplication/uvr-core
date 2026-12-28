@@ -1,6 +1,0 @@
-$ make compile
-$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml Hello.java
-real 1.62
-user 3.28
-sys 0.72
-exit=0
