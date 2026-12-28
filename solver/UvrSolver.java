@@ -395,6 +395,173 @@ public final class UvrSolver {
         return out;
     }
 
+    /// The quorum arithmetic, from the paper's eq:majority and the margin
+    /// form. A quorum holds strictly more than half the voting mass:
+    /// twice its weight exceeds the total. Recursive specification functions
+    /// define the sums; the executable loops are proved against them. There
+    /// is no aggregate notation and no assumption. The intersection theorems
+    /// themselves are the Lean side.
+
+    /// The mathematical sum of the first n weights, recursively defined.
+    //@ requires weights != null;
+    //@ requires 0 <= n && n <= weights.length;
+    //@ requires (\forall int j; 0 <= j && j < weights.length;
+    //@           0 <= weights[j] && weights[j] <= 2);
+    //@ assignable \nothing;
+    //@ ensures n == 0 ==> \result == 0;
+    //@ ensures n > 0 ==> \result == weights[n - 1] + sumTo(weights, n - 1);
+    //@ ensures 0 <= \result && \result <= 2 * n;
+    //@ pure
+    static long sumTo(long[] weights, int n) {
+        if (n == 0) {
+            return 0;
+        }
+        return weights[n - 1] + sumTo(weights, n - 1);
+    }
+
+    /// The mathematical sum of selected weights among the first n entries.
+    //@ requires weights != null && selected != null;
+    //@ requires weights.length == selected.length;
+    //@ requires 0 <= n && n <= weights.length;
+    //@ requires (\forall int j; 0 <= j && j < weights.length;
+    //@           0 <= weights[j] && weights[j] <= 2);
+    //@ assignable \nothing;
+    //@ ensures n == 0 ==> \result == 0;
+    //@ ensures n > 0 && selected[n - 1] ==>
+    //@   \result == weights[n - 1] + maskedSumTo(weights, selected, n - 1);
+    //@ ensures n > 0 && !selected[n - 1] ==>
+    //@   \result == maskedSumTo(weights, selected, n - 1);
+    //@ ensures 0 <= \result && \result <= 2 * n;
+    //@ pure
+    static long maskedSumTo(long[] weights, boolean[] selected, int n) {
+        if (n == 0) {
+            return 0;
+        }
+        if (selected[n - 1]) {
+            return weights[n - 1] + maskedSumTo(weights, selected, n - 1);
+        }
+        return maskedSumTo(weights, selected, n - 1);
+    }
+
+    /// The total voting mass of a configuration.
+    //@ requires weights != null;
+    //@ requires (\forall int j; 0 <= j && j < weights.length;
+    //@           0 <= weights[j] && weights[j] <= 2);
+    //@ assignable \nothing;
+    //@ ensures \result == sumTo(weights, weights.length);
+    //@ ensures 0 <= \result && \result <= 2 * weights.length;
+    //@ pure
+    static long total(long[] weights) {
+        long sum = 0;
+        int i = 0;
+        //@ maintaining 0 <= i && i <= weights.length;
+        //@ maintaining sum == sumTo(weights, i);
+        //@ decreasing weights.length - i;
+        while (i < weights.length) {
+            sum += weights[i];
+            i++;
+        }
+        return sum;
+    }
+
+    /// The voting mass of a selection of members, for example a quorum or a
+    /// response set.
+    //@ requires weights != null && selected != null;
+    //@ requires weights.length == selected.length;
+    //@ requires (\forall int j; 0 <= j && j < weights.length;
+    //@           0 <= weights[j] && weights[j] <= 2);
+    //@ assignable \nothing;
+    //@ ensures \result == maskedSumTo(weights, selected, selected.length);
+    //@ ensures 0 <= \result && \result <= 2 * weights.length;
+    //@ pure
+    static long maskedTotal(long[] weights, boolean[] selected) {
+        long sum = 0;
+        int i = 0;
+        //@ maintaining 0 <= i && i <= weights.length;
+        //@ maintaining sum == maskedSumTo(weights, selected, i);
+        //@ decreasing weights.length - i;
+        while (i < weights.length) {
+            if (selected[i]) {
+                sum += weights[i];
+            }
+            i++;
+        }
+        return sum;
+    }
+
+    /// The quorum predicate itself: strictly more than half the voting mass.
+    //@ requires 0 <= quorumWeight && quorumWeight <= Long.MAX_VALUE / 2;
+    //@ requires 0 <= totalWeight && totalWeight <= Long.MAX_VALUE / 2;
+    //@ assignable \nothing;
+    //@ ensures \result <==> 2 * quorumWeight > totalWeight;
+    //@ pure
+    static boolean strictMajority(long quorumWeight, long totalWeight) {
+        return 2 * quorumWeight > totalWeight;
+    }
+
+    /// The mathematical absolute change among the first n members.
+    //@ requires before != null && after != null;
+    //@ requires before.length == after.length;
+    //@ requires 0 <= n && n <= before.length;
+    //@ requires (\forall int j; 0 <= j && j < before.length;
+    //@           0 <= before[j] && before[j] <= 2 && 0 <= after[j] && after[j] <= 2);
+    //@ assignable \nothing;
+    //@ ensures n == 0 ==> \result == 0;
+    //@ ensures n > 0 ==> \result ==
+    //@   (before[n - 1] >= after[n - 1] ? before[n - 1] - after[n - 1]
+    //@                                  : after[n - 1] - before[n - 1])
+    //@   + absoluteChangeTo(before, after, n - 1);
+    //@ ensures 0 <= \result && \result <= 2 * n;
+    //@ pure
+    static long absoluteChangeTo(long[] before, long[] after, int n) {
+        if (n == 0) {
+            return 0;
+        }
+        long delta = before[n - 1] >= after[n - 1]
+            ? before[n - 1] - after[n - 1] : after[n - 1] - before[n - 1];
+        return delta + absoluteChangeTo(before, after, n - 1);
+    }
+
+    /// The total per-node absolute weight change between two configurations.
+    /// The one-unit rule: when this is at most one, strict majorities of the
+    /// successive configurations intersect.
+    //@ requires before != null && after != null;
+    //@ requires before.length == after.length;
+    //@ requires (\forall int j; 0 <= j && j < before.length;
+    //@           0 <= before[j] && before[j] <= 2 && 0 <= after[j] && after[j] <= 2);
+    //@ assignable \nothing;
+    //@ ensures \result == absoluteChangeTo(before, after, before.length);
+    //@ ensures 0 <= \result && \result <= 2 * before.length;
+    //@ pure
+    static long absoluteChange(long[] before, long[] after) {
+        long sum = 0;
+        int i = 0;
+        //@ maintaining 0 <= i && i <= before.length;
+        //@ maintaining sum == absoluteChangeTo(before, after, i);
+        //@ decreasing before.length - i;
+        while (i < before.length) {
+            sum += before[i] >= after[i] ? before[i] - after[i] : after[i] - before[i];
+            i++;
+        }
+        return sum;
+    }
+
+    /// The before-and-after margin: one response set that is a strict
+    /// majority against both weightings. Such a set is the physical witness
+    /// that the two eras' quorums overlap.
+    //@ requires before != null && after != null && responseSet != null;
+    //@ requires before.length == after.length && after.length == responseSet.length;
+    //@ requires (\forall int j; 0 <= j && j < before.length;
+    //@           0 <= before[j] && before[j] <= 2 && 0 <= after[j] && after[j] <= 2);
+    //@ assignable \nothing;
+    //@ ensures \result <==> (strictMajority(maskedTotal(before, responseSet), total(before))
+    //@                     && strictMajority(maskedTotal(after, responseSet), total(after)));
+    //@ pure
+    static boolean majorityAtBothEnds(long[] before, long[] after, boolean[] responseSet) {
+        return strictMajority(maskedTotal(before, responseSet), total(before))
+            && strictMajority(maskedTotal(after, responseSet), total(after));
+    }
+
     /// Gallery one: the indexed while. The loop invariant and the variant are
     /// written for the prover: `i` is the count consumed, the configuration
     /// is always the last good state, and the remaining work decreases.
