@@ -49,4 +49,7 @@ docs/site/*
 # Tectonic build artefacts in paper/
 paper/*.log
 paper/upaxos_quorum_overlaps.pdf
+
+# Local planner proof and test output.
+/solver/runs/planner-*.log
 .zig/

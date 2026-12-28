@@ -1,3 +1,4 @@
+// request running with -ea enable assertions for all testing everywhere to match rust panic
 /// BoundsBug: the deliberate counterexample. This file is not part of the
 /// solver; it exists to show that the prover spots a loop that runs off the
 /// end of an array. `make bounds-bug` fails, and that failure is the result.

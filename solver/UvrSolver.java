@@ -1,3 +1,4 @@
+// request running with -ea enable assertions for all testing everywhere to match rust panic
 /// UvrSolver: the UVR solver's reducer atom, scalar-array model.
 ///
 /// A one-file sandbox. The membership is parallel primitive arrays:

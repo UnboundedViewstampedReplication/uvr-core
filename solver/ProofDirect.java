@@ -1,3 +1,4 @@
+// request running with -ea enable assertions for all testing everywhere to match rust panic
 /// Race baseline: direct \sum contracts, the shape currently grinding.
 public final class ProofDirect {
     private ProofDirect() {}

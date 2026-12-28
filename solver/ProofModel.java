@@ -1,3 +1,4 @@
+// request running with -ea enable assertions for all testing everywhere to match rust panic
 /// Race strategy: a recursive specification function, with executable loops
 /// proved against it. No aggregate notation and no weakened postcondition.
 public final class ProofModel {

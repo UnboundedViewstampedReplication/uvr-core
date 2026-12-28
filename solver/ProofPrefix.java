@@ -1,3 +1,4 @@
+// request running with -ea enable assertions for all testing everywhere to match rust panic
 /// Race strategy: prefix sums as array slots, with no \sum anywhere.
 public final class ProofPrefix {
     private ProofPrefix() {}

@@ -17,6 +17,7 @@ SOLVERS_DIR := $(firstword $(wildcard $(OPENJML_HOME)/Solvers-*))
 # moves, never because a scratch file appeared beside it.
 SRCS := Hello.java
 SOLVER_SRCS := UvrSolver.java
+PLANNER_SRCS := UvrSolver.java UvrPlanner.java
 MAIN := $(basename $(firstword $(SRCS)))
 RUNS := runs
 
@@ -30,9 +31,12 @@ CMD_RAC := $(TIME) $(BARE) $(OPENJML) --rac $(SRCS) && $(TIME) $(BARE) $(OPENJML
 CMD_COMPILE := $(TIME) $(BARE) $(OPENJML) $(SRCS)
 CMD_SOLVER_CHECK := $(TIME) $(BARE) $(OPENJML) --check $(SOLVER_SRCS)
 CMD_SOLVER_ESC := $(TIME) $(BARE) $(OPENJML) --esc --prover=z3 $(SOLVER_SRCS)
+CMD_PLANNER_CHECK := $(TIME) $(BARE) $(OPENJML) --check $(PLANNER_SRCS)
+CMD_PLANNER_ESC := $(TIME) $(BARE) $(OPENJML) --esc --prover=z3 $(PLANNER_SRCS)
 JAVAC ?= javac
 JAVA_RUN ?= java
 CMD_TEST := $(TIME) $(BARE) $(JAVAC) $(SOLVER_SRCS) UvrSolverTest.java && $(TIME) $(BARE) $(JAVA_RUN) -cp . UvrSolverTest
+CMD_PLANNER_TEST := $(TIME) $(BARE) $(JAVAC) $(PLANNER_SRCS) UvrPlannerTest.java && $(TIME) $(BARE) $(JAVA_RUN) -cp . UvrPlannerTest
 CMD_BOUNDS_BUG := $(TIME) $(BARE) $(OPENJML) --esc --counterexample BoundsBug.java
 
 # Run a command, tee everything to its record under runs/, and fail with the
@@ -73,10 +77,19 @@ solver-esc: guard
 test: guard
 	$(call record,test,runs/test.log,$(CMD_TEST))
 
+planner-check: guard
+	$(call record,planner-check,runs/planner-check.log,$(CMD_PLANNER_CHECK))
+
+planner-esc: guard
+	$(call record,planner-esc,runs/planner-esc-green.log,$(CMD_PLANNER_ESC))
+
+planner-test: guard
+	$(call record,planner-test,runs/planner-test.log,$(CMD_PLANNER_TEST))
+
 bounds-bug: guard
 	$(call record,bounds-bug,runs/esc-bounds-bug.log,$(CMD_BOUNDS_BUG))
 
 clean:
 	rm -f -- $(MAIN).class $(MAIN)\$$*.class
 
-.PHONY: all guard check esc esc-cvc5 rac compile solver-check solver-esc test bounds-bug clean
+.PHONY: all guard check esc esc-cvc5 rac compile solver-check solver-esc test planner-check planner-esc planner-test bounds-bug clean

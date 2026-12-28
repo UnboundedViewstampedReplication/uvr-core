@@ -1,3 +1,4 @@
+// request running with -ea enable assertions for all testing everywhere to match rust panic
 /// Race baseline: plain accumulators, no aggregate contracts at all.
 public final class ProofAccumulator {
     private ProofAccumulator() {}

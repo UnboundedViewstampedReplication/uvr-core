@@ -1,8 +1,9 @@
-# UVR solver, Verus mirror
+# UVR solver and planner, Verus mirror
 
-A Rust/Verus sibling of `solver/UvrSolver.java` at commit `f60cbb1`: the
-operation alphabet, legality rules, `apply_one`, array helpers, `suffix`, and
-three fold variants, with the contracts mirrored clause for clause. The
+A Rust/Verus sibling of the `solver/` Java sources: the reducer atom of
+`UvrSolver.java` — the operation alphabet, legality rules, `apply_one`, array
+helpers, `suffix`, and three fold variants — and the bounded planner of
+`UvrPlanner.java`, with the contracts mirrored clause for clause. The
 membership is parallel arrays: `nodes[i]` votes with `weights[i]`.
 
 ## Toolchain
@@ -25,28 +26,112 @@ sh verus/bootstrap.sh
 # Verify every contract in the mirror.
 sh verus/check.sh
 
-# Compile and run the executable demonstration with the repository toolchain.
-cargo test
+# Compile and run the executable demonstrations with the repository toolchain.
+cargo test --locked
 ```
 
 The verify lane runs `cargo verus verify --features verus -- --expand-errors`.
-A green run reports `verification results:: 44 verified, 0 errors`. The test
-lane reports six passing scenarios: replacement with counter movement, exact
-scaling round trip, refusal at the first bad operation, and agreement of all
-three fold variants.
+A green run reports `verification results:: 71 verified, 0 errors`. The same
+result must hold under the no-assumptions gate, which rejects `assume`,
+`admit` and `external_body` rather than merely finding none:
+
+```sh
+.tmp/verus-toolchain/verus-arm64-macos/verus --no-cheating --crate-type lib src/lib.rs
+```
+
+`--no-cheating` cannot be passed through `cargo verus`, because cargo compiles
+`vstd` itself with `--is-vstd`; the standalone run above verifies the same
+crate sources.
+
+The test lane reports twelve passing scenarios: the reducer's replacement,
+exact scaling round trip and refusal tests, and the planner's add, remove,
+replacement, move leader, no plan and bad candidate tests.
+
+## Reducer surface
+
+The legality rules:
+
+- Void:      always legal, changes nothing.
+- Join:      the node is not yet a member, joins at weight zero.
+- Increment: the node is a member with weight below the cap 2.
+- Decrement: the node is a member with weight above 0.
+- Leave:     the node is a member at weight 0.
+- Double:    global exact scaling by two; legal when every weight <= 1.
+- Halve:     global exact scaling by a half; legal when every weight even.
+- Nominate:  an in-era rider: no membership change and no era or slot
+  advance. It moves the view by a strictly positive offset that must not
+  wrap the u32 view domain.
+
+The counters are independent: every non-rider operation consumed advances era
+and slot by one, and every Nominate rider advances the view by its offset.
+`consumed` counts every operation, riders included. Primary selection belongs
+to the reducer model: `primary_node` names the serving primary at a view —
+positive-weight voters in configuration order, indexed by view modulo their
+count — and MoveLeader and Replace certify exactly that selection at the final
+view.
+
+## Planner
+
+The planner constructs bounded reconfiguration plans and returns a
+certificate only when the reducer consumes the candidate in full and the goal
+predicate holds between the starting state and the reduced state. The goals
+are add a node, remove a node, move the leader, and replace an outgoing
+identity with an incoming identity while naming the required leader.
+Replacement is addition then removal, with its nomination rider last. The
+search is exhaustive over the three possible starting weights (zero, one and
+two) for removal and replacement, and leader-moving candidates exhaust the
+positive view offsets through one final voter cycle, truncated at the u32
+view boundary. No returned plan exceeds seven operations. Empty operations
+mean no accepted plan in that finite space; the reduction still exposes the
+last attempt, with its remaining suffix and the independent era, slot and view
+deltas. The reducer is the only legality oracle: no second legality
+implementation exists.
+
+## JML to Verus mapping
+
+- `requires` becomes `requires`, `ensures` becomes `ensures`, loop
+  `maintaining` becomes `invariant`, `decreasing` becomes `decreases`.
+- A JML pure method called from a specification (`indexOf`, `weightOf`,
+  `legal`, `primaryNode`, `goalMet`) becomes a dual-mode pair: a specification
+  definition carrying the mathematical value, and an executable whose contract
+  bridges to it (`r == <spec fn>(...)`).
+- The Java records alias arrays by reference; the mirror's signatures borrow
+  them, so wrap sites copy through `copy_long` and `copy_ops`, whose contracts
+  are exactly the copy (`result@ == xs@`). The planner's accepted certificate
+  carries the candidate's operations by value equality for the same reason.
+- Nullness clauses have no counterpart: Rust has no null. The sealed-goal
+  shape disjunctions are vacuous for a Rust enum and are dropped.
+- The `i32::MAX` range guards are Rust-mirror facts: the executable index
+  scans return `isize` sentinels and the counters are `i64`, so the Java `int`
+  model's array bounds are stated explicitly.
+- `view_advance` states legality against the configuration, where the Java
+  helper takes only the operation, so the fold's `i64` view counter can prove
+  its u32 view bound per constructor.
 
 ## Proof shape
 
-The mathematical functions `first_index`, `weight_value` and `is_legal` are
-specification definitions; the executable functions carry matching contracts.
-`index_of_from` is a recursive executable scan whose contract is the recursive
-specification directly, which avoids an early-return loop proof. Quantifiers
-that need them carry explicit slot triggers. There are no `assume`, `admit`,
-`external_body`, `unimplemented!` or `todo!` escape hatches in the source.
+The mathematical functions `first_index`, `weight_value`, `is_legal`,
+`view_value`, `establishes`, `positive_count`, `kth_positive_from` and
+`primary_value` are specification definitions; the executables carry matching
+contracts. `index_of_from` and `kth_positive` are recursive executable scans
+whose contracts are the recursive specifications directly, which avoids an
+early-return loop proof. Quantifiers that need them carry explicit slot
+triggers. Beyond that, four facts the tooling settles in its own way:
 
-The mirror deliberately matches `f60cbb1`; later Java nomination work is not
-silently included here. The quorum invariant lives in independent proof files,
-so the parity mirror remains unchanged.
+- Loop invariants restate every bound the body relies on: loop-body proof
+  obligations see the invariants, so a bound stated only in `requires` does
+  not reach an arithmetic check inside a loop.
+- Specification `%` is `spec_euclidean_mod` and is typed by its operands, so
+  the primary cycle slot is reduced in `i64` on both sides of its bridge.
+- `matches` pattern bindings scope over the consequent of an unparenthesized
+  `matches ... ==> ...`; parenthesising the pattern severs the bindings.
+- Data carriers and constants declared outside `verus!` blocks carry
+  `verus_verify` to exist for the verifier at all.
+
+There are no `assume`, `admit`, `external_body`, `assume_specification`,
+`unimplemented!` or `todo!` escape hatches in the source, and the
+`--no-cheating` run above enforces it. The quorum invariant lives in
+independent proof files, so the parity mirror remains unchanged.
 
 ## Quorum invariant proof race
 

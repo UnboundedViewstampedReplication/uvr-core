@@ -34,6 +34,15 @@ Run it through the same driver: `make solver-check`, `make solver-esc`, or
 just `make` (which now proves Hello.java and UvrSolver.java). Records:
 `runs/solver-check.log`, `runs/solver-esc-green.log`.
 
+## Assertions
+
+Every Java run here is made with assertions enabled (`-ea`), and wherever the
+Rust panics the Java carries an `assert` statement at the same place, so a
+breach fails alike in both. A refusal the Rust names is a protocol outcome,
+not a panic, and stays a refusal. Every Java file carries the header line
+`// request running with -ea enable assertions for all testing everywhere to match rust panic`
+directly after its SPDX header.
+
 ## Why primitive arrays
 
 Rich objects were the first attempt: records and accessors, and the prover

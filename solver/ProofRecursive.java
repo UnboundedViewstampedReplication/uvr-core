@@ -1,3 +1,4 @@
+// request running with -ea enable assertions for all testing everywhere to match rust panic
 /// Race strategy: recursion instead of loops, with direct \sum contracts.
 public final class ProofRecursive {
     private ProofRecursive() {}

@@ -1,3 +1,4 @@
+// request running with -ea enable assertions for all testing everywhere to match rust panic
 /// UvrSolverTest: the executable demonstration for the reducer atom.
 ///
 /// Not a proof of the maths: the intersection lemmas live in Lean. This is

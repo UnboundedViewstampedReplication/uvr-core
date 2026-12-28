@@ -43,15 +43,15 @@ This allows all hosts in a cluster to be security patched while normal client op
 Traditional strong consistency protocols typically trade off between synchronous disk flushes,
  protocol complexity, and reconfiguration availability. 
 UVR breaks this trilemma by replacing Crash-Recovery (CR) with Crash-Stop-Reincarnation (CSR) in all crash scenarios.
-It does this with single round-trip cluster reconfiguration plans that maintain crash-consistent quorums
-where the view is advanced to maintain a stable leader.
-Each replica applies the reconfiguration plans using the normal Viewstamped Replication (VR) phase-two protocol.
-The stable leader uses casting votes to retain crash-consistent quorums while avoiding a pipeline stall.
+Its planner constructs reducer-checked reconfiguration plans whose adjacent eras preserve crash-consistent quorums
+and whose nomination riders advance the view to retain a stable leader.
+Each replica applies the plan using the normal Viewstamped Replication (VR) phase-two protocol.
+A Fuse envelope replicates the bounded plan in one consensus round trip, while the stable leader uses casting votes to avoid a pipeline stall.
 Only if the leader crashes does the leadership change through the standard VR phase-one protocol. 
 Both Raft and (multi-)Paxos rely upon writes to stable storage on the quorum voting path.
 UVR is ``diskless'' as it writes a boot fence marker upon start up that is overwritten upon clean shutdown so that a node crash can be detected to initiate reincarnation.
-The accompanying artefacts include a Rust implementation of UVR with an embeddable reconfiguration solver,
-which forms the basis for future production work, a formal specification written in Lean 4 with its safety theorem checked,
+The accompanying artefacts include Java/OpenJML and Rust/Verus solver/planners, a Rust implementation of UVR,
+a formal specification written in Lean 4 with its safety theorem checked, bounded TLA+ models,
 and a Maelstrom fault injection harness.
 A demonstration application is discussed as a complete working example.
 \end{abstract}
@@ -96,24 +96,16 @@ as an alternative approach; simply admit a crashed replica as a new member and t
 previous incarnation. We can trivially use a random number as the incarnation number. 
 Yet the stop-the-world reconfiguration of VR is considered both a blunt instrument and too costly to be used for demanding client workloads.
 
-Unbounded Viewstamped Replication (UVR) optimises Crash-Stop-Reincarnation (CSR)
-using Turner's era-based, non-stop, Raft-like cluster reconfiguration with leader overlap voting~\cite{turner}.
-A crashed host resumes with a fresh identity that is not a voting member of the
-cluster. It immediately receives replicated state from the VR leader as a standby.
-The leader then computes a crash-consistent reconfiguration solution that maintains a
-stable leadership. The reconfiguration plan is a chained sequence of phase-two operations
-that are run through the standard VR protocol beside normal client traffic. 
-The membership operations adjust Flexible Paxos~\cite{howard2016} voting weight, join or evict members, 
-and advance the view. A fused slab of phase-two operations containing a full reincarnation
-reconfiguration plan can be replicated in a single round-trip. The fused reconfiguration 
-message is small and so fits into a single unfragmented network frame. As UVR is diskless as the operations
-are applied to a replicated in-memory copy of the cluster membership at every 
-replica. Dynamic cluster reconfiguration is low-latency.
-This considerable operational simplification comes at the expense of a relatively sophisticated 
-mathematical formalism. Fortunately, Turner supplies the proofs of safety and liveliness for Unbounded Paxos.
-UVR simply adds 
-one additional reconfiguration operation to the UPaxos protocol to advance the VR 
-view at the era boundary. It does this through constructing the ballot $b = (\mathit{era}, \mathit{view})$ as the pair of era and view. UVR then telescopes the ballot in a fused slab of phase-two messages through the addition of Edsger W. Dijkstra's repetitive construct.
+Unbounded Viewstamped Replication (UVR) applies Turner's era-based reconfiguration and leader overlap voting to Crash-Stop-Reincarnation (CSR)~\cite{turner}.
+A crashed host resumes with a fresh identity and joins at zero voting weight.
+It receives replicated state as a standby before committed operations give it positive weight.
+The leader's planner constructs a reducer-checked plan that joins the fresh identity, retires the old identity and preserves adjacent-era quorum intersections.
+Nomination riders advance the view to retain the stable leader.
+The plan runs through ordinary VR phase two beside normal client traffic; a Fuse envelope carries its consecutive operations in one unfragmented datagram per recipient.
+
+Turner supplies the UPaxos quorum and agreement theory.
+UVR adds the constructive planner, the nomination rider and fused execution.
+The ballot pairs configuration era with VR view, and Dijkstra's repetitive construct organises the proof that each packed operation preserves the protocol invariant.
 
 Unbounded Paxos (UPaxos) solves for non-stop cluster reconfiguration using crash-consistent quorums and a leader casting votes.
 Lamport~\cite{pms} describes the core of Paxos as a two-phase process consisting of a 
@@ -125,65 +117,43 @@ In the context of Viewstamped Replication, the phase-one message is \textsc{Star
 Note the nomenclature is superficially confusing as the term \textsc{Prepare} is used in both protocol,
 but it refers to the first phase in Paxos and the second phase in VR.
 
-The deferred self-promise of UPaxos allows normal client messages to be committed under two different ballots by the same leader. The condition $\QI_e \frown \QII_{e+1}$ is simply the Flexible Paxos
-result~\cite{howard2016} read across a reconfiguration. The intuitive
-explanation of Paxos is that the new leader collaborates with the old
-leader by choosing the same value. That can only happen if the accept
-quorum of the old ballot's leader overlaps the prepare quorum of the new
-one: the new leader will then see the value chosen under the old ballot
-and finish the work rather than clobber it. In UVR the old leader's
-phase-two quorums live in era $e$ and the incoming ballot's phase-one
-quorums live in era $e+1$, so the same collaboration, in which successive
-leaders never clobber the prior values they encounter and the highest
-ballot at any slot is the tie breaker, is exactly what the adjacent-era
-condition secures. During the overlap period the leader concurrently obtains votes under the old and new ballots of the chained eras. The overlapping leader is the sole common member
-of an old phase-two quorum and casts its vote tactically as the outcome commits the chosen client value based on a harmless race condition that commits the same value to the slot no matter which way the leader tactically votes.
-Old-era decisions continue until the new ballot is ready. Once
-the promises arrive, the leader makes its own promise to the ballot of the new era. It resumes
-normal operation under the new ballot. No pipeline bound or
-prediction of phase-one latency is required.
+The UPaxos deferred self-promise lets one leader commit normal client values under old and new ballots.
+The adjacent-era condition $\QI_e \frown \QII_{e+1}$ is Flexible Paxos quorum intersection read across a reconfiguration~\cite{howard2016}: the old accept quorum and new prepare quorum share a voter, so the new history retains the old chosen value.
+For a casting-vote transition, the leader is the sole common member of the selected quorums.
+It collects the other new-era promises while old-era decisions continue, then makes its own promise locally and resumes under the new ballot.
+No pipeline bound or prediction of phase-one latency is required.
 
-We generalise UPaxos by adding the VR view into the ballot
-$b = (\mathit{era}, \mathit{view})$. VR uses the pair $\{\mathit{epoch}, \mathit{view}\}$.
-The bridge between UVR and the original VR is to substitute the
-VR epoch number with the era number of UPaxos, which removes the epoch
-suspension described above. This replaces the stop-the-world epoch mechanism, with the Raft-like non-stop
-reconfiguration mechanisms of UPaxos.
+UVR adds the VR view to the UPaxos era in its ballot.
+Substituting a configuration era for VR's epoch replaces the suspending epoch change with non-stop adjacent-era reconfiguration.
+Section~\ref{sec:background} defines the era--view ballot and its leader-selection arithmetic.
 
-UVR's contribution is to provide a runtime solver that optimises the entire cluster reconfiguration process into a single round trip. We then apply the suggestion of Michael \emph{et al.} to make a safe
-diskless consensus algorithm through generating a fresh identity upon
-diskless crash resumption, which VR previously ruled out as too costly. As the
-cluster reconfiguration operations run through the normal VR algorithm
-the construction is safe in the case where a leader fails during
-reconfiguration. Crash replacement creates no special recovery path
-inside the agreement protocol. The crash changes only which identity
-may vote after the cluster has been reconfigured by admitting the new
-replica identity and then evicting the old replica identity. The harder
-coding challenge in UPaxos is that a replacement needs several
-configuration changes through changed eras. The contribution of UVR is
-to extend UPaxos to fuse the reconfiguration schedule that spans many
-slots and which is accepted and committed atomically at all replicas in
-a single message round-trip.
+UVR applies Michael \emph{et al.}'s suggestion of generating a fresh identity on diskless crash resumption~\cite{diskless-tr}.
+The planner turns reincarnation into a target that admits the fresh identity and evicts the old identity.
+Ordinary VR phase two commits those membership operations, so crash replacement adds no separate agreement-recovery path.
+Because replacement may cross several eras, Fuse carries the multi-slot plan in one request--response round, followed by commit.
 
-The UVR runtime solver creates crash-consistent quorums through construction.
-Given a committed configuration and a target, it emits a sequence of joins,
-leaves, unit weight changes and exact scaling operations. Before proposal, the
-reducer evaluates the complete sequence against an immutable snapshot of the
-committed configuration. A complete reduction produces the new configuration;
-a refusal leaves the published configuration unchanged. Every intermediate era is
-legal, adjacent quorum families intersect, and a new nominate reconfiguration
-message advances the view to preserve the stable leader.
+The UVR planner constructs plans that preserve crash-consistent quorums.
+Given a committed configuration and a target, it emits zero-weight joins and leaves,
+unit-mass changes and exact scaling operations. Before proposal, the
+configuration reducer evaluates the complete sequence against an immutable snapshot of the
+committed configuration. Complete success produces a fresh immutable configuration;
+refusal preserves the last published configuration. Every intermediate era is
+legal, adjacent quorum families intersect, and a nomination rider advances the view to preserve the stable leader.
 
-The second contribution is the fuse device. This is presented in the Lean formalism as \code{AtomicAcceptance}, proved by \code{three\_fused\_chosen} and \code{five\_fused\_chosen} in \code{UVR/Fuse.lean}. This construct allows us to pack multi-slot reconfiguration operations into one unfragmented datagram per replica. The fuse device does not add a second accept protocol. Each acceptor applies the operations in order through the ordinary guards and configuration fold. The head guard admits or rejects the envelope, the per-slot fold preserves the protocol invariants, and acceptance of the tail establishes the tail promise. The result is a finite induction over the packed operations, expressed here as a repetitive construct in the style of Hoare and Dijkstra~\cite{hoare1969,ewd720}. All invariants across all changed eras are atomically accepted across a range of contiguous slots. The joining node announces itself on startup to trigger admission; that host-to-leader request is not another consensus round among the survivors. This requires a crashed replica to have some static configuration or lazily flushed stale membership information to let it contact at least one node that is currently in the cluster for the reincarnated node to locate the leader to request that its new identity is joined into the current cluster.
+The second contribution is the Fuse envelope, which packs multi-slot reconfiguration operations into one unfragmented datagram per recipient.
+It adds no second accept protocol: each acceptor applies the operations in order through the ordinary guards and configuration reducer.
+The head guard admits or refuses the whole envelope, the per-slot fold preserves the invariants and the tail establishes the tail promise.
+Section~\ref{sec:solver} states this finite induction as a repetitive construct in the style of Hoare and Dijkstra~\cite{hoare1969,ewd720}.
+The Lean development presents \code{AtomicAcceptance} and the concrete \code{three\_fused\_chosen} and \code{five\_fused\_chosen} results in \code{UVR/Fuse.lean}.
 
 The implementation is part of the contribution. The sans-I/O Rust core uses
 immutable configurations, total transition functions, exhaustive matches and
-named refusals. The same functions validate proposed transitions and execute
+named refusals. The same configuration reducer validates proposed transitions and executes
 committed ones. Exhaustive transition matrices and generated reconfiguration
 streams exercise those public paths; Maelstrom exercises the integrated
-replicated key-value node under faults. Lean proves arithmetic and agreement
-lemmas, while TLA+ checks finite safety models. Each layer states and checks
-its properties through the accompanying public artefacts. The
+replicated key-value node under faults. OpenJML and Verus check sibling reducer/planner
+contracts, Lean proves arithmetic and agreement lemmas, and TLA+ checks finite safety models.
+Each layer states and checks its properties through the accompanying public artefacts. The
 accompanying advisory-lock service is the demonstration of crash
 reincarnation in a fixed five-host topology. A failed host restarts under a fresh logical
 identity and is admitted while its old identity is retired; fixed physical
@@ -289,44 +259,18 @@ The accompanying code includes an example using open-source TigerBeetle's redund
 The superblock has been expanded to include the current membership, era, view and boot fence marker.
 This allows an operator to clean-stop all replicas to take the whole cluster down for a major software upgrade to the host application.
 
-When a UVR replica starts without evidence of a clean shutdown it generates a fresh identity.
-It then writes a joining marker to stable storage so that a crash can never be mistaken for a clean stop.
-The replica host then broadcasts the fresh identity along with its host identifier.
-The leader responds by reconfiguring the cluster to admit the fresh identity.
-The normal VRR phase-two protocol is used to apply the reconfiguration to its local copy of the cluster
-membership at each replica.
-The leader-push data synchronisation protocol is used to bring a fresh identity up to date in response to its
-broadcast.
-Only after the cluster reconfiguration has been applied does a fresh identity obtain voting rights at the log prefix where the reconfiguration operation into the new era is fixed.
+When a UVR replica starts without evidence of a clean shutdown, it writes a joining marker and generates a fresh identity.
+The host broadcasts that identity with its host identifier.
+The leader uses the committed host-to-identity association to choose the old identity and constructs a replacement plan.
+The fresh identity joins at zero weight and receives the ordered log suffix as a standby.
+It acquires voting authority only when committed reconfiguration gives it positive weight; the old identity remains crash-stopped.
 
-When any replica host crashes the boot fence marker is used to detect the dirty-stop when the host resumes.
-The old identity remains permanently crash-stopped. The replica host reincarnates by generating a
-fresh unique identity; new identities are not members of the cluster and have no voting weight.
-The reincarnated node joins and synchronises as though it were an entirely new replica host.
-The leader evicts any prior replica identity that was mapped to the host identifier by chaining the
-eviction reconfiguration after the admission.
-As the cluster expands the VR view is advanced at the era boundary so that it wraps around to nominate the current leader.
-As the cluster contracts the VR view is again advanced to wrap around to retain a stable leader.
-The solver bumps the view between chained eras so the same replica is instantly re-elected for consecutive terms.
-Crash-consistent quorums are retained throughout.
-
-Only if the leader crashes does the standard VR view-change protocol run: phase-one is used to increment the view to
-elect a new VR leader. As the view may be advanced instantaneously in an orderly reconfiguration
-all replicas in a cluster can be security patched and rebooted in rotation without taking the cluster offline.
-
-The leader uses the solver to generate a reconfiguration solution that first joins the fresh reincarnated replica identity into the cluster. The view is advanced to rotate leadership to nominate the same leader. The
-solution ensures that a crash-consistent quorum is used for the re-election of the same leader.
-The solution then evicts the old identity of the crash-stopped replica. Again, the view is advanced to rotate
-back to the stable leader.
-Only after the replica host has joined the cluster with a fresh reincarnated identity using the normal
-VR protocol does a crash-stopped reincarnated host obtain VR voting rights.
-
-Crash-safety is maintained throughout a solution by maintaining overlapping quorums between adjacent eras.
-Incrementing the view through cluster reconfiguration allows the leadership to change without running the VRR
-view change protocol.
-
-A fused envelope carries the era-chained reconfiguration solution in a single datagram of batched operations,
-replicated in a single round-trip.
+The plan withdraws the old identity's weight before removing it and grants the replacement's weight through unit-mass operations.
+Each boundary preserves adjacent-era quorum intersection.
+A nomination rider supplies the least positive view offset that retains the serving leader in the new ordered voter sequence.
+Ordinary VR phase two applies the same configuration reducer at every replica, and a Fuse envelope carries the bounded plan in one reconfiguration round.
+Only leader crash invokes standard VR view change; orderly nomination needs no such failover.
+This permits rolling security patching and rebooting without taking the cluster offline.
 
 In order to take the entire cluster offline and bring it back under the same identities, the identity,
 era and view of each replica must be flushed to stable storage during a clean shutdown. Safety
@@ -344,24 +288,24 @@ and phase-two quorum families for a suffix of the replicated log. A
 reconfiguration request is itself replicated and committed; it does not
 bypass consensus to install membership directly.
 
-The leader evaluates a proposed operation against a clone of its committed
-configuration before proposing it. The fold checks the operation's boundary,
+The leader runs each proposed operation through the configuration reducer against an immutable
+committed configuration before proposing it. The reducer checks the operation's boundary,
 and the quorum gate checks the resulting era and its relationship with the
-current one. The same rules are applied when committed operations take effect.
+current one. The same reducer runs when committed operations take effect.
 A stale or illegal plan is refused without partially applying its operations.
 Administrative reconfiguration plans have a dedicated ingress so they need not
 wait behind ordinary client traffic.
 
-The command alphabet adds or removes members and changes integer voting
-weights; Table~\ref{tab:commands} states each command's effect and law.
+The command alphabet adds or removes members, changes integer voting
+weights and carries nomination riders; Table~\ref{tab:commands} states each command's effect and law.
 Section~\ref{sec:solver} defines how these operations compose into a
-certified schedule.
+reducer-checked plan.
 
 \begin{table}[t]
 \centering
 \caption{The reconfiguration command alphabet. Every command is replicated
-and committed; the fold applies it at an era boundary, and the quorum gate
-checks the resulting era against the current one.}
+and committed; the reducer applies it at an era boundary, and the quorum gate
+checks the resulting era against the current one. The nomination rider shares its carrier's slot and era.}
 \label{tab:commands}
 \small
 \begin{tabular}{@{}l l p{0.5\columnwidth}@{}}
@@ -374,6 +318,7 @@ Command & Argument & Effect and law \\
 \code{DECREMENT} & a member & withdraws one unit of voting mass; the \code{LEAVE} follows at weight zero \\
 \code{DOUBLE} & the configuration & doubles every weight: exact scaling preserves the strict-majority family \\
 \code{HALVE} & the configuration & halves every weight: exact scaling preserves the strict-majority family \\
+\code{NOMINATE} & current view, positive offset & advances the view without changing membership, era or slot; a zero or wrapping offset is refused \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -449,8 +394,7 @@ q\cap r&\ne\varnothing
 q\cap r&\ne\varnothing
 && (q\in\QI_e,\ r\in\QII_{e+1}).\label{eq:adjacent}
 \end{align}
-The all era phase-one quorums must overlap with the next era's phase-two quorum. The
-executable gate also checks the third condition,
+The executable gate also checks the third condition,
 $\QII_e\cap\QI_{e+1}\ne\varnothing$. It is the requirement of the standard VR
 phase-one protocol that performs a view change and rotates the leader. The quorum of
 replicas that report to a new primary must overlap every quorum that has committed
@@ -475,18 +419,9 @@ ballot that the operations before it have licensed. The Lean development
 states this as \code{ErasFollowTheLog} and proves it from the history's
 invariant without axioms.
 
-Each of $\QI_e$ and $\QII_e$ is a quorum family, a set of sets of quorums,
-and an actual instance of a quorum set is written $q \in \QI_e$. Each
-condition above asserts an invariant that a safe combination of quorums
-taken from the two available families must overlap:
-\begin{equation*}
-\forall q \in \QII_e,\ \forall r \in \QI_e:\ q \cap r \ne \varnothing,
-\end{equation*}
-and identically for the adjacent-era pair, generalising over the regular
-set intersections $q \cap r$ of all legal combinations of $q$ and $r$.
-Three, not four, overlap invariants are required for safety. The overlap
-relation is not transitive, so a chain of quorum families asserts only the
-pairwise invariants written.
+Each of $\QI_e$ and $\QII_e$ is a family of quorums, and $q \in \QI_e$ selects one such quorum.
+Equations~\eqref{eq:same}--\eqref{eq:adjacent} quantify over every pair from their named families.
+Overlap is not transitive: a chain establishes the stated intersection at each adjacent boundary, not between distant eras.
 
 The concrete schedules use the same strict weighted-majority family for both
 phases. If $w_e(n)$ is a nonnegative integer weight on a finite support, a

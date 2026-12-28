@@ -1,3 +1,4 @@
+// request running with -ea enable assertions for all testing everywhere to match rust panic
 /// Hello, OpenJML: the JML working set in the family style.
 ///
 /// A log entry record, a sealed message sum with exhaustive matching, a
