@@ -123,7 +123,7 @@ For a casting-vote transition, the leader is the sole common member of the selec
 It collects the other new-era promises while old-era decisions continue, then makes its own promise locally and resumes under the new ballot.
 No pipeline bound or prediction of phase-one latency is required.
 
-Van Renesse, Schiper and Schneider relate Viewstamped Replication, Paxos and Zab under a common multi-consensus abstraction, explicitly identifying the VSR view with the Paxos ballot and the VSR view identifier with the ballot number~\cite{vanrenesse2015}.
+Van Renesse \emph{et al.}\ relate Viewstamped Replication, Paxos and Zab under a common multi-consensus abstraction, explicitly identifying the VSR view with the Paxos ballot and the VSR view identifier with the ballot number~\cite{vanrenesse2015}.
 Lamport permits a Paxos ballot number to be a lexicographically ordered pair of an integer and a proposer identity~\cite{lamport1998}.
 Howard and Mortier compare Paxos and Raft and state the term requirements: total order, disjoint allocation between servers and the availability of a fresh greater term~\cite{howard2020}.
 Turner extends this construction to dynamically reconfigurable Paxos with lexicographically ordered ballots carrying era, counter and owner~\cite{turner}.
@@ -333,7 +333,7 @@ A delayed message retains the identity under which it was sent. The lifecycle
 must therefore prevent an old identity from producing new protocol actions
 after its replacement has started, which is the nonreuse obligation that
 Paxos places on proposal numbers, applied to process identity~\cite{pms}.
-Michael \emph{et al.} require a fresh incarnation identifier and permit
+Michael \emph{et al.}\ require a fresh incarnation identifier and permit
 randomness or the local processor clock to supply it~\cite{diskless-tr}.
 
 Three names are kept apart, and no two of them are interchangeable. The
@@ -902,7 +902,7 @@ built so that \code{fsync} cannot fail, yet it has returned success for
 writes that never reached the disk~\cite{norris2024}; and the device can
 misdirect a write into the wrong block without ever detecting
 it~\cite{par}.
-Michael \emph{et al.} reached the same conclusion from the protocol side:
+Michael \emph{et al.}\ reached the same conclusion from the protocol side:
 ``because disk failures are common and because having a disk on a
 protocol's critical path is often [a] performance concern, diskless
 recovery protocols are needed''~\cite{diskless-tr}. This design therefore keeps
@@ -946,8 +946,7 @@ fraction of a round trip for the availability of random assignment.
 
 \subsection{Applications}
 An application of strong consistency is the replication of small state by
-consensus: the configuration authority Lamport, Malkhi and Zhou
-describe~\cite{reconfig-sm}, and Vertical Paxos's auxiliary configuration
+consensus: the configuration authority Lamport \emph{et al.}\ describe~\cite{reconfig-sm}, and Vertical Paxos's auxiliary configuration
 master~\cite{vertical-paxos}, are the precedents. This design embeds such an
 authority in the application, for small metadata, with ordinary replication
 performed in memory.
@@ -956,7 +955,7 @@ performed in memory.
 An application whose bulk algorithm uses gossip or another weaker consistency model may still need to have one agreed version of cluster membership, ownership assignments or configuration changes. An embedded replicated state machine can supply that authority, while the bulk algorithm disseminates or consumes its decisions.
 
 \paragraph{The Configuration as Replicated State}
-In the Paxos family the configuration itself is replicated consensus state: Lamport, Malkhi and Zhou define a reconfigurable state machine whose configuration is a state component changed only by an executed reconfiguration command~\cite{reconfig-sm}, and Vertical Paxos instead commits each new configuration to an auxiliary configuration master, which determines the set of acceptors of every configuration~\cite{vertical-paxos}. This design keeps that commitment inside the application: reconfiguration batches commit in the same slot stream as client values.
+In the Paxos family the configuration itself is replicated consensus state: Lamport \emph{et al.}\ define a reconfigurable state machine whose configuration is a state component changed only by an executed reconfiguration command~\cite{reconfig-sm}, and Vertical Paxos instead commits each new configuration to an auxiliary configuration master, which determines the set of acceptors of every configuration~\cite{vertical-paxos}. This design keeps that commitment inside the application: reconfiguration batches commit in the same slot stream as client values.
 
 \paragraph{The CORFU Precedent}
 CORFU provides a concrete precedent for compact configuration metadata alongside a larger storage system~\cite{corfu}. Its reconfiguration is patterned after Vertical Paxos; Section 2.5 describes storage units acting as acceptors in a Paxos-like protocol. Section 2.6 estimates that adding 0.1\% writes keeps projection metadata below 25 MB for a 1 TB cluster under an adversarial workload. The described implementation uses a shared network drive for agreed projections.
@@ -993,7 +992,7 @@ Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} replace one voter am
 The mechanised result is per-slot agreement. Service-level linearisability
 combines that result with ordered execution, appropriate read semantics and a
 mapping between client operations and log entries. Lease guarantees use the
-additional expiry and clock conditions stated above. In the original VR model, a module is a client when it calls another module \cite{vr}. Liskov and Cowling later presented VR independently of its database and file-system applications because those settings had made the replication protocol difficult to distinguish \cite{vrr}. Howard’s survey compares how clients submit candidate values across VRR, Raft~\cite{ongaro2014-extended} and Paxos variants \cite{howard2019-distributed-consensus-revised}. In their comparison of Paxos, VR and Zab, van Renesse, Schiper and Schneider describe how services suppress duplicate requests and explicitly omit that machinery from their protocol specifications \cite{vanrenesse2015}. UVR leaves this choice to the application: a module may use VRR’s numbered requests and cached replies, or the application may define operations that can safely be repeated.
+additional expiry and clock conditions stated above. In the original VR model, a module is a client when it calls another module \cite{vr}. Liskov and Cowling later presented VR independently of its database and file-system applications because those settings had made the replication protocol difficult to distinguish \cite{vrr}. Howard’s survey compares how clients submit candidate values across VRR, Raft~\cite{ongaro2014-extended} and Paxos variants \cite{howard2019-distributed-consensus-revised}. In their comparison of Paxos, VR and Zab, van Renesse \emph{et al.}\ describe how services suppress duplicate requests and explicitly omit that machinery from their protocol specifications \cite{vanrenesse2015}. UVR leaves this choice to the application: a module may use VRR’s numbered requests and cached replies, or the application may define operations that can safely be repeated.
 
 \section{The Demonstration: lunet-locks}\label{sec:demo}
 The demonstration is \code{lunet-locks}, a runnable advisory-lock service
@@ -1105,7 +1104,7 @@ cover the wider reconfiguration schedules.
 Viewstamped Replication introduced the organisation of replication around
 views and a primary~\cite{vr}; VRR revisited that organisation and separated
 normal operation, view change, recovery and reconfiguration~\cite{vrr}.
-Michael \emph{et al.} formalised the diskless setting and identified the
+Michael \emph{et al.}\ formalised the diskless setting and identified the
 unstable quorum at its centre: a majority can acknowledge an operation whose
 knowledge is subsequently lost through crash and recovery~\cite{diskless-tr}.
 Their construction emulates stable storage with crash vectors and
