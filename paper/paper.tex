@@ -956,16 +956,8 @@ In the Paxos family the configuration itself is replicated consensus state: Lamp
 CORFU provides a concrete precedent for compact configuration metadata alongside a larger storage system~\cite{corfu}. Its reconfiguration is patterned after Vertical Paxos; Section 2.5 describes storage units acting as acceptors in a Paxos-like protocol. Section 2.6 estimates that adding 0.1\% writes keeps projection metadata below 25 MB for a 1 TB cluster under an adversarial workload. The described implementation uses a shared network drive for agreed projections.
 
 \subsection{The Host's Obligations}
-Identity and durability are first-class obligations of the host. The host obligations are implicit to the construction of the accompanying Lean formalism. The accompanying Rust and Zig code are a concrete demonstration of meeting the obligations. The code supplements the Lean formalism as an aid to understanding the UVR consensus algorithm; rather than offered as an authoritative reference implementation. No protocol
-message leaves before the boot gate has classified the start against the
-cluster number and the host identifier, and every announced identity is
-fresh, random and never reused. After a cold stop of all replicas, a cold
-start resumes the same identity, era and view from the records the clean stop
-wrote; a boot that finds no completed record mints an identity instead, and
-writes only the joining marker while it does so. The record is a quorum of copies because a
-single flushed flag is unreliable on
-real file systems~\cite{allfs,optimistic-crash}; the spaced-write and
-resilient read-back scheme it follows is TigerBeetleDB's~\cite{tigerbeetle}.
+Identity and durability are first-class obligations of the host. No protocol message leaves before the host checks whether the boot fence was cleared on a clean shutdown. After a cold stop of all replicas, a cold start resumes the same identity, era and view from the records the clean stop wrote; a boot gate that finds no cleared fence mints a fresh identity.
+The host obligations are implicit to the construction of the accompanying Lean and TLA+ formalisms. The accompanying example code provides a concrete demonstration of meeting the host obligations. The boot-fence record is a quorum of copies because a single flushed flag is unreliable on real file systems~\cite{allfs,optimistic-crash}; its spaced-write and resilient read-back scheme follows the superblock of TigerBeetleDB's~\cite{tigerbeetle} Zig I/O subsystem. A completed but minimal application is supplied alongside the Maelstrom nemesis harness: the harness verifies the consistency of logs across a local cluster under crashes and partitions, and the Python application uses FFI to call into the UVR Rust library. These examples supplement the Lean and TLA+ formalisms as an aid to understanding the UVR consensus algorithm; they are not offered as an authoritative reference implementation.
 
 \subsection{Scope}
 \paragraph{Implementation Correspondence}
