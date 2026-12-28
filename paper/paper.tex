@@ -47,7 +47,7 @@ Its planner constructs reducer-checked reconfiguration plans whose adjacent eras
 and whose nomination riders advance the view to retain a stable leader.
 Each replica applies the plan using the normal Viewstamped Replication (VR) phase-two protocol.
 A Fuse envelope replicates the bounded plan in one consensus round trip, while the stable leader uses casting votes to avoid a pipeline stall.
-Only if the leader crashes does the leadership change through the standard VR phase-one protocol. 
+Only if the leader crashes does the leadership change through VR's standard view change protocol. 
 Both Raft and (multi-)Paxos rely upon writes to stable storage on the quorum voting path.
 UVR is ``diskless'' as it writes a boot fence marker upon start up that is overwritten upon clean shutdown so that a node crash can be detected to initiate reincarnation.
 The accompanying artefacts include Java/OpenJML and Rust/Verus solver/planners, a Rust implementation of UVR,
