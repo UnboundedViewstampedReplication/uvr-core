@@ -26,10 +26,8 @@
 //! [`crate::primary_node`] at the final view; no leader state is invented
 //! outside that reducer model.
 //!
-//! TODO(deferred): as in `UvrPlanner.java`, a simple leader change needs no
-//! search — a standalone Nominate is sent directly and the reducer
-//! validates it. The standalone path and its own-slot commitment rule are
-//! not yet modelled here.
+//! A simple leader change needs no membership plan: MoveLeader's empty prefix
+//! leaves a standalone Nominate, which the reducer commits in its own slot.
 //!
 //! The contracts are the JML contracts clause for clause. The mapping from
 //! JML to Verus, and the handful of facts JML carried implicitly, are set out

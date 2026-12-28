@@ -31,9 +31,9 @@
 //! era. A batch containing [`SystemOperation::Double`] or [`SystemOperation::Halve`] contains nothing else (R13); every other
 //! batch is a unit batch moving at most one unit of per-node mass (R14); genesis and
 //! nested batches are refused (R15). A `NOMINATE` rides a batch as a zero-mass
-//! passenger and never occupies a slot of its own
-//! (`docs/uvr-protocols.md`, the NOMINATE chapter). The planner that partitions an operation
-//! stream into legal batches is [`crate::reconfiguration`].
+//! passenger; a standalone `NOMINATE` occupies its own slot while leaving the era
+//! unchanged (`docs/uvr-protocols.md`, the NOMINATE chapter). The planner that
+//! partitions an operation stream into legal batches is [`crate::reconfiguration`].
 //!
 //! The relation `era(view) + 1 >= era(slot) >= era(view)` bounds which configuration may
 //! authorize a slot. The `+1` case is overlap mode: an era-`e` view committing operations
@@ -47,11 +47,13 @@
 //! # Era assignment
 //!
 //! [`SystemOperation::Void`] establishes era 0, [`SystemOperation::Init`] establishes era 1, and every subsequent accepted
-//! operation, single or [`SystemOperation::Batch`], establishes `era + 1`. Era `e` is
-//! therefore established by the `(e+1)`-th committed configuration operation, and
-//! §8.7.8's rule that a replica may propose era `e` only if it holds the operation
-//! establishing `e` is checkable by construction: era and establishing operation are in
-//! one-to-one correspondence, so there is no bookkeeping to drift.
+//! era-establishing operation, single or [`SystemOperation::Batch`], establishes `era + 1`.
+//! A standalone [`SystemOperation::Nominate`] occupies its own slot without establishing
+//! an era. Era `e` is therefore established by the `(e+1)`-th committed
+//! era-establishing configuration operation, and §8.7.8's rule that a replica may
+//! propose era `e` only if it holds the operation establishing `e` is checkable by
+//! construction: era and establishing operation are in one-to-one correspondence,
+//! so there is no bookkeeping to drift.
 //!
 //! # Persistence (rules §9)
 //!
@@ -390,10 +392,11 @@ impl Configuration {
     /// Folds `op`, committed at log slot `at`, into the next configuration.
     ///
     /// [`SystemOperation::Void`] establishes era 0, [`SystemOperation::Init`] establishes era 1, and every other accepted
-    /// operation, single or [`SystemOperation::Batch`], establishes `era + 1`, see
-    /// the module docs for why that makes §8.7.8's proposing rule checkable by
-    /// construction. `at` is consulted only for the two genesis ordinals; no other
-    /// precondition is slot-sensitive.
+    /// era-establishing operation, single or [`SystemOperation::Batch`], establishes `era + 1`.
+    /// A standalone [`SystemOperation::Nominate`] folds in the current era at its own
+    /// slot and establishes no era. See the module docs for why that makes §8.7.8's
+    /// proposing rule checkable by construction. `at` is consulted only for the two
+    /// genesis ordinals; no other precondition is slot-sensitive.
     ///
     /// # Preconditions, each with its own refusal
     ///
@@ -409,7 +412,7 @@ impl Configuration {
     /// | [`SystemOperation::Halve`] | every `W(n)` even (R10); no rounding |
     /// | `Join { node, position }` | `node ∉ order`; `len() < `[`MAX_MEMBERS`]; `position <= len()`; inserted at weight `0` (R11) |
     /// | `Leave(n)` | `n ∈ order`; `W(n) == 0` (R12) |
-    /// | `Nominate { from, offset }` | rider only: never solitary ([`ConfigError::SolitaryNomination`]); `offset >= 1` ([`ConfigError::ZeroNominationOffset`]); folds to the identical configuration inside a batch |
+    /// | `Nominate { from, offset }` | `offset >= 1` ([`ConfigError::ZeroNominationOffset`]); folds to the identical configuration, co-located as a batch rider or in its own slot standalone without establishing an era |
     /// | `Batch(ops)` | non-empty; no genesis op and no nested batch (R15); a batch containing [`SystemOperation::Double`] or [`SystemOperation::Halve`] is exactly that one op (R13); otherwise the unit rule, over the union of before/after memberships, `Σ_a |W_before(a) − W_after(a)| <= 1` (R14) |
     ///
     /// Every operation must leave `order` non-empty and `total() >= 1`, and only
@@ -487,18 +490,16 @@ impl Configuration {
             // rules §4 applier checks R13–R15 and folds the sub-operations
             // in order within that one era.
             SystemOperation::Batch(ops) => self.apply_batch(ops),
-            // A nomination is a rider, never an establishing operation of
-            // its own (`docs/uvr-protocols.md`, the NOMINATE chapter): its bump
-            // enters the era of the batch that carries it, so a solitary
-            // entry names an era nothing enters and is refused by name.
-            // TODO(deferred): this solitary-nomination refusal is
-            // implementation-only and unsupported by the mathematics. A
-            // standalone leader change is legal and needs no planning; it
-            // must be committed in its own slot to make the era effective,
-            // while a rider stays co-located at its carrier's slot. The ban
-            // is to be removed and the slot discipline expressed; not done
-            // now, the happy-path ladder comes first.
-            SystemOperation::Nominate { .. } => Err(ConfigError::SolitaryNomination),
+            // A standalone nomination occupies its own slot but establishes
+            // no era: it folds in the current era, exactly as a rider folds
+            // beside its carrier. The receiver must still be initialised;
+            // unlike an establishing operation, no successor era is needed.
+            SystemOperation::Nominate { .. } => {
+                if self.order.is_empty() {
+                    return Err(ConfigError::NotInitialised);
+                }
+                self.apply_in_era(op)
+            }
             // A single operation is a one-element era of its own, exactly as
             // before the batch form existed: era first, then the per-op
             // preconditions of the in-era applier.
@@ -774,8 +775,8 @@ impl Configuration {
     /// The per-slot fold of a packed slab (`docs/uvr-fuse.md` §1, the
     /// reconfiguration law): the ops of one establishing batch judged in slot
     /// order, each **in-era** at its point in the sequence — a [`SystemOperation::Nominate`]
-    /// rider folds to the identical configuration beside its carrier, never the
-    /// solitary refusal [`Configuration::apply`] names for it — and the era
+    /// rider folds to the identical configuration beside its carrier; a
+    /// standalone nomination folds in that same way at its own slot — and the era
     /// advancing once per ESTABLISHING slot. Returns each slot's authorising
     /// era, the era the fold of the preceding slots established, and the
     /// configuration the whole fold establishes. The head slot is authorised
@@ -942,11 +943,6 @@ pub enum ConfigError {
     /// would be reachable *after* commitment, with no repair path that does not
     /// itself need a quorum.
     TotalWouldBeZero,
-    /// A [`SystemOperation::Nominate`] occupied a slot of its own. The nomination is a rider: it rides
-    /// the establishing batch of the era its view bump enters
-    /// (`docs/uvr-protocols.md`, the NOMINATE chapter), so a solitary nomination entry names
-    /// an era its own bump never enters and is refused rather than established.
-    SolitaryNomination,
     /// A [`SystemOperation::Nominate`] named a zero offset. The jump strictly increases
     /// (`formal/uvr-lean/UVR/ViewJump.lean`, the rule's first discipline), and a
     /// zero-offset nomination would occupy a batch seat while naming no increment.

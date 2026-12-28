@@ -20,9 +20,10 @@
 //!    duplicate [`uvr::ids::NodeId`], representable total" holds for every value that exists rather
 //!    than for every value someone remembered to validate.
 //! 2. **Era is established, not assigned.** [`uvr::configuration::SystemOperation::Void`] establishes era 0, [`uvr::configuration::SystemOperation::Init`] era 1, and
-//!    every subsequent accepted operation `era + 1`. §8.7.8's rule that a replica may
-//!    propose era `e` only if it holds the operation establishing `e` is then checkable
-//!    by construction.
+//!    every subsequent accepted era-establishing operation `era + 1`; a standalone
+//!    Nominate occupies its own slot without establishing an era. §8.7.8's rule that a
+//!    replica may propose era `e` only if it holds the operation establishing `e` is
+//!    then checkable by construction.
 //! 3. **Refusal is specific.** Every precondition of §8.7.2's table has its own
 //!    [`uvr::configuration::ConfigError`] variant and every test below asserts *that* variant. A test that
 //!    accepts `is_err()` passes when the implementation refuses for the wrong reason,
@@ -204,6 +205,10 @@ fn void_refuses_every_operation_but_void_and_init() {
             position: 0,
         },
         SystemOperation::Leave(N0),
+        SystemOperation::Nominate {
+            from: View::new(3),
+            offset: 2,
+        },
     ];
 
     for op in &ops {
@@ -940,9 +945,9 @@ fn join_inserts_at_exactly_the_named_position() {
 /// The alphabet the length-4 walk draws from. Deliberately small and deliberately
 /// including operations that will be refused in some states, because "a refused
 /// operation leaves the table unchanged" is half the property under test. The
-/// nomination is the seventh symbol: a rider, refused solitary
-/// ([`uvr::configuration::ConfigError::SolitaryNomination`]), so every walk that draws it asserts the
-/// refusal is a no-op on the table (`docs/uvr-protocols.md`, the NOMINATE chapter).
+/// nomination is the seventh symbol: a standalone nomination is accepted at its
+/// own slot without advancing the era, so the walk checks that distinction
+/// (`docs/uvr-protocols.md`, the NOMINATE chapter).
 fn alphabet() -> Vec<SystemOperation> {
     vec![
         SystemOperation::Increment(N0),
@@ -964,14 +969,14 @@ fn alphabet() -> Vec<SystemOperation> {
 
 /// Exhaustive, not sampled: every sequence of length 0..=4 over a 7-symbol alphabet,
 /// which is `1 + 7 + 49 + 343 + 2401 = 2801` walks. The property is the era state
-/// machine itself, era increases by exactly 1 per *accepted* operation, a refused
-/// operation is a no-op on the table, and `established_by` is the slot the caller
-/// supplied. That triple is what makes §8.7.8's "a replica may propose era `e` only if
-/// it holds the operation establishing `e`" checkable by construction: era and
-/// establishing slot are in one-to-one correspondence, so there is no bookkeeping to
-/// drift.
+/// machine itself, era increases by exactly 1 per accepted *era-establishing*
+/// operation, a standalone Nominate leaves it unchanged, a refused operation is a
+/// no-op on the table, and `established_by` is the slot the caller supplied. That
+/// triple is what makes §8.7.8's "a replica may propose era `e` only if it holds the
+/// operation establishing `e`" checkable by construction: era and establishing slot
+/// are in one-to-one correspondence, so there is no bookkeeping to drift.
 #[test]
-fn era_advances_by_exactly_one_per_accepted_operation() {
+fn era_advances_only_for_establishing_operations() {
     let ops = alphabet();
     let base = overlap_table_three();
 
@@ -1004,10 +1009,15 @@ fn era_advances_by_exactly_one_per_accepted_operation() {
 
             match table.extend(op, slot) {
                 Ok(next) => {
+                    let expected_era = if matches!(op, SystemOperation::Nominate { .. }) {
+                        before_era
+                    } else {
+                        Era::new(before_era.get() + 1)
+                    };
                     assert_eq!(
                         next.current().era,
-                        Era::new(before_era.get() + 1),
-                        "era must advance by one on {op:?} in {seq:?}"
+                        expected_era,
+                        "era movement on {op:?} in {seq:?}"
                     );
                     assert_eq!(next.current().established_by, slot);
                     assert_eq!(next.current().config.era(), next.current().era);

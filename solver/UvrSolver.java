@@ -40,20 +40,17 @@
 ///   Leave:     the node is a member at weight 0.
 ///   Double:    global exact scaling by two; legal when every weight <= 1.
 ///   Halve:     global exact scaling by a half; legal when every weight even.
-///   Nominate:  an in-era rider: no membership change and no era or slot
-///              advance. It moves the view by a strictly positive offset that
-///              must not wrap the u32 view domain.
-/// TODO(deferred): a standalone leader-change Nominate is legal and needs
-/// no planning, but its slot discipline is not yet expressed here. A rider
-/// at the end of a membership sequence stays co-located at that sequence's
-/// slot; a standalone Nominate must be committed in its own slot to make
-/// the era effective. Today the reducer moves neither era nor slot for any
-/// Nominate. Era moves only with membership change. Not fixed now: the
-/// happy-path ladder comes first.
+///   Nominate:  no membership change and no era advance. A rider immediately
+///              after an establishing operation stays co-located at that
+///              operation's slot; a standalone Nominate occupies the next slot
+///              of its own. Both move the view by a strictly positive offset
+///              that must not wrap the u32 view domain.
 ///
-/// The counters are independent: every non-rider operation consumed advances
-/// era and slot by one, and every Nominate rider advances the view by its
-/// offset. `consumed` counts every operation, riders included.
+/// The counters are independent: every non-Nominate operation consumed
+/// advances era and slot by one; a Nominate rider advances neither era nor
+/// slot, while a standalone Nominate advances only its slot. Every Nominate
+/// advances the view by its offset. `consumed` counts every operation, riders
+/// included.
 ///
 /// At the first illegal operation the fold stops making changes and passes
 /// the remaining tail through untouched, so the result names the first bad
@@ -86,9 +83,9 @@ public final class UvrSolver {
 
     /// What a fold hands back: the configuration it reached, the operations
     /// left unconsumed (empty means the whole plan applied), how many it
-    /// consumed, and the counters it advanced. `remaining` is always the
-    /// suffix of the input at `consumed`, so its head is the first bad
-    /// operation. One era and one slot per applied operation, views unmoved.
+    /// consumed, and the independent era, slot and view counters it advanced.
+    /// `remaining` is always the suffix of the input at `consumed`, so its head
+    /// is the first bad operation.
     public record Result(Config config, Op[] remaining,
                          int consumed, long eras, long slots, long views) {
         //@ assignable \nothing;
@@ -227,14 +224,27 @@ public final class UvrSolver {
         return op instanceof Op.Nominate n ? n.offset() : 0;
     }
 
-    /// Whether an operation establishes an era and a slot. A Nominate rider
-    /// travels inside an era step and establishes neither.
+    /// Whether an operation establishes an era. A Nominate of either placement
+    /// leaves the era unchanged.
     //@ requires op != null;
     //@ assignable \nothing;
     //@ ensures \result <==> !(op instanceof Op.Nominate);
     //@ pure
-    static boolean advancesEraAndSlot(Op op) {
+    static boolean advancesEra(Op op) {
         return !(op instanceof Op.Nominate);
+    }
+
+    /// Whether an operation occupies a new slot. `carrier` records that the
+    /// immediately preceding consumed operation established a slot, so a
+    /// Nominate at this point is its co-located rider. Without a carrier the
+    /// Nominate is standalone and advances the slot; every other operation
+    /// advances it regardless of `carrier`.
+    //@ requires op != null;
+    //@ assignable \nothing;
+    //@ ensures \result <==> (!(op instanceof Op.Nominate) || !carrier);
+    //@ pure
+    static boolean advancesSlot(Op op, boolean carrier) {
+        return !(op instanceof Op.Nominate) || !carrier;
     }
 
     /// The first positive-weight member's index, or -1 when nobody votes.
@@ -716,6 +726,7 @@ public final class UvrSolver {
         long eras = 0;
         long slots = 0;
         long views = 0;
+        boolean carrier = false;
         //@ maintaining 0 <= i && i <= ops.length;
         //@ maintaining 0 <= eras && eras <= i;
         //@ maintaining 0 <= slots && slots <= i;
@@ -729,9 +740,10 @@ public final class UvrSolver {
             Config next = applyOne(nodes, weights, ops[i]);
             nodes = next.nodes();
             weights = next.weights();
-            eras += advancesEraAndSlot(ops[i]) ? 1 : 0;
-            slots += advancesEraAndSlot(ops[i]) ? 1 : 0;
+            eras += advancesEra(ops[i]) ? 1 : 0;
+            slots += advancesSlot(ops[i], carrier) ? 1 : 0;
             views += viewAdvance(ops[i]);
+            carrier = advancesEra(ops[i]);
             i++;
         }
         return new Result(new Config(nodes, weights), suffix(ops, i), i, eras, slots, views);
@@ -757,6 +769,7 @@ public final class UvrSolver {
         long slots = 0;
         long views = 0;
         boolean stopped = false;
+        boolean carrier = false;
         //@ maintaining 0 <= consumed && consumed <= \index;
         //@ maintaining \index <= ops.length;
         //@ maintaining 0 <= eras && eras <= consumed;
@@ -774,9 +787,10 @@ public final class UvrSolver {
             Config next = applyOne(nodes, weights, op);
             nodes = next.nodes();
             weights = next.weights();
-            eras += advancesEraAndSlot(op) ? 1 : 0;
-            slots += advancesEraAndSlot(op) ? 1 : 0;
+            eras += advancesEra(op) ? 1 : 0;
+            slots += advancesSlot(op, carrier) ? 1 : 0;
             views += viewAdvance(op);
+            carrier = advancesEra(op);
             consumed++;
         }
         return new Result(new Config(nodes, weights), suffix(ops, consumed), consumed, eras, slots, views);
@@ -799,13 +813,16 @@ public final class UvrSolver {
     //@ assignable \nothing;
     //@ ensures \result.consumed() >= consumed;
     //@ ensures \result.remaining().length == tail.length + consumed - \result.consumed();
-    static Result foldLeft(Config c, Op[] tail, int consumed, long eras, long slots, long views) {
+    static Result foldLeft(Config c, Op[] tail, int consumed, long eras, long slots, long views,
+                           boolean carrier) {
         if (tail.length == 0 || !legal(c.nodes(), c.weights(), tail[0])) {
             return new Result(c, tail, consumed, eras, slots, views);
         }
-        long step = advancesEraAndSlot(tail[0]) ? 1 : 0;
+        long eraStep = advancesEra(tail[0]) ? 1 : 0;
+        long slotStep = advancesSlot(tail[0], carrier) ? 1 : 0;
         return foldLeft(applyOne(c.nodes(), c.weights(), tail[0]), suffix(tail, 1),
-            consumed + 1, eras + step, slots + step, views + viewAdvance(tail[0]));
+            consumed + 1, eras + eraStep, slots + slotStep, views + viewAdvance(tail[0]),
+            advancesEra(tail[0]));
     }
 
     /// Gallery three's entry point: the recursive fold from zero consumed.
@@ -819,6 +836,6 @@ public final class UvrSolver {
     //@ ensures 0 <= \result.consumed() && \result.consumed() <= ops.length;
     //@ ensures \result.remaining().length == ops.length - \result.consumed();
     static Result reduceRecursive(Config c0, Op[] ops) {
-        return foldLeft(c0, ops, 0, 0, 0, 0);
+        return foldLeft(c0, ops, 0, 0, 0, 0, false);
     }
 }

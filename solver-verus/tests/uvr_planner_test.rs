@@ -153,7 +153,7 @@ fn move_leader() {
     check(
         certificate.operations.len() == 1
             && matches!(certificate.operations[0], Op::Nominate(_, _)),
-        "move leader: one nomination rider",
+        "move leader: one standalone nomination",
     );
     let Op::Nominate(from, offset) = certificate.operations[0] else {
         panic!("FAILED: move leader: the rider is a Nominate");
@@ -162,7 +162,7 @@ fn move_leader() {
         from == 20 && offset == 2,
         "move leader: least positive offset electing node 2 from view 20",
     );
-    let reduced = replay_all_three(&c0, &certificate, 0, 0, 2, "move leader");
+    let reduced = replay_all_three(&c0, &certificate, 0, 1, 2, "move leader");
     check(
         primary_node(
             &reduced.config.nodes,

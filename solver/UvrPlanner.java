@@ -35,11 +35,9 @@ public final class UvrPlanner {
     private UvrPlanner() {}
 
     /// The goals this bounded planner can certify. Replace names the primary
-    /// to elect after the membership edit, so its final rider is explicit.
-    /// TODO(deferred): a simple leader change needs no search — a standalone
-    /// Nominate is sent directly and the reducer validates it. The MoveLeader
-    /// goal exists for plans; the standalone path and its own-slot commitment
-    /// rule are not yet modelled here.
+    /// to elect after the membership edit, so its final rider is explicit. A
+    /// simple leader change needs no membership plan: MoveLeader's empty prefix
+    /// leaves a standalone Nominate, which the reducer commits in its own slot.
     public sealed interface Goal permits Goal.Add, Goal.Remove, Goal.MoveLeader, Goal.Replace {
         record Add(long node) implements Goal {}
         record Remove(long node) implements Goal {}

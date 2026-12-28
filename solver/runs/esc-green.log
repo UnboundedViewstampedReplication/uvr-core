@@ -4,7 +4,7 @@ Hello.java:42: warning: --esc is not yet sound for pattern-matching switch state
         return switch (m) {
                ^
 1 warning
-real 2.32
-user 5.33
-sys 0.81
+real 2.56
+user 6.11
+sys 0.86
 exit=0

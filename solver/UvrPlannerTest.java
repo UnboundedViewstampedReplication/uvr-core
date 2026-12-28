@@ -89,14 +89,14 @@ public final class UvrPlannerTest {
             new UvrPlanner.Goal.MoveLeader(2));
         check(certificate.operations().length == 1
             && certificate.operations()[0] instanceof UvrSolver.Op.Nominate,
-            "move leader: one nomination rider");
+            "move leader: one standalone nomination");
         UvrSolver.Op.Nominate nominate = (UvrSolver.Op.Nominate) certificate.operations()[0];
         check(nominate.from() == 20 && nominate.offset() == 2,
             "move leader: least positive offset electing node 2 from view 20");
-        UvrSolver.Result reduced = replayAllThree(c0, certificate, 0, 0, 2, "move leader");
+        UvrSolver.Result reduced = replayAllThree(c0, certificate, 0, 1, 2, "move leader");
         check(UvrSolver.primaryNode(reduced.config().nodes(), reduced.config().weights(),
             20 + reduced.views()) == 2, "move leader: final view elects node 2");
-        System.out.println("move leader: consumed 1, eras 0, slots 0, views 2, primary 2");
+        System.out.println("move leader: consumed 1, eras 0, slots 1, views 2, primary 2");
     }
 
     static void replacement() {

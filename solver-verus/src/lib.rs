@@ -23,20 +23,18 @@
 //! - Leave:     the node is a member at weight 0.
 //! - Double:    global exact scaling by two; legal when every weight <= 1.
 //! - Halve:     global exact scaling by a half; legal when every weight even.
-//! - Nominate:  an in-era rider: no membership change and no era or slot
-//!   advance. It moves the view by a strictly positive offset that
-//!   must not wrap the u32 view domain.
+//! - Nominate:  no membership change and no era advance. A rider immediately
+//!   after an establishing operation stays co-located at that operation's
+//!   slot; a standalone Nominate occupies the next slot of its own. Both move
+//!   the view by a strictly positive offset that must not wrap the u32 view
+//!   domain.
 //!
-//! TODO(deferred): as in `UvrSolver.java`, the standalone leader-change
-//! Nominate is legal but its slot discipline is not yet expressed: a rider
-//! stays co-located at its carrier's slot, while a standalone Nominate must
-//! be committed in its own slot to make the era effective. Not fixed now.
-//!
-//! The counters are independent: every non-rider operation consumed advances
-//! era and slot by one, and every Nominate rider advances the view by its
-//! offset. `consumed` counts every operation, riders included. Primary
-//! selection is part of the reducer model: [`primary_node`] names the serving
-//! primary at a view.
+//! The counters are independent: every non-Nominate operation consumed
+//! advances era and slot by one; a Nominate rider advances neither era nor
+//! slot, while a standalone Nominate advances only its slot. Every Nominate
+//! advances the view by its offset. `consumed` counts every operation, riders
+//! included. Primary selection is part of the reducer model: [`primary_node`]
+//! names the serving primary at a view.
 //!
 //! At the first illegal operation the fold stops making changes and passes
 //! the remaining tail through untouched, so the result names the first bad
@@ -131,13 +129,21 @@ pub open spec fn view_value(op: Op) -> i64 {
     }
 }
 
-/// Whether one operation establishes an era and a slot. A Nominate rider
-/// travels inside an era step and establishes neither.
-pub open spec fn establishes(op: Op) -> bool {
+/// Whether one operation establishes an era. A Nominate of either placement
+/// leaves the era unchanged.
+pub open spec fn establishes_era(op: Op) -> bool {
     match op {
         Op::Nominate(f, o) => false,
         _ => true,
     }
+}
+
+/// Whether one operation occupies a new slot. `carrier` records that the
+/// immediately preceding consumed operation established a slot, so a Nominate
+/// at this point is its co-located rider. Without a carrier the Nominate is
+/// standalone and advances the slot; every other operation advances it.
+pub open spec fn slot_value(op: Op, carrier: bool) -> bool {
+    !matches!(op, Op::Nominate(_f, _o)) || !carrier
 }
 
 /// The number of positive-weight slots among the first `i` weights.
@@ -217,9 +223,10 @@ pub struct Config {
 /// What a fold hands back: the configuration it reached, the operations left
 /// unconsumed (empty means the whole plan applied), how many it consumed, and
 /// the counters it advanced. `remaining` is always the suffix of the input at
-/// `consumed`, so its head is the first bad operation. The counters are
-/// independent: one era and one slot per applied non-rider operation, and the
-/// view moves only by Nominate riders' offsets.
+/// `consumed`, so its head is the first bad operation. The era, slot and view
+/// counters are independent: a standalone Nominate advances only the slot, a
+/// rider advances only the view, and every other operation advances era and
+/// slot.
 #[cfg_attr(verus_only, verus_verify)]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Result {
@@ -392,15 +399,29 @@ pub fn view_advance(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> i64 {
     }
 }
 
-/// Whether one operation establishes an era and a slot. A Nominate rider
-/// travels inside an era step and establishes neither.
+/// Whether one operation establishes an era. A Nominate of either placement
+/// leaves the era unchanged.
 #[cfg_attr(verus_only, verus_spec(result =>
     ensures
         result <==> !(op matches Op::Nominate(f, o)),
-        result == establishes(op),
+        result == establishes_era(op),
 ))]
-pub fn advances_era_and_slot(op: Op) -> bool {
+pub fn advances_era(op: Op) -> bool {
     !matches!(op, Op::Nominate(_f, _o))
+}
+
+/// Whether one operation occupies a new slot. `carrier` records that the
+/// immediately preceding consumed operation established a slot, so a Nominate
+/// at this point is its co-located rider. Without a carrier the Nominate is
+/// standalone and advances the slot; every other operation advances it
+/// regardless of `carrier`.
+#[cfg_attr(verus_only, verus_spec(result =>
+    ensures
+        result <==> (!(op matches Op::Nominate(f, o)) || !carrier),
+        result == slot_value(op, carrier),
+))]
+pub fn advances_slot(op: Op, carrier: bool) -> bool {
+    !matches!(op, Op::Nominate(_f, _o)) || !carrier
 }
 
 /// The executable scan for the `k`-th positive-weight slot. A recursive twin
@@ -778,6 +799,7 @@ pub fn reduce_indexed(c0: Config, ops: &[Op]) -> Result {
     let mut eras: i64 = 0;
     let mut slots: i64 = 0;
     let mut views: i64 = 0;
+    let mut carrier = false;
     #[cfg_attr(verus_only, verus_spec(
         invariant
             0 <= i <= ops@.len(),
@@ -803,11 +825,14 @@ pub fn reduce_indexed(c0: Config, ops: &[Op]) -> Result {
         let next = apply_one(&nodes, &weights, ops[i]);
         nodes = next.nodes;
         weights = next.weights;
-        if advances_era_and_slot(ops[i]) {
+        if advances_era(ops[i]) {
             eras += 1;
+        }
+        if advances_slot(ops[i], carrier) {
             slots += 1;
         }
         views += advance;
+        carrier = advances_era(ops[i]);
         i += 1;
     }
     Result {
@@ -841,6 +866,7 @@ pub fn reduce_for_each(c0: Config, ops: &[Op]) -> Result {
     let mut slots: i64 = 0;
     let mut views: i64 = 0;
     let mut stopped = false;
+    let mut carrier = false;
     #[cfg_attr(verus_only, verus_spec(iter =>
         invariant
             0 <= consumed <= iter.index(),
@@ -867,11 +893,14 @@ pub fn reduce_for_each(c0: Config, ops: &[Op]) -> Result {
         let next = apply_one(&nodes, &weights, *op);
         nodes = next.nodes;
         weights = next.weights;
-        if advances_era_and_slot(*op) {
+        if advances_era(*op) {
             eras += 1;
+        }
+        if advances_slot(*op, carrier) {
             slots += 1;
         }
         views += advance;
+        carrier = advances_era(*op);
         consumed += 1;
     }
     Result {
@@ -908,6 +937,7 @@ pub fn fold_left(
     eras: i64,
     slots: i64,
     views: i64,
+    carrier: bool,
 ) -> Result {
     let stop = tail.is_empty() || !legal(&c.nodes, &c.weights, tail[0]);
     if stop {
@@ -924,14 +954,20 @@ pub fn fold_left(
     proof! {
         assert(is_legal(&c.nodes, &c.weights, tail[0]));
     }
-    let step: i64 = if advances_era_and_slot(tail[0]) { 1 } else { 0 };
+    let era_step: i64 = if advances_era(tail[0]) { 1 } else { 0 };
+    let slot_step: i64 = if advances_slot(tail[0], carrier) {
+        1
+    } else {
+        0
+    };
     fold_left(
         apply_one(&c.nodes, &c.weights, tail[0]),
         suffix(&tail, 1),
         consumed + 1,
-        eras + step,
-        slots + step,
+        eras + era_step,
+        slots + slot_step,
         views + view_advance(&c.nodes, &c.weights, tail[0]),
+        advances_era(tail[0]),
     )
 }
 
@@ -947,5 +983,5 @@ pub fn fold_left(
         result.config.nodes@.len() + result.remaining@.len() < i32::MAX,
 ))]
 pub fn reduce_recursive(c0: Config, ops: Vec<Op>) -> Result {
-    fold_left(c0, ops, 0, 0, 0, 0)
+    fold_left(c0, ops, 0, 0, 0, 0, false)
 }

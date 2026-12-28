@@ -136,6 +136,36 @@ public final class UvrSolverTest {
         System.out.println("nomination: consumed 5, eras 4, slots 4, views 5");
     }
 
+    static void standaloneNomination() {
+        // With no membership operation to carry it, a nomination occupies its
+        // own slot, leaves the era unchanged and selects the requested leader.
+        UvrSolver.Config c0 = config(new long[]{1, 2, 3}, new long[]{1, 1, 1});
+        for (int target = 0; target < 3; target++) {
+            long offset = (target - 2 + 3) % 3;
+            if (offset == 0) {
+                offset = 3;
+            }
+            UvrSolver.Result r = allThree(c0,
+                ops(new UvrSolver.Op.Nominate(20, offset)), "standaloneNomination");
+            check(r.consumed() == 1 && r.remaining().length == 0,
+                "standaloneNomination: the legal nomination is accepted without a plan");
+            check(r.eras() == 0 && r.slots() == 1 && r.views() == offset,
+                "standaloneNomination: own slot, unchanged era, positive view movement");
+            check(UvrSolver.primaryNode(r.config().nodes(), r.config().weights(),
+                20 + r.views()) == target + 1,
+                "standaloneNomination: every leader position is selectable");
+        }
+
+        UvrSolver.Result twice = allThree(c0, ops(
+            new UvrSolver.Op.Nominate(20, 1),
+            new UvrSolver.Op.Nominate(21, 2)), "consecutiveStandaloneNominations");
+        check(twice.consumed() == 2 && twice.remaining().length == 0,
+            "consecutiveStandaloneNominations: both legal nominations are accepted");
+        check(twice.eras() == 0 && twice.slots() == 2 && twice.views() == 3,
+            "consecutiveStandaloneNominations: each nomination occupies its own slot");
+        System.out.println("standaloneNomination: every leader selectable; two standalone nominations occupy two slots");
+    }
+
     static void badNomination() {
         UvrSolver.Config c0 = config(new long[]{1, 2, 3}, new long[]{1, 1, 1});
         UvrSolver.Result r = allThree(c0, ops(new UvrSolver.Op.Nominate(20, 0)), "badNomination");
@@ -162,6 +192,7 @@ public final class UvrSolverTest {
         badFirstOperation();
         badJoin();
         nominationAndCounters();
+        standaloneNomination();
         badNomination();
         primaryRotation();
         System.out.println("ALL TESTS PASSED");

@@ -264,10 +264,14 @@ This reduced model has its own configurations and is not executed by `make tla`.
 
 Leadership is a variable. The initial leader is `a`; a view change hands the
 role to a live positive-weight member that has not been fenced, and the leader
-may itself die. Replacing a live leader is rationed by `MaxViews`; replacing a
-dead leader is never rationed, because that is the view-change protocol's
-liveness obligation, and it is bounded anyway since each such change consumes a
-leader death and deaths are bounded by `MaxDead`. Acknowledgements are gathered
+may itself die. A standalone `Nominate` commits any live positive-weight leader
+position, including the incumbent, at its own slot: slot and view advance while
+era stays unchanged. Membership commits advance the same slot counter; a rider
+has no separate slot transition. Live-leader view changes and standalone
+nominations are rationed by `MaxViews`; replacing a dead leader by `ViewChange`
+is never rationed, because that is the view-change protocol's liveness
+obligation, and it is bounded anyway since each such change consumes a leader
+death and deaths are bounded by `MaxDead`. Acknowledgements are gathered
 per leader and per era: an ack answers one announcement, is addressed to the
 announcing leader, is stamped with the announced era, and is counted only by
 that leader while that era is current. A successor leader therefore announces
@@ -300,6 +304,7 @@ property holds exactly when every terminal state has committed era 2.
 |---|---|
 | `Crash` | crash-stop: a dead identity stays dead and sends nothing; the victim's crash opens the scenario, further deaths are bounded by `MaxDead`; a leader death raises `crashed` |
 | `ViewChange` | a live, positive-weight, unfenced member takes the leader role; rationed by `MaxViews` only while the leader is alive |
+| `StandaloneNominate` | a strict-majority-supported live leader commits any live, positive-weight, unfenced target at the next slot; view and slot advance, era is unchanged; a rider has no separate slot transition |
 | `Bump`, `Announce`, `Ack`, `StandbyDiscard` | fencing, per-era reincarnation announcement by the current leader, per-leader per-era acks from live voters, standby ingress discard |
 | `LeaderCommitEra1` | crossing batch `DECREMENT(Victim)+JOIN(d)`, live leader, strict-majority quorum of the leader's own acks for the current era, mass ≤ 1 asserted, leader recorded |
 | `LeaderCommitEra2` | promotion batch `INCREMENT(d)+LEAVE(Victim)`, same discipline, idempotent recompute by whichever live leader holds the role |
@@ -317,7 +322,7 @@ member that crashes and is fenced), `StartWt` (initial weight of each original
 member; the reborn identity always starts at 0), `CrashFirst` (when TRUE, era 1
 may commit only before a leader crash and era 2 only after one, forcing the
 crash-between-eras path onto a successor leader), `MaxViews` (bound on view
-changes that replace a live leader), and `MaxDead` (bound on dead identities,
+changes and standalone nominations while the leader is live), and `MaxDead` (bound on dead identities,
 the victim included). The `Defect` constant weakens exactly one guard per
 mutation config (`"none"` is the intact design): mass is the weight delta an era
 produces on each node.
@@ -327,6 +332,7 @@ produces on each node.
 | Configuration | Method | Result |
 |---|---|---|
 | `VrrCoreReincarnation3.cfg` | exhaustive, 3 nodes (a:1, b:1, c:1), fixed leader, no further deaths | green: 28 distinct / 221 generated, depth 14, 0.7s |
+| `VrrCoreReincarnationNominate.cfg` | exhaustive, 3 nodes, `MaxViews = 1`, no further deaths | green: 587 distinct / 6,490 generated, depth 18, 0.9s; action coverage records 28 `StandaloneNominate` transitions |
 | `VrrCoreReincarnation2.cfg` | exhaustive, 2 nodes (a:1, b:1), b crashes and reincarnates as d | green: 35 distinct / 162 generated, depth 11, 0.8s |
 | `VrrCoreReincarnationDouble.cfg` | exhaustive, 3 nodes at double scale (a:2, b:2, c:2) | green: 28 distinct / 221 generated, depth 14, 0.7s |
 | `VrrCoreReincarnationFive.cfg` | exhaustive, 5 nodes (a:1, b:1, c:1, e:1, f:1), f crashes and reincarnates as d, fixed leader | green: 3,406 distinct / 53,078 generated, depth 20, 1.1s |

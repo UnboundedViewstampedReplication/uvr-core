@@ -8,7 +8,9 @@
 //! membership frozen at the last good state, and the three loop variants
 //! agreeing on every scenario.
 
-use solver_verus::{Config, Op, Result, reduce_for_each, reduce_indexed, reduce_recursive};
+use solver_verus::{
+    Config, Op, Result, primary_node, reduce_for_each, reduce_indexed, reduce_recursive,
+};
 
 fn check(condition: bool, what: &str) {
     assert!(condition, "FAILED: {what}");
@@ -159,5 +161,45 @@ fn bad_join() {
     check(
         r.consumed == 0 && r.remaining.len() == 1,
         "badJoin: refused, nothing consumed",
+    );
+}
+
+#[test]
+fn standalone_nomination() {
+    // With no membership operation to carry it, a nomination occupies its
+    // own slot, leaves the era unchanged and selects the requested leader.
+    let c0 = config(&[1, 2, 3], &[1, 1, 1]);
+    for target in 0..3i64 {
+        let mut offset = (target - 2 + 3) % 3;
+        if offset == 0 {
+            offset = 3;
+        }
+        let r = all_three(&c0, &[Op::Nominate(20, offset)], "standaloneNomination");
+        check(
+            r.consumed == 1 && r.remaining.is_empty(),
+            "standaloneNomination: the legal nomination is accepted without a plan",
+        );
+        check(
+            r.eras == 0 && r.slots == 1 && r.views == offset,
+            "standaloneNomination: own slot, unchanged era, positive view movement",
+        );
+        check(
+            primary_node(&r.config.nodes, &r.config.weights, 20 + r.views) == target + 1,
+            "standaloneNomination: every leader position is selectable",
+        );
+    }
+
+    let twice = all_three(
+        &c0,
+        &[Op::Nominate(20, 1), Op::Nominate(21, 2)],
+        "consecutiveStandaloneNominations",
+    );
+    check(
+        twice.consumed == 2 && twice.remaining.is_empty(),
+        "consecutiveStandaloneNominations: both legal nominations are accepted",
+    );
+    check(
+        twice.eras == 0 && twice.slots == 2 && twice.views == 3,
+        "consecutiveStandaloneNominations: each nomination occupies its own slot",
     );
 }

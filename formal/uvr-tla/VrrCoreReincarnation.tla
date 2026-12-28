@@ -16,7 +16,10 @@
  * LEAVE(Victim) (d 0->1, the victim leaves at 0).
  *
  * Leadership is a variable.  A view change hands the leader role to a
- * live positive-weight member; the leader may also die.  Acknowledgements
+ * live positive-weight member; the leader may also die.  A standalone
+ * Nominate commits any live leader position at its own slot, advancing the
+ * view and leaving the era unchanged; membership commits advance the same
+ * slot counter.  Acknowledgements
  * are gathered per leader and per era: an ack answers one announcement,
  * is addressed to the announcing leader, is stamped with the announced
  * era, and is counted only by that leader while that era is current.  A
@@ -35,8 +38,9 @@
  *                 and era 2 only after one, forcing the leader-crash-
  *                 between-eras path (the remaining era is recomputed
  *                 idempotently from committed state by the successor);
- *   MaxViews   -- bound on view changes that replace a live leader;
- *                 replacing a dead leader is never rationed;
+ *   MaxViews   -- bound on view changes and standalone nominations that
+ *                 replace a live leader; replacing a dead leader by ViewChange
+ *                 is never rationed;
  *   MaxDead    -- bound on the number of dead identities, the victim
  *                 included;
  *   Defect     -- a single weakened guard per mutation config; "none" is
@@ -73,10 +77,10 @@ AnnounceKind == "reincarnate"
 AckKind      == "ack"
 MsgKinds     == {AnnounceKind, AckKind}
 
-VARIABLES wt, marks, bumped, era, msgs, leader, views, quorums, leaders,
+VARIABLES wt, marks, bumped, era, slot, msgs, leader, views, quorums, leaders,
           moved, crashed, aborted
 
-vars == <<wt, marks, bumped, era, msgs, leader, views, quorums, leaders,
+vars == <<wt, marks, bumped, era, slot, msgs, leader, views, quorums, leaders,
           moved, crashed, aborted>>
 
 RECURSIVE SumWt(_)
@@ -110,6 +114,7 @@ Init ==
     /\ marks    = [i \in AllIds |-> Clean]
     /\ bumped   = {}
     /\ era      = 0
+    /\ slot     = 0
     /\ msgs     = {}
     /\ leader   = InitialLeader
     /\ views    = 0
@@ -133,7 +138,7 @@ Crash(id) ==
     /\ Cardinality(Dead) < MaxDead
     /\ marks'   = [marks EXCEPT ![id] = Dirty]
     /\ crashed' = (crashed \/ id = leader)
-    /\ UNCHANGED <<wt, bumped, era, msgs, leader, views, quorums, leaders,
+    /\ UNCHANGED <<wt, bumped, era, slot, msgs, leader, views, quorums, leaders,
                    moved, aborted>>
 
 (***************************************************************************
@@ -153,17 +158,33 @@ ViewChange(l) ==
     /\ views < MaxViews \/ marks[leader] = Dirty
     /\ leader' = l
     /\ views'  = views + 1
-    /\ UNCHANGED <<wt, marks, bumped, era, msgs, quorums, leaders, moved,
+    /\ UNCHANGED <<wt, marks, bumped, era, slot, msgs, quorums, leaders, moved,
                    crashed, aborted>>
 
 (***************************************************************************
- * TODO(deferred): no standalone Nominate operation is modelled anywhere in
- * the TLA+ suite. ViewChange above changes a live leader without changing
- * era; a standalone Nominate must additionally be committed in its own slot
- * to make the era effective, while a rider stays co-located at its
- * carrier's slot. That operation and its slot discipline are deferred
- * modelling work, not a statement that the operation is illegal.
+ * Standalone Nominate: a positive, in-range leader nomination is committed
+ * in its own slot. The target may be any live positive-weight member,
+ * including the current leader (a full-cycle positive offset is legal).
+ * Unlike ViewChange, this is a committed log operation: it requires the
+ * current leader's strict-majority support, advances slot and view, and
+ * leaves era unchanged. The membership commits below advance the same slot
+ * counter; a rider remains co-located with its carrier and therefore has no
+ * separate action or slot transition in this reduced model.
  ***************************************************************************)
+
+StandaloneNominate(l) ==
+    /\ l \in Members
+    /\ marks[l] = Clean
+    /\ wt[l] > 0
+    /\ l \notin bumped
+    /\ marks[leader] = Clean
+    /\ views < MaxViews
+    /\ IsStrictMajority(Support)
+    /\ leader' = l
+    /\ views'  = views + 1
+    /\ slot'   = slot + 1
+    /\ UNCHANGED <<wt, marks, bumped, era, msgs, quorums, leaders, moved,
+                   crashed, aborted>>
 
 (***************************************************************************
  * Bump: the dead victim identity is fenced (weight forced to 0, recorded
@@ -181,7 +202,7 @@ Bump ==
                   THEN wt
                   ELSE [wt EXCEPT ![Victim] = 0]
     /\ bumped'  = bumped \cup {Victim}
-    /\ UNCHANGED <<marks, era, msgs, leader, views, quorums, leaders, moved,
+    /\ UNCHANGED <<marks, era, slot, msgs, leader, views, quorums, leaders, moved,
                    crashed, aborted>>
 
 (***************************************************************************
@@ -195,7 +216,7 @@ Announce ==
     /\ msgs' = msgs \cup
             {[type |-> AnnounceKind, from |-> leader, to |-> m, era |-> era] :
                 m \in AllIds \ {leader}}
-    /\ UNCHANGED <<wt, marks, bumped, era, leader, views, quorums, leaders,
+    /\ UNCHANGED <<wt, marks, bumped, era, slot, leader, views, quorums, leaders,
                    moved, crashed, aborted>>
 
 (***************************************************************************
@@ -214,7 +235,7 @@ Ack(id) ==
            /\ m.to = id
            /\ msgs' = msgs \cup
                 {[type |-> AckKind, from |-> id, to |-> m.from, era |-> m.era]}
-    /\ UNCHANGED <<wt, marks, bumped, era, leader, views, quorums, leaders,
+    /\ UNCHANGED <<wt, marks, bumped, era, slot, leader, views, quorums, leaders,
                    moved, crashed, aborted>>
 
 StandbyDiscard(id) ==
@@ -249,6 +270,7 @@ LeaderCommitEra1 ==
                   THEN moved
                   ELSE [moved EXCEPT ![1] = [moved[1] EXCEPT ![Victim] = 1]]
     /\ era'     = 1
+    /\ slot'    = slot + 1
     /\ UNCHANGED <<marks, bumped, msgs, leader, views, crashed, aborted>>
 
 (***************************************************************************
@@ -277,6 +299,7 @@ LeaderCommitEra2 ==
                                     ELSE moved[2][Victim],
                         ![Reborn] = 1]]
     /\ era'     = 2
+    /\ slot'    = slot + 1
     /\ UNCHANGED <<marks, bumped, msgs, leader, views, crashed, aborted>>
 
 (***************************************************************************
@@ -297,6 +320,7 @@ LeaderCommitSwap ==
     /\ moved'   = [moved EXCEPT ![1] = [moved[1] EXCEPT
                         ![Victim] = wt[Victim], ![Reborn] = 1]]
     /\ era'     = 1
+    /\ slot'    = slot + 1
     /\ UNCHANGED <<marks, bumped, msgs, leader, views, crashed, aborted>>
 
 (***************************************************************************
@@ -309,12 +333,13 @@ AbortSequence ==
     /\ era = 1
     /\ ~aborted
     /\ aborted' = TRUE
-    /\ UNCHANGED <<wt, marks, bumped, era, msgs, leader, views, quorums,
+    /\ UNCHANGED <<wt, marks, bumped, era, slot, msgs, leader, views, quorums,
                    leaders, moved, crashed>>
 
 Next ==
     \/ \E id \in AllIds : Crash(id)
     \/ \E l \in Members : ViewChange(l)
+    \/ \E l \in Members : StandaloneNominate(l)
     \/ Bump
     \/ Announce
     \/ \E id \in AllIds : Ack(id)
@@ -339,6 +364,7 @@ TypeOK ==
     /\ marks   \in [AllIds -> Marks]
     /\ bumped  \subseteq Members
     /\ era     \in 0..MaxEra
+    /\ slot    \in 0..(MaxEra + MaxViews + MaxDead)
     /\ msgs    \subseteq [type : MsgKinds, from : AllIds, to : AllIds,
                           era : 0..MaxEra]
     /\ leader  \in Members

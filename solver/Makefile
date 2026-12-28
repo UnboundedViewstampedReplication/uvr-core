@@ -35,8 +35,8 @@ CMD_PLANNER_CHECK := $(TIME) $(BARE) $(OPENJML) --check $(PLANNER_SRCS)
 CMD_PLANNER_ESC := $(TIME) $(BARE) $(OPENJML) --esc --prover=z3 $(PLANNER_SRCS)
 JAVAC ?= javac
 JAVA_RUN ?= java
-CMD_TEST := $(TIME) $(BARE) $(JAVAC) $(SOLVER_SRCS) UvrSolverTest.java && $(TIME) $(BARE) $(JAVA_RUN) -cp . UvrSolverTest
-CMD_PLANNER_TEST := $(TIME) $(BARE) $(JAVAC) $(PLANNER_SRCS) UvrPlannerTest.java && $(TIME) $(BARE) $(JAVA_RUN) -cp . UvrPlannerTest
+CMD_TEST := $(TIME) $(BARE) $(JAVAC) $(SOLVER_SRCS) UvrSolverTest.java && $(TIME) $(BARE) $(JAVA_RUN) -ea -cp . UvrSolverTest
+CMD_PLANNER_TEST := $(TIME) $(BARE) $(JAVAC) $(PLANNER_SRCS) UvrPlannerTest.java && $(TIME) $(BARE) $(JAVA_RUN) -ea -cp . UvrPlannerTest
 CMD_BOUNDS_BUG := $(TIME) $(BARE) $(OPENJML) --esc --counterexample BoundsBug.java
 
 OVERLAP_SRCS := UvrOverlap.java

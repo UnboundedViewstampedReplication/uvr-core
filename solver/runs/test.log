@@ -1,8 +1,8 @@
 $ make test
-$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH javac UvrSolver.java UvrSolverTest.java && /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH java -cp . UvrSolverTest
-real 0.43
-user 0.79
-sys 0.05
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH javac UvrSolver.java UvrSolverTest.java && /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH java -ea -cp . UvrSolverTest
+real 0.38
+user 0.72
+sys 0.04
 replacement: consumed 4, eras 4, slots 4, views 0, membership [1,2,4] weights [1,1,1]
 scaling: double then halve round-trips, consumed 2, eras 2
 badHalve: stopped at the odd-weight halve, tail names it, membership frozen at [2,1,1]
@@ -10,10 +10,11 @@ badDouble: refused once a weight is 2
 badFirst: leave at nonzero weight refused before anything moved
 badJoin: joining an existing member refused
 nomination: consumed 5, eras 4, slots 4, views 5
+standaloneNomination: every leader selectable; two standalone nominations occupy two slots
 badNomination: zero offset refused before anything moved
 primary: positive-weight voters rotate by view modulo their count
 ALL TESTS PASSED
-real 0.11
+real 0.12
 user 0.03
 sys 0.01
 exit=0

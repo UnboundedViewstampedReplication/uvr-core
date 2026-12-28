@@ -29,7 +29,7 @@ cargo test --locked
 ```
 
 验证通道运行 `cargo verus verify --features verus -- --expand-errors`。
-绿色运行报告 `verification results:: 71 verified, 0 errors`。同样的结果必须
+绿色运行报告 `verification results:: 72 verified, 0 errors`。同样的结果必须
 在无假设闸门下成立——该闸门拒绝 `assume`、`admit` 与 `external_body`，
 而不是仅仅没有发现它们：
 
@@ -40,7 +40,7 @@ cargo test --locked
 `--no-cheating` 无法经由 `cargo verus` 传递，因为 cargo 会以 `--is-vstd`
 自行编译 `vstd`；上面的独立运行验证的是同一份 crate 源码。
 
-测试通道报告十二个通过的场景：reducer 的替换、精确缩放往返与拒绝测试，
+测试通道报告十三个通过的场景：reducer 的替换、精确缩放往返、独立提名与拒绝测试，
 以及 planner 的添加、移除、替换、移动 leader、无解与坏候选测试。
 
 ## Reducer 表面
@@ -54,14 +54,15 @@ cargo test --locked
 - Leave：     节点是权重为 0 的成员。
 - Double：    全局精确放大两倍；当所有权重 <= 1 时合法。
 - Halve：     全局精确缩小一半；当所有权重为偶数时合法。
-- Nominate：  era 内的附加条款（rider）：不改变成员关系，也不推进 era 或
-  slot。它以严格为正的偏移移动视图，且不得回绕 u32 视图域。
+- Nominate：不改变成员关系，也不推进 era。紧跟在建立操作之后的 rider 与该操作的
+  slot 共置；独立 Nominate 则独占下一个 slot。两者都以严格为正的偏移移动视图，
+  且不得回绕 u32 视图域。
 
-计数器彼此独立：每消耗一个非 rider 操作，era 与 slot 各推进一；每个
-Nominate rider 按其偏移推进视图。`consumed` 计入每个操作，包括 rider。
-主节点选择属于 reducer 模型：`primary_node` 在某个视图上指明在任主节点——
-按配置顺序排列的正权重投票者，以视图对其个数取模来索引——MoveLeader 与
-Replace 在最终视图上认证的正是该选择。
+计数器彼此独立：每消耗一个非 Nominate 操作，era 与 slot 各推进一；Nominate rider
+两者均不推进，独立 Nominate 只推进 slot。每个 Nominate 都按其偏移推进视图。
+`consumed` 计入每个操作，包括 rider。主节点选择属于 reducer 模型：`primary_node`
+在某个视图上指明在任主节点——按配置顺序排列的正权重投票者，以视图对其个数取模来
+索引——MoveLeader 与 Replace 在最终视图上认证的正是该选择。
 
 ## Planner
 
@@ -97,8 +98,8 @@ planner 构造有界重构计划；只有当 reducer 完整消耗候选、且目
 ## 证明形状
 
 数学函数 `first_index`、`weight_value`、`is_legal`、`view_value`、
-`establishes`、`positive_count`、`kth_positive_from` 与 `primary_value`
-是规范定义；可执行函数携带相匹配的契约。`index_of_from` 与 `kth_positive`
+`establishes_era`、`slot_value`、`positive_count`、`kth_positive_from` 与
+`primary_value` 是规范定义；可执行函数携带相匹配的契约。`index_of_from` 与 `kth_positive`
 是递归可执行扫描，其契约直接就是递归规范，从而避开带提前返回的循环证明。
 需要显式触发器的量词带有显式槽位触发器。此外，工具链以自己的方式决定了
 四条事实：
