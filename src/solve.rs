@@ -2,15 +2,16 @@
 //! two configurations, and the reduce-left fold that places the path into
 //! slots, computing the era and the view each slot establishes.
 //!
-//! The alphabet is [`crate::configuration::SystemOperation`]: `Increment`,
-//! `Decrement`, `Double`, `Halve`, `Join`, `Leave`, and the `Nominate` rider.
+//! The establishing alphabet is [`crate::configuration::SystemOperation`]:
+//! `Increment`, `Decrement`, `Double`, `Halve`, `Join`, and `Leave`.
 //! Legality is judged by [`Configuration::apply`], the proved fold engine
 //! (rules §3–§4, R7–R15); the search never re-implements a rule. The search
 //! is exhaustive over the mover set with a visited set over membership
 //! shapes, so termination follows from the finite space (at most 16 members,
-//! weights in {0, 1, 2}). The era advances at every establishing slot and the
-//! `Nominate` rider tracks the running view, so the leader stays stable while
-//! the cluster changes (`docs/uvr-protocols.md`, the NOMINATE chapter).
+//! weights in {0, 1, 2}). The era advances at every establishing slot. A
+//! standalone `Nominate` remains a manual rotation instrument; the solver
+//! emits none, and the host crosses each era boundary by a leader-preserving
+//! view change (`docs/uvr-protocols.md`, the NOMINATE chapter).
 
 use crate::configuration::{Configuration, MAX_WEIGHT, SystemOperation};
 use crate::ids::{Era, NodeId, Slot, View};
@@ -69,9 +70,8 @@ fn candidates(current: &Configuration, target: &Configuration) -> Vec<SystemOper
 
 /// The legal operation path from `current` to `target`, or `None` when none
 /// exists: the search is exhaustive, so `None` is a proof of unreachability
-/// under the rules, not a timeout. The path carries no `Nominate` riders:
-/// those are the fold's to mint, because their view arithmetic needs the
-/// running view.
+/// under the rules, not a timeout. The path carries no `Nominate` operations:
+/// manual view rotation is outside the solver's establishing schedules.
 pub fn solve(current: &Configuration, target: &Configuration) -> Option<Vec<SystemOperation>> {
     fn go(
         current: &Configuration,
@@ -104,25 +104,23 @@ pub fn solve(current: &Configuration, target: &Configuration) -> Option<Vec<Syst
     }
 }
 
-/// One slot of the plan: the era it establishes, the view the cluster holds
-/// at its commit, and the operations it carries.
+/// One slot of the plan: its era, the view the cluster holds at its commit,
+/// and the operations it carries.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Step {
-    /// The slot the establishing operation occupies.
+    /// The slot the operation occupies.
     pub slot: Slot,
-    /// The era the slot establishes.
+    /// The era the establishing slot establishes.
     pub era: Era,
-    /// The view the cluster holds at the slot's commit (after any rider bump).
+    /// The view the cluster holds at the slot's commit.
     pub view: View,
-    /// The operations the slot carries: the establishing operation, then its
-    /// `Nominate` rider when one is owed.
+    /// The operations the slot carries.
     pub ops: Vec<SystemOperation>,
 }
 
 impl Step {
-    /// The slot's payload: the bare operation, or the batch when a rider
-    /// rides (R13/R15: the rider is never solitary, so it exists only as a
-    /// batch's last sub-operation).
+    /// The slot's payload: one bare operation, or a batch of ordinary
+    /// reconfiguration operations.
     pub fn payload(&self) -> SystemOperation {
         match self.ops.as_slice() {
             [op] => op.clone(),
@@ -131,50 +129,27 @@ impl Step {
     }
 }
 
-/// The reduce-left fold: the path into slots. The era advances at every
-/// establishing slot. The running view advances by the rider's offset at
-/// every ridden slot; the offset is the least positive bump with
-/// `primary(next, view + offset) == primary(previous, view)`, the documented
-/// leader-stability arithmetic (`docs/uvr-protocols.md`, the NOMINATE
-/// chapter). A scaling operation rides no rider (R13); a step that evicts the
-/// leader gets no rider either, because no offset can preserve an evicted
-/// leader: that leader change is genuine and is the host's view change to
-/// drive.
+/// The reduce-left fold: one establishing step per path operation. The era
+/// advances at every slot and the reported view is unchanged. The host drives
+/// the leader-preserving view change across each resulting era boundary; the
+/// fold emits no nominations.
 pub fn fold(
     path: &[SystemOperation],
     current: &Configuration,
     start: (Era, View, Slot),
 ) -> Option<Vec<Step>> {
-    let (mut era, mut view, mut slot) = start;
+    let (mut era, view, mut slot) = start;
     let mut base = current.clone();
     let mut steps = Vec::with_capacity(path.len());
     for op in path {
         (era, slot) = (era.next()?, slot.next()?);
-        let after = base.apply(op, slot).ok()?;
-        let mut ops = vec![op.clone()];
-        // FIXME: Why are Double and Halve excluded from this search? No
-        // operation should be excluded without a mathematical justification.
-        // This Rust path is tainted and suspect at
-        // f781aba883fde83845c51dde342f96a1b57c60af; reconcile it with the
-        // current Java/OpenJML solver work.
-        if !matches!(op, SystemOperation::Double | SystemOperation::Halve)
-            && let Some(leader) = base.primary(view)
-        {
-            for offset in 1..=2 * base.len() + 2 {
-                if after.primary(View::new(view.get() + offset)) == Some(leader) {
-                    ops.push(SystemOperation::Nominate { from: view, offset });
-                    view = View::new(view.get() + offset);
-                    break;
-                }
-            }
-        }
+        base = base.apply(op, slot).ok()?;
         steps.push(Step {
             slot,
             era,
             view,
-            ops,
+            ops: vec![op.clone()],
         });
-        base = after;
     }
     Some(steps)
 }

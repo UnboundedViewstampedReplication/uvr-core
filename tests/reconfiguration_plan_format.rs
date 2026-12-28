@@ -36,8 +36,7 @@ fn config(order: Vec<Member>) -> Configuration {
 
 /// The operator's replacement plan: the target with `old`'s seat and
 /// weight under the fresh identity, the exhaustive path folded at the
-/// running view, one step per establishing slot with the fold's
-/// `Nominate` riders minted (the NOMINATE chapter).
+/// running view into one plain establishing batch per path operation.
 fn plan_replacement(start: &Configuration, old: NodeId, new: NodeId) -> Plan {
     let mut snapshot = start.to_snapshot();
     for member in &mut snapshot.order {
@@ -48,14 +47,14 @@ fn plan_replacement(start: &Configuration, old: NodeId, new: NodeId) -> Plan {
     let target = snapshot.inflate().expect("the replacement target is legal");
     let path = solve::solve(start, &target).expect("the schedule solves");
     let steps = solve::fold(&path, start, (start.era(), View::new(0), Slot(0)))
-        .expect("the fold rides a legal path");
+        .expect("the fold accepts a legal path");
     Plan {
         initial: start.order().to_vec(),
         steps: steps.into_iter().map(|step| step.ops).collect(),
     }
 }
 
-/// The header and step lines of the three-node two-era replacement plan, in the
+/// The header and step lines of the three-node replacement plan, in the
 /// JSONL schema of `docs/uvr-protocols.md`, the solver chapter. Identities are
 /// opaque 128-bit values and carry no order; each member also names the system
 /// identifier it represents, and a replacement keeps the evicted box's system
@@ -67,15 +66,14 @@ const THREE_NODE_PLAN: &str = concat!(
     "\"target\":[{\"id\":1,\"system\":1,\"weight\":1},{\"id\":2,\"system\":2,\"weight\":1},",
     "{\"id\":4,\"system\":3,\"weight\":1}]}\n",
     "{\"kind\":\"step\",\"ops\":[{\"op\":\"decrement\",\"node\":3},",
-    "{\"op\":\"join\",\"node\":4,\"system\":3,\"position\":2},",
-    "{\"op\":\"nominate\",\"from\":0,\"offset\":2}]}\n",
+    "{\"op\":\"join\",\"node\":4,\"system\":3,\"position\":2}]}\n",
     "{\"kind\":\"step\",\"ops\":[{\"op\":\"increment\",\"node\":4},",
-    "{\"op\":\"leave\",\"node\":3},{\"op\":\"nominate\",\"from\":2,\"offset\":1}]}\n",
+    "{\"op\":\"leave\",\"node\":3}]}\n",
 );
 
 /// The three-node unit cluster's replacement is the per-slot schedule:
-/// join the fresh identity, promote it, drain the old, evict it — one era
-/// per establishing slot, every step carrying the fold's re-electing rider.
+/// join the fresh identity, promote it, drain the old, evict it. Each step is
+/// one plain establishing batch and the fold emits no nominations.
 #[test]
 fn three_node_replacement_is_the_per_slot_schedule() {
     let start = config(vec![m(0, 1), m(1, 1), m(2, 1)]);
@@ -83,46 +81,21 @@ fn three_node_replacement_is_the_per_slot_schedule() {
     assert_eq!(
         plan.steps,
         vec![
-            vec![
-                SystemOperation::Join {
-                    system: common::system(2),
-                    node: n(3),
-                    position: 2,
-                },
-                SystemOperation::Nominate {
-                    from: View::new(0),
-                    offset: 3,
-                },
-            ],
-            vec![
-                SystemOperation::Increment(n(3)),
-                SystemOperation::Nominate {
-                    from: View::new(3),
-                    offset: 1,
-                },
-            ],
-            vec![
-                SystemOperation::Decrement(n(2)),
-                SystemOperation::Nominate {
-                    from: View::new(4),
-                    offset: 2,
-                },
-            ],
-            vec![
-                SystemOperation::Leave(n(2)),
-                SystemOperation::Nominate {
-                    from: View::new(6),
-                    offset: 3,
-                },
-            ],
+            vec![SystemOperation::Join {
+                system: common::system(2),
+                node: n(3),
+                position: 2,
+            }],
+            vec![SystemOperation::Increment(n(3))],
+            vec![SystemOperation::Decrement(n(2))],
+            vec![SystemOperation::Leave(n(2))],
         ],
-        "the per-slot replacement schedule, one era per establishing slot, \
-         the riders chaining the running view across the plan"
+        "the pure establishing replacement schedule"
     );
 }
 
 /// The five-node unit cluster's replacement is the per-slot schedule:
-/// join, promote, drain, evict, one era per establishing slot.
+/// join, promote, drain, evict, with no nominations.
 #[test]
 fn five_node_replacement_is_the_per_slot_schedule() {
     let start = config((0..5).map(|id| m(id, 1)).collect());
@@ -130,41 +103,16 @@ fn five_node_replacement_is_the_per_slot_schedule() {
     assert_eq!(
         plan.steps,
         vec![
-            vec![
-                SystemOperation::Join {
-                    system: common::system(4),
-                    node: n(5),
-                    position: 4,
-                },
-                SystemOperation::Nominate {
-                    from: View::new(0),
-                    offset: 5,
-                },
-            ],
-            vec![
-                SystemOperation::Increment(n(5)),
-                SystemOperation::Nominate {
-                    from: View::new(5),
-                    offset: 1,
-                },
-            ],
-            vec![
-                SystemOperation::Decrement(n(4)),
-                SystemOperation::Nominate {
-                    from: View::new(6),
-                    offset: 4,
-                },
-            ],
-            vec![
-                SystemOperation::Leave(n(4)),
-                SystemOperation::Nominate {
-                    from: View::new(10),
-                    offset: 5,
-                },
-            ],
+            vec![SystemOperation::Join {
+                system: common::system(4),
+                node: n(5),
+                position: 4,
+            }],
+            vec![SystemOperation::Increment(n(5))],
+            vec![SystemOperation::Decrement(n(4))],
+            vec![SystemOperation::Leave(n(4))],
         ],
-        "the per-slot replacement schedule, one era per establishing slot, \
-         the riders chaining the running view across the plan"
+        "the pure establishing replacement schedule"
     );
 }
 
@@ -212,6 +160,27 @@ fn plans_drifted_from_the_committed_configuration_are_rejected_by_name() {
     // and every step folds.
     plan.validate_against(&start)
         .expect("the fresh plan is valid");
+}
+
+/// Nominate is a manual standalone operation, never a plan's establishing
+/// batch. Plan validation exposes the configuration fold's named refusal.
+#[test]
+fn nomination_is_not_an_establishing_plan_step() {
+    let start = config(vec![m(0, 1), m(1, 1), m(2, 1)]);
+    let plan = Plan {
+        initial: start.order().to_vec(),
+        steps: vec![vec![SystemOperation::Nominate {
+            from: View::new(0),
+            offset: 1,
+        }]],
+    };
+    assert_eq!(
+        plan.validate_against(&start),
+        Err(PlanRejection::Step {
+            index: 0,
+            refusal: uvr::configuration::ConfigError::NominateNotPlannable,
+        })
+    );
 }
 
 /// A plan whose steps no longer fold, legal when computed, drift afterwards,
@@ -324,7 +293,7 @@ mod jsonl {
     use super::*;
     use uvr::plan::{Plan, PlanCodecError};
 
-    /// The three-node plan's JSONL is exactly the schema's two-era form,
+    /// The three-node plan's JSONL is exactly the schema's per-slot form,
     /// and the codec round-trips it to the same plan. The schedule is the
     /// hand-written fixture, the codec the only thing under test.
     #[test]
@@ -340,18 +309,10 @@ mod jsonl {
                         node: n(3),
                         position: 2,
                     },
-                    SystemOperation::Nominate {
-                        from: View::new(0),
-                        offset: 2,
-                    },
                 ],
                 vec![
                     SystemOperation::Increment(n(3)),
                     SystemOperation::Leave(n(2)),
-                    SystemOperation::Nominate {
-                        from: View::new(2),
-                        offset: 1,
-                    },
                 ],
             ],
         };
@@ -366,8 +327,8 @@ mod jsonl {
             .expect("the round trip is valid");
     }
 
-    /// The five-node plan's JSONL is a header plus one step line per
-    /// establishing slot, and the codec round-trips it.
+    /// The five-node plan's JSONL is a header plus one step line per slot,
+    /// and the codec round-trips it.
     #[test]
     fn the_five_node_plan_jsonl_round_trips() {
         let start = config((0..5).map(|id| m(id, 1)).collect());

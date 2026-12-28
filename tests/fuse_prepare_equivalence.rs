@@ -26,14 +26,13 @@
 //!   era authorization (§8.7.3, §8.7.8) refusing an entry whose era the
 //!   committed history has not established. The commit of the head slot
 //!   separates the two proposals, exactly the paced emission §6 states.
-//! * Both paths commit as the paced fold admits: the riderless slab's tail
+//! * Both paths commit as the paced fold admits: the unnominated slab's tail
 //!   defers past the era window (§4 step 4), so both paths end with the
 //!   head era committed, the tail accepted, and the view unmoved.
 //!
-//! The rider's seat is out of scope by construction: a `Nominate` exists
-//! only as a batch's last sub-operation, so no bare-entry step-through
-//! carries one; the ridered slab's correspondence is the commit fold's
-//! segmentation, pinned row by row in `tests/fuse.rs`.
+//! Standalone manual `Nominate` rotation is out of scope: this equivalence
+//! schedule is purely establishing. The standalone commit-time view walk is
+//! covered by the compliance corpus.
 
 mod harness;
 
@@ -213,7 +212,7 @@ fn equivalence_case(size: u32) {
 
     // The claim under test: the same slot, the same era stamp, the same
     // value at every packed slot, the same promise, the same frontiers —
-    // only the datagram count differs. The paced law defers the riderless
+    // only the datagram count differs. The paced law defers the unnominated
     // tail on BOTH paths: the head era commits, the tail awaits the view's
     // walk, and that deferral is part of the state the paths agree on.
     assert_eq!(

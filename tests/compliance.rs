@@ -798,16 +798,13 @@ mod serde_gated {
     /// `docs/uvr-protocols.md`) and the per-slot view-jump law that
     /// governs it.
     ///
-    /// The slab is the join-and-promote schedule with the nomination rider
-    /// appended, so its fold stamps two establishing packed slots one era
-    /// apart and the rider rides the last of them. The two cases differ in
-    /// the rider alone, and that is the whole of the rule: a rider naming
-    /// the running view redeems the second era, so the serving view crosses
-    /// both eras of the slab in the one published advance, each spanned era
-    /// established by a slot the committed frontier covers; a rider naming
-    /// no running view redeems nothing, the fold stops before the run the
-    /// view cannot carry, and the committed frontier lands on the head slot
-    /// with the serving view where it stood.
+    /// The slab is the join-and-promote schedule with a standalone Nominate
+    /// after each establishing operation. The two cases differ in the first
+    /// nomination's `from`. A match walks the serving view into the first new
+    /// era, which admits the second establishing slot and its own standalone
+    /// nomination: both eras commit in one published advance. A mismatch walks
+    /// nothing, so the second establishing slot defers and the frontier stops
+    /// after the first standalone Nominate with the serving view unchanged.
     ///
     /// The quotient the walk clause enforces, the total era jump divided by
     /// the slot count the advance commits, is in `(0, 1]` exactly where the
@@ -819,12 +816,19 @@ mod serde_gated {
         let settled = settled_setup();
         let (view, accepted, _) = probe_state(&settled, "00000000000000000000000000000002");
         let head_slot = Slot(accepted + 1);
-        // The slab, with the rider's `from` naming the running view or none
-        // of it: the pair differs in that one field.
+        // Standalone nominations own the slots after their establishing
+        // operations. The second follows the first one's arithmetic.
         let schedule = |from: View| {
-            let mut ops = fuse_ops();
-            ops.push(SystemOperation::Nominate { from, offset: 1 });
-            ops
+            let ops = fuse_ops();
+            vec![
+                ops[0].clone(),
+                SystemOperation::Nominate { from, offset: 1 },
+                ops[1].clone(),
+                SystemOperation::Nominate {
+                    from: View::new(from.get() + 1),
+                    offset: 1,
+                },
+            ]
         };
         let walked = schedule(view.view());
         let idle = schedule(View::new(view.view().get() + 1));
@@ -849,11 +853,10 @@ mod serde_gated {
                 "reconfiguration",
                 "ViewJump.view_jump_safe",
                 "A commit-time view advance MUST cross more than one era \
-                 exactly when the pair's own evidence grounds it: the rider \
-                 names the running view, every era the jump spans is \
-                 established by a slot the committed frontier covers, and the \
-                 whole advance lands in one transition with the serving view \
-                 at the slab's own final era"
+                 exactly when the pair's own evidence grounds it: standalone \
+                 nominations name the running views, every era the jump spans \
+                 is established by a slot the committed frontier covers, and \
+                 the whole advance lands with the serving view at the final era"
                     .into(),
                 folded(walked),
                 announce(),
@@ -862,10 +865,10 @@ mod serde_gated {
                 "reconfiguration-without-the-matching-rider-the-tail-defers",
                 "reconfiguration",
                 "ViewJump.successor_not_required",
-                "The same slab with no rider naming the running view MUST NOT \
-                 walk: the fold stops before the run the serving view cannot \
-                 carry, the committed frontier lands on the head slot, and \
-                 the view stands where the pair left it"
+                "The same slab with no standalone nomination naming the running \
+                 view MUST NOT walk: the second establishing slot defers, the \
+                 frontier stops after the first standalone Nominate, and the \
+                 view stands where the pair left it"
                     .into(),
                 folded(idle),
                 announce(),

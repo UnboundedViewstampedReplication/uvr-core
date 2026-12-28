@@ -1040,68 +1040,46 @@ fn era_advances_only_for_establishing_operations() {
 }
 
 // ---------------------------------------------------------------------------
-// 8b. The nomination's in-era seats
+// 8b. The nomination's standalone seat
 // ---------------------------------------------------------------------------
 
-/// A standalone nomination and a carried rider establish no era and move no
-/// membership (`docs/uvr-protocols.md`, the NOMINATE chapter). A zero offset
-/// is refused by name. A rider's batch folds exactly as its mass-moving
-/// operations alone.
+/// A standalone nomination establishes no era and moves no membership
+/// (`docs/uvr-protocols.md`, the NOMINATE chapter). A zero offset and every
+/// batch placement are refused by name.
 #[test]
-fn nominate_is_an_in_era_operation_with_a_positive_offset() {
+fn nominate_is_standalone_with_a_positive_offset() {
     let config = initialised(&[N0, N1, N2]);
+    let nominate = SystemOperation::Nominate {
+        from: View::new(3),
+        offset: 2,
+    };
 
-    // A standalone nomination is legal and leaves the configuration in the
-    // same era. It needs no carrier or solver search.
+    assert_eq!(config.apply(&nominate, Slot(3)), Ok(config.clone()));
     assert_eq!(
         config.apply(
             &SystemOperation::Nominate {
                 from: View::new(3),
-                offset: 2,
+                offset: 0,
             },
             Slot(3)
         ),
-        Ok(config.clone())
+        Err(ConfigError::ZeroNominationOffset)
     );
 
     // TODO: Demonstrate full-cluster replacement: replace every non-leader,
     // move leadership with one standalone Nominate, then let the new leader
     // replace the old one.
 
-    // A zero offset names no increment: the jump strictly increases, so the
-    // rider is refused inside the batch, at its point in the sequence.
-    assert_eq!(
-        config.apply(
-            &SystemOperation::Batch(vec![
-                SystemOperation::Increment(N1),
-                SystemOperation::Nominate {
-                    from: View::new(3),
-                    offset: 0,
-                },
-            ]),
-            Slot(3)
-        ),
-        Err(ConfigError::ZeroNominationOffset)
-    );
-
-    // The rider folds to the identical configuration: the batch's era is the
-    // era its mass-moving ops establish, the nomination moves neither.
-    let rider = config
-        .apply(
-            &SystemOperation::Batch(vec![
-                SystemOperation::Increment(N1),
-                SystemOperation::Nominate {
-                    from: View::new(3),
-                    offset: 2,
-                },
-            ]),
-            Slot(3),
-        )
-        .expect("the rider rides the unit batch legally");
-    let plain = config
-        .apply(&SystemOperation::Increment(N1), Slot(3))
-        .expect("the increment alone is legal");
-    assert_eq!(rider, plain);
+    for batch in [
+        SystemOperation::Batch(vec![nominate.clone()]),
+        SystemOperation::Batch(vec![SystemOperation::Increment(N1), nominate]),
+    ] {
+        assert_eq!(
+            config.apply(&batch, Slot(3)),
+            Err(ConfigError::NominateNotPlannable),
+            "{batch:?} gives a nomination a batch seat"
+        );
+    }
 }
 
 /// An overlap table advanced through [`uvr::configuration::SystemOperation::Void`] and [`uvr::configuration::SystemOperation::Init`] onto a three-member unit cluster.

@@ -60,9 +60,8 @@ pub fn committed_config(h: &Harness, id: NodeId) -> Configuration {
 }
 
 /// The solver's schedule: the exhaustive path from the committed
-/// configuration to the target, folded at the running era and view into
-/// one step per establishing slot, each step's `Nominate` rider computed
-/// by the fold's leader-stability arithmetic.
+/// configuration to the target, folded at the running era and view into one
+/// plain establishing step per path operation. The solver emits no nominations.
 pub fn solver_steps(
     start: &Configuration,
     target: &Configuration,
@@ -70,7 +69,7 @@ pub fn solver_steps(
 ) -> Vec<Vec<SystemOperation>> {
     let path = solve::solve(start, target).expect("the scenario solves");
     let steps = solve::fold(&path, start, (start.era(), view, Slot(0)))
-        .expect("the fold rides a legal path");
+        .expect("the fold accepts a legal path");
     steps.into_iter().map(|step| step.ops).collect()
 }
 
@@ -111,12 +110,10 @@ pub fn assert_constant_leader(
     }
 }
 
-/// The era boundary where no rider landed (§14.2, §8.7.8): the view lags
-/// the established era and the gate would refuse the next establishing
-/// operation, so the script drives the leader-preserving forced change,
-/// the least view past the current one selecting the constant leader
-/// under the era's voters, the same number the rider the wrap would have
-/// carried names.
+/// Every establishing era boundary (§14.2, §8.7.8): the view lags the
+/// established era and the gate would refuse the next establishing operation,
+/// so the script drives the leader-preserving forced change to the least view
+/// past the current one selecting the constant leader under the era's voters.
 pub fn cross_boundary(h: &mut Harness, roster: &[NodeId], leader: NodeId, scenario: &str) {
     let snapshot = h.snapshot(leader).expect("the leader is live");
     let table = h.overlap_table(leader).expect("the leader is live");
@@ -143,6 +140,15 @@ pub fn cross_boundary(h: &mut Harness, roster: &[NodeId], leader: NodeId, scenar
     )
     .expect("a view selecting the leader always exists past any view");
     h.force_view(leader, Ballot::from_parts(established, target));
+    h.quiesce();
+    // A newly acquired non-leader may need its tick to finish installing the
+    // retained StartView after the state fetch. Do not tick the leader here:
+    // an armed plan would otherwise propose its next era before this assertion.
+    for &id in roster {
+        if id != leader && h.snapshot(id).is_some() {
+            let _ = h.tick(id);
+        }
+    }
     h.quiesce();
     for id in roster {
         let Some(live) = h.snapshot(*id) else {

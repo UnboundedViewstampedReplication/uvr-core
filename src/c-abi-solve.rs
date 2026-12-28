@@ -327,39 +327,25 @@ mod tests {
         let mut cursor = UnpackCursor::new(&steps[..len]);
         let count = count(&mut cursor, u32::MAX).expect("a step count");
         assert_eq!(count, path.len());
-        // The fold's leader-stability law, re-derived here from the public
-        // configuration API: a step's reported view is the starting view when
-        // the step carries no rider, and otherwise the view its rider names;
-        // in both cases the primary the step leaves is the primary the
-        // preceding configuration had at the preceding view. A replacement
-        // of a member keeps the leader, not the view: the rider moves the view.
+        // The fold is the path's establishing schedule: one slot per path
+        // operation, the next era at each slot, and no nomination or view jump.
         let mut base = Snapshot {
             era: Era::new(1),
             order: vec![member(9, 1, 1), member(9, 2, 1), member(9, 3, 1)],
         }
         .inflate()
         .expect("the current configuration is valid");
-        let mut view = View::new(1);
-        for (index, _) in path.iter().enumerate() {
+        let view = View::new(1);
+        for (index, op) in path.iter().enumerate() {
             let slot: Slot = unpack(&mut cursor).expect("a slot");
             let era: Era = unpack(&mut cursor).expect("an era");
             let reported: View = unpack(&mut cursor).expect("a view");
             let ops = operations(&mut cursor).expect("a slot's operations");
             assert_eq!(slot, Slot(3 + index as u64));
             assert_eq!(era, Era::new(2 + index as u32));
-            assert!(!ops.is_empty());
-            let leader = base.primary(view);
-            base = base.apply(&ops[0], slot).expect("the step applies");
-            let after = match ops.as_slice() {
-                [_, SystemOperation::Nominate { from, offset }] => {
-                    assert_eq!(*from, view);
-                    View::new(view.get() + *offset)
-                }
-                [..] => view,
-            };
-            assert_eq!(reported, after);
-            assert_eq!(base.primary(after), leader, "the primary survives the step");
-            view = after;
+            assert_eq!(ops, vec![op.clone()]);
+            assert_eq!(reported, view);
+            base = base.apply(op, slot).expect("the step applies");
         }
         finished(&cursor).expect("no trailing bytes");
     }

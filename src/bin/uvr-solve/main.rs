@@ -2,8 +2,8 @@
 //!
 //! Reads two configuration files (current, target) and prints the legal
 //! operation path between them as a per-slot plan: the era and the view each
-//! slot establishes, and the operations the slot carries, with the `Nominate`
-//! rider minted where the leader must be held stable. Unreachable targets
+//! slot establishes and the operation it carries. The schedule contains no
+//! nominations; the host drives each era-boundary view change. Unreachable targets
 //! print `unreachable` and exit non-zero: `None` is a proof, not an error.
 //!
 //! File format, one record per line:

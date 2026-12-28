@@ -2,8 +2,8 @@
 //!
 //! The alphabet is `Increment`, `Decrement`, `Double`, `Halve`, `Join`,
 //! `Leave`, `Nominate`; legality is `Configuration::apply`'s; the search is
-//! exhaustive; the fold computes the era and the view per slot and mints the
-//! `Nominate` rider that keeps the leader stable across the reconfiguration.
+//! exhaustive; the fold computes the era and view per slot and emits only
+//! establishing steps. The host drives the leader-preserving era transitions.
 
 use uvr::configuration::Member;
 use uvr::configuration::{Configuration, INIT_SLOT, SystemOperation};
@@ -48,8 +48,8 @@ fn configuration(members: &[(u128, u32)]) -> Configuration {
 }
 
 /// The path is sound: every op applies legally in order and the result is the
-/// target's shape, and the fold's eras strictly advance while its riders hold
-/// the leader stable.
+/// target's shape. The fold has exactly one establishing step per path
+/// operation, advances the era at each, and emits no nomination or view jump.
 fn assert_legal_path(current: &Configuration, target: &Configuration) -> Vec<Step> {
     let path = solve::solve(current, target).expect("a legal path exists");
     let mut walking = current.clone();
@@ -65,32 +65,25 @@ fn assert_legal_path(current: &Configuration, target: &Configuration) -> Vec<Ste
         "the path reaches the target"
     );
     let steps = solve::fold(&path, current, (Era::new(1), View::new(0), Slot(10)))
-        .expect("the fold rides a legal path");
-    for (left, right) in steps.iter().zip(steps.iter().skip(1)) {
-        assert!(
-            right.era.get() == left.era.get() + 1,
-            "the era advances at every establishing slot: {:?} then {:?}",
-            left.era,
-            right.era
-        );
-        assert!(right.view >= left.view, "views never go backwards");
-    }
+        .expect("the fold accepts a legal path");
+    assert_eq!(steps.len(), path.len(), "one step per path operation");
     let mut before = current.clone();
-    for step in &steps {
-        let after = before
+    let mut slot = Slot(10);
+    for (op, step) in path.iter().zip(&steps) {
+        slot = slot.next().expect("the test slot space is sufficient");
+        assert_eq!(step.slot, slot, "every step occupies the next slot");
+        assert_eq!(step.ops, vec![op.clone()], "the step is its path operation");
+        assert_eq!(step.view, View::new(0), "the fold emits no view jump");
+        assert_eq!(
+            step.era,
+            before
+                .era()
+                .next()
+                .expect("the test era space is sufficient")
+        );
+        before = before
             .apply(&step.payload(), step.slot)
-            .expect("the slot's payload is legal");
-        for op in &step.ops {
-            if let SystemOperation::Nominate { from, offset } = op {
-                let leader = before.primary(*from).expect("a leader exists");
-                assert_eq!(
-                    after.primary(View::new(from.get() + offset)),
-                    Some(leader),
-                    "the rider preserves the leader"
-                );
-            }
-        }
-        before = after;
+            .expect("the establishing payload is legal");
     }
     steps
 }
@@ -123,12 +116,53 @@ fn a_member_is_replaced_in_place() {
 }
 
 #[test]
+fn fold_emits_only_the_establishing_step() {
+    let current = configuration(&[(1, 1), (2, 1), (3, 1)]);
+    let steps = solve::fold(
+        &[SystemOperation::Increment(node(1))],
+        &current,
+        (Era::new(1), View::new(0), Slot(10)),
+    )
+    .expect("the path folds");
+
+    assert_eq!(
+        steps,
+        vec![Step {
+            slot: Slot(11),
+            era: Era::new(2),
+            view: View::new(0),
+            ops: vec![SystemOperation::Increment(node(1))],
+        }]
+    );
+}
+
+#[test]
 fn a_weight_raise_solves() {
     let steps = assert_legal_path(
         &configuration(&[(1, 1), (2, 1), (3, 1)]),
         &configuration(&[(1, 2), (2, 1), (3, 1)]),
     );
     assert_eq!(steps.len(), 1, "one unit edit");
+}
+
+#[test]
+fn scaling_is_one_establishing_step_without_a_nomination() {
+    let current = configuration(&[(1, 1), (2, 1), (3, 1)]);
+    let steps = solve::fold(
+        &[SystemOperation::Double],
+        &current,
+        (Era::new(1), View::new(0), Slot(10)),
+    )
+    .expect("Double folds");
+    assert_eq!(
+        steps,
+        vec![Step {
+            slot: Slot(11),
+            era: Era::new(2),
+            view: View::new(0),
+            ops: vec![SystemOperation::Double],
+        }]
+    );
 }
 
 #[test]

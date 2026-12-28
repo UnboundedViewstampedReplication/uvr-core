@@ -124,9 +124,9 @@ impl<J: Journal> Replica<J> {
     }
 
     /// The tick-driven continuation: the armed leader proposes the next
-    /// accepted step. The drift gate runs first, a step the current
-    /// committed configuration refuses is dead whatever the pipeline's
-    /// readiness, so the machine clears and [`crate::observe::Diagnostic::PlanAborted`]
+    /// accepted step. An open system tail defers the tick. Otherwise the drift
+    /// gate runs: a step the current committed configuration refuses is dead,
+    /// so the machine clears and [`crate::observe::Diagnostic::PlanAborted`]
     /// names the step. `None` leaves the tick to the ordinary machinery,
     /// the machine sits armed and inert until the conditions return.
     pub(in crate::replica) fn plan_execution_continuation(
@@ -141,6 +141,12 @@ impl<J: Journal> Replica<J> {
             return None;
         }
         let batch = SystemOperation::Batch(machine.steps[machine.next].clone());
+        // A paced Fuse step is not drift while its accepted raw tail awaits
+        // the host's era crossing. Reapplying its whole batch to the committed
+        // prefix would name the already-committed head as a duplicate.
+        if self.plan_step_has_open_tail(journal) {
+            return None;
+        }
         if self
             .progress
             .config()
@@ -168,21 +174,20 @@ impl<J: Journal> Replica<J> {
     }
 
     /// The commit-advance hook: what a commit frontier advance `(from,
-    /// through]` does to the armed machine. Each step is ONE establishing
-    /// batch, so a committed range covering exactly the machine's next step
-    /// advances the machine, and the LAST step's commit is the completion:
-    /// the machine clears. A foreign establishing operation advances
-    /// nothing; the continuation re-gates the pending step against the
-    /// configuration that changed underneath it.
+    /// through]` does to the armed machine. Each step is ONE plain
+    /// establishing batch. A committed range covering its tail advances the
+    /// machine even when an earlier advance committed the prefix; the LAST
+    /// step's completion clears the machine. A foreign establishing operation
+    /// advances nothing; the continuation re-gates the pending step against
+    /// the configuration that changed underneath it.
     ///
     /// The journal shape of one establishing batch is either a single
-    /// [`crate::configuration::SystemOperation::Batch`] entry (the ordinary [`crate::wire::Tag::Prepare`] path) or a maximal run of
-    /// consecutive system entries, the packed schedule a fuse envelope
-    /// carried, one op per consecutive slot (`docs/uvr-fuse.md` §1). Both
-    /// fold as the one batch they are, so the hook matches both: a run of
-    /// two or more system entries compares as `Batch(ops)`; a singleton
-    /// compares only when its payload is itself a [`crate::configuration::SystemOperation::Batch`], exactly as
-    /// before.
+    /// [`crate::configuration::SystemOperation::Batch`] entry (the ordinary
+    /// [`crate::wire::Tag::Prepare`] path) or consecutive raw system entries,
+    /// the packed schedule a fuse envelope carried (`docs/uvr-fuse.md` §1).
+    /// An unnominated fused batch may be paced over several commit advances, so
+    /// the hook compares the current suffix together with its immediately
+    /// preceding journal prefix.
     pub(in crate::replica) fn plan_execution_commit(
         &self,
         journal: &J::View,
@@ -203,9 +208,8 @@ impl<J: Journal> Replica<J> {
                 break;
             };
             if let Payload::System(op) = &entry.payload {
-                // The run's extent within the advance: the cascade is
-                // segment-atomic, so an establishing batch never straddles
-                // the frontier.
+                // Collect this advance's consecutive raw suffix. A preceding
+                // advance may already have committed the batch's prefix.
                 let mut ops = vec![op.clone()];
                 let mut end = cursor;
                 let mut walk = cursor;
@@ -224,20 +228,47 @@ impl<J: Journal> Replica<J> {
                         _ => break,
                     }
                 }
-                let batch = if ops.len() >= 2 {
-                    Some(SystemOperation::Batch(ops))
-                } else {
-                    match op {
-                        SystemOperation::Batch(ops) => Some(SystemOperation::Batch(ops.clone())),
-                        _ => None,
+                let mut matches_step = false;
+                if next < machine.steps.len() {
+                    let expected = &machine.steps[next];
+                    if ops.len() == 1
+                        && let SystemOperation::Batch(sub) = op
+                    {
+                        matches_step = sub == expected;
+                    } else if ops.len() <= expected.len()
+                        && ops
+                            .iter()
+                            .zip(&expected[expected.len() - ops.len()..])
+                            .all(|(actual, expected)| actual == expected)
+                    {
+                        // A paced Fuse batch can commit its head and tail in
+                        // different advances. Re-join the raw suffix with the
+                        // immediately preceding prefix already in the journal.
+                        let missing = expected.len() - ops.len();
+                        let mut observed = ops.clone();
+                        let mut before = cursor;
+                        let mut complete = true;
+                        for expected_op in expected[..missing].iter().rev() {
+                            if before == Slot(0) {
+                                complete = false;
+                                break;
+                            }
+                            before = Slot(before.0 - 1);
+                            match journal.get(before) {
+                                Some(entry) if matches!(&entry.payload, Payload::System(actual) if actual == expected_op) => {
+                                    if let Payload::System(actual) = &entry.payload {
+                                        observed.insert(0, actual.clone());
+                                    }
+                                }
+                                _ => {
+                                    complete = false;
+                                    break;
+                                }
+                            }
+                        }
+                        matches_step = complete && observed.as_slice() == expected.as_slice();
                     }
-                };
-                let matches_step = match &batch {
-                    Some(SystemOperation::Batch(ops)) => {
-                        next < machine.steps.len() && *ops == machine.steps[next]
-                    }
-                    _ => false,
-                };
+                }
                 if matches_step {
                     next += 1;
                 }
@@ -274,6 +305,25 @@ impl<J: Journal> Replica<J> {
         ))
     }
 
+    /// Whether the accepted tail contains an unfinished system operation or
+    /// an unavailable entry. Either condition defers plan continuation; an
+    /// accepted client operation alone does not block the next slot.
+    fn plan_step_has_open_tail(&self, journal: &J::View) -> bool {
+        let mut tail = self.progress.committed();
+        while let Some(next) = tail.next() {
+            if next > self.progress.accepted() {
+                break;
+            }
+            match journal.get(next) {
+                Some(entry) if matches!(entry.payload, Payload::System(_)) => return true,
+                Some(_) => {}
+                None => return true,
+            }
+            tail = next;
+        }
+        false
+    }
+
     /// Whether the reconfiguration pipeline would accept `op` right now:
     /// the gates of [`plan_reconfigure`] that are cheap to precheck, so a
     /// continuation tick stays a total identity transition when the
@@ -283,20 +333,10 @@ impl<J: Journal> Replica<J> {
     /// [`plan_reconfigure`]: super::Replica::plan_reconfigure
     fn plan_step_plannable(&self, journal: &J::View, op: &SystemOperation) -> bool {
         let current = self.progress.current();
-        if self.progress.config().current().era != current.era() {
+        if self.progress.config().current().era != current.era()
+            || self.plan_step_has_open_tail(journal)
+        {
             return false;
-        }
-        let mut tail = self.progress.committed();
-        while let Some(next) = tail.next() {
-            if next > self.progress.accepted() {
-                break;
-            }
-            match journal.get(next) {
-                Some(entry) if matches!(entry.payload, Payload::System(_)) => return false,
-                Some(_) => {}
-                None => return false,
-            }
-            tail = next;
         }
         let Some(slot) = self.progress.accepted().next() else {
             return false;

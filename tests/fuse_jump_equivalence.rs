@@ -2,20 +2,16 @@
 //! the equivalence proof of the per-slot view-jump law
 //! (`docs/uvr-protocols.md`, the NOMINATE chapter).
 //!
-//! The Repetitive Construct, made mechanical: the same solver schedule is
-//! driven through one cluster twice. The stepped run proposes one
-//! establishing batch per transition through the ordinary pipeline, so
-//! every published transition advances the serving view by at most one
-//! establishing slot's worth — the rule honoured step by step, observed
-//! on the library's own numbers. The fused run submits the same steps as
-//! the leader's armed plan, whose batches travel as
-//! [`uvr::wire::Tag::Fuse`] envelopes; the cluster commits the same
-//! slots and the nomination riders walk the serving view. If both runs
-//! end in the same final state — the same journal whole, the same
-//! committed configuration, the same serving view — then the fused jump
-//! is exactly the telescoped sum of the steps the stepped run proved
-//! legal, and the law's arithmetic holds: the total jump divided by the
-//! packed slot count is in `(0, 1]`, one era per establishing slot.
+//! The Repetitive Construct, made mechanical: the same pure establishing
+//! schedule is driven through one cluster twice. The stepped run replays the
+//! fused run's journal one operation per slot through the ordinary pipeline.
+//! The fused run pairs the operations into legal batches submitted as the
+//! leader's armed plan, whose batches travel as [`uvr::wire::Tag::Fuse`]
+//! envelopes. Both runs cross each era boundary by the host's leader-preserving
+//! view change. If both end in the same final state — the same journal whole,
+//! committed configuration and serving view — the fused transport is exactly
+//! the stepped run's legal schedule. The total era jump divided by the packed
+//! slot count is in `(0, 1]`, one era per establishing slot.
 //!
 //! The scenario is the expansion of a three-member cluster to five at a
 //! fixed serving view, the leader constant throughout (`tests/nominate_leader_assignment.rs`
@@ -23,10 +19,13 @@
 //! synthetic state pair: every number is a snapshot, a journal entry or
 //! an era-table record the library itself installed.
 
+#[path = "common/mod.rs"]
+mod common;
 mod harness;
 #[path = "support/nominate.rs"]
 mod nominate;
 
+use common::op_id;
 use harness::{Harness, StepOutcome};
 use nominate::{committed_config, cross_boundary, member, n, serve_at, solver_steps};
 use uvr::configuration::{Configuration, Snapshot, SystemOperation};
@@ -99,9 +98,6 @@ fn run_stepped(journal: &[LogEntry]) -> FinalState {
 
     let mut committed_runs = 0;
     for entry in &schedule {
-        let Payload::System(op) = &entry.payload else {
-            continue;
-        };
         // The backups are in sync: the sender's view is either's.
         let header_view = {
             let snapshot = h.snapshot(acceptor).expect("live");
@@ -109,7 +105,7 @@ fn run_stepped(journal: &[LogEntry]) -> FinalState {
         };
         let accepted_before = h.snapshot(acceptor).expect("live").accepted;
         let claim = Slot(h.snapshot(acceptor).expect("live").committed);
-        for id in [acceptor, n(2)] {
+        for id in [leader, acceptor, n(2)] {
             h.inject(
                 leader,
                 id,
@@ -123,7 +119,7 @@ fn run_stepped(journal: &[LogEntry]) -> FinalState {
                         entry: LogEntry {
                             slot: entry.slot,
                             era: entry.era,
-                            payload: Payload::System(op.clone()),
+                            payload: entry.payload.clone(),
                         },
                         committed: claim,
                     },
@@ -139,7 +135,7 @@ fn run_stepped(journal: &[LogEntry]) -> FinalState {
             );
         }
         if run_ends.contains(&entry.slot) {
-            for id in [acceptor, n(2)] {
+            for id in [leader, acceptor, n(2)] {
                 h.inject(
                     leader,
                     id,
@@ -158,6 +154,9 @@ fn run_stepped(journal: &[LogEntry]) -> FinalState {
             committed_runs += 1;
         }
         h.quiesce();
+        if run_ends.contains(&entry.slot) {
+            cross_boundary(&mut h, &roster, leader, "the stepped jump");
+        }
     }
     assert!(committed_runs > 0, "no run committed");
     h.assert_safety();
@@ -185,13 +184,23 @@ fn run_fused(steps: Vec<Vec<SystemOperation>>) -> FinalState {
         "the plan arms: {outcome:?}\n{}",
         h.trace_dump()
     );
-    for _ in 0..64 {
+    for round in 0..64 {
         h.quiesce();
         if h.queued_len() == 0 {
             h.tick_all();
             h.quiesce();
         }
         cross_boundary(&mut h, &roster, leader, "the fused jump");
+        let snapshot = h.snapshot(leader).expect("the leader is live");
+        if snapshot.committed < snapshot.accepted {
+            // The deferred tail commits behind the first proposal of the
+            // view the host just installed. That proposal also advances the
+            // armed plan past its now-complete establishing batch.
+            let outcome = h.propose(leader, op_id(1_000 + round), b"pace the tail");
+            assert!(matches!(outcome, StepOutcome::Published { .. }));
+            h.quiesce();
+            cross_boundary(&mut h, &roster, leader, "the fused jump tail");
+        }
         let config = committed_config(&h, leader);
         if config.order()
             == [
@@ -206,6 +215,19 @@ fn run_fused(steps: Vec<Vec<SystemOperation>>) -> FinalState {
         }
     }
     h.quiesce();
+    assert_eq!(
+        committed_config(&h, leader).order(),
+        [
+            member(0, 1),
+            member(1, 1),
+            member(2, 1),
+            member(3, 1),
+            member(4, 1),
+        ],
+        "the fused plan reaches its target within the round budget; diagnostic {:?}\n{}",
+        h.diagnostic(leader),
+        h.trace_dump()
+    );
     h.assert_safety();
     observe(&h, &roster, n(1))
 }
@@ -233,13 +255,14 @@ fn the_fused_jump_lands_where_the_step_through_steps() {
     }
     .inflate()
     .expect("the target is a legal configuration");
-    let steps = solver_steps(&probe, &target, View::new(3));
-    assert_eq!(steps.len(), 4, "join, promote, join, promote");
+    let path_steps = solver_steps(&probe, &target, View::new(3));
+    assert_eq!(path_steps.len(), 4, "join, promote, join, promote");
+    let steps: Vec<Vec<SystemOperation>> = path_steps.chunks(2).map(|pair| pair.concat()).collect();
+    assert_eq!(steps.len(), 2, "two pure establishing Fuse batches");
 
-    // The fused run first: the armed plan's batches travel as Fuse
-    // envelopes, the cluster commits, the nomination riders walk the
-    // serving view. Its journal is then the schedule the stepped run
-    // feeds through a node one at a time.
+    // The fused run first: the armed plan's establishing batches travel as
+    // Fuse envelopes and the host drives each era-boundary view change. Its
+    // journal is then the schedule the stepped run feeds one slot at a time.
     let fused = run_fused(steps);
     let stepped = run_stepped(&fused.journal);
 
@@ -264,7 +287,7 @@ fn the_fused_jump_lands_where_the_step_through_steps() {
     let count = fused
         .journal
         .iter()
-        .filter(|entry| entry.slot.0 > 2)
+        .filter(|entry| entry.slot.0 > 2 && matches!(entry.payload, Payload::System(_)))
         .count() as u64;
     assert!(count > 0, "the packed slots are observed");
     let per_slot = f64::from(jump) / f64::from(u32::try_from(count).expect("the count fits"));

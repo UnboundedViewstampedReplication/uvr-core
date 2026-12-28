@@ -9,8 +9,9 @@
 //!
 //! The leader side (§4) is exercised through the public plan path: the
 //! armed schedule's establishing batch travels as one [`uvr::wire::Tag::Fuse`] per backup,
-//! the [`uvr::wire::Tag::FuseOk`] votes complete the quorum, and the commit emission is one
-//! [`uvr::wire::Tag::CommitBatch`] per era.
+//! the [`uvr::wire::Tag::FuseOk`] votes complete the quorum. Ordinary
+//! [`uvr::wire::Tag::Commit`] announcements pace independent slots; a
+//! [`uvr::wire::Tag::CommitBatch`] belongs only to a same-era batch.
 
 mod harness;
 
@@ -388,14 +389,10 @@ fn assert_journal_unchanged_and_refused(h: &Harness, id: NodeId) {
 // ---------------------------------------------------------------------------
 
 /// The 3-node two-step reincarnation shape
-/// (`docs/uvr-protocols.md`, the reincarnation chapter §5, the weight-1 row) submitted as an
-/// operator plan: the crossing batch `[Decrement(old), Join(new), Nominate]`
-/// and the promotion batch `[Increment(new), Leave(old), Nominate]`, each
-/// spanning one era per establishing slot, the riders keeping the leader
-/// stable across the slab (`docs/uvr-fuse.md` §1: the nomination rides
-/// with the era the slot establishes). The rider arithmetic is the
-/// solver's: `from` the running view, `offset` the least positive jump
-/// re-electing the serving leader under the step's own succession.
+/// (`docs/uvr-protocols.md`, the reincarnation chapter §5, the weight-1 row)
+/// submitted as an operator plan: `[Decrement(old), Join(new)]` followed by
+/// `[Increment(new), Leave(old)]`. Both are pure establishing batches; the
+/// host crosses their era boundaries by leader-preserving view changes.
 fn reincarnation_shape_plan() -> Plan {
     Plan {
         initial: vec![member(0, 1), member(1, 1), member(2, 1)],
@@ -407,32 +404,17 @@ fn reincarnation_shape_plan() -> Plan {
                     node: n(3),
                     position: 2,
                 },
-                // Two voters after the crossing: the least jump from view
-                // 0 re-electing the leader is 2.
-                SystemOperation::Nominate {
-                    from: View::new(0),
-                    offset: 2,
-                },
             ],
             vec![
                 SystemOperation::Increment(n(3)),
                 SystemOperation::Leave(n(2)),
-                // Three voters after the promotion: from the running view
-                // 2 the least re-electing jump is 1.
-                SystemOperation::Nominate {
-                    from: View::new(2),
-                    offset: 1,
-                },
             ],
         ],
     }
 }
 
-/// A one-step plan whose establishing batch packs two establishing
-/// operations and the nomination rider: the learner join and its
-/// promotion, one era per establishing slot (`docs/uvr-fuse.md` §1). The
-/// rider's arithmetic: four voters after the promotion, so the least
-/// positive jump from view 0 re-electing the leader is 4.
+/// A one-step plan whose pure establishing batch packs the learner join and
+/// its promotion, one era per establishing slot (`docs/uvr-fuse.md` §1).
 fn join_and_promote_step() -> Plan {
     Plan {
         initial: vec![member(0, 1), member(1, 1), member(2, 1)],
@@ -443,10 +425,6 @@ fn join_and_promote_step() -> Plan {
                 position: 3,
             },
             SystemOperation::Increment(n(3)),
-            SystemOperation::Nominate {
-                from: View::new(0),
-                offset: 4,
-            },
         ]],
     }
 }
@@ -497,10 +475,6 @@ fn leader_emits_one_fuse_per_backup_for_a_whole_schedule() {
                     node: n(3),
                     position: 2
                 },
-                SystemOperation::Nominate {
-                    from: View::new(0),
-                    offset: 2
-                },
             ],
             "the body carries the schedule's operations in plan order"
         );
@@ -508,11 +482,10 @@ fn leader_emits_one_fuse_per_backup_for_a_whole_schedule() {
 
     // The leader accepted its own proposal: one journaled entry per packed
     // slot, each stamped with the era of that slot's own ballot (§1): the
-    // head slot at the header's era, each later establishing slot at the
-    // era the fold of the preceding slots established, and the rider
-    // sharing its carrier's era.
+    // head slot at the header's era and each later establishing slot at
+    // the era the fold of the preceding slots established.
     let entries = h.journal_entries(n(0));
-    assert_eq!(entries.len(), 5, "genesis plus the three packed slots");
+    assert_eq!(entries.len(), 4, "genesis plus the two packed slots");
     assert_eq!(entries[2].slot, Slot(3));
     assert_eq!(entries[2].era, Era::new(1));
     assert_eq!(
@@ -529,28 +502,15 @@ fn leader_emits_one_fuse_per_backup_for_a_whole_schedule() {
             position: 2
         })
     );
-    assert_eq!(entries[4].slot, Slot(5));
-    assert_eq!(
-        entries[4].era,
-        Era::new(2),
-        "the rider shares its carrier's era"
-    );
-    assert_eq!(
-        entries[4].payload,
-        Payload::System(SystemOperation::Nominate {
-            from: View::new(0),
-            offset: 2
-        })
-    );
     let snapshot = h.snapshot(n(0)).expect("live");
-    assert_eq!(snapshot.accepted, 5, "the frontier advanced per op");
+    assert_eq!(snapshot.accepted, 4, "the frontier advanced per op");
     assert_eq!(snapshot.committed, 2, "arming commits nothing");
 
     h.assert_safety();
 }
 
 #[test]
-fn fuseok_majority_commits_every_slot_and_emits_commitbatch() {
+fn fuseok_majority_paces_every_slot_and_emits_commit() {
     let mut h = Harness::provision(3);
     h.bootstrap();
 
@@ -560,14 +520,12 @@ fn fuseok_majority_commits_every_slot_and_emits_commitbatch() {
     // The envelopes land; the backups accept whole and queue their acks.
     h.deliver_tag(n(1), Tag::Fuse);
     h.deliver_tag(n(2), Tag::Fuse);
-    assert_eq!(h.snapshot(n(1)).expect("live").accepted, 5);
+    assert_eq!(h.snapshot(n(1)).expect("live").accepted, 4);
     assert_eq!(h.snapshot(n(1)).expect("live").committed, 2);
 
     // The first FuseOk completes the quorum (2-of-3: the leader's own vote
-    // is implicit, §4 step 2). The commit cascade commits the packed slots
-    // in order — one era per establishing slot, the rider's bump carrying
-    // the serving view to the slab's final era in the same advance — and
-    // emits the per-era CommitBatch (§4 step 4).
+    // is implicit, §4 step 2). The paced commit covers the head slot; the
+    // tail awaits the host's view change.
     let outcome = h.deliver_tag(n(0), Tag::FuseOk).expect("the ack is queued");
     assert!(
         matches!(outcome.outcome, StepOutcome::Published { .. }),
@@ -576,42 +534,41 @@ fn fuseok_majority_commits_every_slot_and_emits_commitbatch() {
         h.trace_dump()
     );
 
-    // ONE CommitBatch queued per backup, alongside the ordinary commit
-    // announcement the backups' frontiers advance through. The second
-    // backup's ack is still queued, it arrives to a schedule whose slots
-    // are already committed and is dropped by name.
-    assert_eq!(
-        h.queued_len(),
-        5,
-        "two CommitBatch, two Commit, the second backup's pending ack"
-    );
+    // Two ordinary commit announcements and the second backup's pending
+    // ack are the whole queue. Separate establishing slots share no era, so
+    // no same-era CommitBatch exists between independent establishing slots.
+    assert_eq!(h.queued_len(), 3, "two Commit messages and the pending ack");
     for to in [n(1), n(2)] {
-        let message = h
-            .peek_queued(to, Tag::CommitBatch)
-            .expect("the backup holds the batch");
-        assert_eq!(message.header.tag, Tag::CommitBatch);
-        assert_eq!(message.header.view, current_view());
-        let Body::CommitBatch { committed } = &message.body else {
-            panic!("the body is CommitBatch, not {:?}", message.body);
-        };
+        assert!(h.peek_queued(to, Tag::CommitBatch).is_none());
         assert_eq!(
-            committed,
-            &vec![Slot(4), Slot(5)],
-            "one committed frontier per slot of the slab's second era, in \
-             batch order, no ranges"
+            h.peek_queued(to, Tag::Commit)
+                .expect("the commit announcement")
+                .header
+                .view,
+            current_view()
         );
     }
 
-    // Every packed slot committed in order; the overlap table advanced through
-    // the whole schedule: one era per establishing slot (§8.7.1), the
-    // serving view landing at the slab's final era on the rider's bump.
     let snapshot = h.snapshot(n(0)).expect("live");
-    assert_eq!(snapshot.committed, 5, "the packed slots committed");
     assert_eq!(
-        (snapshot.era, snapshot.view),
-        (3, 4),
-        "the nomination carried the leader's view into the slab's final era"
+        snapshot.committed, 3,
+        "the head committed; the tail deferred"
     );
+    assert_eq!((snapshot.era, snapshot.view), (1, 0));
+    assert!(
+        h.overlap_table(n(0))
+            .expect("live")
+            .record(Era::new(3))
+            .is_none()
+    );
+
+    pace_establishing_step(&mut h, n(0), &[n(0), n(1), n(2)]);
+    let snapshot = h.snapshot(n(0)).expect("live");
+    assert_eq!(
+        snapshot.committed, 5,
+        "the tail and its pacing client committed"
+    );
+    assert_eq!((snapshot.era, snapshot.view), (3, 4));
     let table = h.overlap_table(n(0)).expect("live");
     let record = table.record(Era::new(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3), "the join's own slot");
@@ -628,14 +585,8 @@ fn fuseok_majority_commits_every_slot_and_emits_commitbatch() {
     assert_eq!(record.established_by, Slot(4), "the promotion's own slot");
     assert_eq!(
         record.establishing_operation,
-        SystemOperation::Batch(vec![
-            SystemOperation::Increment(n(3)),
-            SystemOperation::Nominate {
-                from: View::new(0),
-                offset: 4
-            },
-        ]),
-        "the promotion and its rider fold as the second era's establishing run"
+        SystemOperation::Increment(n(3)),
+        "the promotion is its own establishing slot"
     );
     assert_eq!(
         record.config.order(),
@@ -687,12 +638,6 @@ fn fuseok_is_one_atomic_vote_telescoping_the_batch() {
                 position: 4,
             },
             SystemOperation::Increment(n(4)),
-            // Five voters after the promotion: the least jump from view 0
-            // re-electing the leader is 5.
-            SystemOperation::Nominate {
-                from: View::new(0),
-                offset: 5,
-            },
         ]],
     };
     let outcome = h.submit_plan(n(0), plan);
@@ -702,8 +647,8 @@ fn fuseok_is_one_atomic_vote_telescoping_the_batch() {
     // are queued at the leader. The third backup's envelope stays queued.
     h.deliver_tag(n(1), Tag::Fuse);
     h.deliver_tag(n(2), Tag::Fuse);
-    assert_eq!(h.snapshot(n(1)).expect("live").accepted, 5);
-    assert_eq!(h.snapshot(n(2)).expect("live").accepted, 5);
+    assert_eq!(h.snapshot(n(1)).expect("live").accepted, 4);
+    assert_eq!(h.snapshot(n(2)).expect("live").accepted, 4);
 
     // The forged subset: `n(1)` HAS accepted (the journal above), but its
     // reply names only the batch's first slot, the header slot the last,
@@ -713,7 +658,7 @@ fn fuseok_is_one_atomic_vote_telescoping_the_batch() {
         header: Header {
             tag: Tag::FuseOk,
             view: current_view(),
-            slot: Slot(5),
+            slot: Slot(4),
         },
         body: Body::FuseOk {
             acks: vec![Slot(3)],
@@ -739,11 +684,9 @@ fn fuseok_is_one_atomic_vote_telescoping_the_batch() {
         .expect("the genuine ack is queued");
     assert!(matches!(outcome.outcome, StepOutcome::Published { .. }));
 
-    // The next backup's genuine FuseOk completes the quorum on every
-    // packed slot, the header-slot vouch telescoped the batch, and the
-    // commit fires: the cascade commits the batch whole, one era per
-    // establishing slot, the rider's bump carrying the serving view to
-    // the slab's final era in the same advance.
+    // The next backup's genuine FuseOk completes the quorum on every packed
+    // slot through the header-slot vouch. The paced fold commits the head;
+    // the accepted tail awaits the host's era crossing.
     let outcome = h
         .deliver_tag(n(0), Tag::FuseOk)
         .expect("the second ack is queued");
@@ -755,25 +698,20 @@ fn fuseok_is_one_atomic_vote_telescoping_the_batch() {
     );
     let snapshot = h.snapshot(n(0)).expect("live");
     assert_eq!(
-        snapshot.committed, 5,
-        "the ONE atomic vote covers the batch: every packed slot holds quorum"
+        snapshot.committed, 3,
+        "the atomic vote covers the batch; the era window commits only its head"
     );
-
-    // The per-era commit emission and the overlap table: the slab established
-    // an era per establishing slot (§4 step 4).
     for to in [n(1), n(2), n(3)] {
-        let message = h
-            .peek_queued(to, Tag::CommitBatch)
-            .unwrap_or_else(|| panic!("n{to:?} holds the batch, {:?}", h.trace_dump()));
-        let Body::CommitBatch { committed } = &message.body else {
-            panic!("the body is CommitBatch, not {:?}", message.body);
-        };
-        assert_eq!(
-            committed,
-            &vec![Slot(4), Slot(5)],
-            "one committed frontier per slot of the slab's second era, in batch order"
+        assert!(
+            h.peek_queued(to, Tag::CommitBatch).is_none(),
+            "separate establishing slots form no same-era batch"
         );
     }
+    pace_establishing_step(&mut h, n(0), &[n(0), n(1), n(2), n(3)]);
+    let snapshot = h.snapshot(n(0)).expect("live");
+    assert_eq!(snapshot.committed, 5);
+    assert_eq!((snapshot.era, snapshot.view), (3, 5));
+
     let table = h.overlap_table(n(0)).expect("live");
     let record = table.record(Era::new(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3), "the join's own slot");
@@ -790,14 +728,8 @@ fn fuseok_is_one_atomic_vote_telescoping_the_batch() {
     assert_eq!(record.established_by, Slot(4), "the promotion's own slot");
     assert_eq!(
         record.establishing_operation,
-        SystemOperation::Batch(vec![
-            SystemOperation::Increment(n(4)),
-            SystemOperation::Nominate {
-                from: View::new(0),
-                offset: 5
-            },
-        ]),
-        "the promotion and its rider fold as the second era's establishing run"
+        SystemOperation::Increment(n(4)),
+        "the promotion is its own establishing slot"
     );
     assert_eq!(
         record.config.order(),
@@ -823,8 +755,8 @@ fn fuseok_is_one_atomic_vote_telescoping_the_batch() {
 //    (`docs/uvr-fuse.md` §4 step 4).
 // ---------------------------------------------------------------------------
 
-/// THE PACED COMMIT (`docs/uvr-fuse.md` §4 step 4). A riderless slab
-/// carries no nomination, so nothing redeems the second era's advance in
+/// THE PACED COMMIT (`docs/uvr-fuse.md` §4 step 4). A slab with no standalone
+/// nomination has nothing to redeem the second era's advance in
 /// the committing transition: the paced fold commits the head era and
 /// defers the tail, the tail committing once the durable view has walked
 /// into the era the head established. The state is built through the
@@ -835,12 +767,12 @@ fn fuseok_is_one_atomic_vote_telescoping_the_batch() {
 /// whose era the view cannot carry, never a split run, never a refused
 /// transition.
 #[test]
-fn the_riderless_slab_commits_as_the_view_paces_its_eras() {
+fn the_unnominated_slab_commits_as_the_view_paces_its_eras() {
     let mut h = Harness::provision(3);
     h.bootstrap();
 
     // The packed schedule: two establishing operations, two slots, two
-    // eras under the per-slot fold — and no rider to carry the view.
+    // eras under the per-slot fold — and no nomination to carry the view.
     let plan = Plan {
         initial: vec![member(0, 1), member(1, 1), member(2, 1)],
         steps: vec![vec![
@@ -1039,7 +971,7 @@ fn leadership_loss_kills_the_pending_fuse_slots() {
     let mut h = Harness::provision(4);
     h.bootstrap();
 
-    // The packed schedule carries no rider: the pending round has nothing
+    // The packed schedule carries no nomination: the pending round has nothing
     // to carry a surviving view across the slab's eras.
     let plan = Plan {
         initial: vec![member(0, 1), member(1, 1), member(2, 1), member(3, 1)],
@@ -1166,7 +1098,7 @@ fn client_operations_are_not_blocked_by_the_fuse_round() {
     let outcome = h.propose(n(0), op_id(1), b"while-in-flight");
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     let entry = h
-        .journal_entry(n(0), Slot(6))
+        .journal_entry(n(0), Slot(5))
         .expect("the client op took the slot above the fused range");
     assert!(
         matches!(entry.payload, Payload::Operation { .. }),
@@ -1184,34 +1116,27 @@ fn client_operations_are_not_blocked_by_the_fuse_round() {
         h.journal_entry(n(0), Slot(4)).expect("packed").payload,
         Payload::System(SystemOperation::Increment(n(3)))
     );
-    assert_eq!(
-        h.journal_entry(n(0), Slot(5)).expect("packed").payload,
-        Payload::System(SystemOperation::Nominate {
-            from: View::new(0),
-            offset: 4
-        }),
-        "the rider packs its own slot, sharing its carrier's era"
-    );
-
     // The client op's acks gather while the fuse round is in flight: the
-    // serving view still stands, so they count. The nomination bump the
-    // slab's commit publishes retires the view — an ack arriving after it
-    // is the stale-view drop of every view succession — so the op gathers
-    // its quorum before the round's ack, never blocked by it.
+    // serving view still stands, so they count before the host crosses the
+    // reconfiguration's era boundaries.
     h.deliver_tag(n(1), Tag::Prepare);
     h.deliver_tag(n(2), Tag::Prepare);
     h.deliver_tag(n(0), Tag::PrepareOk);
     h.deliver_tag(n(0), Tag::PrepareOk);
 
-    // The round completes; the packed slots commit in order and the client
-    // op lands behind them, in the same advance.
+    // The round's quorum commits the head and defers the tail and client.
+    // Host pacing and one further proposal then commit both in slot order.
     h.deliver_tag(n(0), Tag::FuseOk);
     h.quiesce();
+    let snapshot = h.snapshot(n(0)).expect("live");
+    assert_eq!(snapshot.committed, 3, "the era window commits the head");
+    assert_eq!(snapshot.accepted, 5);
+    pace_establishing_step(&mut h, n(0), &[n(0), n(1), n(2)]);
     let snapshot = h.snapshot(n(0)).expect("live");
     assert_eq!(
         snapshot.committed,
         6,
-        "the schedule then the client op\n{}",
+        "the schedule and both client operations commit in order\n{}",
         h.trace_dump()
     );
     assert_eq!(snapshot.accepted, 6);
@@ -1341,15 +1266,40 @@ fn view_change_between_eras(h: &mut Harness, leader: NodeId, target: Ballot, liv
     h.assert_safety();
 }
 
+/// Crosses every era boundary a pure establishing step exposed and uses a
+/// client proposal to commit any accepted tail whose votes already exist.
+/// Pacing uses ordinary client traffic wherever the fold defers a tail.
+fn pace_establishing_step(h: &mut Harness, leader: NodeId, live: &[NodeId]) {
+    for _ in 0..32 {
+        let established = h.overlap_table(leader).expect("live").current().era;
+        let snapshot = h.snapshot(leader).expect("live");
+        if Era::new(snapshot.era) != established {
+            let target = view_selecting(h, leader, established);
+            view_change_between_eras(h, leader, target, live);
+        }
+        let snapshot = h.snapshot(leader).expect("live");
+        if snapshot.committed == snapshot.accepted && Era::new(snapshot.era) == established {
+            return;
+        }
+        if snapshot.committed < snapshot.accepted {
+            let operation = op_id(10_000 + snapshot.accepted);
+            let outcome = h.propose(leader, operation, b"pace the accepted tail");
+            assert!(matches!(outcome, StepOutcome::Published { .. }));
+            h.quiesce();
+        }
+    }
+    panic!(
+        "the establishing step did not pace within its operation budget\n{}",
+        h.trace_dump()
+    );
+}
+
 /// The two-step 3-node canonical split (`docs/uvr-protocols.md`, the reincarnation chapter §5)
 /// driven end to end through the fuse path: one Fuse per backup per step,
 /// the acks telescoping, the commits firing per step, and the final
-/// configuration the plan's steps reach. Under the per-slot era law each
-/// step spans one era per establishing slot, and the nomination rider
-/// carries the serving view across the slab's eras in the committing
-/// transition, so the machine's leader stays in the chair with no
-/// between-steps view change. Two round trips for the whole forced
-/// schedule, single digits, as §6 promises.
+/// configuration the plan's steps reach. Each step spans one era per
+/// establishing slot; host-driven leader-preserving view changes and pacing
+/// client proposals carry the plan across those boundaries.
 #[test]
 fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
     let mut h = Harness::provision(3);
@@ -1369,10 +1319,9 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
         "the verdict surfaces: {effects:?}"
     );
 
-    // The crossing step proposed WITH the verdict: two establishing ops
-    // and the nomination rider, one Fuse per backup of the era-1 cluster,
-    // the body carrying the schedule in plan order, each packed slot at
-    // its own ballot.
+    // The crossing step proposed WITH the verdict: two establishing ops,
+    // one Fuse per backup of the era-1 cluster, each packed slot at its
+    // own ballot.
     for to in [n(1), n(2)] {
         let message = h
             .peek_queued(to, Tag::Fuse)
@@ -1389,19 +1338,14 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
                         node: n(3),
                         position: 2
                     },
-                    SystemOperation::Nominate {
-                        from: View::new(0),
-                        offset: 2
-                    },
                 ]
             }
         );
     }
-    fuse_round(&mut h, n(0), &[n(1), n(2)], 5);
+    fuse_round(&mut h, n(0), &[n(1), n(2)], 3);
+    pace_establishing_step(&mut h, n(0), &[n(0), n(1)]);
 
-    // The era rows: one era per establishing slot — the crossing's
-    // decrement establishes era 2 at its own slot, the join and its rider
-    // fold as era 3's establishing run.
+    // The era rows: the decrement and join establish their own slots.
     let table = h.overlap_table(n(0)).expect("live");
     let record = table.record(Era::new(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3));
@@ -1419,18 +1363,12 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
     assert_eq!(record.established_by, Slot(4));
     assert_eq!(
         record.establishing_operation,
-        SystemOperation::Batch(vec![
-            SystemOperation::Join {
-                system: common::system(3),
-                node: n(3),
-                position: 2
-            },
-            SystemOperation::Nominate {
-                from: View::new(0),
-                offset: 2
-            },
-        ]),
-        "the join and its rider fold as the era's establishing run"
+        SystemOperation::Join {
+            system: common::system(3),
+            node: n(3),
+            position: 2
+        },
+        "the join establishes its own era"
     );
     assert_eq!(
         record.config.order(),
@@ -1438,20 +1376,16 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
         "the crossing era: the old identity at zero, the new one joined at zero"
     );
 
-    // The rider's bump carried the serving view into the slab's final era
-    // in the committing transition: no view change between the steps.
+    // Two host-driven view changes crossed the step's two era boundaries.
     let snapshot = h.snapshot(n(0)).expect("live");
-    assert_eq!(
-        (snapshot.era, snapshot.view),
-        (3, 2),
-        "the nomination kept the leader stable across the slab's eras"
-    );
+    assert_eq!((snapshot.era, snapshot.view), (3, 4));
 
     // The eviction step: three backups of the era-3 cluster (the weight-0
     // standbys included, they accept and journal, their acks count
     // nothing), one Fuse each. The schedule's second round trip.
     propose_next_step(&mut h, n(0));
-    fuse_round(&mut h, n(0), &[n(1), n(3), n(2)], 8);
+    fuse_round(&mut h, n(0), &[n(1), n(3), n(2)], 6);
+    pace_establishing_step(&mut h, n(0), &[n(0), n(1)]);
     let table = h.overlap_table(n(0)).expect("live");
     let record = table.record(Era::new(4)).expect("era 4 is recorded");
     assert_eq!(record.established_by, Slot(6));
@@ -1462,27 +1396,14 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
     );
     let record = table.record(Era::new(5)).expect("era 5 is recorded");
     assert_eq!(record.established_by, Slot(7));
-    assert_eq!(
-        record.establishing_operation,
-        SystemOperation::Batch(vec![
-            SystemOperation::Leave(n(2)),
-            SystemOperation::Nominate {
-                from: View::new(2),
-                offset: 1
-            },
-        ])
-    );
+    assert_eq!(record.establishing_operation, SystemOperation::Leave(n(2)));
     assert_eq!(
         record.config.order(),
         [member(0, 1), member(1, 1), member(3, 1)],
         "the final configuration: the old identity evicted, the new one voting"
     );
     let snapshot = h.snapshot(n(0)).expect("live");
-    assert_eq!(
-        (snapshot.era, snapshot.view),
-        (5, 3),
-        "the second rider carried the view across the eviction slab's eras"
-    );
+    assert_eq!((snapshot.era, snapshot.view), (5, 9));
 
     // The client stream is never blocked: the next proposal lands above
     // the fused range and commits under the final configuration.
@@ -1495,13 +1416,10 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_three_nodes() {
 
 /// The 5-node weighted sequence
 /// (`docs/uvr-protocols.md`, the reincarnation chapter §5, rules §6) driven end to end through
-/// the fuse path under the per-slot era law: the solitary scaling batches
-/// travel as ordinary establishing [`uvr::wire::Tag::Prepare`]s and their era
-/// boundaries are crossed by the host's view changes (R13 rides no rider);
-/// every other step carries its nomination rider and commits its whole
-/// slab in one advance, the serving view landing at the slab's final era.
-/// Six steps, one round trip each, and the overlap table advances one era per
-/// establishing slot through the eight configurations the schedule names.
+/// the fuse path under the per-slot era law. Singleton batches travel as
+/// ordinary establishing [`uvr::wire::Tag::Prepare`]s; two-operation batches
+/// use Fuse. The host crosses every era boundary and paces deferred tails.
+/// The overlap table advances through all eight configurations.
 #[test]
 fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
     let mut h = Harness::provision(5);
@@ -1510,10 +1428,8 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
     // The schedule (rules §6): `[DOUBLE]`, `[JOIN(new), INCREMENT(new)]`,
     // `[DECREMENT(old)]`, `[DECREMENT(old), LEAVE(old)]`, `[INCREMENT(new)]`,
     // `[HALVE]`, old `n(4)`, new `n(5)` joined at the old identity's
-    // succession position. Every non-scaling step carries its `Nominate`
-    // rider (the NOMINATE chapter's emission): `from` the running view,
-    // `offset` the least positive jump re-electing the leader under the
-    // step's own succession. The plan carries it as one operator artefact.
+    // succession position. Every step is a plain establishing batch; the
+    // host drives each leader-preserving era-boundary view change.
     let plan = Plan {
         initial: vec![
             member(0, 1),
@@ -1531,33 +1447,13 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
                     position: 4,
                 },
                 SystemOperation::Increment(n(5)),
-                SystemOperation::Nominate {
-                    from: View::new(5),
-                    offset: 1,
-                },
             ],
-            vec![
-                SystemOperation::Decrement(n(4)),
-                SystemOperation::Nominate {
-                    from: View::new(6),
-                    offset: 6,
-                },
-            ],
+            vec![SystemOperation::Decrement(n(4))],
             vec![
                 SystemOperation::Decrement(n(4)),
                 SystemOperation::Leave(n(4)),
-                SystemOperation::Nominate {
-                    from: View::new(12),
-                    offset: 3,
-                },
             ],
-            vec![
-                SystemOperation::Increment(n(5)),
-                SystemOperation::Nominate {
-                    from: View::new(15),
-                    offset: 5,
-                },
-            ],
+            vec![SystemOperation::Increment(n(5))],
             vec![SystemOperation::Halve],
         ],
     };
@@ -1596,18 +1492,17 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
         ]
     );
 
-    // The scaling step rides no rider: the host's view change crosses the
-    // boundary. The doubled voters keep the leader.
+    // The host's view change crosses the scaling boundary; the doubled
+    // voters keep the leader.
     let target = view_selecting(&h, n(0), Era::new(2));
     assert_eq!(target, Ballot::from_parts(Era::new(2), View::new(5)));
     view_change_between_eras(&mut h, n(0), target, &[n(0), n(1), n(2), n(3), n(4)]);
 
-    // The introduce step packs two establishing ops and the rider: ONE
-    // Fuse per backup of the doubled era-2 cluster. The slab spans eras 2
-    // and 3, establishes eras 3 and 4, and the rider lands the serving
-    // view at the slab's final era in the committing transition.
+    // The introduce step packs two establishing ops into one Fuse. Its head
+    // commits first; host pacing and client slot 6 commit the tail.
     propose_next_step(&mut h, n(0));
-    fuse_round(&mut h, n(0), &[n(1), n(2), n(3), n(4)], 6);
+    fuse_round(&mut h, n(0), &[n(1), n(2), n(3), n(4)], 4);
+    pace_establishing_step(&mut h, n(0), &[n(0), n(1), n(2), n(3), n(4)]);
     let table = h.overlap_table(n(0)).expect("live");
     let record = table.record(Era::new(3)).expect("era 3 is recorded");
     assert_eq!(record.established_by, Slot(4));
@@ -1635,14 +1530,8 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
     assert_eq!(record.established_by, Slot(5));
     assert_eq!(
         record.establishing_operation,
-        SystemOperation::Batch(vec![
-            SystemOperation::Increment(n(5)),
-            SystemOperation::Nominate {
-                from: View::new(5),
-                offset: 1
-            },
-        ]),
-        "the promotion and its rider fold as the era's establishing run"
+        SystemOperation::Increment(n(5)),
+        "the promotion establishes its own era"
     );
     assert_eq!(
         record.config.order(),
@@ -1656,29 +1545,19 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
         ]
     );
     let snapshot = h.snapshot(n(0)).expect("live");
-    assert_eq!(
-        (snapshot.era, snapshot.view),
-        (4, 6),
-        "the rider carried the view across the introduce slab's eras"
-    );
+    assert_eq!((snapshot.era, snapshot.view), (4, 12));
 
-    // The first drain step packs the `DECREMENT(old)` and its rider: ONE
-    // Fuse per backup of the era-4 cluster. The new identity (a weight-1
-    // voter now) and the old identity both receive it.
+    // The first drain is a singleton establishing batch on the ordinary
+    // Prepare path. The new identity and old identity both receive it.
     propose_next_step(&mut h, n(0));
-    fuse_round(&mut h, n(0), &[n(1), n(2), n(3), n(5), n(4)], 8);
+    prepare_round(&mut h, n(0), &[n(1), n(2), n(3), n(5), n(4)], 7);
+    pace_establishing_step(&mut h, n(0), &[n(0), n(1), n(2), n(3), n(4)]);
     let table = h.overlap_table(n(0)).expect("live");
     let record = table.record(Era::new(5)).expect("era 5 is recorded");
     assert_eq!(record.established_by, Slot(7));
     assert_eq!(
         record.establishing_operation,
-        SystemOperation::Batch(vec![
-            SystemOperation::Decrement(n(4)),
-            SystemOperation::Nominate {
-                from: View::new(6),
-                offset: 6
-            },
-        ])
+        SystemOperation::Batch(vec![SystemOperation::Decrement(n(4))])
     );
     assert_eq!(
         record.config.order(),
@@ -1692,16 +1571,16 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
         ]
     );
     let snapshot = h.snapshot(n(0)).expect("live");
-    assert_eq!((snapshot.era, snapshot.view), (5, 12));
+    assert_eq!((snapshot.era, snapshot.view), (5, 18));
 
-    // The remove step packs two establishing ops and the rider: ONE Fuse
-    // per backup of the era-5 cluster; the old identity leaves. The slab
-    // spans eras 5 and 6, establishes eras 6 and 7.
+    // The remove step packs two establishing ops into one Fuse. Slot 8 is
+    // the paced head; slot 9 and pacing client 10 commit after the crossing.
     propose_next_step(&mut h, n(0));
-    fuse_round(&mut h, n(0), &[n(1), n(2), n(3), n(5), n(4)], 11);
+    fuse_round(&mut h, n(0), &[n(1), n(2), n(3), n(5), n(4)], 8);
+    pace_establishing_step(&mut h, n(0), &[n(0), n(1), n(2), n(3)]);
     let table = h.overlap_table(n(0)).expect("live");
     let record = table.record(Era::new(6)).expect("era 6 is recorded");
-    assert_eq!(record.established_by, Slot(9));
+    assert_eq!(record.established_by, Slot(8));
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Decrement(n(4)),
@@ -1719,17 +1598,8 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
         ]
     );
     let record = table.record(Era::new(7)).expect("era 7 is recorded");
-    assert_eq!(record.established_by, Slot(10));
-    assert_eq!(
-        record.establishing_operation,
-        SystemOperation::Batch(vec![
-            SystemOperation::Leave(n(4)),
-            SystemOperation::Nominate {
-                from: View::new(12),
-                offset: 3
-            },
-        ])
-    );
+    assert_eq!(record.established_by, Slot(9));
+    assert_eq!(record.establishing_operation, SystemOperation::Leave(n(4)));
     assert_eq!(
         record.config.order(),
         [
@@ -1741,25 +1611,19 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
         ]
     );
     let snapshot = h.snapshot(n(0)).expect("live");
-    assert_eq!((snapshot.era, snapshot.view), (7, 15));
+    assert_eq!((snapshot.era, snapshot.view), (7, 25));
 
-    // The corner step packs the `INCREMENT(new)` and its rider: the
-    // joiner reaches the doubled corner that makes the final halve
-    // integral. ONE Fuse per backup of the era-7 cluster.
+    // The corner `INCREMENT(new)` is a singleton ordinary Prepare. It makes
+    // the final halve integral and establishes era 8 at slot 11.
     propose_next_step(&mut h, n(0));
-    fuse_round(&mut h, n(0), &[n(1), n(2), n(3), n(5)], 13);
+    prepare_round(&mut h, n(0), &[n(1), n(2), n(3), n(5)], 11);
+    pace_establishing_step(&mut h, n(0), &[n(0), n(1), n(2), n(3)]);
     let table = h.overlap_table(n(0)).expect("live");
     let record = table.record(Era::new(8)).expect("era 8 is recorded");
-    assert_eq!(record.established_by, Slot(12));
+    assert_eq!(record.established_by, Slot(11));
     assert_eq!(
         record.establishing_operation,
-        SystemOperation::Batch(vec![
-            SystemOperation::Increment(n(5)),
-            SystemOperation::Nominate {
-                from: View::new(15),
-                offset: 5
-            },
-        ])
+        SystemOperation::Batch(vec![SystemOperation::Increment(n(5))])
     );
     assert_eq!(
         record.config.order(),
@@ -1772,15 +1636,15 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
         ]
     );
     let snapshot = h.snapshot(n(0)).expect("live");
-    assert_eq!((snapshot.era, snapshot.view), (8, 20));
+    assert_eq!((snapshot.era, snapshot.view), (8, 30));
 
     // The final `HALVE` is solitary: the ordinary path, and the
     // sequence's last round trip.
     propose_next_step(&mut h, n(0));
-    prepare_round(&mut h, n(0), &[n(1), n(2), n(3), n(5)], 14);
+    prepare_round(&mut h, n(0), &[n(1), n(2), n(3), n(5)], 12);
     let table = h.overlap_table(n(0)).expect("live");
     let record = table.record(Era::new(9)).expect("era 9 is recorded");
-    assert_eq!(record.established_by, Slot(14));
+    assert_eq!(record.established_by, Slot(12));
     assert_eq!(
         record.establishing_operation,
         SystemOperation::Batch(vec![SystemOperation::Halve])
@@ -1804,14 +1668,14 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
     // it exists as a journal identity alone — so the installing set is
     // the four live voters.
     let target = view_selecting(&h, n(0), Era::new(9));
-    assert_eq!(target, Ballot::from_parts(Era::new(9), View::new(25)));
+    assert_eq!(target, Ballot::from_parts(Era::new(9), View::new(35)));
     view_change_between_eras(&mut h, n(0), target, &[n(0), n(1), n(2), n(3)]);
 
     // The client stream is never blocked by the sequence.
     let outcome = h.propose(n(0), op_id(1), b"after");
     assert!(matches!(outcome, StepOutcome::Published { .. }));
     h.quiesce();
-    assert_eq!(h.snapshot(n(0)).expect("live").committed, 15);
+    assert_eq!(h.snapshot(n(0)).expect("live").committed, 13);
     h.assert_safety();
 }
 
@@ -1819,19 +1683,16 @@ fn full_forced_reincarnation_schedule_travels_the_fuse_path_on_five_nodes() {
 // 12. Even-sized configurations, unit voting weights (§8.5: even-sized
 //     clusters optimisation): the eager strict majority of an even
 //     total, `N/2 + 1` votes including the leader's, decides the fused
-//     batch. The acks telescope, so the batch commits whole at exactly
-//     that many acks, and the per-era `CommitBatch` joins the ordinary
-//     commit announcement.
+//     batch. The acks telescope over every packed slot; the era window
+//     commits the head before host pacing admits the tail.
 // ---------------------------------------------------------------------------
 
 /// The even-sized commit-quorum choreography shared by the 4-node and
-/// 6-node tests: the join-and-promote schedule, rider riding the
-/// promotion slot, travels as one Fuse per backup; the named number of
-/// acks leaves the round in flight and the NEXT ack commits the batch
-/// whole in one transition; a further ack arrives to a committed header
-/// slot and drops by name; the [`uvr::wire::Tag::CommitBatch`] names one
-/// committed frontier per packed slot of the slab's second era, no
-/// ranges, and the ordinary commit announcement advances the backups.
+/// 6-node tests: the pure join-and-promote schedule travels as one Fuse per
+/// backup; the named number of acks leaves the round in flight and the NEXT
+/// ack covers the batch. Host pacing commits its tail. The ordinary commit
+/// announcement advances the backups, and an explicit
+/// [`uvr::wire::Tag::CommitBatch`] remains a named refusal at the receiver.
 
 #[test]
 fn even_sized_four_node_cluster_commits_the_fused_batch_with_an_eager_majority() {
@@ -1841,9 +1702,7 @@ fn even_sized_four_node_cluster_commits_the_fused_batch_with_an_eager_majority()
     // Four unit voters: the strict majority of the even total is three
     // (§8.4's eager `2n → n+1`), the leader plus TWO acks, one fewer
     // than the odd-sized equivalent would demand of the next size up.
-    // The schedule carries its nomination rider: five voters after the
-    // promotion, so the least positive jump from view 0 re-electing the
-    // leader is 5.
+    // The schedule is a pure join-and-promote establishing batch.
     let outcome = h.submit_plan(
         n(0),
         Plan {
@@ -1855,10 +1714,6 @@ fn even_sized_four_node_cluster_commits_the_fused_batch_with_an_eager_majority()
                     position: 4,
                 },
                 SystemOperation::Increment(n(4)),
-                SystemOperation::Nominate {
-                    from: View::new(0),
-                    offset: 5,
-                },
             ]],
         },
     );
@@ -1875,56 +1730,40 @@ fn even_sized_four_node_cluster_commits_the_fused_batch_with_an_eager_majority()
         2,
         "two of three is not the eager majority of four"
     );
-    // The second ack completes it: ALL packed slots commit in ONE
-    // transition (the telescoping vouch), the rider carrying the serving
-    // view across the slab's eras in the same advance.
+    // The second ack completes the eager majority. Its vouch covers both
+    // packed slots; the era window commits the head and defers the tail.
     h.deliver_tag(n(2), Tag::Fuse);
     h.deliver_tag(n(0), Tag::FuseOk);
-    assert_eq!(
-        h.snapshot(n(0)).expect("live").committed,
-        5,
-        "the eager majority commits the batch whole"
-    );
-
-    // The per-era emission: one `CommitBatch` per backup naming one
-    // committed frontier per packed slot of the slab's second era, no
-    // ranges, and the ordinary commit announcement is what advances the
-    // backups.
+    assert_eq!(h.snapshot(n(0)).expect("live").committed, 3);
     for to in [n(1), n(2), n(3)] {
-        let message = h
-            .peek_queued(to, Tag::CommitBatch)
-            .expect("the backup holds the batch");
-        assert_eq!(message.header.view, current_view());
-        assert_eq!(
-            message.body,
-            Body::CommitBatch {
-                committed: vec![Slot(4), Slot(5)]
-            }
-        );
+        assert!(h.peek_queued(to, Tag::CommitBatch).is_none());
     }
-    // The `CommitBatch` is received by name and dropped: the backup's
-    // frontier moves only through the ordinary commit announcement.
-    h.deliver_tag(n(1), Tag::CommitBatch);
-    assert_eq!(
-        h.diagnostic(n(1)),
-        Some(Diagnostic::FuseRefusal),
-        "the batch emission is dropped by name"
-    );
-    assert_eq!(
-        h.snapshot(n(1)).expect("live").committed,
-        2,
-        "the drop moved no frontier"
-    );
-    h.deliver_tag(n(1), Tag::Commit);
-    assert_eq!(
-        h.snapshot(n(1)).expect("live").committed,
-        5,
-        "the ordinary commit announcement advances the backup"
-    );
-    h.quiesce();
 
-    // The era rows: one era per establishing slot, the rider sharing its
-    // carrier's era, the joiner voting.
+    // CommitBatch remains a named refusal at the receiver; the ordinary
+    // commit announcement alone advances the backup's frontier.
+    let _ = h.inject(
+        n(0),
+        n(1),
+        Message {
+            header: Header {
+                tag: Tag::CommitBatch,
+                view: current_view(),
+                slot: Slot(3),
+            },
+            body: Body::CommitBatch {
+                committed: vec![Slot(3)],
+            },
+        },
+    );
+    assert_eq!(h.diagnostic(n(1)), Some(Diagnostic::FuseRefusal));
+    assert_eq!(h.snapshot(n(1)).expect("live").committed, 2);
+    h.deliver_tag(n(1), Tag::Commit);
+    assert_eq!(h.snapshot(n(1)).expect("live").committed, 3);
+    h.quiesce();
+    pace_establishing_step(&mut h, n(0), &[n(0), n(1), n(2), n(3)]);
+    assert_eq!(h.snapshot(n(0)).expect("live").committed, 5);
+
+    // The era rows: one era per establishing slot, the joiner voting.
     let table = h.overlap_table(n(0)).expect("live");
     let record = table.record(Era::new(2)).expect("era 2 is recorded");
     assert_eq!(record.established_by, Slot(3));
@@ -1958,9 +1797,7 @@ fn even_sized_six_node_cluster_commits_the_fused_batch_with_an_eager_majority() 
     h.bootstrap();
 
     // Six unit voters: the strict majority of the even total is four,
-    // the leader plus THREE acks. The schedule carries its nomination
-    // rider: seven voters after the promotion, so the least positive
-    // jump from view 0 re-electing the leader is 7.
+    // the leader plus THREE acks. The schedule is a pure establishing batch.
     let outcome = h.submit_plan(
         n(0),
         Plan {
@@ -1979,10 +1816,6 @@ fn even_sized_six_node_cluster_commits_the_fused_batch_with_an_eager_majority() 
                     position: 6,
                 },
                 SystemOperation::Increment(n(6)),
-                SystemOperation::Nominate {
-                    from: View::new(0),
-                    offset: 7,
-                },
             ]],
         },
     );
@@ -2002,16 +1835,13 @@ fn even_sized_six_node_cluster_commits_the_fused_batch_with_an_eager_majority() 
         2,
         "three of four is not the eager majority of six"
     );
-    // The third ack completes it: the batch commits whole, the rider
-    // carrying the serving view across the slab's eras in the one
-    // transition.
+    // The third ack completes the eager majority. Its vouch covers the
+    // batch; the era window commits the head before host pacing the tail.
     h.deliver_tag(n(0), Tag::FuseOk);
-    assert_eq!(
-        h.snapshot(n(0)).expect("live").committed,
-        5,
-        "the eager majority commits the batch whole"
-    );
+    assert_eq!(h.snapshot(n(0)).expect("live").committed, 3);
     h.quiesce();
+    pace_establishing_step(&mut h, n(0), &[n(0), n(1), n(2), n(3), n(4), n(5)]);
+    assert_eq!(h.snapshot(n(0)).expect("live").committed, 5);
 
     // The era rows: one era per establishing slot, the batch's span
     // established over seven members.

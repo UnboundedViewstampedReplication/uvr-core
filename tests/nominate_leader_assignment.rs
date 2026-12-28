@@ -1,19 +1,14 @@
-//! The NOMINATE force-feed ladder (`docs/uvr-protocols.md`, the NOMINATE chapter):
-//! the solver's plans driven through the ordinary pipeline, one establishing
-//! [`uvr::configuration::SystemOperation::Batch`] entry at one slot, never a [`uvr::wire::Tag::Fuse`] envelope, with the script
-//! feeding every released message to its addressee, and the leader asserted
-//! at every committed slot of every scenario.
+//! The host-driven era-boundary ladder (`docs/uvr-protocols.md`, the NOMINATE
+//! chapter): the solver's pure establishing plans driven through the ordinary
+//! pipeline, one [`uvr::configuration::SystemOperation::Batch`] entry at one
+//! slot, never a [`uvr::wire::Tag::Fuse`] envelope, with every released message
+//! fed to its addressee.
 //!
-//! The leader a node computes is the configuration its own committed
-//! history has established, evaluated at its current view number: the
-//! arithmetic that slot's commit switched to, asked for the node's view.
-//! The constant-leader invariant: at every committed slot, every live
-//! voter names the same node, the leader the plan started under. Without
-//! the nominations the modulo rule moves the answer mid-plan (the Red
-//! rung); the solver's emission and the commit-time bump keep it constant
-//! (the Green rung). Where no rider landed, the era boundary the §8.7.8
-//! gate guards is crossed by the leader-preserving forced change (§14.2),
-//! the same view number the rider would have named.
+//! The leader a node computes is the configuration its own committed history
+//! established, evaluated at its current view number. Each era boundary is
+//! crossed by the leader-preserving forced change of §14.2; after that change,
+//! every live voter names the leader the plan started under. The solver emits
+//! no nominations.
 
 mod harness;
 #[path = "support/nominate.rs"]
@@ -41,9 +36,8 @@ fn replacement_target(start: &Configuration, old: NodeId, new: NodeId) -> Config
 /// Drives the solver's steps through the ordinary pipeline: the constant
 /// leader proposes each step as ONE establishing [`uvr::configuration::SystemOperation::Batch`] entry at one
 /// slot (§8.7.4, never a [`uvr::wire::Tag::Fuse`] envelope), the script feeds every released
-/// message to its addressee, the leader is asserted at each committed
-/// slot, and the era boundary where no rider landed is crossed by the
-/// leader-preserving forced change.
+/// message to its addressee, each era boundary is crossed by the
+/// leader-preserving forced change, and the constant leader is then asserted.
 fn drive_steps(
     h: &mut Harness,
     roster: &[NodeId],
@@ -59,17 +53,17 @@ fn drive_steps(
             h.trace_dump()
         );
         h.quiesce();
-        let slot = Slot(h.snapshot(leader).expect("the leader is live").committed);
-        assert_constant_leader(h, roster, leader, scenario, index, slot);
         h.assert_safety();
         cross_boundary(h, roster, leader, scenario);
+        let slot = Slot(h.snapshot(leader).expect("the leader is live").committed);
+        assert_constant_leader(h, roster, leader, scenario, index, slot);
     }
 }
 
 /// The expansion scenario: 3 to 5 at serving view 3, the leader constant at
 /// `n(0)`. The solver's route joins each appended member at weight zero and
-/// promotes it at its join, one era per establishing slot, every step's
-/// rider carrying the re-electing offset the fold computed.
+/// promotes it at its join, one era per establishing slot. A forced
+/// leader-preserving view change crosses each era boundary.
 #[test]
 fn expansion_keeps_the_leader_constant() {
     let mut h = Harness::provision(3);
@@ -93,8 +87,7 @@ fn expansion_keeps_the_leader_constant() {
     let live: Vec<NodeId> = (0..5).map(n).collect();
     let steps = solver_steps(&start, &target, View::new(3));
     // The route: join, promote, join, promote — each appended member
-    // joins at weight zero and is promoted at its join, the promotion the
-    // wrap that carries the re-electing rider.
+    // joins at weight zero and is promoted at its join.
     assert_eq!(steps.len(), 4, "join, promote, join, promote");
     assert_eq!(
         steps
@@ -129,9 +122,8 @@ fn expansion_keeps_the_leader_constant() {
 }
 
 /// The three-node replacement scenario: `n(2)` replaced by `n(3)` at
-/// serving view 3, the leader constant at `n(0)`. The moving wraps, the
-/// fresh identity's promotion and the old identity's drain, carry the
-/// riders.
+/// serving view 3, the leader constant at `n(0)` after each host-driven
+/// era-boundary crossing.
 #[test]
 fn replacement_keeps_the_leader_constant() {
     let mut h = Harness::provision(3);
@@ -170,9 +162,8 @@ fn replacement_keeps_the_leader_constant() {
 
 /// The five-node crash-reincarnation replace: `n(4)` crashes, its bumped
 /// life reopens, and the solver's replacement schedule runs at serving
-/// view 5 with the leader constant at `n(0)`. Every step carries its
-/// rider: the bumped identity's promotion walks the voters 5 to 6, the
-/// old identity's drain 6 back to 5.
+/// view 5 with the leader constant at `n(0)` after each forced boundary
+/// crossing. The plan itself contains establishing operations only.
 #[test]
 fn crash_reincarnation_replace_keeps_the_leader_constant() {
     let mut h = Harness::provision(5);

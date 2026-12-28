@@ -30,9 +30,9 @@
 //! [`SystemOperation::Batch`]: operations applied together, in order, establishing one
 //! era. A batch containing [`SystemOperation::Double`] or [`SystemOperation::Halve`] contains nothing else (R13); every other
 //! batch is a unit batch moving at most one unit of per-node mass (R14); genesis and
-//! nested batches are refused (R15). A `NOMINATE` rides a batch as a zero-mass
-//! passenger; a standalone `NOMINATE` occupies its own slot while leaving the era
-//! unchanged (`docs/uvr-protocols.md`, the NOMINATE chapter). The planner that
+//! nested batches are refused (R15). A `NOMINATE` is never a batch sub-operation:
+//! standalone, it occupies its own slot while leaving the era unchanged
+//! (`docs/uvr-protocols.md`, the NOMINATE chapter). The planner that
 //! partitions an operation stream into legal batches is [`crate::reconfiguration`].
 //!
 //! The relation `era(view) + 1 >= era(slot) >= era(view)` bounds which configuration may
@@ -412,8 +412,8 @@ impl Configuration {
     /// | [`SystemOperation::Halve`] | every `W(n)` even (R10); no rounding |
     /// | `Join { node, position }` | `node ∉ order`; `len() < `[`MAX_MEMBERS`]; `position <= len()`; inserted at weight `0` (R11) |
     /// | `Leave(n)` | `n ∈ order`; `W(n) == 0` (R12) |
-    /// | `Nominate { from, offset }` | `offset >= 1` ([`ConfigError::ZeroNominationOffset`]); folds to the identical configuration, co-located as a batch rider or in its own slot standalone without establishing an era |
-    /// | `Batch(ops)` | non-empty; no genesis op and no nested batch (R15); a batch containing [`SystemOperation::Double`] or [`SystemOperation::Halve`] is exactly that one op (R13); otherwise the unit rule, over the union of before/after memberships, `Σ_a |W_before(a) − W_after(a)| <= 1` (R14) |
+    /// | `Nominate { from, offset }` | `offset >= 1` ([`ConfigError::ZeroNominationOffset`]); standalone, folds to the identical configuration in its own slot without establishing an era |
+    /// | `Batch(ops)` | non-empty; no genesis op, nomination, or nested batch (R15, [`ConfigError::NominateNotPlannable`]); a batch containing [`SystemOperation::Double`] or [`SystemOperation::Halve`] is exactly that one op (R13); otherwise the unit rule, over the union of before/after memberships, `Σ_a |W_before(a) − W_after(a)| <= 1` (R14) |
     ///
     /// Every operation must leave `order` non-empty and `total() >= 1`, and only
     /// [`SystemOperation::Decrement`] needs a check to guarantee it: [`SystemOperation::Halve`]'s all-even parity implies
@@ -491,9 +491,8 @@ impl Configuration {
             // in order within that one era.
             SystemOperation::Batch(ops) => self.apply_batch(ops),
             // A standalone nomination occupies its own slot but establishes
-            // no era: it folds in the current era, exactly as a rider folds
-            // beside its carrier. The receiver must still be initialised;
-            // unlike an establishing operation, no successor era is needed.
+            // no era. The receiver must still be initialised; unlike an
+            // establishing operation, no successor era is needed.
             SystemOperation::Nominate { .. } => {
                 if self.order.is_empty() {
                     return Err(ConfigError::NotInitialised);
@@ -686,12 +685,10 @@ impl Configuration {
                     order,
                 })
             }
-            // A nomination moves no mass and no membership: the rider yields
-            // the identical configuration
-            // (`docs/uvr-protocols.md`, the NOMINATE chapter). The offset's strict
-            // positivity is the jump's first discipline
-            // (`formal/uvr-lean/UVR/ViewJump.lean`), checked at the fold so
-            // no committed batch carries a seat that names no increment.
+            // A nomination moves no mass and no membership: it yields the
+            // identical configuration (`docs/uvr-protocols.md`, the NOMINATE
+            // chapter). The offset's strict positivity is the jump's first
+            // discipline (`formal/uvr-lean/UVR/ViewJump.lean`).
             SystemOperation::Nominate { offset, .. } => {
                 if *offset == 0 {
                     return Err(ConfigError::ZeroNominationOffset);
@@ -712,8 +709,9 @@ impl Configuration {
     /// # Preconditions (R13–R15), each with its own refusal
     ///
     /// * Non-empty ([`ConfigError::EmptyBatch`]).
-    /// * No genesis operation and no nested batch (R15:
-    ///   [`ConfigError::GenesisNotPlannable`], [`ConfigError::NestedBatch`]).
+    /// * No genesis operation, nomination, or nested batch (R15:
+    ///   [`ConfigError::GenesisNotPlannable`], [`ConfigError::NominateNotPlannable`],
+    ///   [`ConfigError::NestedBatch`]). A nomination has only its standalone seat.
     /// * A batch containing [`SystemOperation::Double`] or [`SystemOperation::Halve`] is exactly that one op (R13:
     ///   [`ConfigError::ScalingNotSolitary`]). A scaling op changes no quorum family
     ///   (common-factor normalization, rules §8), so it is exempt from the unit
@@ -738,6 +736,9 @@ impl Configuration {
                     return Err(ConfigError::GenesisNotPlannable);
                 }
                 SystemOperation::Batch(_) => return Err(ConfigError::NestedBatch),
+                SystemOperation::Nominate { .. } => {
+                    return Err(ConfigError::NominateNotPlannable);
+                }
                 _ => {}
             }
         }
@@ -773,21 +774,16 @@ impl Configuration {
     }
 
     /// The per-slot fold of a packed slab (`docs/uvr-fuse.md` §1, the
-    /// reconfiguration law): the ops of one establishing batch judged in slot
-    /// order, each **in-era** at its point in the sequence — a [`SystemOperation::Nominate`]
-    /// rider folds to the identical configuration beside its carrier; a
-    /// standalone nomination folds in that same way at its own slot — and the era
-    /// advancing once per ESTABLISHING slot. Returns each slot's authorising
-    /// era, the era the fold of the preceding slots established, and the
-    /// configuration the whole fold establishes. The head slot is authorised
-    /// by the receiver's era, so the envelope's header ballot disciplines the
-    /// first payload alone; every later slot's era is a per-slot fact of the
-    /// fold, payload `i + 1` judged in the era payload `i`'s fold established.
-    /// A rider establishes no era of its own: its slot shares the era of the
-    /// slot it rides, so the commit fold's segmentation — a maximal run of
-    /// journal entries sharing one era folds as one era's establishing
-    /// operation — keeps the rider inside its carrier's boundary, where the
-    /// batch applier admits it.
+    /// reconfiguration law): the ops judged in slot order, each **in-era** at
+    /// its point in the sequence, and the era advancing once per ESTABLISHING
+    /// slot. A standalone [`SystemOperation::Nominate`] folds to the identical
+    /// configuration at its own slot and establishes no era. Returns each
+    /// slot's authorising era, the era the fold of the preceding slots
+    /// established, and the configuration the whole fold establishes. The head
+    /// slot is authorised by the receiver's era, so the envelope's header
+    /// ballot disciplines the first payload alone; every later slot's era is a
+    /// per-slot fact of the fold, payload `i + 1` judged in the era payload
+    /// `i`'s fold established.
     ///
     /// This is the fuse envelope's judging on both sides of the wire
     /// ([`crate::replica`]'s builder and acceptor explode): the ordinary
@@ -803,13 +799,7 @@ impl Configuration {
         let mut eras = Vec::with_capacity(ops.len());
         let mut current = self.clone();
         for op in ops {
-            let stamp = if matches!(op, SystemOperation::Nominate { .. }) {
-                // The rider shares its carrying slot's era; a rider leading
-                // the slab has no carrier and is authorised by the head era.
-                eras.last().copied().unwrap_or(current.era)
-            } else {
-                current.era
-            };
+            let stamp = current.era;
             current = current.apply_in_era(op)?;
             if !matches!(op, SystemOperation::Nominate { .. }) {
                 current.era = current.era.next().ok_or(ConfigError::EraExhausted)?;
@@ -943,9 +933,9 @@ pub enum ConfigError {
     /// would be reachable *after* commitment, with no repair path that does not
     /// itself need a quorum.
     TotalWouldBeZero,
-    /// A [`SystemOperation::Nominate`] named a zero offset. The jump strictly increases
-    /// (`formal/uvr-lean/UVR/ViewJump.lean`, the rule's first discipline), and a
-    /// zero-offset nomination would occupy a batch seat while naming no increment.
+    /// A standalone [`SystemOperation::Nominate`] named a zero offset. The jump
+    /// strictly increases (`formal/uvr-lean/UVR/ViewJump.lean`, the rule's first
+    /// discipline), so zero names no view advance.
     ZeroNominationOffset,
     /// The era space is exhausted: establishing the next era would wrap the `u32` era.
     /// §8.7.3 forbids wraparound, a reused era makes `config(e)` ambiguous and breaks
@@ -965,6 +955,10 @@ pub enum ConfigError {
     /// nested batch has no era semantics the fold could give it, and the planner
     /// never proposes one.
     NestedBatch,
+    /// A batch carried a [`SystemOperation::Nominate`]. A nomination is standalone:
+    /// it occupies its own slot, advances the view by its positive offset, and
+    /// establishes no era, so it has no batch seat.
+    NominateNotPlannable,
     /// A batch mixed a scaling operation ([`SystemOperation::Double`] or [`SystemOperation::Halve`]) with company (R13). A
     /// scaling op is solitary: it rescales every quorum threshold at once, and the
     /// intersection argument it rests on, common-factor normalization (rules §8),

@@ -54,20 +54,16 @@ fn standalone_solver_emits_the_replacement_schedule() {
     );
     let stdout = String::from_utf8(output.stdout).expect("UTF-8 solver output");
     let steps: Vec<&str> = stdout.lines().collect();
-    assert_eq!(steps.len(), 4, "{stdout}");
-    assert!(
-        steps[0].starts_with("slot 11 era 2 view 3 ops join 4 at 2,nominate 0 +3"),
+    assert_eq!(
+        steps,
+        vec![
+            "slot 11 era 2 view 0 ops join 4 at 2",
+            "slot 12 era 3 view 0 ops increment 4",
+            "slot 13 era 4 view 0 ops decrement 3",
+            "slot 14 era 5 view 0 ops leave 3",
+        ],
         "{stdout}"
     );
-    assert!(
-        steps[1].starts_with("slot 12 era 3 view 4 ops increment 4,nominate 3 +1"),
-        "{stdout}"
-    );
-    assert!(
-        steps[2].starts_with("slot 13 era 4 view 6 ops decrement 3,nominate 4 +2"),
-        "{stdout}"
-    );
-    assert_eq!(steps[3], "slot 14 era 5 view 9 ops leave 3,nominate 6 +3");
 }
 
 #[test]
