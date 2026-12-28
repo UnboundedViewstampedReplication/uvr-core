@@ -175,7 +175,6 @@ pub fn run() {
 /// The replica under test: either the in-process Rust core or the C ABI
 /// handle, driven through the seam (`docs/uvr-durability-model.md` §12).
 enum Core {
-    #[allow(dead_code)]
     Rust(Box<Node>),
     #[cfg(feature = "c-abi")]
     C(*mut crate::c_abi::UvrReplica),

@@ -44,11 +44,6 @@ name = "maelstrom-lin-kv"
 path = "src/bin/maelstrom-lin-kv/main.rs"
 required-features = ["maelstrom"]
 
-[[bin]]
-name = "maelstrom-c-abi"
-path = "src/bin/maelstrom-c-abi.rs"
-required-features = ["maelstrom", "c-abi"]
-
 # The reconfiguration solver as the administrator's offline tool: given a
 # current and a target configuration file, it prints the legal operation
 # path as a per-slot plan (era and view each slot establishes, riders
