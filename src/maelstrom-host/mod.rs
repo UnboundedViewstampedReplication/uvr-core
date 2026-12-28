@@ -646,7 +646,11 @@ impl Identity {
 
     /// Resolves a core identity to its Maelstrom node name. Returns `None`
     /// for an identity outside the roster's reach; the transport drops it
-    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
+    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5). Every life a
+    /// roster seat has held resolves to that seat's one name, superseded
+    /// lives included: the name is fixed across reincarnations while the
+    /// core identity changes, so an effect addressed to a superseded life
+    /// reaches the same process and the core judges it.
     fn string_of(&self, id: NodeId) -> Option<&str> {
         if let Some(name) = self
             .current
@@ -659,19 +663,11 @@ impl Identity {
                 .find(|member| *member == name)
                 .map(String::as_str);
         }
+        let system = self.known.get(&id)?;
         self.roster
             .iter()
-            .find(|member| self.genesis_identity(member) == Some(id))
+            .find(|member| self.systems.get(member.as_str()).copied() == Some(*system))
             .map(String::as_str)
-    }
-
-    /// Returns the genesis identity observed for a roster name
-    /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
-    fn genesis_identity(&self, name: &str) -> Option<NodeId> {
-        self.known.iter().find_map(|(id, system)| {
-            let expected = self.systems.get(name).copied();
-            (*system == expected?).then_some(*id)
-        })
     }
 
     /// Returns the system associated with an identity
@@ -2248,4 +2244,65 @@ fn fold_table(
 /// §11.1; `docs/architecture.md` B2).
 fn client_number(src: &str) -> Option<u64> {
     src.strip_prefix('c')?.parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The identity map the host holds after a reincarnation wave: every
+    /// seat's first life is known from init, and a seat that died and
+    /// returned keeps its superseded lives beside its current one. The
+    /// Maelstrom name is fixed across reincarnations while the core
+    /// identity changes (`docs/uvr-io-obligations.md`, the boot-gate
+    /// chapter §5), so the transport must resolve every life a seat has
+    /// held to that seat's one name: a core effect addressed to a
+    /// superseded life is routed to the same process, never dropped as an
+    /// identity outside the roster.
+    #[test]
+    fn every_life_a_seat_has_held_resolves_to_its_one_name() {
+        let members = vec!["n0".to_owned(), "n1".to_owned(), "n2".to_owned()];
+        let mut identity = Identity {
+            roster: members.clone(),
+            current: HashMap::new(),
+            systems: members
+                .iter()
+                .enumerate()
+                .map(|(index, name)| (name.clone(), Identity::system(index)))
+                .collect(),
+            known: HashMap::new(),
+        };
+        for (index, name) in members.iter().enumerate() {
+            let first = Identity::genesis(&members, index);
+            identity.known.insert(first, Identity::system(index));
+            identity.current.insert(name.clone(), first);
+        }
+        // n2's seat dies and returns twice: each announcement remaps the
+        // name to the newest life (the `Reincarnation` arm of
+        // `NodeRunner::on_peer`), and the superseded lives stay known.
+        let first_life = Identity::genesis(&members, 2);
+        let first_bump = NodeId(0x1111);
+        let second_bump = NodeId(0x2222);
+        for bump in [first_bump, second_bump] {
+            identity.known.insert(bump, Identity::system(2));
+            assert!(
+                identity.remap("n2", Identity::system(2), bump),
+                "an announcement names the sender's own seat"
+            );
+        }
+        for (life, id) in [
+            ("first", first_life),
+            ("superseded", first_bump),
+            ("current", second_bump),
+        ] {
+            assert_eq!(
+                identity.string_of(id),
+                Some("n2"),
+                "the {life} life of n2's seat routes to the name n2"
+            );
+        }
+        // An identity no roster seat has ever held stays outside the
+        // roster's reach: the transport drops it loudly.
+        assert_eq!(identity.string_of(NodeId(0xdead)), None);
+    }
 }
