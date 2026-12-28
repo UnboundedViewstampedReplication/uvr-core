@@ -268,3 +268,29 @@ make solver-driver
   seam and exported from the same `staticlib` and `cdylib` targets.
 - The Rust-internal consumption of the proved expression shares this
   mapping discipline, so no legality logic is written twice.
+
+## The Maelstrom line pump
+
+The replica seam's library also exports the Maelstrom host launcher, three
+calls in `src/maelstrom-host/mod.rs`: `uvr_host_line` takes one Maelstrom
+JSON line, `uvr_host_tick` advances the host clock by its 100 ms tick, and
+`uvr_host_eof` performs the clean stop. The launcher owns the JSON parsing,
+the identity mapping, the persistence, the timers and the lin-kv
+application, and writes every response on stdout; `UVR_C_ABI` selects the
+C ABI seam as the core the host drives.
+
+`scripts/maelstrom_driver.py` is a Maelstrom node in Python. It owns stdin's
+bytes, newline framing and the hundred-millisecond polling clock, passes
+every complete line through `uvr_host_line` and every idle hundred
+milliseconds through `uvr_host_tick`, and ends through `uvr_host_eof`; a
+refused line ends the process non-zero, the reason named on stderr. It holds
+no protocol logic, keeps no state of its own, and discovers no library
+implicitly: the library is named on its command line.
+
+```sh
+cargo build --features c-abi,maelstrom
+python3 scripts/maelstrom_driver.py target/debug/libuvr.dylib
+```
+
+The bindings it drives the launcher through sit in
+`scripts/uvr_replica_ffi.py`, beside the replica seam it already declares.
