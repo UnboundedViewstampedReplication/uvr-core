@@ -10,6 +10,8 @@ public final class ProofPrefix {
     //@ ensures \result[0] == 0;
     //@ ensures (\forall int j; 0 <= j && j < weights.length;
     //@          \result[j + 1] == \result[j] + weights[j]);
+    //@ ensures (\forall int j; 0 <= j && j <= weights.length;
+    //@          0 <= \result[j] && \result[j] <= 2 * j);
     static long[] prefixSums(long[] weights) {
         long[] out = new long[weights.length + 1];
         out[0] = 0;
@@ -36,6 +38,8 @@ public final class ProofPrefix {
     //@ ensures \result[0] == 0;
     //@ ensures (\forall int j; 0 <= j && j < weights.length;
     //@          \result[j + 1] == \result[j] + (selected[j] ? weights[j] : 0));
+    //@ ensures (\forall int j; 0 <= j && j <= weights.length;
+    //@          0 <= \result[j] && \result[j] <= 2 * j);
     static long[] maskedPrefixSums(long[] weights, boolean[] selected) {
         long[] out = new long[weights.length + 1];
         out[0] = 0;
@@ -74,8 +78,8 @@ public final class ProofPrefix {
         return maskedPrefixSums(weights, selected)[selected.length];
     }
 
-    //@ requires 0 <= quorumWeight && quorumWeight <= totalWeight;
-    //@ requires totalWeight <= Long.MAX_VALUE / 2;
+    //@ requires 0 <= quorumWeight && quorumWeight <= Long.MAX_VALUE / 2;
+    //@ requires 0 <= totalWeight && totalWeight <= Long.MAX_VALUE / 2;
     //@ assignable \nothing;
     //@ ensures \result <==> 2 * quorumWeight > totalWeight;
     //@ pure

@@ -7,7 +7,7 @@ UvrSolver.java:362: warning: --esc is not yet sound for pattern-matching switch 
         return switch (op) {
                ^
 2 warnings
-real 4.55
-user 9.01
-sys 1.07
+real 5.35
+user 11.14
+sys 1.21
 exit=0

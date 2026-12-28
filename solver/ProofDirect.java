@@ -47,8 +47,8 @@ public final class ProofDirect {
         return sum;
     }
 
-    //@ requires 0 <= quorumWeight && quorumWeight <= totalWeight;
-    //@ requires totalWeight <= Long.MAX_VALUE / 2;
+    //@ requires 0 <= quorumWeight && quorumWeight <= Long.MAX_VALUE / 2;
+    //@ requires 0 <= totalWeight && totalWeight <= Long.MAX_VALUE / 2;
     //@ assignable \nothing;
     //@ ensures \result <==> 2 * quorumWeight > totalWeight;
     //@ pure
