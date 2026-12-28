@@ -181,9 +181,7 @@ required because the state beneath it is the state the identity resumes. Its
 record carries the identity, the era and the view, and that is what makes a
 clean start a continuation rather than a reincarnation. A host that also
 writes application state in that window is making an application choice: the
-demonstration flushes its own lock table alongside the record so that the
-service comes back holding its leases, and the protocol neither demands that
-flush nor forbids it.
+protocol neither demands that flush nor forbids it.
 
 A pure witness is a passive data sink outside the roster
 (`docs/uvr-protocols.md`, the reincarnation-gossip chapter §3): it owes no identity,

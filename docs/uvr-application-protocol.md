@@ -14,14 +14,7 @@ is **opt-in**: a host decides what its use case requires, and only what
 it has opted into binds it. The terms above the floor are triggering
 terms, not unconditional duties: IF the use case needs a capability,
 THEN the host MUST provide it, and must provide it without breaking the
-floor. A host that opts into nothing above the floor is conforming. A
-worked example, built against this document, is maintained in the
-[lunet-locks](https://github.com/lua-lunet/lunet-locks) repository at
-`docs/src/rfc-application-protocol.md`: an embedded advisory lock
-service, tiny metadata, in memory, idempotent operations, the module and
-its host living and dying together. It terminates alien traffic yet
-holds no sessions and keeps no audit trail, and it is conforming,
-because the capabilities its use case does not call for do not bind it.
+floor. A host that opts into nothing above the floor is conforming.
 
 ## Terminology
 

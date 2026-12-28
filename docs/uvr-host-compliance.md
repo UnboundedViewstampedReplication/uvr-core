@@ -237,12 +237,6 @@ a failure reports the case `id`, the clause, and the first mismatch.
 The suite grows by families; a family MUST state its clauses before its
 cases are generated.
 
-The corpus has a second copy downstream: `lunet-locks` pins this crate
-at `ext/uvr-core` and carries its own copy of `tests/compliance/corpus`
-at the pinned version, so a regeneration here is a change the
-downstream lock must re-sync before its own consumers see the corpus
-the release carries.
-
 The families are seeded per Lean rung, and each case names its theorem:
 
 | family | rung | seed |

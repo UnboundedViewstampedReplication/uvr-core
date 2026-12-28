@@ -139,7 +139,7 @@ Together, these ideas retain VRR's diskless normal path while giving failed
 members a route back through fresh identities.
 The intended setting is agreement over small amounts of metadata embedded in a
 distributed application~\cite{motivation}.
-Such a service can coordinate membership or advisory-lock metadata without
+Such a service can coordinate membership metadata without
 putting synchronous persistence on every update's critical path.
 Its normal replication need not wait for a disk flush or batch updates to
 amortise one.
@@ -260,7 +260,7 @@ Theorem~\ref{thm:replacement} covers the simplified two-batch instantiation with
 \subsection{Applications}
 The intended deployment is an embedded authority for small metadata, with ordinary replication performed in memory.
 
-\paragraph{Short-lived advisory locks and leader leases}
+\paragraph{Short-lived leases and leader leases}
 A replicated state machine can order acquisition, renewal and expiry decisions over a small record containing an owner, generation and expiry policy. An expiry command for an old generation must not revoke a newer grant. If a client uses ownership to control an external resource, that resource may also need to reject stale generations. A real-time leader lease additionally needs explicit clock and timing assumptions.
 
 \paragraph{A membership authority for another algorithm}

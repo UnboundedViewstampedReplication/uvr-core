@@ -19,8 +19,7 @@ An accompanying runtime solver written in Rust generates reconfiguration solutio
 step through chains of crash-consistent quorums under a stable VR leader.
 The accompanying artefacts include a UVR implementation written in Rust, with an embeddable
 reconfiguration solver, exhaustive property test, Lean formal specification, TLA+ models
-and Maelstrom fault-injection harness. An accompanying demonstration application written in Rust
-implements a minimal advisory locking service to provide a complete example.
+and Maelstrom fault-injection harness.
 
 ## This Repo
 
@@ -129,8 +128,7 @@ Every client connected to the consistency core is part of the full distributed s
 Where silos of responsibility sit across the critical path, outages must surely follow. 
 A hyperscale system can afford to run five dedicated servers for strong consistency to service dozens of servers running the main workloads. 
 Yet three is a magic number: three cloud resilience zones and so three servers. 
-This `uvr-core` library is designed so you can embed a strongly consistent metadata core into your main application servers. 
-See the lunet-locks demo of the embeddable advisory locks service.
+This `uvr-core` library is designed so you can embed a strongly consistent metadata core into your main application servers.
 
 ## Status
 

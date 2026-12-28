@@ -53,7 +53,6 @@ UVR is ``diskless'' as it writes a boot fence marker upon start up that is overw
 The accompanying artefacts include Java/OpenJML and Rust/Verus solver/planners, a Rust implementation of UVR,
 a formal specification written in Lean 4 with its safety theorem checked, bounded TLA+ models,
 and a Maelstrom fault injection harness.
-A demonstration application is discussed as a complete working example.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -158,9 +157,8 @@ committed ones. Exhaustive transition matrices and generated reconfiguration
 streams exercise those public paths; Maelstrom exercises the integrated
 replicated key-value node under faults. OpenJML and Verus check sibling reducer/planner
 contracts, Lean proves arithmetic and agreement lemmas, and TLA+ checks finite safety models.
-Each layer states and checks its properties through the accompanying public artefacts. The
-accompanying advisory-lock service is the demonstration of crash
-reincarnation in a fixed five-host topology. A failed host restarts under a fresh logical
+Each layer states and checks its properties through the accompanying public artefacts. A
+failed host restarts under a fresh logical
 identity and is admitted while its old identity is retired; fixed physical
 topology does not imply fixed protocol membership.
 
@@ -170,9 +168,7 @@ obligations. Sections~\ref{sec:csr} and~\ref{sec:five-node-reincarnation}
 develop three- and five-voter replacement schedules.
 Section~\ref{sec:solver} presents the solver, Fuse and the repetitive
 construct. Section~\ref{sec:rejoin-gossip} describes state acquisition before
-voting. Section~\ref{sec:discussion} discusses deployment and scope, and
-Section~\ref{sec:demo} describes the running lock service and the
-implementation results of the demonstration.
+voting. Section~\ref{sec:discussion} discusses deployment and scope.
 
 \section{System Model}\label{sec:background}
 
@@ -990,114 +986,7 @@ Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} replace one voter am
 \paragraph{Meaning of Strong Consistency}
 The mechanised result is per-slot agreement. Service-level linearisability
 combines that result with ordered execution, appropriate read semantics and a
-mapping between client operations and log entries. Lease guarantees use the
-additional expiry and clock conditions stated above. In the original VR model, a module is a client when it calls another module \cite{vr}. Liskov and Cowling later presented VR independently of its database and file-system applications because those settings had made the replication protocol difficult to distinguish \cite{vrr}. Howard’s survey compares how clients submit candidate values across VRR, Raft~\cite{ongaro2014-extended} and Paxos variants \cite{howard2019-distributed-consensus-revised}. In their comparison of Paxos, VR and Zab, van Renesse \emph{et al.}\ describe how services suppress duplicate requests and explicitly omit that machinery from their protocol specifications \cite{vanrenesse2015}. UVR leaves this choice to the application: a module may use VRR’s numbered requests and cached replies, or the application may define operations that can safely be repeated.
-
-\section{The Demonstration: lunet-locks}\label{sec:demo}
-The demonstration is \code{lunet-locks}, a runnable advisory-lock service
-using a fixed five-host topology with crash reincarnation. An application can embed the Rust adapter through its C ABI to replicate its own metadata. In the standalone locking service, the module acts as a gateway between the remote application’s locking protocol and UVR. Chubby uses a similar separation: its database submits operations to the Paxos log, while applications use Chubby’s own service protocol \cite{chandra2007}. It orders lock requests with \code{uvr-core}, the
-sans-I/O Viewstamped Replication Revisited core that accompanies this
-formalisation: one total function maps a tick, an input message, and a state
-to a new state and the messages to send, and the host owns time, transport,
-storage, packetisation, threading, and naming. Clients speak
-newline-delimited JSON over TCP; replicas exchange the core's binary
-datagrams over raw UDP; the service process is LuaJIT and libuv (the Lunet
-runtime, version-pinned and hash-verified), and a small Rust adapter drives
-the core and owns the lock state machine.
-
-\subsection{Components}
-The Rust adapter runs a UVR replica whose protocol state is held in quorum memory. At clean shutdown it redundantly persists the boot fence, reincarnated identity, era, view, and cluster membership. The separate startup marker write is required for crash detection. In addition, redundant superblock writes of the
-UVR state, the demonstration flushes its application state on clean shutdown
-using the dual-ring WAL-with-headers write pattern loosely based on the
-TigerBeetle IO subsystems. The
-adapter retains a monotonic wall-clock tick
-clamped against regression, exactly-once reply correlation keyed by the
-client's message identifier, and guard checks that re-validate every
-replicated operation entry (in Prepare, DoViewChange, StartView and NewState
-messages) against the lock service before the entry reaches the core. The
-Teal/Lunet wrapper owns sockets, TCP framing, peer source validation, and
-forwarding; a UDP peer envelope carrying a membership fingerprint guards the
-current configuration at the transport boundary, so differently configured
-clusters cannot merge. An append-only lock-event journal, a REST/WebSocket
-feed, and a console are observability only: the journal never participates in
-replication or recovery, and a journal error disables journaling without
-affecting the service path. The demonstration also reuses parts of the
-TigerBeetleDB Zig I/O subsystem under its open-source
-licence~\cite{tbio-license}: its spaced-write and resilient read-back scheme
-backs the boot-fence marker, and its asynchronous I/O support serves the
-service's event loop. The reused code is vendored under the project's
-\code{tbio-core} repository, whose LICENSE-TigerBeetle file reproduces the
-upstream terms and the required attribution~\cite{tbio-license}.
-
-\subsection{Recovery and Rejoin Paths}
-Every boot enters a fenced startup and writes only its boot marker. A clean stop resumes
-under the same identity, at the era and view it recorded. A dirty start mints
-a uuid and announces it with its host identifier; the recovery
-drive re-announces until the node seats, and the leader resolves the old
-identity from committed membership. Neither path commits before it speaks,
-and the seated observation, not a write, is what opens the way to voting
-weight. The tick is a monotonic wall-clock value clamped against
-regression and nothing else. A rolling restart can then rejoin from
-quorum memory by installing the latest fenced view's history and replaying
-its committed suffix. Simultaneous loss of the whole cluster forfeits the
-state held only in quorum memory; an operator must not bootstrap an empty
-replacement while old leases could still be live.
-
-A node with lost durable state or a fresh identity announces its intent to
-join through the path of Section~\ref{sec:rejoin-gossip}. It obtains committed
-membership, receives the contiguous journal suffix, and is streamed through
-the first fence without voting. This startup announcement is not to be
-confused with an epidemic state-synchronisation protocol; the join
-announcement of Section~\ref{sec:rejoin-gossip} states the design.
-Explicit-message
-tests pin the exchange.
-
-The demonstrated scenario contains five physical hosts, but their logical
-identities are not fixed for the process lifetime. A crashed host restarts
-immediately, obtains a fresh identity and joins the cluster while its old identity is
-retired. This is the five-host CSR scenario: an administrator sees the same
-machine return after a power cycle, while the protocol sees a new member
-replace an old one. Fixed host count must therefore not be read as fixed
-logical membership. Arbitrary cluster resizing is a separate scenario.
-
-\subsection{The Lock and Lease API}
-The client protocol has three operations, one JSON object per line over TCP.
-Every request carries a message identifier, a stable client identifier, an
-increasing request number, and a lock identifier; retries reuse the exact
-envelope, and replication deduplicates by (client, request number), replaying
-the prior reply.
-\code{get} returns the live lease on a lock, or null.
-\code{set} grants or renews a lease (a lease identifier, a holder
-identifier, and an expiry), and a lease is live only when its expiry is
-later than the execution time; an expired candidate is rejected, an absent or
-expired incumbent is free, and a live incumbent may be renewed or replaced
-only by the same holder.
-\code{release} removes a live lease only when both holder and lease
-identifier match, and is idempotent for a missing or expired lease. Lease
-expiry is what makes the diskless design safe to operate: a crashed holder's
-locks free themselves when the lease lapses, without any recovery path
-trusting the holder's lost state.
-
-\subsection{What the Demonstration Shows}
-The running service is the demonstration: a useful replicated application
-that keeps protocol state in quorum memory and performs no agreement-path
-\code{fsync}. This removes the happens-before IO barrier from the surviving
-quorum so that they can continue to run under peak load while the crashed
-replica resurrects and syncs. The IO barrier is the cause of the trilemma
-inherent in Crash-Resume consensus algorithms such as Raft, (multi-)Paxos
-and VR~\cite{diskless-tr}. In practice many installations choose zonal
-redundancy to avoid correlated failures and then defer the flush of state to
-disk. That does not make the algorithm safe; it relies implicitly on the
-contracted SLA for zonal redundancy to compensate for data loss, which looks
-like a good trade-off until data loss arrives. In regulated environments,
-even operator error or rare bugs caught in pre-production can cause
-significant delays and impact the release schedule. A key motivation for
-the invention of UVR is the experience of how compound failures that seemed
-safe at design time can seem almost inevitable when seen through the lens of
-an outage report. The demonstration also provides host-side identity
-fencing, application validation of replicated entries, exactly-once reply
-correlation and a real client API. The core's solver and public-path tests
-cover the wider reconfiguration schedules.
+mapping between client operations and log entries. In the original VR model, a module is a client when it calls another module \cite{vr}. Liskov and Cowling later presented VR independently of its database and file-system applications because those settings had made the replication protocol difficult to distinguish \cite{vrr}. Howard’s survey compares how clients submit candidate values across VRR, Raft~\cite{ongaro2014-extended} and Paxos variants \cite{howard2019-distributed-consensus-revised}. In their comparison of Paxos, VR and Zab, van Renesse \emph{et al.}\ describe how services suppress duplicate requests and explicitly omit that machinery from their protocol specifications \cite{vanrenesse2015}. UVR leaves this choice to the application: a module may use VRR’s numbered requests and cached replies, or the application may define operations that can safely be repeated.
 
 \section{Related Work}
 Viewstamped Replication introduced the organisation of replication around
