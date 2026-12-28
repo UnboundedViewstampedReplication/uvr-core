@@ -206,7 +206,7 @@ advance by more than one. UVR represents a ballot as $b = (\mathit{era}, \mathit
 lexicographically with the era first. Within an era, the view selects the
 leader by indexing the ordered positive-weight membership modulo its size. To
 retain leadership across an era boundary, the leader selects the ballot
-$b' = (\mathit{era} + 1, \mathit{view} + \Delta v)$. The view bump $\Delta v$ is the least positive
+$b' = (\mathit{era} + 1, \mathit{view} + \Delta v)$. The view advance $\Delta v$ is the least positive
 integer for which $\mathit{view} + \Delta v$, taken modulo the number of positive-weight
 members in the new configuration, indexes the same leader in their new order.
 
@@ -575,7 +575,7 @@ For five original voters, $n_0$ is replaced by $n_5$ while $n_1,\ldots,n_4$ surv
 
 \begin{table}[t]
 \centering
-\caption{Five-voter reincarnation in six batches with leader $n_1$ stable. Views start at 1. Parentheses give the nomination rider's offset, or the full voter cycle at a scaling boundary (Section~\ref{sec:solver}).}
+\caption{Five-voter reincarnation in six batches with leader $n_1$ stable. Views start at 1. Parentheses give the view advance at each boundary (Section~\ref{sec:solver}).}
 \label{tab:weights}
 \scriptsize
 \begin{tabular}{@{}l*{7}{r}@{}}
@@ -832,7 +832,7 @@ operations, if it has not accepted at any higher ballot, and the
 leader's right to send at $v$ was earned from a quorum response from
 the majority members by the ordinary phase-one. So the processing of a
 fused slab of accept messages where the ballot
-$b = (\mathit{era}, \mathit{view})$ increments has the consequence
+$b = (\mathit{era}, \mathit{view})$ advances has the consequence
 that once the leader commits, all replicas have promised to the new
 ballot. They are instantaneously in the new configuration era with
 matching view numbers. A log extended by the in-order contiguous
