@@ -1,7 +1,7 @@
 //! Quorum families by semantic role.
 //!
 //! Spec §8.1 (baseline majority), §8.2 (families, not counts), §8.3 (diskless overlap),
-//! §8.4 (weighted quorums), §8.5 (even-sized configurations), §8.6 (reconfiguration
+//! §8.4 (weighted quorums), §8.6 (reconfiguration
 //! overlap), §8.7.5 (closure). Decision Q1.
 //!
 //! Quorums are named by role, not by size: `C_g` commit, `V_g` view change, `F_g`

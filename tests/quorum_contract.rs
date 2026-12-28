@@ -16,7 +16,9 @@ use std::collections::HashSet;
 use uvr::configuration::{Configuration, MAX_MEMBERS, Member, SystemOperation, Weight};
 use uvr::ids::HostId;
 use uvr::ids::NodeId;
-use uvr::quorum::{Role, WeightedMajority, validate_era, validate_transition};
+use uvr::quorum::{
+    QuorumError, R2Direction, Role, WeightedMajority, validate_era, validate_transition,
+};
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -272,4 +274,39 @@ fn membership_cap_is_enforced_by_the_fold_and_the_gate_runs_at_the_cap() {
     );
 
     validate_era(&at_cap).expect("the gate runs at the cap");
+}
+
+// ---------------------------------------------------------------------------
+// 4. The distance-two cross-era refusal, per Lean's distance-two sharpness
+// ---------------------------------------------------------------------------
+
+/// §8.7.5 closure holds only for **fold-adjacent** pairs: one membership-changing
+/// step moves exactly one member at weight 0, so era `e`'s view-change quorum and
+/// era `e+1`'s commit quorum can never be disjoint. The gate must not inherit that
+/// blind spot — it is written over the pair of configurations alone, and a
+/// non-adjacent pair may have disjoint memberships. Lean's distance-two sharpness
+/// example is the witness: era `e` `{0, 1}` against era `e+2` `{3, 4}` are disjoint,
+/// so `ViewChange_e ⌢ Commit_{e+2}` (R2 forward) must be refused **by name**, with
+/// the inclusion-minimal witness the error type promises.
+#[test]
+fn distance_two_disjoint_eras_are_refused_by_name() {
+    let era_e = initialised(&[NodeId(1), NodeId(2)]);
+    let era_e_plus_two = initialised(&[NodeId(3), NodeId(4)]);
+
+    // Each two-member era is a legal era in its own right, so the refusal can only
+    // come from the cross-era obligation.
+    validate_era(&era_e).expect("era e validates");
+    validate_era(&era_e_plus_two).expect("era e+2 validates");
+
+    // The quorum under total weight 2 is strict-majority: both members. So the
+    // forward witness is exactly `ViewChange_e = {1, 2}` against
+    // `Commit_{e+2} = {3, 4}`, disjoint, and enumerated in universe order.
+    assert_eq!(
+        validate_transition(&era_e, &era_e_plus_two),
+        Err(QuorumError::R2Violation {
+            direction: R2Direction::Forward,
+            view_change: vec![NodeId(1), NodeId(2)],
+            commit: vec![NodeId(3), NodeId(4)],
+        })
+    );
 }

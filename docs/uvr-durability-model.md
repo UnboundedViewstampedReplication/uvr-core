@@ -408,24 +408,6 @@ The following transformations have precise quorum effects when each configuratio
 
 The one-unit rule is an intersection lemma, not a complete reconfiguration protocol. Promotion still requires state transfer, and removal still requires activation of the new configuration to fence messages authorized only by the old configuration.
 
-### 8.5 Even-sized configurations
-
-For `N = 2k` unit-weight replicas, use:
-
-```text
-V_g threshold = k + 1
-C_g threshold = k
-```
-
-Then:
-
-```text
-(k + 1) + k > 2k       therefore C_g ⌢ V_g
-2(k + 1) > 2k          therefore V_g ⌢ V_g
-```
-
-The primary counts itself in `C_g`, so a four-replica primary needs one follower acknowledgement to commit in the steady state. A view change still requires three replicas, counting the participating replica itself. This improves steady-state latency and availability under some partitions; it does not improve the failure tolerance of electing a primary.
-
 ### 8.6 Reconfiguration overlap
 
 For adjacent configuration generations, the reconfiguration safety chain is:
