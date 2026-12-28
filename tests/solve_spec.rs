@@ -137,6 +137,92 @@ fn fold_emits_only_the_establishing_step() {
 }
 
 #[test]
+fn a_standalone_nominate_takes_its_own_slot_without_establishing_an_era() {
+    let current = configuration(&[(1, 1), (2, 1), (3, 1)]);
+    let steps = solve::fold(
+        &[SystemOperation::Nominate {
+            from: View::new(0),
+            offset: 3,
+        }],
+        &current,
+        (Era::new(1), View::new(0), Slot(10)),
+    )
+    .expect("the nomination folds");
+
+    assert_eq!(
+        steps,
+        vec![Step {
+            slot: Slot(11),
+            era: Era::new(1),
+            view: View::new(3),
+            ops: vec![SystemOperation::Nominate {
+                from: View::new(0),
+                offset: 3,
+            }],
+        }]
+    );
+}
+
+#[test]
+fn a_nominate_between_establishing_steps_leaves_the_era_running() {
+    let current = configuration(&[(1, 1), (2, 1), (3, 1)]);
+    let steps = solve::fold(
+        &[
+            SystemOperation::Increment(node(1)),
+            SystemOperation::Nominate {
+                from: View::new(0),
+                offset: 1,
+            },
+            SystemOperation::Increment(node(2)),
+        ],
+        &current,
+        (Era::new(1), View::new(0), Slot(10)),
+    )
+    .expect("the path folds");
+
+    assert_eq!(
+        steps,
+        vec![
+            Step {
+                slot: Slot(11),
+                era: Era::new(2),
+                view: View::new(0),
+                ops: vec![SystemOperation::Increment(node(1))],
+            },
+            Step {
+                slot: Slot(12),
+                era: Era::new(2),
+                view: View::new(1),
+                ops: vec![SystemOperation::Nominate {
+                    from: View::new(0),
+                    offset: 1,
+                }],
+            },
+            Step {
+                slot: Slot(13),
+                era: Era::new(3),
+                view: View::new(1),
+                ops: vec![SystemOperation::Increment(node(2))],
+            },
+        ]
+    );
+}
+
+#[test]
+fn the_fold_returns_none_for_a_zero_offset_nomination() {
+    let current = configuration(&[(1, 1), (2, 1), (3, 1)]);
+    let refused = solve::fold(
+        &[SystemOperation::Nominate {
+            from: View::new(0),
+            offset: 0,
+        }],
+        &current,
+        (Era::new(1), View::new(0), Slot(10)),
+    );
+    assert_eq!(refused, None, "the offset is strictly positive");
+}
+
+#[test]
 fn a_weight_raise_solves() {
     let steps = assert_legal_path(
         &configuration(&[(1, 1), (2, 1), (3, 1)]),

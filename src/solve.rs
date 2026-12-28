@@ -130,20 +130,29 @@ impl Step {
 }
 
 /// The reduce-left fold: one establishing step per path operation. The era
-/// advances at every slot and the reported view is unchanged. The host drives
-/// the leader-preserving view change across each resulting era boundary; the
-/// fold emits no nominations.
+/// advances at every establishing slot. A standalone [`SystemOperation::Nominate`]
+/// occupies its own slot without establishing an era: the step's era is
+/// unchanged and the reported view advances by the strictly positive offset
+/// (§8.7.3 keeps named views without wraparound). Legality stays
+/// [`Configuration::apply`]'s, so a zero offset and a batch-borne nomination
+/// are refused by name. The host drives the leader-preserving view change
+/// across each resulting era boundary; the fold emits no nominations.
 pub fn fold(
     path: &[SystemOperation],
     current: &Configuration,
     start: (Era, View, Slot),
 ) -> Option<Vec<Step>> {
-    let (mut era, view, mut slot) = start;
+    let (mut era, mut view, mut slot) = start;
     let mut base = current.clone();
     let mut steps = Vec::with_capacity(path.len());
     for op in path {
-        (era, slot) = (era.next()?, slot.next()?);
+        slot = slot.next()?;
         base = base.apply(op, slot).ok()?;
+        if let SystemOperation::Nominate { offset, .. } = op {
+            view = View::new(view.get().checked_add(*offset)?);
+        } else {
+            era = era.next()?;
+        }
         steps.push(Step {
             slot,
             era,
