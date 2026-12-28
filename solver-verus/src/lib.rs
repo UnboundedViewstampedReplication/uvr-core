@@ -24,8 +24,8 @@
 //! - Double:    global exact scaling by two; legal when every weight <= 1.
 //! - Halve:     global exact scaling by a half; legal when every weight even.
 //! - Nominate:  an in-era rider: no membership change and no era or slot
-//!              advance. It moves the view by a strictly positive offset that
-//!              must not wrap the u32 view domain.
+//!   advance. It moves the view by a strictly positive offset that
+//!   must not wrap the u32 view domain.
 //!
 //! The counters are independent: every non-rider operation consumed advances
 //! era and slot by one, and every Nominate rider advances the view by its
@@ -395,10 +395,7 @@ pub fn view_advance(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> i64 {
         result == establishes(op),
 ))]
 pub fn advances_era_and_slot(op: Op) -> bool {
-    match op {
-        Op::Nominate(_f, _o) => false,
-        _ => true,
-    }
+    !matches!(op, Op::Nominate(_f, _o))
 }
 
 /// The executable scan for the `k`-th positive-weight slot. A recursive twin
@@ -465,11 +462,7 @@ pub fn primary_node(nodes: &Vec<i64>, weights: &Vec<i64>, view: i64) -> i64 {
     }
     let wanted = view % count;
     let at = kth_positive(weights, wanted as usize, 0);
-    if at < 0 {
-        -1
-    } else {
-        nodes[at as usize]
-    }
+    if at < 0 { -1 } else { nodes[at as usize] }
 }
 
 /// Append one element to a primitive array, returning the fresh copy.
@@ -903,7 +896,14 @@ pub fn reduce_for_each(c0: Config, ops: &[Op]) -> Result {
         result.config.nodes@.len() + result.remaining@.len() < i32::MAX,
     decreases tail@.len(),
 ))]
-pub fn fold_left(c: Config, tail: Vec<Op>, consumed: usize, eras: i64, slots: i64, views: i64) -> Result {
+pub fn fold_left(
+    c: Config,
+    tail: Vec<Op>,
+    consumed: usize,
+    eras: i64,
+    slots: i64,
+    views: i64,
+) -> Result {
     let stop = tail.is_empty() || !legal(&c.nodes, &c.weights, tail[0]);
     if stop {
         return Result {

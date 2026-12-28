@@ -31,9 +31,9 @@
 //! in `README.md`.
 
 #[cfg(verus_only)]
-use vstd::prelude::*;
-#[cfg(verus_only)]
 use crate::{primary_value, weight_value};
+#[cfg(verus_only)]
+use vstd::prelude::*;
 
 use crate::{Config, Op, copy_long, primary_node, reduce_indexed, weight_of};
 
@@ -93,13 +93,18 @@ pub enum Goal {
     Replace(i64, i64, i64),
 }
 
-/// A certificate and its reducer report. Empty operations are a refusal;
-/// otherwise operations are exactly the candidate witnessed by reduction.
+/// A self-describing certificate and its reducer report. Empty operations are
+/// a refusal and have `goal_satisfied == false`; otherwise operations are
+/// exactly the candidate witnessed by reduction and the goal is satisfied.
 #[cfg_attr(verus_only, verus_verify)]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Result {
+    pub start: Config,
+    pub start_view: i64,
+    pub goal: Goal,
     pub operations: Vec<Op>,
     pub reduction: crate::Result,
+    pub goal_satisfied: bool,
 }
 
 /// Specification-visible membership weight, delegated to the reducer.
@@ -185,9 +190,13 @@ pub fn in_reducer_domain(c: &Config) -> bool {
                 && primary_value(end_nodes, end_weights, final_view as int) == leader)),
 ))]
 pub fn goal_met(
-    start_nodes: &Vec<i64>, start_weights: &Vec<i64>, start_view: i64,
+    start_nodes: &Vec<i64>,
+    start_weights: &Vec<i64>,
+    start_view: i64,
     goal: Goal,
-    end_nodes: &Vec<i64>, end_weights: &Vec<i64>, final_view: i64,
+    end_nodes: &Vec<i64>,
+    end_weights: &Vec<i64>,
+    final_view: i64,
 ) -> bool {
     match goal {
         Goal::Add(n) => weight(end_nodes, end_weights, n) == 1,
@@ -248,6 +257,9 @@ pub fn with_nomination(prefix: &[Op], from: i64, offset: i64) -> Vec<Op> {
         c0.nodes@.len() + candidate@.len() < i32::MAX,
         0 <= start_view && start_view <= MAX_VIEW,
     ensures
+        result.start.nodes@ == c0.nodes@ && result.start.weights@ == c0.weights@,
+        result.start_view == start_view && result.goal == goal,
+        result.goal_satisfied == (result.operations@.len() > 0),
         result.operations@.len() == 0 || result.operations@ == candidate@,
         result.operations@.len() > 0 ==> result.reduction.remaining@.len() == 0
             && result.reduction.consumed == candidate@.len(),
@@ -256,6 +268,10 @@ pub fn with_nomination(prefix: &[Op], from: i64, offset: i64) -> Vec<Op> {
             && 0 <= result.reduction.views <= MAX_VIEW - start_view,
         result.operations@.len() > 0 ==>
             in_domain(&result.reduction.config.nodes, &result.reduction.config.weights),
+        result.operations@.len() > 0 ==>
+            goal_holds(&c0.nodes, &c0.weights, start_view as int, goal,
+                &result.reduction.config.nodes, &result.reduction.config.weights,
+                (start_view + result.reduction.views) as int),
         goal matches Goal::Add(n) ==> (result.operations@.len() > 0 ==>
             weight_value(&result.reduction.config.nodes,
                 &result.reduction.config.weights, n) == 1),
@@ -280,6 +296,10 @@ pub fn with_nomination(prefix: &[Op], from: i64, offset: i64) -> Vec<Op> {
                 (start_view + result.reduction.views) as int) == leader),
 ))]
 pub fn validate(c0: &Config, start_view: i64, goal: Goal, candidate: &[Op]) -> Result {
+    let start = Config {
+        nodes: copy_long(&c0.nodes),
+        weights: copy_long(&c0.weights),
+    };
     let reduction = reduce_indexed(
         Config {
             nodes: copy_long(&c0.nodes),
@@ -298,14 +318,22 @@ pub fn validate(c0: &Config, start_view: i64, goal: Goal, candidate: &[Op]) -> R
         || reduction.views > MAX_VIEW - start_view
     {
         return Result {
+            start,
+            start_view,
+            goal,
             operations: Vec::new(),
             reduction,
+            goal_satisfied: false,
         };
     }
     if !in_reducer_domain(&reduction.config) {
         return Result {
+            start,
+            start_view,
+            goal,
             operations: Vec::new(),
             reduction,
+            goal_satisfied: false,
         };
     }
     if !goal_met(
@@ -318,13 +346,21 @@ pub fn validate(c0: &Config, start_view: i64, goal: Goal, candidate: &[Op]) -> R
         start_view + reduction.views,
     ) {
         return Result {
+            start,
+            start_view,
+            goal,
             operations: Vec::new(),
             reduction,
+            goal_satisfied: false,
         };
     }
     Result {
+        start,
+        start_view,
+        goal,
         operations: copy_ops(candidate),
         reduction,
+        goal_satisfied: true,
     }
 }
 
@@ -344,6 +380,9 @@ pub fn validate(c0: &Config, start_view: i64, goal: Goal, candidate: &[Op]) -> R
         c0.nodes@.len() + prefix@.len() + 1 < i32::MAX,
         0 <= start_view && start_view <= MAX_VIEW,
     ensures
+        result.start.nodes@ == c0.nodes@ && result.start.weights@ == c0.weights@,
+        result.start_view == start_view && result.goal == goal,
+        result.goal_satisfied == (result.operations@.len() > 0),
         result.operations@.len() == 0 || result.operations@.len() == prefix@.len() + 1,
         result.operations@.len() > 0 ==> result.reduction.remaining@.len() == 0
             && result.reduction.consumed == result.operations@.len(),
@@ -359,12 +398,26 @@ pub fn validate(c0: &Config, start_view: i64, goal: Goal, candidate: &[Op]) -> R
 pub fn search_nomination(c0: &Config, start_view: i64, goal: Goal, prefix: &[Op]) -> Result {
     let voter_bound = c0.nodes.len() as i64 + 1;
     let view_bound = MAX_VIEW - start_view;
-    let max_offset = if voter_bound < view_bound { voter_bound } else { view_bound };
+    let max_offset = if voter_bound < view_bound {
+        voter_bound
+    } else {
+        view_bound
+    };
     if max_offset == 0 {
-        return validate(c0, start_view, goal, &with_nomination(prefix, start_view, 1));
+        return validate(
+            c0,
+            start_view,
+            goal,
+            &with_nomination(prefix, start_view, 1),
+        );
     }
     let mut offset: i64 = 1;
-    let mut result = validate(c0, start_view, goal, &with_nomination(prefix, start_view, offset));
+    let mut result = validate(
+        c0,
+        start_view,
+        goal,
+        &with_nomination(prefix, start_view, offset),
+    );
     #[cfg_attr(verus_only, verus_spec(
         invariant
             1 <= offset <= max_offset,
@@ -376,6 +429,9 @@ pub fn search_nomination(c0: &Config, start_view: i64, goal: Goal, prefix: &[Op]
             prefix@.len() <= 6,
             c0.nodes@.len() + prefix@.len() + 1 < i32::MAX,
             0 <= start_view && start_view <= MAX_VIEW,
+            result.start.nodes@ == c0.nodes@ && result.start.weights@ == c0.weights@,
+            result.start_view == start_view && result.goal == goal,
+            result.goal_satisfied == (result.operations@.len() > 0),
             result.operations@.len() == 0 || result.operations@.len() == prefix@.len() + 1,
             result.operations@.len() > 0 ==> result.reduction.remaining@.len() == 0
                 && result.reduction.consumed == result.operations@.len(),
@@ -392,7 +448,12 @@ pub fn search_nomination(c0: &Config, start_view: i64, goal: Goal, prefix: &[Op]
     ))]
     while result.operations.is_empty() && offset < max_offset {
         offset += 1;
-        result = validate(c0, start_view, goal, &with_nomination(prefix, start_view, offset));
+        result = validate(
+            c0,
+            start_view,
+            goal,
+            &with_nomination(prefix, start_view, offset),
+        );
     }
     result
 }
@@ -410,6 +471,9 @@ pub fn search_nomination(c0: &Config, start_view: i64, goal: Goal, prefix: &[Op]
         c0.nodes@.len() < i32::MAX - 7,
         0 <= start_view && start_view <= MAX_VIEW,
     ensures
+        result.start.nodes@ == c0.nodes@ && result.start.weights@ == c0.weights@,
+        result.start_view == start_view && result.goal == goal,
+        result.goal_satisfied == (result.operations@.len() > 0),
         result.operations@.len() <= 7,
         result.operations@.len() > 0 ==> result.reduction.remaining@.len() == 0
             && result.reduction.consumed == result.operations@.len(),

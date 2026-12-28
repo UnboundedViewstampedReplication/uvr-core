@@ -74,9 +74,11 @@ view.
 
 The planner constructs bounded reconfiguration plans and returns a
 certificate only when the reducer consumes the candidate in full and the goal
-predicate holds between the starting state and the reduced state. The goals
-are add a node, remove a node, move the leader, and replace an outgoing
-identity with an incoming identity while naming the required leader.
+predicate holds between the starting state and the reduced state. Each result
+names the starting configuration and view, the goal, the operations and the
+reducer report, plus a `goal_satisfied` flag. Refusals have empty operations and
+a false flag. The goals are add a node, remove a node, move the leader, and
+replace an outgoing identity with an incoming identity while naming the required leader.
 Replacement is addition then removal, with its nomination rider last. The
 search is exhaustive over the three possible starting weights (zero, one and
 two) for removal and replacement, and leader-moving candidates exhaust the

@@ -10,9 +10,7 @@
 //! not enough to make the candidate a plan.
 
 use solver_verus::planner::{self, Goal};
-use solver_verus::{
-    Config, Op, primary_node, reduce_for_each, reduce_indexed, reduce_recursive,
-};
+use solver_verus::{Config, Op, primary_node, reduce_for_each, reduce_indexed, reduce_recursive};
 
 fn check(condition: bool, what: &str) {
     assert!(condition, "FAILED: {what}");
@@ -37,7 +35,14 @@ fn replay_all_three(
     scenario: &str,
 ) -> solver_verus::Result {
     let plan = &certificate.operations;
-    check(!plan.is_empty(), &format!("{scenario}: a plan was constructed"));
+    check(
+        !plan.is_empty(),
+        &format!("{scenario}: a plan was constructed"),
+    );
+    check(
+        certificate.goal_satisfied && &certificate.start == c0,
+        &format!("{scenario}: certificate names its proved start and goal satisfaction"),
+    );
     let indexed = reduce_indexed(c0.clone(), plan);
     let for_each = reduce_for_each(c0.clone(), plan);
     let recursive = reduce_recursive(c0.clone(), plan.to_vec());
@@ -159,7 +164,11 @@ fn move_leader() {
     );
     let reduced = replay_all_three(&c0, &certificate, 0, 0, 2, "move leader");
     check(
-        primary_node(&reduced.config.nodes, &reduced.config.weights, 20 + reduced.views) == 2,
+        primary_node(
+            &reduced.config.nodes,
+            &reduced.config.weights,
+            20 + reduced.views,
+        ) == 2,
         "move leader: final view elects node 2",
     );
 }
@@ -198,7 +207,11 @@ fn replacement() {
         "replacement: voting weight transferred",
     );
     check(
-        primary_node(&reduced.config.nodes, &reduced.config.weights, reduced.views) == 4,
+        primary_node(
+            &reduced.config.nodes,
+            &reduced.config.weights,
+            reduced.views,
+        ) == 4,
         "replacement: final primary is node 4",
     );
 }
@@ -208,7 +221,7 @@ fn no_legal_plan() {
     let c0 = config(&[1, 2, 3], &[1, 1, 1]);
     let refusal = planner::plan(&c0, 0, Goal::Remove(99));
     check(
-        refusal.operations.is_empty(),
+        refusal.operations.is_empty() && !refusal.goal_satisfied,
         "no plan: absent member has no removal plan",
     );
     check(
@@ -216,9 +229,7 @@ fn no_legal_plan() {
         "no plan: final candidate was refused at its head",
     );
     check(
-        refusal.reduction.eras == 0
-            && refusal.reduction.slots == 0
-            && refusal.reduction.views == 0,
+        refusal.reduction.eras == 0 && refusal.reduction.slots == 0 && refusal.reduction.views == 0,
         "no plan: counters did not move",
     );
 }
@@ -229,7 +240,7 @@ fn bad_candidate() {
     let candidate = [Op::Decrement(3), Op::Leave(3), Op::Join(1)];
     let refusal = planner::validate(&c0, 0, Goal::Remove(3), &candidate);
     check(
-        refusal.operations.is_empty(),
+        refusal.operations.is_empty() && !refusal.goal_satisfied,
         "bad candidate: planner withholds the plan",
     );
     check(
@@ -246,9 +257,7 @@ fn bad_candidate() {
         "bad candidate: configuration is the last good state",
     );
     check(
-        refusal.reduction.eras == 2
-            && refusal.reduction.slots == 2
-            && refusal.reduction.views == 0,
+        refusal.reduction.eras == 2 && refusal.reduction.slots == 2 && refusal.reduction.views == 0,
         "bad candidate: only legal prefix moved counters",
     );
 }
