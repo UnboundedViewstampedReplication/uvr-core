@@ -117,7 +117,7 @@ and equations follow `paper/paper.tex`.
 | G27 | Reconfiguration command alphabet | `JOIN`, `LEAVE`, `INCREMENT`, `DECREMENT`, `DOUBLE` and `HALVE` are replicated operations applied by the configuration fold. | Dynamic Membership, Table `commands` |
 | G28 | Exact positive scaling | `DOUBLE` and `HALVE` scale every weight exactly and preserve the strict-majority family. | Dynamic Membership; Quorums Across Eras |
 | G29 | Unit-mass boundary | A safe unit-edit boundary changes total per-node absolute weight by at most one. Zero-weight membership edits move no voting mass. | Quorums Across Eras; The Solver |
-| G30 | Solver certificate | The solver emits a finite schedule whose whole fold can be replayed and checked before proposal. | The Solver: Constructing a Certificate |
+| G30 | Reducer-checked transition | The planner emits a finite schedule only after its complete reduction succeeds against an immutable configuration; a refusal leaves the published configuration unchanged. | The Solver: Constructing a Legal Reconfiguration |
 | G31 | Repetitive construct | `{P}` holds before entry. `{P ∧ B} S {P}` holds for each body step. `{P ∧ ¬B}` holds at exit. | Reconfiguration as a Repetitive Construct |
 | G32 | Head-tail telescoping | A fused envelope has a head guard, per-slot folds and a tail promise. Contiguous quorum evidence telescopes over the range. | Telescoping to the Head and the Tail |
 | G33 | Crash-stop-reincarnation | A dirty stop retires the old identity. A fresh identity acquires voting authority only through committed reconfiguration. | The UVR Protocol; Processes, State and Identity |

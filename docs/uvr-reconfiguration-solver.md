@@ -129,10 +129,10 @@ has seven parts:
 
 ## The proof composition
 
-The solver's claim is partial correctness of construction: the plan is a
-certificate, and the fold is the checker whose soundness is proved. Two proofs
-meet at the paper's repetitive construct, which is Hoare's iteration rule in
-the small.
+The solver's claim is partial correctness of construction: the reducer is the
+checked transition function, and the planner returns only a plan whose complete
+reduction yields the requested successor configuration. Two proofs meet at the
+paper's repetitive construct, which is Hoare's iteration rule in the small.
 
 - The Lean theorem: any history satisfying the invariants agrees. Its
   preservation step is the executable form of the atomic acceptance lemmas; JML

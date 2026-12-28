@@ -167,10 +167,12 @@ a single message round-trip.
 
 The UVR runtime solver creates crash-consistent quorums through construction.
 Given a committed configuration and a target, it emits a sequence of joins,
-leaves, unit weight changes and exact scaling operations. Each sequence is
-validated before it is proposed. Its operations form a machine-verifiable
-certificate: every intermediate era is legal, adjacent quorum families
-intersect, and a new nominate reconfiguration message advances the view to preserve the stable leader.
+leaves, unit weight changes and exact scaling operations. Before proposal, the
+reducer evaluates the complete sequence against an immutable snapshot of the
+committed configuration. A complete reduction produces the new configuration;
+a refusal leaves the published configuration unchanged. Every intermediate era is
+legal, adjacent quorum families intersect, and a new nominate reconfiguration
+message advances the view to preserve the stable leader.
 
 The second contribution is the fuse device. This is presented in the Lean formalism as \code{AtomicAcceptance}, proved by \code{three\_fused\_chosen} and \code{five\_fused\_chosen} in \code{UVR/Fuse.lean}. This construct allows us to pack multi-slot reconfiguration operations into one unfragmented datagram per replica. The fuse device does not add a second accept protocol. Each acceptor applies the operations in order through the ordinary guards and configuration fold. The head guard admits or rejects the envelope, the per-slot fold preserves the protocol invariants, and acceptance of the tail establishes the tail promise. The result is a finite induction over the packed operations, expressed here as a repetitive construct in the style of Hoare and Dijkstra~\cite{hoare1969,ewd720}. All invariants across all changed eras are atomically accepted across a range of contiguous slots. The joining node announces itself on startup to trigger admission; that host-to-leader request is not another consensus round among the survivors. This requires a crashed replica to have some static configuration or lazily flushed stale membership information to let it contact at least one node that is currently in the cluster for the reincarnated node to locate the leader to request that its new identity is joined into the current cluster.
 
@@ -732,8 +734,9 @@ era and remains eligible across each boundary. If every member acknowledges
 the whole envelope, every packed slot has quorum-backed evidence. The
 preservation premise is necessary: a response set can be a majority before an
 equal-total swap and a minority afterwards. The Lean theorem establishes this
-finite accept-direction induction under that premise, and the Rust acceptor
-executes the corresponding per-slot fold.
+finite accept-direction induction under that premise. The Rust acceptor performs
+the corresponding per-slot fold, while the Verus sibling verifies the reducer's
+loop-preservation and termination obligations over the operation sequence.
 
 In the commit direction, the next-slot guard makes acceptance by one acceptor
 downward closed: accepting the last slot of a contiguous range implies having
@@ -748,7 +751,7 @@ how their phase-two messages are transported. The atomic behaviour under
 analysis is the envelope boundary, not an assumption that a leader or network
 cannot fail elsewhere.
 
-\subsection{The Solver: Constructing a Certificate}
+\subsection{The Solver: Constructing a Legal Reconfiguration}
 The schedule is computed rather than hand-configured. Given the serving
 configuration and a target, the constructive solver emits joins and leaves at
 weight zero, unit increments and decrements, and exact doubling or halving.
@@ -766,16 +769,41 @@ the positive majority margin
 as edits move towards their targets. Exact scaling preserves the quorum
 family, and zero-weight membership edits do not change the margin.
 
-The emitted path is a machine-verifiable certificate that the runtime can
-replay and check. Before sending anything, the leader replays the path
-against a clone of the committed configuration and checks every operation and
-boundary. The plan is accepted only if the whole fold succeeds. Plans arrive
-on the leader's dedicated administrative ingress, ahead of ordinary client
-traffic. If the committed configuration changes underneath a plan, its gate
-refuses the stale step and the operator computes a new plan from the new
-committed state. A leader failure mid-sequence leaves only configurations
-whose transitions passed these checks, from which another leader can compute
-the remaining path.
+Before sending anything, the planner runs every candidate through the
+configuration reducer against an immutable snapshot of the committed state and
+emits only a plan whose reduction completes. The same reducer runs when the
+leader receives a plan and when a replica applies its committed operations. It
+constructs a fresh candidate configuration rather than mutating the current one.
+A node atomically publishes its reference to the new immutable configuration
+only after every guard and reduction has succeeded. A non-adjacent slot, stale
+plan or illegal operation is refused without changing the published
+configuration: the message
+may require retransmission or replanning, but it cannot install an invalid
+membership. Transport integrity and authentication are separate concerns;
+advancement depends on the receiver's own calculation, not on trusting the
+sender. If the committed configuration changes underneath a plan, the operator
+computes a new plan from the new committed state. After a leader failure, the
+successor computes the remaining path from the last configuration whose
+transition completed.
+
+The Java/JML and Rust/Verus solver/planners are sibling expressions of this
+bounded construction. Both explore a finite candidate space and pass every
+candidate through the configuration reducer: the search proposes, but the
+reducer decides whether each step is legal. For operator-directed
+reconfiguration, construction is offline, followed by submission to the
+serving leader, which validates the plan against its
+committed configuration and performs the real calculation in memory before
+commitment. Reincarnation is the same planning problem with the old identity
+replaced by a fresh identity. The leader receives the announcement, forms the
+replacement plan, checks it through the reducer and transmits the resulting
+operations; the runtime then replays that calculation as the operations are
+applied.
+
+Companion OpenJML and Verus proofs cover reducer, loop-bound and
+quorum-arithmetic contracts, while Lean~4 establishes the weighted-overlap
+arithmetic and the explicitly hypothesised reincarnation, agreement and Fuse
+results. Bounded TLA+ models provide supporting finite-state evidence for
+ordinary operation, era transition and reincarnation~\cite{artifact}.
 
 \subsection{Holding the Leader: The View Increment}
 A ballot is the pair $b = (\mathit{era}, \mathit{view})$ under the lexicographic order; a host may carry it as one scalar wherever the encoding is strictly monotone into a well-founded strict total order, and the agreement proof does not know which representation the wire carried~\cite{artifact}. Under the view's era configuration the leader is a ballot outcome, not a function of membership:

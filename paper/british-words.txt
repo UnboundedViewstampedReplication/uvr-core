@@ -113,6 +113,7 @@ Jepsen
 Jepsen's
 JetStream
 jitter
+JML
 journaling
 JPaxos
 JSON
@@ -186,6 +187,7 @@ nsdi
 observability
 Oki
 Ongaro
+OpenJML
 OpenZFS
 osdi
 ousterhout
@@ -308,6 +310,7 @@ uvr
 UVR's
 vCPU
 vendored
+Verus
 ViewFence
 Viewstamped
 Vive
