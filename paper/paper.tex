@@ -955,11 +955,6 @@ In the Paxos family the configuration itself is replicated consensus state: Lamp
 \paragraph{The CORFU Precedent}
 CORFU provides a concrete precedent for compact configuration metadata alongside a larger storage system~\cite{corfu}. Its reconfiguration is patterned after Vertical Paxos; Section 2.5 describes storage units acting as acceptors in a Paxos-like protocol. Section 2.6 estimates that adding 0.1\% writes keeps projection metadata below 25 MB for a 1 TB cluster under an adversarial workload. The described implementation uses a shared network drive for agreed projections.
 
-\paragraph{External Coordination Services}
-ZooKeeper and etcd are established ways to supply coordination separately from an application. ZooKeeper offers linearisable state changes and per-client ordering, while local reads have weaker semantics~\cite{zookeeper}. etcd documents strict serialisability for its key-value operations and distinguishes default linearisable reads from optional serialisable reads~\cite{etcd-guarantees}. An application must choose the operation semantics it actually needs.
-
-A separately operated service also brings deployment and resource costs. For scale, etcd's version 3.6 hardware guide gives a small-cluster example with dedicated two-vCPU, 8 GB AWS machines~\cite{etcd-hardware}. etcd can itself be embedded in a Go application~\cite{etcd-embed}. The proposed combination here is small application-owned state, volatile normal-path replication, and replacement through fresh identities and overlapping quorums.
-
 \subsection{The Host's Obligations}
 Identity and durability are first-class obligations of the host. The host obligations are implicit to the construction of the accompanying Lean formalism. The accompanying Rust and Zig code are a concrete demonstration of meeting the obligations. The code supplements the Lean formalism as an aid to understanding the UVR consensus algorithm; rather than offered as an authoritative reference implementation. No protocol
 message leaves before the boot gate has classified the start against the
@@ -1046,9 +1041,6 @@ be compared with executable behaviour.
 \bibitem{curp} S. J. Park and J. Ousterhout, ``Exploiting commutativity for practical fast replication,'' in \emph{USENIX NSDI}, 2019, pp. 47--64. [Online]. Available: \url{https://www.usenix.org/system/files/nsdi19-park.pdf}
 \bibitem{corfu} M. Balakrishnan, D. Malkhi, J. D. Davis, V. Prabhakaran, M. Wei, and T. Wobber, ``CORFU: A Distributed Shared Log,'' \emph{ACM Trans. Comput. Syst.}, vol. 31, no. 4, Art. 10, Dec. 2013, doi: \href{https://doi.org/10.1145/2535930}{10.1145/2535930}.
 \bibitem{zookeeper} P. Hunt, M. Konar, F. P. Junqueira, and B. Reed, ``ZooKeeper: Wait-free coordination for Internet-scale systems,'' in \emph{USENIX ATC}, 2010. [Online]. Available: \url{https://www.usenix.org/events/usenix10/tech/full_papers/Hunt.pdf}
-\bibitem{etcd-guarantees} etcd authors, ``etcd API guarantees,'' documentation v3.6, accessed Sep. 11, 2026. [Online]. Available: \url{https://etcd.io/docs/v3.6/learning/api_guarantees/}
-\bibitem{etcd-hardware} etcd authors, ``Hardware recommendations,'' documentation v3.6, accessed Sep. 11, 2026. [Online]. Available: \url{https://etcd.io/docs/v3.6/op-guide/hardware/}
-\bibitem{etcd-embed} etcd authors, ``Embedding etcd in a Go application,'' documentation v3.6, accessed Sep. 11, 2026. [Online]. Available: \url{https://etcd.io/docs/v3.6/dev-guide/golang_embed_pkg/}
 \bibitem{votingweights} S. Massey, ``Paxos Voting Weights,'' 16 March 2017,
 accessed 7 September 2026.
 \url{https://simbo1905.wordpress.com/2017/03/16/paxos-voting-weights/}
