@@ -437,6 +437,42 @@ impl<J: Journal> Replica<J> {
         kind: InputKind,
     ) -> Result<PlannedTransition, PlanRefusal> {
         let header = message.header;
+        let current = self.progress.current();
+        let Some(record) = self.progress.config().record(header.view.era()) else {
+            // An offer whose era is not yet recorded cannot yet authenticate
+            // its primary or era proof. The successor era's offer is the
+            // ordinary reconfiguration's reordering case. A farther-future
+            // offer is the boot-fenced learner's catch-up route only when its
+            // establishing operation names that learner (§10). Retain the
+            // offer and fetch under the current view; the acquired fold makes
+            // the ordinary install evaluable without adopting a view here.
+            let plan = self.drop_plan(
+                Diagnostic::StartViewNotFromPrimary {
+                    sender: from,
+                    view: header.view,
+                },
+                kind,
+            )?;
+            let next = current.era().next();
+            let retainable = if Some(header.view.era()) == next {
+                true
+            } else {
+                next.is_some_and(|successor| header.view.era() > successor)
+                    && self.at_boot_fence()
+                    && establishing_op_names(&era_proof.op, self.own)
+            };
+            if retainable {
+                let mut plan = plan.with_stalled_offer(from, message.clone());
+                if self.transfer.is_none()
+                    && let Some(next_slot) = self.progress.committed().next()
+                {
+                    let (effect, fetch) = self.fetch(current, from, next_slot);
+                    plan = plan.with_fetch(effect, fetch);
+                }
+                return Ok(plan);
+            }
+            return Ok(plan);
+        };
         if self.primary_of(header.view) != Some(from) {
             return self.drop_plan(
                 Diagnostic::StartViewNotFromPrimary {
@@ -446,15 +482,13 @@ impl<J: Journal> Replica<J> {
                 kind,
             );
         }
-        let record = self.progress.config().record(header.view.era());
         if header.slot != accepted
             || committed > accepted
             || !suffix_shape_ok(suffix, accepted)
-            || record.is_none_or(|record| !self.era_proof_ok(journal, record, era_proof))
+            || !self.era_proof_ok(journal, record, era_proof)
         {
             return self.drop_plan(Diagnostic::MalformedViewChange, kind);
         }
-        let current = self.progress.current();
         let adoptable = header.view > current
             || (header.view == current && self.progress.status() == Status::ViewChange);
         if !adoptable {
@@ -699,5 +733,16 @@ impl<J: Journal> Replica<J> {
                 ..Bookkeeping::default()
             });
         Ok(WinOutcome::Installed(Box::new(plan)))
+    }
+}
+
+/// Whether an establishing operation names `node` through the join that
+/// admits it, the increment that promotes it, or a batch carrying either.
+fn establishing_op_names(op: &SystemOperation, node: NodeId) -> bool {
+    match op {
+        SystemOperation::Join { node: joined, .. } => *joined == node,
+        SystemOperation::Increment(named) => *named == node,
+        SystemOperation::Batch(ops) => ops.iter().any(|sub_op| establishing_op_names(sub_op, node)),
+        _ => false,
     }
 }
