@@ -1,0 +1,28 @@
+[package]
+name = "solver-verus"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+description = "Verus mirror of the UVR solver's reducer atom (solver/UvrSolver.java)."
+
+# The Verus verification lane: `cargo verus verify --features verus`
+# (`verus/bootstrap.sh` installs the pinned toolchain). Specifications and
+# proofs live in the same files the tests exercise; the default build
+# compiles the same bodies with the proofs erased.
+[package.metadata.verus]
+verify = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_only)'] }
+
+[dependencies]
+# Verus's standard library: proof tooling behind the `verus` feature, never a
+# default-build dependency. Pinned to the release `verus/bootstrap.sh` installs.
+vstd = { version = "=0.0.0-2026-12-20-0236", optional = true }
+
+[features]
+default = []
+# Verus verification (`cargo verus verify --features verus`). `verus_only`
+# annotations and proof blocks are absent from the default build.
+verus = ["dep:vstd"]

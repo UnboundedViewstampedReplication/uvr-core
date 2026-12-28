@@ -1,0 +1,4 @@
+# Build outputs and the bootstrapped Verus toolchain: regenerated, never
+# committed.
+/target/
+/.tmp/
