@@ -22,7 +22,7 @@ RATE       ?= 20
 INTERVAL   ?= 10
 WORKLOAD   ?= lin-kv
 
-.PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all test-rust solver-driver serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
+.PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all test-rust solver-driver replica-self-check serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
 
 zig-bootstrap:
 	@bash zig/bootstrap.sh
@@ -50,6 +50,7 @@ help:
 	@echo "make test-clean      - lin-kv, no faults (plumbing + baseline linearizability)"
 	@echo "make test-rust       - the pure-Rust Maelstrom host"
 	@echo "make solver-driver  - build the C API library and drive the solver through it"
+	@echo "make replica-self-check - build the replica seam library and exchange one round through ctypes"
 	@echo "make test-partition  - lin-kv under network partitions"
 	@echo "make test-kill       - lin-kv under process kill/restart"
 	@echo "make test-resurrect  - lin-kv, persisted nodes under kill (in-place reincarnation)"
@@ -149,6 +150,13 @@ test-rust:
 solver-driver:
 	cargo build --features c-abi
 	python3 scripts/solver_driver.py
+
+# The replica's C ownership seam (`include/uvr.h`): the library with the
+# `c-abi` and `maelstrom` features (the observation ABI is the `serde`
+# feature's, which `maelstrom` implies), then the ctypes self-check over it.
+replica-self-check:
+	cargo build --features c-abi,maelstrom
+	python3 scripts/uvr_replica_ffi.py --self-check
 
 test-partition: build
 	$(call run_maelstrom,--nemesis partition --nemesis-interval $(INTERVAL))

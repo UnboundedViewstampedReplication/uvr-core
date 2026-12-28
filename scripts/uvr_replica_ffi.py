@@ -1,0 +1,679 @@
+#!/usr/bin/env python3
+"""The ctypes bindings for the replica's C ownership seam (`include/uvr.h`).
+
+Glue, and nothing more: the module loads the built `uvr` library, declares
+the replica seam's C surface exactly as `include/uvr.h` states it, and wraps
+each call thinly: NULL returns are translated into typed errors, buffer
+bytes are copied out of the C-owned memory, and nothing is freed that the C
+caller does not own — effects, strings and journals with `uvr_effect_free`
+and `uvr_string_free` and `uvr_journal_free`, replicas with
+`uvr_replica_free`. The Python names are the C names; the module owns no
+global state, one `Api` instance per loaded library.
+
+The self-check (`--self-check`) provisions three replicas from one roster,
+bootstraps them with one tick, and exchanges one round of messages between
+them in-process — the primary's broadcast commit, a proposal, the prepares
+and their quorum of acknowledgements — printing every effect. Any surprise
+exits non-zero. Standard library only.
+"""
+
+import ctypes
+import glob
+import json
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class UvrId(ctypes.Structure):
+    """C `uvr_id`: one 128-bit identity, big-endian in `bytes`."""
+
+    _fields_ = [("bytes", ctypes.c_uint8 * 16)]
+
+    @classmethod
+    def of(cls, value):
+        """The identity for one big-endian integer."""
+        if not 0 <= value < 1 << 128:
+            raise ValueError(f"identity {value:#x} does not fit sixteen bytes")
+        result = cls()
+        ctypes.memmove(result.bytes, value.to_bytes(16, "big"), 16)
+        return result
+
+    def integer(self):
+        """The identity as one big-endian integer."""
+        return int.from_bytes(bytes(self.bytes), "big")
+
+    def __str__(self):
+        return f"{self.integer():032x}"
+
+
+class UvrOperationId(ctypes.Structure):
+    """C `uvr_operation_id`: the 128-bit operation stamp."""
+
+    _fields_ = [
+        ("msb", ctypes.c_uint64),
+        ("lsb", ctypes.c_uint64),
+    ]
+
+    def __str__(self):
+        return f"{self.msb:016x}{self.lsb:016x}"
+
+
+class UvrMember(ctypes.Structure):
+    """C `uvr_member`: one roster entry, system identity first."""
+
+    _fields_ = [
+        ("system", UvrId),
+        ("node", UvrId),
+        ("weight", ctypes.c_uint32),
+    ]
+
+    @classmethod
+    def of(cls, system, node, weight):
+        """The roster entry for one `(system, node, weight)` triple."""
+        result = cls()
+        result.system = UvrId.of(system)
+        result.node = UvrId.of(node)
+        result.weight = weight
+        return result
+
+
+class UvrBytes(ctypes.Structure):
+    """C `uvr_bytes`: a borrowed or owned byte slice."""
+
+    _fields_ = [
+        ("data", ctypes.POINTER(ctypes.c_uint8)),
+        ("len", ctypes.c_size_t),
+    ]
+
+
+class UvrInput(ctypes.Structure):
+    """C `uvr_input`: one host input, borrowed for the duration of the call."""
+
+    _fields_ = [
+        ("kind", ctypes.c_int),
+        ("tick", ctypes.c_uint64),
+        ("from", UvrId),
+        ("operation_id", UvrOperationId),
+        ("payload", UvrBytes),
+        ("slot", ctypes.c_uint64),
+        ("ballot", ctypes.c_uint64),
+    ]
+
+
+class UvrEffect(ctypes.Structure):
+    """C `uvr_effect`: one effect, owned by the caller until `uvr_effect_free`."""
+
+    _fields_ = [
+        ("kind", ctypes.c_int),
+        ("to", UvrId),
+        ("message", UvrBytes),
+        ("slot", ctypes.c_uint64),
+        ("operation_id", UvrOperationId),
+        ("payload", UvrBytes),
+    ]
+
+
+class UvrProgress(ctypes.Structure):
+    """C `uvr_progress`: the flat snapshot of the progress model."""
+
+    _fields_ = [
+        ("era", ctypes.c_uint32),
+        ("view", ctypes.c_uint32),
+        ("retained_era", ctypes.c_uint32),
+        ("retained_view", ctypes.c_uint32),
+        ("status", ctypes.c_uint32),
+        ("faulted", ctypes.c_bool),
+        ("accepted", ctypes.c_uint64),
+        ("committed", ctypes.c_uint64),
+        ("applied", ctypes.c_uint64),
+        ("checkpoint", ctypes.c_uint64),
+        ("revision", ctypes.c_uint64),
+    ]
+
+
+def bytes_of(value):
+    """The bytes of one C `uvr_bytes`: empty when the pointer is NULL."""
+    if not value.data:
+        return b""
+    return ctypes.string_at(value.data, value.len)
+
+
+# The declared discriminants of `uvr_input_kind` and `uvr_effect_kind`
+# (`include/uvr.h`); the Python names are the C names.
+
+UVR_TICK = 0
+UVR_PROPOSE = 1
+UVR_PEER = 2
+UVR_APPLIED = 3
+UVR_FORCE_VIEW = 4
+UVR_CHECKPOINTED = 5
+UVR_REINCARNATE = 6
+UVR_RECONFIGURE = 7
+
+UVR_SEND = 0
+UVR_APPLY = 1
+
+
+class UvrError(Exception):
+    """A refused state the C seam reports."""
+
+
+class UvrLoadError(UvrError):
+    """The built library is missing."""
+
+
+class UvrProvisionError(UvrError):
+    """`uvr_replica_provision` returned NULL: the reason names the refusal."""
+
+    def __init__(self, reason):
+        super().__init__(f"provisioning refused: {reason}")
+        self.reason = reason
+
+
+class UvrStepError(UvrError):
+    """`uvr_replica_step` returned a non-zero status: the input was refused."""
+
+    def __init__(self, status):
+        super().__init__(f"step refused, status {status}")
+        self.status = status
+
+
+def load():
+    """The `c-abi` library cargo built, with every replica call declared."""
+    candidates = sorted(
+        glob.glob(os.path.join(ROOT, "target", "debug", "libuvr.dylib"))
+        + glob.glob(os.path.join(ROOT, "target", "debug", "libuvr.so"))
+    )
+    if not candidates:
+        raise UvrLoadError(
+            "no target/debug/libuvr.{dylib,so}: build with"
+            " `cargo build --features c-abi,maelstrom`"
+        )
+    return Api(ctypes.CDLL(candidates[0]))
+
+
+class Api:
+    """The loaded library: every `uvr_replica_*` call of `include/uvr.h`,
+    declared and checked. One instance per shared object, no other state."""
+
+    def __init__(self, lib):
+        self.lib = lib
+        signature = {
+            "uvr_replica_provision": (
+                [UvrId, ctypes.POINTER(UvrMember), ctypes.c_size_t,
+                 ctypes.c_uint64, ctypes.c_char_p, ctypes.c_size_t],
+                ctypes.c_void_p,
+            ),
+            "uvr_replica_free": ([ctypes.c_void_p], None),
+            "uvr_replica_step": (
+                [ctypes.c_void_p, ctypes.POINTER(UvrInput)],
+                ctypes.c_int,
+            ),
+            "uvr_replica_next_effect": (
+                [ctypes.c_void_p],
+                ctypes.POINTER(UvrEffect),
+            ),
+            "uvr_effect_free": ([ctypes.POINTER(UvrEffect)], None),
+            "uvr_replica_is_primary": ([ctypes.c_void_p], ctypes.c_int),
+            "uvr_replica_ballot": ([ctypes.c_void_p], ctypes.c_uint64),
+            "uvr_replica_primary": ([ctypes.c_void_p], UvrId),
+            "uvr_replica_status": ([ctypes.c_void_p], ctypes.c_uint32),
+            "uvr_replica_own": ([ctypes.c_void_p], UvrId),
+            "uvr_replica_progress": ([ctypes.c_void_p], UvrProgress),
+            "uvr_replica_config_json": ([ctypes.c_void_p], ctypes.c_void_p),
+            "uvr_string_free": ([ctypes.c_void_p], None),
+            "uvr_replica_journal": ([ctypes.c_void_p], ctypes.POINTER(UvrBytes)),
+            "uvr_journal_free": ([ctypes.POINTER(UvrBytes)], None),
+        }
+        for name, (arguments, result) in signature.items():
+            call = getattr(lib, name)
+            call.argtypes = arguments
+            call.restype = result
+
+    def uvr_replica_provision(self, own, members, primary_timeout):
+        """One provisioned replica, or `UvrProvisionError` with the C reason.
+
+        The returned handle is the caller's and is released by
+        `uvr_replica_free` alone."""
+        if not members:
+            raise UvrProvisionError("an empty roster")
+        roster = (UvrMember * len(members))(*members)
+        error = ctypes.create_string_buffer(256)
+        replica = self.lib.uvr_replica_provision(
+            UvrId.of(own),
+            roster,
+            len(members),
+            primary_timeout,
+            error,
+            len(error),
+        )
+        if not replica:
+            raise UvrProvisionError(error.value.decode("utf-8", "replace"))
+        return replica
+
+    def uvr_replica_free(self, replica):
+        """Releases a provisioned replica and any effects it still owes."""
+        self.lib.uvr_replica_free(replica)
+
+    def uvr_replica_step(self, replica, kind, tick=0, source=0,
+                         operation_id=(0, 0), payload=b"", slot=0, ballot=0):
+        """One host input. Returns 0 on a planned, published step; raises
+        `UvrStepError` on the refusal status 2. The payload bytes are
+        borrowed for the duration of the call and pinned by this call's own
+        buffer. The addressee field is spelled `source`, the C `from`."""
+        value = UvrInput(
+            kind=kind,
+            tick=tick,
+            operation_id=UvrOperationId(*operation_id),
+            slot=slot,
+            ballot=ballot,
+        )
+        setattr(value, "from", UvrId.of(source))
+        if payload:
+            value.payload.data = (ctypes.c_uint8 * len(payload)).from_buffer_copy(payload)
+            value.payload.len = len(payload)
+        status = self.lib.uvr_replica_step(replica, ctypes.byref(value))
+        if status != 0:
+            raise UvrStepError(status)
+        return status
+
+    def uvr_replica_next_effect(self, replica):
+        """The next owned effect, or `None` when the queue is empty. The
+        caller releases it with `uvr_effect_free`."""
+        return self.lib.uvr_replica_next_effect(replica)
+
+    def uvr_effect_free(self, effect):
+        """Releases one effect and every buffer it owns."""
+        self.lib.uvr_effect_free(effect)
+
+    def uvr_replica_is_primary(self, replica):
+        """One or zero: whether this replica is the primary of its view."""
+        return self.lib.uvr_replica_is_primary(replica)
+
+    def uvr_replica_ballot(self, replica):
+        """The current packed ballot: era high, view low."""
+        return self.lib.uvr_replica_ballot(replica)
+
+    def uvr_replica_primary(self, replica):
+        """The current view primary's identity, or zero."""
+        return self.lib.uvr_replica_primary(replica).integer()
+
+    def uvr_replica_status(self, replica):
+        """The progress model's status word."""
+        return self.lib.uvr_replica_status(replica)
+
+    def uvr_replica_own(self, replica):
+        """This replica's own identity."""
+        return self.lib.uvr_replica_own(replica).integer()
+
+    def uvr_replica_progress(self, replica):
+        """The flat progress snapshot, by value."""
+        return self.lib.uvr_replica_progress(replica)
+
+    def uvr_replica_config_json(self, replica):
+        """The configuration history as JSON text: the observation ABI,
+        never a second wire protocol. The string is released before this
+        returns."""
+        pointer = self.lib.uvr_replica_config_json(replica)
+        if not pointer:
+            raise UvrError("the configuration observation returned NULL")
+        try:
+            return ctypes.string_at(pointer).decode("utf-8")
+        finally:
+            self.lib.uvr_string_free(pointer)
+
+    def uvr_string_free(self, pointer):
+        """Releases one string the observation ABI returned."""
+        self.lib.uvr_string_free(pointer)
+
+    def uvr_replica_journal(self, replica):
+        """The packed journal as its entries: each a u32 big-endian length
+        followed by the normative binary encoding. The buffer is released
+        before this returns."""
+        pointer = self.lib.uvr_replica_journal(replica)
+        if not pointer:
+            raise UvrError("the journal observation returned NULL")
+        try:
+            data = bytes_of(pointer.contents)
+            entries = []
+            offset = 0
+            while offset < len(data):
+                length = int.from_bytes(data[offset:offset + 4], "big")
+                offset += 4
+                entries.append(data[offset:offset + length])
+                offset += length
+            if offset != len(data):
+                raise UvrError(
+                    f"the journal holds {len(data)} bytes and {offset} were read"
+                )
+            return entries
+        finally:
+            self.lib.uvr_journal_free(pointer)
+
+    def uvr_journal_free(self, pointer):
+        """Releases one journal buffer the observation ABI returned."""
+        self.lib.uvr_journal_free(pointer)
+
+
+class Replica:
+    """One provisioned replica, freed exactly once with `uvr_replica_free`.
+    Every access is checked against the live handle; use after free raises."""
+
+    def __init__(self, api, handle):
+        self.api = api
+        self.handle = handle
+        self.own = api.uvr_replica_own(handle)
+
+    @classmethod
+    def provision(cls, api, own, members, primary_timeout):
+        """The handle `uvr_replica_provision` returned."""
+        return cls(api, api.uvr_replica_provision(own, members, primary_timeout))
+
+    def step(self, *arguments, **keywords):
+        """One host input through `uvr_replica_step`."""
+        self._check()
+        return self.api.uvr_replica_step(self.handle, *arguments, **keywords)
+
+    def next_effect(self):
+        """One owned effect through `uvr_replica_next_effect`, or `None`."""
+        self._check()
+        pointer = self.api.uvr_replica_next_effect(self.handle)
+        return Effect(self.api, pointer) if pointer else None
+
+    def is_primary(self):
+        """The `uvr_replica_is_primary` word."""
+        self._check()
+        return self.api.uvr_replica_is_primary(self.handle)
+
+    def ballot(self):
+        """The `uvr_replica_ballot` word."""
+        self._check()
+        return self.api.uvr_replica_ballot(self.handle)
+
+    def primary(self):
+        """The `uvr_replica_primary` identity."""
+        self._check()
+        return self.api.uvr_replica_primary(self.handle)
+
+    def status(self):
+        """The `uvr_replica_status` word."""
+        self._check()
+        return self.api.uvr_replica_status(self.handle)
+
+    def progress(self):
+        """The `uvr_replica_progress` snapshot."""
+        self._check()
+        return self.api.uvr_replica_progress(self.handle)
+
+    def config_json(self):
+        """The `uvr_replica_config_json` observation, freed on return."""
+        self._check()
+        return self.api.uvr_replica_config_json(self.handle)
+
+    def journal(self):
+        """The `uvr_replica_journal` observation, freed on return."""
+        self._check()
+        return self.api.uvr_replica_journal(self.handle)
+
+    def free(self):
+        """`uvr_replica_free`, exactly once: a second call raises."""
+        self._check()
+        handle, self.handle = self.handle, None
+        self.api.uvr_replica_free(handle)
+
+    def _check(self):
+        if self.handle is None:
+            raise UvrError("the replica is freed")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        if self.handle is not None:
+            self.free()
+        return False
+
+
+class Effect:
+    """One owned effect from `uvr_replica_next_effect`: the C bytes are read
+    through the C-owned buffer, and the effect is released with its buffers
+    by `free` alone."""
+
+    def __init__(self, api, pointer):
+        self.api = api
+        self.pointer = pointer
+
+    @property
+    def kind(self):
+        """The `uvr_effect_kind` discriminant: `UVR_SEND` or `UVR_APPLY`."""
+        return self.pointer.contents.kind
+
+    @property
+    def to(self):
+        """The addressee for `UVR_SEND`, zero for `UVR_APPLY`."""
+        return self.pointer.contents.to.integer()
+
+    @property
+    def message(self):
+        """The `UVR_SEND` message bytes: the normative wire encoding."""
+        return bytes_of(self.pointer.contents.message)
+
+    @property
+    def slot(self):
+        """The applied slot for `UVR_APPLY`, zero for `UVR_SEND`."""
+        return self.pointer.contents.slot
+
+    @property
+    def operation_id(self):
+        """The applied operation's stamp for `UVR_APPLY`."""
+        return self.pointer.contents.operation_id
+
+    @property
+    def payload(self):
+        """The applied operation's payload for `UVR_APPLY`."""
+        return bytes_of(self.pointer.contents.payload)
+
+    def free(self):
+        """`uvr_effect_free`, exactly once: a second call raises."""
+        if self.pointer is None:
+            raise UvrError("the effect is freed")
+        pointer, self.pointer = self.pointer, None
+        self.api.uvr_effect_free(pointer)
+
+    def __str__(self):
+        if self.pointer is None:
+            return "freed effect"
+        if self.kind == UVR_SEND:
+            return f"send to {self.to} ({len(self.message)} bytes)"
+        return f"apply slot {self.slot} operation {self.operation_id} ({len(self.payload)} bytes)"
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        if self.pointer is not None:
+            self.free()
+        return False
+
+
+# The progress model's status words, for names a human reads
+# (`src/progress-model.rs`, `Status::to_word`).
+STATUS_NAMES = {
+    0: "normal",
+    1: "view_change",
+    2: "rejoining",
+    3: "replaying",
+    4: "joining",
+}
+
+
+def tick_input(tick):
+    """The `UVR_TICK` input."""
+    return dict(kind=UVR_TICK, tick=tick)
+
+
+def propose_input(tick, operation_id, payload):
+    """The `UVR_PROPOSE` input."""
+    return dict(kind=UVR_PROPOSE, tick=tick, operation_id=operation_id, payload=payload)
+
+
+def peer_input(tick, source, message):
+    """The `UVR_PEER` input: the wire payload the sender's effect carried."""
+    return dict(kind=UVR_PEER, tick=tick, source=source, payload=message)
+
+
+def deliver(replicas, sender, effect, tick):
+    """One `UVR_SEND` delivered to its addressee, named by its sender."""
+    addressee = replicas[effect.to]
+    addressee.step(**peer_input(tick, sender, effect.message))
+    print(f"    delivered to node {addressee.own:032x}: {len(effect.message)} bytes")
+
+
+def drain_and_forward(replicas, round_name, tick, cap=64):
+    """One cascade: every effect each replica owes is printed, sends are
+    delivered to their addressees, and the effects of those deliveries are
+    delivered in turn, until every queue is empty. The cap is the evidence
+    that a bounded round stayed bounded: passing it is a surprise."""
+    delivered = 0
+    advancing = True
+    while advancing:
+        advancing = False
+        for replica in list(replicas.values()):
+            if replica.handle is None:
+                continue
+            while True:
+                effect = replica.next_effect()
+                if effect is None:
+                    break
+                advancing = True
+                delivered += 1
+                with effect:
+                    print(f"  {round_name} effect {delivered}: {effect}")
+                    if effect.kind == UVR_SEND:
+                        deliver(replicas, replica.own, effect, tick)
+                if delivered > cap:
+                    raise SystemExit(
+                        f"{round_name}: the {cap}th effect was followed by more"
+                    )
+    return delivered
+
+
+def describe_snapshot(replica, label):
+    """One progress snapshot, with the ballot cross-checked against the
+    era and view it packs."""
+    snapshot = replica.progress()
+    if replica.ballot() != (snapshot.era << 32) | snapshot.view:
+        raise SystemExit(
+            f"{label}: ballot does not pack era {snapshot.era}, view {snapshot.view}"
+        )
+    if snapshot.accepted < snapshot.committed:
+        raise SystemExit(
+            f"{label}: accepted {snapshot.accepted} precedes committed {snapshot.committed}"
+        )
+    if snapshot.faulted:
+        raise SystemExit(f"{label}: the sticky fault is set")
+    print(
+        f"  {label}: era {snapshot.era}, view {snapshot.view},"
+        f" status {STATUS_NAMES.get(snapshot.status, snapshot.status)},"
+        f" accepted {snapshot.accepted}, committed {snapshot.committed},"
+        f" revision {snapshot.revision}"
+    )
+    return snapshot
+
+
+def expect_raises(error, what, action):
+    """One action that must raise exactly the typed error."""
+    try:
+        action()
+    except error as raised:
+        print(f"  {what}: raised {type(raised).__name__}: {raised}")
+        return raised
+    raise SystemExit(f"{what}: wanted {error.__name__}, it was never raised")
+
+
+def main():
+    api = load()
+    system = 9
+    roster = [UvrMember.of(system, node, 1) for node in (11, 12, 13)]
+    timeout = 100
+
+    print("provision: three replicas from one roster")
+    replicas_list = []
+    for node in (11, 12, 13):
+        replica = Replica.provision(api, node, roster, timeout)
+        replicas_list.append(replica)
+        print(f"  node {replica.own:032x} provisions, status {STATUS_NAMES[replica.status()]}")
+    replicas = {replica.own: replica for replica in replicas_list}
+
+    print("checked wrapper: provisioning with an identity outside the roster")
+    outside = expect_raises(
+        UvrProvisionError,
+        "a node absent from the roster",
+        lambda: api.uvr_replica_provision(99, roster, timeout),
+    )
+    if not outside.reason:
+        raise SystemExit("the refusal carried no reason")
+
+    print("checked wrapper: a proposal reaches a fenced node")
+    for replica in replicas_list:
+        try:
+            replica.step(**propose_input(1, (1, 1), b""))
+        except UvrStepError as refusal:
+            print(f"  node {replica.own:032x} refuses, status {refusal.status}")
+        else:
+            raise SystemExit(f"node {replica.own:032x} accepted a proposal while fenced")
+
+    print("boot: one tick on each replica, the announce cascades")
+    for index, replica in enumerate(replicas_list):
+        replica.step(**tick_input(1 + index))
+    drain_and_forward(replicas, "boot", 10)
+
+    primaries = [replica for replica in replicas_list if replica.is_primary()]
+    if len(primaries) != 1:
+        raise SystemExit(f"exactly one primary is wanted, {len(primaries)} answered")
+    leader = primaries[0]
+    for replica in replicas_list:
+        if replica.primary() != leader.own:
+            raise SystemExit(
+                f"the view primary is node {replica.primary():032x},"
+                f" not the serving primary node {leader.own:032x}"
+            )
+        if replica.status() != 0:
+            raise SystemExit(
+                f"node {replica.own:032x} is {STATUS_NAMES[replica.status()]}, not normal"
+            )
+    print(f"  the primary of era 0, view 0 is node {leader.own:032x}")
+
+    print("propose: one operation enters the primary")
+    leader.step(**propose_input(4, (7, 42), b"increment"))
+    drain_and_forward(replicas, "proposal", 11)
+
+    for replica in replicas_list:
+        label = f"node {replica.own:032x}"
+        snapshot = describe_snapshot(replica, label)
+        if replica.is_primary():
+            if snapshot.accepted != 3 or snapshot.committed != 3:
+                raise SystemExit(
+                    f"the primary accepted {snapshot.accepted}, committed {snapshot.committed}, wanted 3"
+                )
+        entries = replica.journal()
+        print(f"  {label}: journal entries {len(entries)}")
+        for index, entry in enumerate(entries):
+            print(f"    journal[{index}]: {len(entry)} bytes")
+        history = json.loads(replica.config_json())
+        if history.get("era") != snapshot.era or not history.get("records"):
+            raise SystemExit(f"the configuration history misreads: {history}")
+        print(f"  {label}: configuration era {history['era']}, {len(history['records'])} records")
+
+    for replica in replicas_list:
+        replica.free()
+    for replica in replicas_list:
+        expect_raises(UvrError, "one use after free", replica.status)
+    print("all replicas freed; the round closed as expected")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
