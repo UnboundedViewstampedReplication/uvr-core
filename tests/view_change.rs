@@ -5,7 +5,7 @@
 //! enough for deterministic tick-driven view changes. View arithmetic is
 //! same-era (W1); the quorum decisions under test are [`uvr::quorum::Role::Fence`] (the
 //! [`uvr::wire::Tag::StartViewChange`] quorum) and [`uvr::quorum::Role::ViewChange`] (the [`uvr::wire::Tag::DoViewChange`]
-//! quorum), both reached only through the strategy (Q1).
+//! quorum), both reached only through the rule (Q1).
 
 mod harness;
 

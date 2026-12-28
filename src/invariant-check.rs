@@ -3,8 +3,8 @@
 //! Spec §8.7.4 (`R1: QI_e ⌢ QII_e`, `R2: QI_e ⌢ QII_(e+1)`) and §8.3 (`F_g ⌢ R_g` plus
 //! `V_g ⌢ V_g`), and decision Q1.
 //!
-//! These obligations are closed for modification. No host, feature flag, quorum
-//! strategy, or extension may weaken them, so they are not documented advice, they are
+//! These obligations are closed for modification. No host, feature flag, or
+//! extension may weaken them, so they are not documented advice, they are
 //! executed. The required property: **a proposal that would violate an intersection
 //! obligation is refused before it is proposed**, never detected after the fact, because
 //! after the fact the violating configuration may already be committed and the safety
@@ -12,19 +12,16 @@
 //!
 //! Validation is over the legal quorum *families*, not over quorum counts. A threshold
 //! inequality such as `T_a + T_b > W` (§8.4) is sufficient but not necessary for an
-//! arbitrary indivisible weight assignment, so a strategy that only checks thresholds is
-//! rejected as unvalidated rather than accepted as probably fine.
+//! arbitrary indivisible weight assignment.
 //!
 //! The self-intersection obligation `V_g ⌢ V_g` deserves separate mention because it is
-//! not required between arbitrary phase-one quorums of the classical protocol family,
-//! and its absence is the standard way a flexible-quorum policy that satisfies
-//! `QI ⌢ QII` is nevertheless an invalid VRR-2012 policy: diskless restart requires
+//! not implied by `QI ⌢ QII` alone: diskless restart requires
 //! a boot-fenced replica to encounter the volatile evidence that an earlier view was
 //! fenced (§8.3).
 //!
 //! This module holds the transition-legality checker [`legal`]. The family-intersection
 //! gate is [`crate::quorum`]'s [`crate::quorum::validate_era`]/[`crate::quorum::validate_transition`] (Q1), free
-//! functions there rather than trait methods so that no quorum strategy can override
+//! functions there so that nothing can override
 //! them. The fault taxonomy itself lives in [`crate::ids`] ([`crate::ids::Fault`] is
 //! identity-level state carried inside [`crate::progress::Progress`], and placing it here would close a
 //! `progress` ↔ `invariant` module cycle); it is re-exported below so existing

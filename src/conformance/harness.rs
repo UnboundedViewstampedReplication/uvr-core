@@ -83,7 +83,6 @@ use crate::message::Message;
 use crate::observe::Diagnostic;
 use crate::plan::Plan;
 use crate::progress::{Progress, ProgressSnapshot, Status};
-use crate::quorum::WeightedMajority;
 use crate::replica::{
     Input, LifecycleRefusal, Observer, PersistedProgress, Pivot, PlanRefusal, PublishOutcome,
     PublishRefusal, Replica, TimedInput, ViewChangeKnobs,
@@ -157,10 +156,10 @@ pub fn provisioned_member(i: usize, weight: u32) -> Member {
     }
 }
 
-/// The replica configuration every harness node runs: the default journal
-/// and the default quorum strategy. Overridable per-node configuration is a
-/// later milestone's concern; nothing in the current suites needs it.
-pub type HarnessReplica = Replica<SegmentedBlackboard, WeightedMajority>;
+/// The replica configuration every harness node runs: the default journal.
+/// Overridable per-node configuration is a later milestone's concern; nothing
+/// in the current suites needs it.
+pub type HarnessReplica = Replica<SegmentedBlackboard>;
 
 /// Step-trace ring capacity. A failure prints the whole buffer; a script
 /// longer than this still shows the breaking step and its neighbourhood.
@@ -872,7 +871,6 @@ impl Harness {
                 id,
                 member.system,
                 genesis_order.clone(),
-                WeightedMajority,
                 make_journal(tail_capacity),
                 stability,
                 knobs,
@@ -1679,7 +1677,6 @@ impl Harness {
         match Replica::resume(
             vouched,
             id,
-            WeightedMajority,
             journal,
             persisted,
             config,
@@ -1753,7 +1750,6 @@ impl Harness {
         match Replica::reincarnate(
             pair,
             new,
-            WeightedMajority,
             journal,
             persisted,
             config,
@@ -1856,7 +1852,6 @@ impl Harness {
         };
         match Replica::join(
             id,
-            WeightedMajority,
             journal,
             PersistedProgress::from(&entry),
             Arc::clone(&config),

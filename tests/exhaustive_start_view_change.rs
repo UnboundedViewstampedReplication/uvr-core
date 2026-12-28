@@ -10,7 +10,7 @@
 //! test), the boot-gate marker states (the receiver was never halted, so it
 //! holds its assembled [`uvr::progress::Status::Normal`] life), and the quorum gate fixed at
 //! construction (Q1), which makes the fence and evidence quorums the
-//! strategy's own decisions. The attempt state is volatile by design (§9.3),
+//! rule's own decisions. The attempt state is volatile by design (§9.3),
 //! so the assembled attempt is the whole of what a fence vote can meet.
 
 #[path = "harness/mod.rs"]

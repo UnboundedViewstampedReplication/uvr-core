@@ -43,7 +43,6 @@ use crate::lifecycle::{
 };
 use crate::message::{Body, Message};
 use crate::progress::Status;
-use crate::quorum::WeightedMajority;
 use crate::replica::{
     Input, PlanRefusal, PublishOutcome, Replica, TimedInput, ViewChangeKnobs, construct_pivot,
 };
@@ -65,9 +64,9 @@ const TICK: Duration = Duration::from_millis(100);
 /// cluster (`docs/architecture.md` W5, `docs/uvr-durability-model.md` §6.1).
 const PRIMARY_TIMEOUT_TICKS: u64 = 25;
 
-/// The replica this host runs: the default journal and quorum strategy
+/// The replica this host runs: the default journal
 /// (`docs/uvr-durability-model.md` §4 and §8.4).
-type Node = Replica<SegmentedBlackboard, WeightedMajority>;
+type Node = Replica<SegmentedBlackboard>;
 
 enum Event {
     Message(Incoming),
@@ -917,7 +916,6 @@ impl NodeRunner {
                     own,
                     Identity::system(index),
                     genesis_order,
-                    WeightedMajority,
                     SegmentedBlackboard::new(),
                     Stability::Volatile,
                     knobs,
@@ -945,7 +943,6 @@ impl NodeRunner {
                         own,
                         Identity::system(index),
                         genesis_order,
-                        WeightedMajority,
                         SegmentedBlackboard::new(),
                         Stability::Volatile,
                         knobs,
@@ -1053,7 +1050,6 @@ impl NodeRunner {
         match Replica::resume(
             vouched,
             own,
-            WeightedMajority,
             journal,
             state.progress,
             table,
@@ -1145,7 +1141,6 @@ impl NodeRunner {
         match Replica::reincarnate(
             pair,
             own,
-            WeightedMajority,
             journal,
             state.progress,
             table,
@@ -1706,7 +1701,6 @@ impl NodeRunner {
         let slot = Slot(progress.accepted).next()?;
         let next = current.extend(operation, slot).ok()?;
         construct_pivot(
-            &WeightedMajority,
             &current.current().config,
             &next.current().config,
             replica.own(),

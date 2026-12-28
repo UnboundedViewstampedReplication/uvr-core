@@ -74,7 +74,7 @@ the recommendation is documented on `ViewChangeKnobs`.
 | `observe` | lockless seqlock observation of published progress | §12, B1 |
 | `invariant` | the closed transition-legality checker | §5, §8.7.3, §15 |
 | `configuration` | era, membership, weights, reconfiguration operations | §8.7.1–§8.7.8 |
-| `quorum` | quorum families by role; the `QuorumStrategy` extension point and the closed `validate_era`/`validate_transition` gate | §8.1–§8.7.5 |
+| `quorum` | quorum families by role and the closed `validate_era`/`validate_transition` gate | §8.1–§8.7.5 |
 | `replica` | types, lifecycle, and the plan/publish/confirm pipeline | §6, §7, §12 |
 | `replica::normal` | `Prepare`/`PrepareOk`/`Commit`; proposal admission | §4, §11.1, §13.3 |
 | `replica::view_change` | `StartViewChange`/`DoViewChange`/`StartView`; the win; admin force | §9, §13.1, §14.2 |
@@ -562,63 +562,40 @@ cannot detect that failure and does not pretend to.
 
 ### Quorum policy
 
-#### Q1, Open/closed: quorum families are an extension point, intersection is closed
+#### Q1, The quorum rule and the closed intersection gate
 
 **Context.** §8.2 argues that quorum policy is a family of legal sets, not a count.
 §8.4 admits weighted families, §8.5 admits the even-node split `V_g = k+1, C_g = k`, and
-§8.7 admits reconfiguration by voting weight. These are genuinely different operational
-profiles with different latency and availability, and only the host knows which it wants.
-But every one of them must still satisfy the intersection obligations, and the obligations
-are not obvious enough to leave to reviewers.
+§8.7 admits reconfiguration by voting weight. Every one of them must still satisfy the
+intersection obligations, and the obligations are not obvious enough to leave to
+reviewers.
 
-**Decision.** `QuorumStrategy` is an extension point. The obligations
+**Decision.** `WeightedMajority` is the quorum rule. The obligations
 `R1: QI_e ⌢ QII_e` and `R2: QI_e ⌢ QII_(e+1)` (§8.7.4), together with the diskless
 obligations `F_g ⌢ R_g` and `V_g ⌢ V_g` (§8.3), are closed for modification and are
 mechanically checked in `crate::invariant`. No host, feature flag, or extension may weaken
 them. Validation is over families, not counts: the threshold inequality `T_a + T_b > W`
-(§8.4) is sufficient but not necessary for an arbitrary indivisible weight assignment, so
-a strategy validated only by thresholds is treated as unvalidated.
+(§8.4) is sufficient but not necessary for an arbitrary indivisible weight assignment.
 
-`WeightedMajority` is the default, because §8.7.5 proves its closure across consecutive
-eras. `EvenSplit` ships as a non-default *reference* strategy to prove the
-extension point admits the six-node three-datacentre profile. We ship a default and a
-trait. We do not ship a choice.
+`WeightedMajority` is the rule, because §8.7.5 proves its closure across consecutive
+eras.
 
 The mechanical check lives in `crate::quorum` as the free
 functions `validate_era`/`validate_transition`, not as `invariant` code and not as trait
-methods: free functions are what makes the gate un-overridable by a strategy value.
+methods: free functions are what makes the gate un-overridable.
 `invariant` retains the transition-legality checker `legal`. The discharge mechanism is
 exhaustive subset enumeration over the membership, bounded by
 `configuration::MAX_MEMBERS = 16`, a validation-cost bound, not a protocol limit.
 
-**The counterexample that makes the gate necessary.** Six members, all unit weight, so
-`T = 6`. A commit threshold of `C = 4` and a view-change threshold of `V = 4` both
-intersect within an era. Now propose `INCREMENT(n0)`:
-
-```text
-era e:      W = (1,1,1,1,1,1),  T = 6
-era e+1:    W = (2,1,1,1,1,1),  T = 7
-
-V_e     = 4  admits  {n1,n2,n3,n4}          weight 4 under era e
-C_(e+1) = 3  admits  {n0,n5}                weight 3 under era e+1
-
-{n1,n2,n3,n4} ∩ {n0,n5} = ∅
-```
-
-`R2` is violated: a view change in era `e` can select a history that omits an operation
-committed by the era-`e+1` commit quorum. The validator must **refuse `INCREMENT(n0)`
-before it is proposed**. Detecting this after the reconfiguration commits is worthless,
-the divergence is already reachable and no later check can un-commit it.
-
-**The half-total threshold note.** `C = floor(T/2)` gives `C + V = T` when `T` is odd,
-which means the two families may be exactly complementary and share no member at all. A
-half-total commit threshold is therefore admissible **only for even totals**, which is
-precisely the §8.5 case `T = 2k`, `C = k`, `V = k+1`, where `C + V = 2k + 1 > T`. Any
-strategy offering a half-total threshold must reject odd totals rather than round.
+§8.7.5 proves the family's closure across consecutive eras under the §8.7.2 operation
+alphabet, and the era batches of Q2 move at most one unit of mass, which is the bound
+that proof needs. The distance-two example of `formal/uvr-lean/UVR/ViewJump.lean` shows
+the bound is sharp: eras two weight changes apart can hold disjoint majorities, so the
+gate restates the overlap mechanically on every pair it is presented, and a refusal
+carries the inclusion-minimal witness.
 
 **Consequence.** `invariant` refuses configurations and reconfiguration operations, not
-just messages. A `QuorumStrategy` that cannot enumerate or characterise its families well
-enough to be validated is not usable, and that is intentional.
+just messages.
 
 #### Q2, The voting-weight domain {0,1,2}; join at 0, leave at 0; era batches move ≤ 1 unit of mass
 

@@ -610,7 +610,7 @@ pub enum Fault {
     /// A persistence attempt returned an outcome the host could not determine
     /// (S3, spec §5 invariant 5). A *determinate* failure is NOT a fault.
     IndeterminatePersistence,
-    /// The declared quorum strategy failed a closed intersection obligation
+    /// The quorum gate refused a closed intersection obligation
     /// (Q1: R1, R2, §8.3).
     QuorumObligation,
     /// Progress and journal disagreed about the accepted frontier.

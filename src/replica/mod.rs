@@ -49,15 +49,15 @@
 //! ruling is on the Replica::plan_tick handler). Every handler is total: invalid peer
 //! input is dropped with a named [`Diagnostic`] on the observation, never
 //! faults the node; faulting stays reserved for impossible LOCAL transitions
-//! via `invariant::legal`. Quorum decisions go through the
-//! [`crate::quorum::QuorumStrategy`] ([`crate::quorum::Role::Commit`]) and nowhere else (Q1).
+//! via `invariant::legal`. Quorum decisions go through
+//! [`crate::quorum::WeightedMajority`] ([`crate::quorum::Role::Commit`]) and nowhere else (Q1).
 //!
 //! # View change
 //!
 //! VRR-2012 §5 is live: tick-driven timeout detection (S4, the knob is
 //! [`ViewChangeKnobs::primary_timeout`], and only same-view [`crate::wire::Tag::Prepare`]/[`crate::wire::Tag::Commit`]
 //! from the legitimate primary count as activity), the [`crate::wire::Tag::StartViewChange`]
-//! fence ([`crate::quorum::Role::Fence`] through the strategy, Q1), [`crate::wire::Tag::DoViewChange`] evidence
+//! fence ([`crate::quorum::Role::Fence`]), [`crate::wire::Tag::DoViewChange`] evidence
 //! ([`crate::quorum::Role::ViewChange`]), and [`crate::wire::Tag::StartView`] installation. History selection
 //! ranks by `retained` view first, then `accepted` frontier (§1.3), the
 //! §9.2 counterexample is the load-bearing test of the rule. Suffixes are
@@ -114,7 +114,7 @@ use crate::message::{Body, EraProof, EvidenceKind, Message};
 use crate::observe::{Diagnostic, Observation};
 use crate::plan::Plan;
 use crate::progress::{Progress, ProgressError, ProgressSnapshot, Status};
-use crate::quorum::{QuorumError, QuorumStrategy, Role, validate_era};
+use crate::quorum::{QuorumError, Role, validate_era};
 #[allow(unused_imports)]
 use crate::trace;
 use crate::wire::{Header, Pack, Tag};
@@ -534,8 +534,8 @@ pub enum LifecycleRefusal {
     /// The genesis configuration fold refused the order: a duplicate member,
     /// an over-cap membership, or a misplaced genesis ordinal (§8.7.2).
     Configuration(ConfigError),
-    /// The Q1 gate refused the configuration: the declared strategy admits
-    /// disjoint quorums, so no intersection obligation holds. Runs at
+    /// The Q1 gate refused the configuration: no intersection obligation
+    /// holds. Runs at
     /// construction, an illegal configuration is refused before the replica
     /// exists, not discovered at the first view change.
     Quorum(QuorumError),
@@ -1157,22 +1157,18 @@ impl Observer {
     }
 }
 
-/// The replica state machine: identity, published progress, journal, strategy,
+/// The replica state machine: identity, published progress, journal,
 /// stability mode, observation handle, and the one outstanding transition.
 ///
 /// Generic over the journal (S1: the host owns the storage strategy behind
-/// the four §4 capabilities) and the quorum strategy (Q1: the host supplies
-/// the value, the core runs the closed intersection gate on it at
-/// construction).
-pub struct Replica<J: Journal, Q: QuorumStrategy> {
+/// the four §4 capabilities).
+pub struct Replica<J: Journal> {
     /// This node's identity within the configuration (§8.7.1).
     own: NodeId,
     /// The published progress record (§5).
     progress: Progress,
     /// The accepted protocol history (§4).
     journal: J,
-    /// The quorum policy value (Q1).
-    strategy: Q,
     /// The host's declared durability profile (§7).
     stability: Stability,
     /// The seqlock the observation is published through (B1).
@@ -1229,10 +1225,9 @@ pub struct Replica<J: Journal, Q: QuorumStrategy> {
 }
 
 // Manual, non-exhaustive: `Observation` is a seqlock with no `Debug` of its
-// own (its value is read, not printed), and requiring `J: Debug`/`Q: Debug`
-// would push a formatting obligation onto host strategy types for no protocol
-// reason.
-impl<J: Journal, Q: QuorumStrategy> core::fmt::Debug for Replica<J, Q> {
+// own (its value is read, not printed), and requiring `J: Debug` would push
+// a formatting obligation onto host journal types for no protocol reason.
+impl<J: Journal> core::fmt::Debug for Replica<J> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Replica")
             .field("own", &self.own)
@@ -1259,7 +1254,7 @@ enum ContentIngress {
     Continue(Admitted),
 }
 
-impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
+impl<J: Journal> Replica<J> {
     /// The first life of a node: construct the genesis history and start
     /// fenced in it.
     ///
@@ -1290,7 +1285,6 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         own: NodeId,
         system: HostId,
         genesis_order: Vec<Member>,
-        strategy: Q,
         mut journal: J,
         stability: Stability,
         knobs: ViewChangeKnobs,
@@ -1319,10 +1313,10 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         {
             return Err(LifecycleRefusal::NotAMember(own));
         }
-        // Q1: the gate is a free function the core calls; no strategy value
-        // can override, skip or weaken it.
+        // Q1: the gate is a free function the core calls; nothing can
+        // override, skip or weaken it.
         let era = table.current().era;
-        validate_era(&strategy, &table.current().config).map_err(LifecycleRefusal::Quorum)?;
+        validate_era(&table.current().config).map_err(LifecycleRefusal::Quorum)?;
 
         let genesis = [
             LogEntry {
@@ -1360,9 +1354,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             None,
         )
         .map_err(LifecycleRefusal::Progress)?;
-        Ok(Self::assemble(
-            own, strategy, journal, stability, knobs, progress,
-        ))
+        Ok(Self::assemble(own, journal, stability, knobs, progress))
     }
 
     /// The first life of a joining identity: no past beyond the shared
@@ -1378,7 +1370,6 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// history beyond the genesis prefix; the rest as [`Replica::resume`].
     pub fn join(
         own: NodeId,
-        strategy: Q,
         journal: J,
         persisted: PersistedProgress,
         config: Arc<OverlapTable>,
@@ -1389,7 +1380,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         if frontier != INIT_SLOT || persisted.accepted != INIT_SLOT {
             return Err(LifecycleRefusal::NotAFreshJoiner);
         }
-        Self::reopen_fenced(own, strategy, journal, persisted, config, stability, knobs)
+        Self::reopen_fenced(own, journal, persisted, config, stability, knobs)
     }
 
     /// The same-identity resume of a controlled halt: the resilient read
@@ -1418,14 +1409,13 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     pub fn resume(
         _proof: Vouched,
         own: NodeId,
-        strategy: Q,
         journal: J,
         persisted: PersistedProgress,
         config: Arc<OverlapTable>,
         stability: Stability,
         knobs: ViewChangeKnobs,
     ) -> Result<Self, LifecycleRefusal> {
-        Self::reopen_fenced(own, strategy, journal, persisted, config, stability, knobs)
+        Self::reopen_fenced(own, journal, persisted, config, stability, knobs)
     }
 
     /// The reincarnation of a crashed identity: the saved identity is
@@ -1447,20 +1437,18 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     pub fn reincarnate(
         _pair: Bumped,
         own: NodeId,
-        strategy: Q,
         journal: J,
         persisted: PersistedProgress,
         config: Arc<OverlapTable>,
         stability: Stability,
         knobs: ViewChangeKnobs,
     ) -> Result<Self, LifecycleRefusal> {
-        Self::reopen_fenced(own, strategy, journal, persisted, config, stability, knobs)
+        Self::reopen_fenced(own, journal, persisted, config, stability, knobs)
     }
 
     /// The shared fenced reopen of both later-life constructors.
     fn reopen_fenced(
         own: NodeId,
-        strategy: Q,
         journal: J,
         persisted: PersistedProgress,
         config: Arc<OverlapTable>,
@@ -1469,7 +1457,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     ) -> Result<Self, LifecycleRefusal> {
         // Q1 at construction, exactly as at provision: the gate does not
         // trust that a reconstructed table was gated before it was persisted.
-        validate_era(&strategy, &config.current().config).map_err(LifecycleRefusal::Quorum)?;
+        validate_era(&config.current().config).map_err(LifecycleRefusal::Quorum)?;
         let frontier = journal.view().accepted().unwrap_or(Slot::NONE);
         if frontier != persisted.accepted {
             return Err(LifecycleRefusal::ProgressJournalDivergence {
@@ -1490,9 +1478,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             persisted.fault,
         )
         .map_err(LifecycleRefusal::Progress)?;
-        Ok(Self::assemble(
-            own, strategy, journal, stability, knobs, progress,
-        ))
+        Ok(Self::assemble(own, journal, stability, knobs, progress))
     }
 
     /// The shared constructor: the observation is born holding the initial
@@ -1502,7 +1488,6 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// first adopts a view.
     fn assemble(
         own: NodeId,
-        strategy: Q,
         journal: J,
         stability: Stability,
         knobs: ViewChangeKnobs,
@@ -1515,7 +1500,6 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             proposals: BTreeMap::new(),
             progress,
             journal,
-            strategy,
             stability,
             parked: None,
             knobs,
@@ -1571,12 +1555,6 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     #[must_use]
     pub fn journal(&self) -> &J {
         &self.journal
-    }
-
-    /// The declared quorum strategy (Q1).
-    #[must_use]
-    pub fn strategy(&self) -> &Q {
-        &self.strategy
     }
 
     /// The host's declared durability profile (§7).
@@ -3309,7 +3287,7 @@ fn suffix_shape_ok(suffix: &[LogEntry], accepted: Slot) -> bool {
 /// concrete type, because the portable [`crate::journal::Journal`] contract deliberately
 /// does not name reclamation (S1, and `tests/journal_contract.rs` enforces
 /// the omission mechanically).
-impl Replica<SegmentedBlackboard, crate::quorum::WeightedMajority> {
+impl Replica<SegmentedBlackboard> {
     /// Offers the published checkpoint frontier to the journal as the
     /// reclamation authorization (§4, S1): whole slabs whose final slot
     /// the frontier covers are dropped, never the tail, never a slot past

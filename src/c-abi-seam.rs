@@ -23,11 +23,10 @@ use crate::effects::{Effect, Stability};
 use crate::ids::{HostId, NodeId, Operation, OperationId, Slot, Tick};
 use crate::journal::{Journal, JournalView, SegmentedBlackboard};
 use crate::message::Message;
-use crate::quorum::WeightedMajority;
 use crate::replica::{Input, PublishOutcome, Replica, TimedInput, ViewChangeKnobs};
 use crate::wire::{Pack, Unpack};
 
-type Core = Replica<SegmentedBlackboard, WeightedMajority>;
+type Core = Replica<SegmentedBlackboard>;
 
 /// Opaque to C. Effects are owned by this queue until the host drains them.
 pub struct UvrReplica {
@@ -139,7 +138,6 @@ pub unsafe extern "C" fn uvr_replica_provision(
                 .map(|member| &member.system)
                 .ok_or("own identity is absent from the roster")?,
             roster,
-            WeightedMajority,
             SegmentedBlackboard::new(),
             Stability::Volatile,
             ViewChangeKnobs {

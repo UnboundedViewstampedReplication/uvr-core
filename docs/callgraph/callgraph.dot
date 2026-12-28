@@ -1230,7 +1230,7 @@ digraph callgraph {
         node_560 [label="impl (L280)", tooltip="impl"];
         node_561 [label="impl (L624)", tooltip="impl"];
         node_562 [label="current (L1417)", tooltip="current"];
-        node_571 [label="is_quorum", tooltip="QuorumStrategy::is_quorum"];
+        node_571 [label="is_quorum", tooltip="WeightedMajority::is_quorum"];
         node_576 [label="is_quorum (L551)", tooltip="is_quorum"];
         node_580 [label="len (L226)", tooltip="len"];
         node_581 [label="order (L215)", tooltip="order"];

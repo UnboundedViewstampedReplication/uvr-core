@@ -19,7 +19,7 @@ use uvr::configuration::{OverlapTable, SystemOperation};
 use uvr::ids::{Ballot, Era, NodeId, Slot, View};
 use uvr::observe::Diagnostic;
 use uvr::progress::Status;
-use uvr::quorum::{WeightedMajority, construct_pivot};
+use uvr::quorum::construct_pivot;
 use uvr::replica::ViewChangeKnobs;
 use uvr::wire::Tag;
 
@@ -95,13 +95,8 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
     let table = h.overlap_table(n(1)).expect("the primary is live");
     let accepted = Slot(snap(&h, n(1)).accepted);
     let next = era_after_leave(&table, accepted);
-    let pivot = construct_pivot(
-        &WeightedMajority,
-        &table.current().config,
-        &next.current().config,
-        n(1),
-    )
-    .expect("the Leave is plannable");
+    let pivot = construct_pivot(&table.current().config, &next.current().config, n(1))
+        .expect("the Leave is plannable");
     assert_eq!(pivot.q_ii, vec![n(0), n(1)]);
     // The vote sets are compared as sets: identities are opaque and carry
     // no order, so a pivot's members are enumerated in the configuration's

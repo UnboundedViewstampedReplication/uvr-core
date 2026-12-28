@@ -16,17 +16,14 @@ use common::{
     three_node_cluster, tick_into_view_change, view,
 };
 use harness::{Harness, StepOutcome, provisioned_id as n};
-use uvr::configuration::{
-    ConfigError, Configuration, INIT_SLOT, SystemOperation, VOID_SLOT, Weight,
-};
-use uvr::effects::{Effect, Stability};
-use uvr::ids::{Ballot, Era, NodeId, Slot, Tick, View};
-use uvr::journal::{Journal, JournalView, LogEntry, Payload, SegmentedBlackboard};
+use uvr::configuration::{ConfigError, INIT_SLOT, SystemOperation, VOID_SLOT, Weight};
+use uvr::effects::Effect;
+use uvr::ids::{Ballot, Era, NodeId, Slot, View};
+use uvr::journal::{LogEntry, Payload};
 use uvr::message::{Body, Message};
 use uvr::observe::Diagnostic;
 use uvr::progress::Status;
-use uvr::quorum::{QuorumError, QuorumStrategy, R2Direction, Role};
-use uvr::replica::{Input, PlanRefusal, Replica, TimedInput, ViewChangeKnobs};
+use uvr::replica::{PlanRefusal, ViewChangeKnobs};
 use uvr::wire::{Header, Tag};
 
 /// The primary of a view under the genesis order 0, 1, 2 (§1.2) while every
@@ -510,121 +507,6 @@ fn primary_crash_mid_reconfiguration_never_half_installs() {
         assert_eq!(current_weights(&h, id), vec![1, 1, 1], "{id:?} agrees");
     }
     h.assert_safety();
-}
-
-// ---------------------------------------------------------------------
-// 3. The pre-proposal intersection gate (Q1): an operation whose QI_e /
-//    QII_(e+1) intersection can be empty is refused BEFORE the proposal,
-//    carrying the witness, the two disjoint vote sets that cannot both
-//    be legal.
-// ---------------------------------------------------------------------
-
-/// Fixed-threshold quorum strategy (test-only): thresholds per role,
-/// independent of the membership. Six members of weight 1 each, fence 4 /
-/// view-change 4 / commit 3, is legality-symmetric WITHIN one era, but
-/// INCREMENT(n0) takes the weights to (2,1,1,1,1,1): the same fixed
-/// thresholds then admit a disjoint view-change quorum {n1,n2,n3,n4}
-/// (weight 4, under era e) and commit quorum {n0,n5} (weight 3, under era
-/// e+1), the Q1 violation [`uvr::quorum::validate_transition`] must refuse.
-struct Thresholds {
-    fence: u64,
-    view_change: u64,
-    commit: u64,
-    recovery: u64,
-}
-
-impl Thresholds {
-    fn threshold_of(&self, role: Role) -> u64 {
-        match role {
-            Role::Commit => self.commit,
-            Role::ViewChange => self.view_change,
-            Role::Restart => self.recovery,
-            Role::Fence => self.fence,
-        }
-    }
-}
-
-impl QuorumStrategy for Thresholds {
-    fn is_quorum(&self, role: Role, config: &Configuration, members: &[NodeId]) -> bool {
-        match config.weight_of_set(members) {
-            Some(weight) => weight >= self.threshold_of(role),
-            None => false,
-        }
-    }
-
-    fn threshold(&self, role: Role, _config: &Configuration) -> Option<u64> {
-        Some(self.threshold_of(role))
-    }
-}
-
-#[test]
-fn unsafe_transition_is_refused_pre_proposal_with_its_witness() {
-    let order: Vec<uvr::configuration::Member> = (0..6).map(|id| common::member(id, 1)).collect();
-    let strategy = Thresholds {
-        fence: 4,
-        view_change: 4,
-        commit: 3,
-        recovery: 4,
-    };
-    let mut replica = Replica::provision(
-        n(0),
-        harness::provisioned_system(0),
-        order,
-        strategy,
-        SegmentedBlackboard::new(),
-        Stability::Volatile,
-        ViewChangeKnobs {
-            primary_timeout: 0,
-            view_change_budget: usize::MAX,
-        },
-    )
-    .expect("the fixed thresholds are legal WITHIN era 1");
-    // Bootstrap the view like the harness does: the genesis primary
-    // promotes itself on the first tick.
-    let promoted = replica
-        .plan(
-            &TimedInput {
-                at: Tick(1),
-                event: Input::Tick,
-            },
-            &replica.journal().view(),
-        )
-        .expect("the bootstrap tick plans");
-    replica
-        .publish(promoted)
-        .expect("the bootstrap tick installs");
-
-    // The unsafe operation: refused BEFORE proposal, with the witness,
-    // and the log is untouched.
-    let view = replica.journal().view();
-    let refusal = replica
-        .plan(
-            &TimedInput {
-                at: Tick(2),
-                event: Input::Reconfigure {
-                    op: SystemOperation::Increment(n(0)),
-                    pivot: None,
-                },
-            },
-            &view,
-        )
-        .expect_err("the gate refuses the unsafe transition");
-    assert_eq!(
-        refusal,
-        PlanRefusal::ReconfigureQuorum(QuorumError::R2Violation {
-            direction: R2Direction::Forward,
-            view_change: vec![n(1), n(2), n(3), n(4)],
-            commit: vec![n(0), n(5)],
-        })
-    );
-    assert_eq!(
-        replica.progress().accepted(),
-        INIT_SLOT,
-        "a refused operation never enters the log"
-    );
-    assert_eq!(replica.journal().view().accepted(), Some(INIT_SLOT));
-    // The overlap table is untouched too.
-    assert_eq!(replica.progress().config().current().era, Era::new(1));
 }
 
 // ---------------------------------------------------------------------

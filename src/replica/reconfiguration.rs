@@ -62,8 +62,8 @@ use crate::wire::{Header, Tag};
 
 use super::{
     Bookkeeping, Evidence, InputKind, Journal, JournalMutation, Pivot, PlanRefusal, PlannedOverlap,
-    PlannedOverlapUpdate, PlannedTransition, ProgressError, Proposal, QuorumStrategy, Replica,
-    SystemOperation, suffix_shape_ok,
+    PlannedOverlapUpdate, PlannedTransition, ProgressError, Proposal, Replica, SystemOperation,
+    suffix_shape_ok,
 };
 #[allow(unused_imports)]
 use crate::trace;
@@ -138,7 +138,7 @@ fn run_nominations(running: Option<Ballot>, ops: &[SystemOperation], era: Era) -
     running
 }
 
-impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
+impl<J: Journal> Replica<J> {
     /// The overlap table after folding the system operations the
     /// commit-frontier advance `(from, through]` newly covers (§8.7.1).
     /// `overlay` supplies the entries an in-transition install adds to the
@@ -383,10 +383,9 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         let record = self
             .current_record()
             .ok_or(PlanRefusal::Progress(ProgressError::EraSlotDiscipline))?;
-        validate_transition(&self.strategy, &record.config, &next_table.current().config)
+        validate_transition(&record.config, &next_table.current().config)
             .map_err(PlanRefusal::ReconfigureQuorum)?;
-        validate_era(&self.strategy, &next_table.current().config)
-            .map_err(PlanRefusal::ReconfigureQuorum)?;
+        validate_era(&next_table.current().config).map_err(PlanRefusal::ReconfigureQuorum)?;
         Ok(next_table)
     }
 
@@ -448,7 +447,6 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // next configuration is available for the qII-under-both leg.
         if let Some(pivot) = pivot {
             validate_pivot(
-                &self.strategy,
                 &record.config,
                 &next_table.current().config,
                 self.own,

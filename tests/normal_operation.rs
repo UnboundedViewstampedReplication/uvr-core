@@ -259,7 +259,7 @@ fn commit_propagates_by_commit_message_and_by_piggyback() {
     h.assert_safety();
 }
 
-/// A Commit quorum is the strategy's weighted majority, not unanimity (Q1):
+/// A Commit quorum is the weighted majority, not unanimity (Q1):
 /// with three unit-weight members, ONE backup's [`uvr::wire::Tag::PrepareOk`] plus the
 /// primary's own vote commits. The delayed second [`uvr::wire::Tag::PrepareOk`] is a named,
 /// harmless drop.

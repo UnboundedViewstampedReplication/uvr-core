@@ -79,7 +79,6 @@ use uvr::journal::{Journal, LogEntry, Payload, SegmentedBlackboard};
 use uvr::message::{Body, EraProof, EvidenceKind, Message};
 use uvr::observe::Diagnostic;
 use uvr::progress::{ProgressSnapshot, Status};
-use uvr::quorum::WeightedMajority;
 use uvr::replica::{Input, Pivot, PublishOutcome, Replica, TimedInput, ViewChangeKnobs};
 use uvr::wire::{Header, Tag};
 
@@ -99,7 +98,7 @@ const KNOBS: ViewChangeKnobs = ViewChangeKnobs { primary_timeout: TIMEOUT, view_
 /// arming ticks: a peer input never drives the suspicion machinery.
 const CASE_TICK: u64 = 1_000;
 
-type TestReplica = Replica<SegmentedBlackboard, WeightedMajority>;
+type TestReplica = Replica<SegmentedBlackboard>;
 
 /// The role/status axis: the three arming states the lattice runs.
 #[rustfmt::skip]
@@ -151,7 +150,7 @@ fn order3() -> Vec<uvr::configuration::Member> {
 #[rustfmt::skip]
 fn provisioned(index: u32) -> TestReplica {
     Replica::provision(
-        n(index), system(index), order3(), WeightedMajority,
+        n(index), system(index), order3(),
         SegmentedBlackboard::new(), Stability::Volatile, KNOBS,
     ).expect("the era-1 order of three weight-1 members provisions")
 }

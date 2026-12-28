@@ -23,7 +23,7 @@ use uvr::configuration::{
     ConfigError, Configuration, INIT_SLOT, MAX_WEIGHT, Member, SystemOperation, VOID_SLOT, Weight,
 };
 use uvr::ids::{Era, NodeId, Slot};
-use uvr::quorum::{QuorumStrategy, Role, WeightedMajority};
+use uvr::quorum::{Role, WeightedMajority};
 use uvr::replica::forced_steps;
 
 /// `Join { node, position }` at the named succession position.
@@ -100,8 +100,7 @@ fn order(config: &Configuration) -> Vec<NodeId> {
 /// is the rules doc §8's mechanical check over every boundary of the sequence.
 fn assert_era_safe(steps: &[Configuration]) {
     for pair in steps.windows(2) {
-        uvr::quorum::validate_transition(&WeightedMajority, &pair[0], &pair[1])
-            .expect("the transition is era-safe");
+        uvr::quorum::validate_transition(&pair[0], &pair[1]).expect("the transition is era-safe");
         let voters: Vec<NodeId> = pair[1]
             .order()
             .iter()

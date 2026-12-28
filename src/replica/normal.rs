@@ -5,15 +5,17 @@
 //! Propose/Apply/Applied boundary (§11.1). Every handler is total: invalid
 //! peer input is dropped with a named [`Diagnostic`] on the observation and
 //! never faults the node; faulting stays reserved for impossible LOCAL
-//! transitions via [`crate::invariant::legal`]. Quorum decisions go through the
-//! [`crate::quorum::QuorumStrategy`] ([`crate::quorum::Role::Commit`]) and nowhere else (Q1).
+//! transitions via [`crate::invariant::legal`]. Quorum decisions go through
+//! [`crate::quorum::WeightedMajority`] ([`crate::quorum::Role::Commit`]) and nowhere else (Q1).
 //!
 //! [`crate::invariant::legal`]: crate::invariant::legal
 
 use super::reconfiguration::CommitFold;
 use super::*;
 
-impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
+use crate::quorum::WeightedMajority;
+
+impl<J: Journal> Replica<J> {
     /// The primary's proposal handler (§4, §6): the proposal is accepted
     /// and replicated, full stop. There is no deduplication verdict (§11.1,
     /// B2): the core never inspects the operation's identity, so the same
@@ -474,7 +476,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         // era a committed establishing operation opened are authorized by
         // that era's QII, and R2, gated before the operation was ever
         // proposed (§8.7.4), is what makes the pair safe. Membership and
-        // the strategy's decision both come from that record (Q1).
+        // the rule's decision both come from that record (Q1).
         let record = self.progress.config().current();
         // The §6 membership-discard rule (`docs/uvr-protocols.md`, the reincarnation chapter):
         // a sender outside the configuration is unknown; a sender whose
@@ -532,7 +534,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     }
 
     /// The cascade over the contiguous accepted tail (§4): a slot commits
-    /// when its Commit quorum lands (the strategy decides, Q1), and
+    /// when its Commit quorum lands (the rule decides, Q1), and
     /// commits pull every earlier quorum-holding slot with them (§4).
     /// `vote`, when a member's acknowledgement arrived, counts for the
     /// whole covered range, because it vouches for the whole range; the
@@ -563,10 +565,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
                 {
                     members.push(from);
                 }
-                if !self
-                    .strategy
-                    .is_quorum(Role::Commit, &record.config, &members)
-                {
+                if !WeightedMajority.is_quorum(Role::Commit, &record.config, &members) {
                     holds = false;
                     break;
                 }

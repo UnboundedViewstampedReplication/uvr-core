@@ -2,7 +2,7 @@
 //! the new primary's win, and the host-forced change.
 //!
 //! VRR-2012 §5: tick-driven timeout detection (S4), the [`crate::wire::Tag::StartViewChange`]
-//! fence ([`crate::quorum::Role::Fence`] through the strategy, Q1), [`crate::wire::Tag::DoViewChange`] evidence
+//! fence ([`crate::quorum::Role::Fence`]), [`crate::wire::Tag::DoViewChange`] evidence
 //! ([`crate::quorum::Role::ViewChange`]), and [`crate::wire::Tag::StartView`] installation. History selection
 //! ranks by `retained` view first, then `accepted` frontier (§1.3), the
 //! §9.2 counterexample is the load-bearing test of the rule. Suffixes are
@@ -17,10 +17,13 @@
 
 use super::reconfiguration::CommitFold;
 use super::*;
+
+use crate::quorum::WeightedMajority;
+
 #[allow(unused_imports)]
 use crate::trace;
 
-impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
+impl<J: Journal> Replica<J> {
     /// Enters the view change for `target` (VRR-2012 §5, spec §9.1): the
     /// durable view advances and fences ([`crate::progress::Progress`] keeps `retained`, the
     /// history is not re-selected by entering), the fence vote set starts
@@ -110,8 +113,8 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// Runs the attempt forward after its volatile state changed: fence
     /// quorum first (§9.1's ordering, evidence follows the fence), then,
     /// at the designated new primary, the evidence quorum (`Role::View
-    /// Change`, Q1) and the install. Every quorum question goes to the
-    /// strategy; no count is computed here.
+    /// Change`, Q1) and the install. Every quorum question goes to
+    /// [`crate::quorum::WeightedMajority`]; no count is computed here.
     pub(in crate::replica) fn continue_view_change(
         &self,
         journal: &J::View,
@@ -132,10 +135,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
             view_change.evidence.entry(self.own)
         {
             let fences: Vec<NodeId> = view_change.fences.iter().copied().collect();
-            if self
-                .strategy
-                .is_quorum(Role::Fence, &record.config, &fences)
-            {
+            if WeightedMajority.is_quorum(Role::Fence, &record.config, &fences) {
                 let own = self.own_evidence(journal);
                 slot.insert(own);
                 if self.primary_of(target) != Some(self.own) {
@@ -148,10 +148,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
         {
             if view_change.selected.is_none() {
                 let reporters: Vec<NodeId> = view_change.evidence.keys().copied().collect();
-                if self
-                    .strategy
-                    .is_quorum(Role::ViewChange, &record.config, &reporters)
-                {
+                if WeightedMajority.is_quorum(Role::ViewChange, &record.config, &reporters) {
                     view_change.selected = Some(select_history(&view_change.evidence));
                 }
             }
@@ -276,7 +273,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     ///   node's own [`crate::wire::Tag::StartViewChange`] re-broadcasts. An in-progress attempt
     ///   at a lower target is superseded whole.
     /// - At the target of the in-progress attempt: a vote. When the votes
-    ///   form a [`crate::quorum::Role::Fence`] quorum (Q1, the strategy answers, no count
+    ///   form a [`crate::quorum::Role::Fence`] quorum (Q1, the rule answers, no count
     ///   is computed here), the node records its own evidence and reports
     ///   it to the designated new primary.
     pub(in crate::replica) fn plan_start_view_change(
@@ -331,7 +328,7 @@ impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
     /// A [`crate::wire::Tag::DoViewChange`] (§9.1): state evidence for the designated new
     /// primary. Guards are total and named; collection happens only at the
     /// primary of the in-progress attempt's target. The evidence quorum is
-    /// the strategy's [`crate::quorum::Role::ViewChange`] decision (Q1); when it completes,
+    /// the [`crate::quorum::Role::ViewChange`] decision (Q1); when it completes,
     /// the ranking rule (§1.3: `retained` first, then `accepted`) selects
     /// the history and the winner installs it.
     #[allow(clippy::too_many_arguments)]

@@ -8,7 +8,7 @@
 //! binary codec is normative and fixed-width).
 //!
 //! This file gates the *fold*, not quorum policy. Nothing here evaluates a quorum: that
-//! is the [`uvr::quorum::QuorumStrategy`] and its closed gate in [`uvr::quorum`]. What is gated here
+//! is [`uvr::quorum::WeightedMajority`] and its closed gate in [`uvr::quorum`]. What is gated here
 //! is the set of configurations that can exist at all, because every later intersection
 //! argument (§8.7.4 `R1`/`R2`) is stated over configurations reachable by this fold and
 //! is meaningless over configurations that are not.

@@ -54,7 +54,7 @@ use crate::wire::{Header, Pack, Tag};
 
 use super::{
     InputKind, Journal, JournalMutation, PlanRefusal, PlannedTransition, ProgressError,
-    QuorumStrategy, ReincarnationUpdate, Replica,
+    ReincarnationUpdate, Replica,
 };
 
 /// The leader's armed reincarnation machine (§5): the announced pair.
@@ -74,7 +74,7 @@ pub(in crate::replica) struct ForcedSequence {
     pub new: NodeId,
 }
 
-impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
+impl<J: Journal> Replica<J> {
     /// A `Reincarnation(old, new)` announcement at the leader (§4): arm the
     /// machine, answer the announcement at once, and propose the first
     /// remaining forced step.

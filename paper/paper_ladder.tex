@@ -394,7 +394,7 @@ Equal total mass alone does not imply cross-era intersection. For $(1,2,1,2)\to(
 \[
 \to(2,1,2,2)\to(2,1,2,1).
 \]
-Each of these four boundaries is safe. For datacentres holding $(A,B)$ and $(C,D)$ at weights $(1,1,2,2)$, loss of the second leaves mass two out of six; loss of the first leaves mass four. This asymmetry can be deliberate. Four unit voters split two per datacentre can use flexible phase-two quorums of two with phase-one quorums of three: local decisions and local leader election have different availability conditions. The solver's guarantee is for strict weighted majorities; a flexible quorum policy must pass the core's role-specific intersection gates separately.
+Each of these four boundaries is safe. For datacentres holding $(A,B)$ and $(C,D)$ at weights $(1,1,2,2)$, loss of the second leaves mass two out of six; loss of the first leaves mass four. This asymmetry can be deliberate. The solver's guarantee is for strict weighted majorities.
 
 \subsection{Executable interface and validation}
 The dependency-free Rust module \path{src/solve.rs} exposes \path{solve} and \path{solve_replacement}. Results are ordered \path{EraStep} batches with the resulting configurations; the target era is ignored and eras advance from the committed source. A request without an available majority at either endpoint returns the available and total masses. The replacement entrypoint prefers the complete standard schedule when its intermediate configurations remain available and its endpoint matches; otherwise it invokes the general constructor. The three-unit-voter schedule has two batches and the five-unit-voter schedule has all six batches in Table~\ref{tab:weights}. Replanning uses the current committed configuration.

@@ -821,8 +821,7 @@ new quorum `{A,C}` are disjoint. The solver's candidate order puts the
 weight raises first, so the path increments A and C before decreasing
 B and D, producing four safe boundaries. Failure tolerance is separate: weights
 `(1,1,2,2)` split across two datacentres tolerate loss of the lighter datacentre,
-but not the heavier one. The solver's guarantee is for `WeightedMajority`;
-other policies must pass the core's role-specific gates independently.
+but not the heavier one. The solver's guarantee is for `WeightedMajority`.
 
 The solver appendix of `paper/paper_ladder.tex` gives the general
 weighted-reachability proofs, the runtime solver contract and the

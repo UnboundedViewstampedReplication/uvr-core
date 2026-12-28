@@ -24,7 +24,7 @@ use super::*;
 #[allow(unused_imports)]
 use crate::trace;
 
-impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
+impl<J: Journal> Replica<J> {
     /// The fetch half of a contiguous-prefix refusal (`docs/architecture.md`,
     /// the contiguous-prefix rule): a [`crate::wire::Tag::GetState`]
     /// for `from` onward under `view`, addressed to `to`, and the volatile

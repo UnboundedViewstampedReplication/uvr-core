@@ -45,7 +45,7 @@ mod holey_journal;
 
 use holey_journal::HoleyLog;
 
-use uvr::configuration::{ConfigError, Configuration, Member, SystemOperation};
+use uvr::configuration::{ConfigError, Member, SystemOperation};
 use uvr::effects::{Effect, Stability, StabilityResult};
 use uvr::ids::{Ballot, Era, Fault, NodeId, Operation, OperationId, Slot, Tick, View};
 use uvr::invariant::{InputKind, header_slot_role};
@@ -55,7 +55,7 @@ use uvr::lifecycle::{
 };
 use uvr::message::{Body, EraProof, EvidenceKind, Message};
 use uvr::progress::{Progress, Status};
-use uvr::quorum::{QuorumError, QuorumStrategy, Role, WeightedMajority};
+
 use uvr::replica::{
     Input, LifecycleRefusal, PersistedProgress, PlanRefusal, PublishOutcome, PublishRefusal,
     Replica, TimedInput, ViewChangeKnobs,
@@ -66,7 +66,7 @@ use uvr::wire::{Header, Malformed, Pack, Tag, Unpack, UnpackError};
 // Fixtures
 // ---------------------------------------------------------------------------
 
-type TestReplica = Replica<SegmentedBlackboard, WeightedMajority>;
+type TestReplica = Replica<SegmentedBlackboard>;
 
 /// The view-change knobs that keep the view-change machinery inert: this
 /// suite contracts the pipeline and the lifecycle, not the
@@ -121,7 +121,6 @@ fn provision_volatile() -> TestReplica {
         NodeId(0),
         uvr::ids::HostId::new(1).expect("non-zero"),
         order3(),
-        WeightedMajority,
         SegmentedBlackboard::new(),
         Stability::Volatile,
         NO_VIEW_CHANGE,
@@ -134,7 +133,6 @@ fn provision_forced() -> TestReplica {
         NodeId(0),
         uvr::ids::HostId::new(1).expect("non-zero"),
         order3(),
-        WeightedMajority,
         SegmentedBlackboard::new(),
         Stability::Forced,
         NO_VIEW_CHANGE,
@@ -163,21 +161,6 @@ fn confirm(revision: u64, result: StabilityResult) -> TimedInput {
 fn stable() -> StabilityResult {
     StabilityResult::Stable {
         receipt: Box::new([0xAA]),
-    }
-}
-
-/// A strategy whose every set is a quorum: the Q1 gate must refuse it, because
-/// disjoint "quorums" then exist and R1 fails. Used to prove [`uvr::quorum::validate_era`]
-/// runs at construction, not at the first view change.
-struct AnythingQuorums;
-
-impl QuorumStrategy for AnythingQuorums {
-    fn is_quorum(&self, _role: Role, _config: &Configuration, _members: &[NodeId]) -> bool {
-        true
-    }
-
-    fn threshold(&self, _role: Role, _config: &Configuration) -> Option<u64> {
-        None
     }
 }
 
@@ -278,7 +261,6 @@ fn let_go_shared_slot_reports_the_unverifiable_slot_and_offer_base() {
         NodeId(0),
         uvr::ids::HostId::new(1).expect("non-zero"),
         order3(),
-        WeightedMajority,
         journal,
         Stability::Volatile,
         NO_VIEW_CHANGE,
@@ -358,7 +340,6 @@ fn provision_refuses_a_non_member() {
         NodeId(9),
         uvr::ids::HostId::new(10).expect("non-zero"),
         order3(),
-        WeightedMajority,
         SegmentedBlackboard::new(),
         Stability::Volatile,
         NO_VIEW_CHANGE,
@@ -375,7 +356,6 @@ fn provision_surfaces_configuration_refusals() {
         NodeId(0),
         uvr::ids::HostId::new(1).expect("non-zero"),
         vec![member(0), member(1), member(1)],
-        WeightedMajority,
         SegmentedBlackboard::new(),
         Stability::Volatile,
         NO_VIEW_CHANGE,
@@ -390,7 +370,6 @@ fn provision_surfaces_configuration_refusals() {
         NodeId(0),
         uvr::ids::HostId::new(1).expect("non-zero"),
         over_cap,
-        WeightedMajority,
         SegmentedBlackboard::new(),
         Stability::Volatile,
         NO_VIEW_CHANGE,
@@ -399,25 +378,6 @@ fn provision_surfaces_configuration_refusals() {
         too_many.unwrap_err(),
         LifecycleRefusal::Configuration(ConfigError::MembershipCapExceeded { cap: 16 })
     );
-}
-
-/// Q1 at construction: [`uvr::quorum::validate_era`] runs on the genesis configuration, so a
-/// strategy that admits disjoint quorums is refused before the replica exists.
-#[test]
-fn provision_runs_the_quorum_gate_on_genesis() {
-    let result = Replica::provision(
-        NodeId(0),
-        uvr::ids::HostId::new(1).expect("non-zero"),
-        order3(),
-        AnythingQuorums,
-        SegmentedBlackboard::new(),
-        Stability::Volatile,
-        NO_VIEW_CHANGE,
-    );
-    assert!(matches!(
-        result.unwrap_err(),
-        LifecycleRefusal::Quorum(QuorumError::R1Violation { .. })
-    ));
 }
 
 /// Provisioning over a journal that already holds history is refused: a
@@ -429,7 +389,6 @@ fn provision_refuses_a_non_empty_journal() {
         NodeId(0),
         uvr::ids::HostId::new(1).expect("non-zero"),
         order3(),
-        WeightedMajority,
         genesis_journal(),
         Stability::Volatile,
         NO_VIEW_CHANGE,
@@ -455,7 +414,6 @@ fn resume_restores_evidence_and_fences_regardless_of_persisted_status() {
         let reopened = Replica::resume(
             clean_vouched(),
             NodeId(0),
-            WeightedMajority,
             genesis_journal(),
             persisted,
             Arc::clone(replica.progress().config()),
@@ -486,7 +444,6 @@ fn resume_refuses_progress_journal_divergence() {
     let result = Replica::resume(
         clean_vouched(),
         NodeId(0),
-        WeightedMajority,
         genesis_journal(),
         persisted,
         Arc::clone(replica.progress().config()),
@@ -515,7 +472,6 @@ fn resume_preserves_a_persisted_fault() {
     let mut reopened = Replica::resume(
         clean_vouched(),
         NodeId(0),
-        WeightedMajority,
         genesis_journal(),
         persisted,
         Arc::clone(replica.progress().config()),

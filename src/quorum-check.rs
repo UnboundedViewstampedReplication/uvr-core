@@ -1,22 +1,17 @@
-//! Quorum families by semantic role, and the [`QuorumStrategy`] extension point.
+//! Quorum families by semantic role.
 //!
 //! Spec §8.1 (baseline majority), §8.2 (families, not counts), §8.3 (diskless overlap),
 //! §8.4 (weighted quorums), §8.5 (even-sized configurations), §8.6 (reconfiguration
 //! overlap), §8.7.5 (closure). Decision Q1.
 //!
 //! Quorums are named by role, not by size: `C_g` commit, `V_g` view change, `F_g`
-//! [`crate::wire::Tag::StartViewChange`] fence, `R_g` restart. Distinguishing the roles is what lets a host
-//! adopt the §8.5 even-node split (`V_g = k+1`, `C_g = k`) or a §8.4 weighted family
-//! without editing the protocol.
+//! [`crate::wire::Tag::StartViewChange`] fence, `R_g` restart.
 //!
-//! [`QuorumStrategy`] is an extension point; the intersection obligations it must satisfy
-//! are not. The obligations, `R1: QI_e ⌢ QII_e` and `R2: QI_e ⌢ QII_(e+1)` (§8.7.4),
+//! The intersection obligations, `R1: QI_e ⌢ QII_e` and `R2: QI_e ⌢ QII_(e+1)` (§8.7.4),
 //! plus the diskless `F_g ⌢ R_g` and `V_g ⌢ V_g` (§8.3), are discharged by
 //! [`validate_era`] and [`validate_transition`], **free functions the core calls**, not
-//! trait methods. That placement is the Q1 ruling made concrete: a strategy value
-//! decides only [`QuorumStrategy::is_quorum`], and no strategy, feature flag or host
-//! can override, skip or weaken the gate, because the gate is not part of the thing a
-//! host supplies.
+//! trait methods. No feature flag or host can override, skip or weaken the gate,
+//! because the gate is not something a host supplies.
 //!
 //! The discharge is exhaustive subset enumeration over the membership, using the
 //! complement identity: two families fail to intersect iff some quorum of one has a
@@ -27,14 +22,8 @@
 //! evaluations, which is what makes the cap a validation-cost bound rather than a
 //! protocol limit.
 //!
-//! We ship [`WeightedMajority`] as the default because §8.7.5 proves its closure across
-//! consecutive eras, and the extension point is exercised, not merely declared: the
-//! test suites drive their own `Thresholds` and `AnythingQuorums` implementations
-//! against the same gate, which is what keeps it more than a promise. Shipping only
-//! a default would leave the extension point
-//! unexercised and therefore unproven.
-//!
-//! We ship a default and a trait. We do not ship a choice.
+//! [`WeightedMajority`] is the quorum rule: §8.7.5 proves its closure across
+//! consecutive eras, and `tests/quorum_contract.rs` re-runs that proof computationally.
 //!
 //! [`configuration::MAX_MEMBERS`]: crate::configuration::MAX_MEMBERS
 
@@ -45,8 +34,7 @@ use crate::ids::NodeId;
 ///
 /// Exhaustive on purpose: there is no wildcard arm over `Role` anywhere in the crate,
 /// so a fifth role added here is a compile error at every site that must take a
-/// position on it, the gate, the shipped strategy, and every test-local strategy,
-/// rather than a silently defaulted case.
+/// position on it, the gate, rather than a silently defaulted case.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Role {
     /// QII: the normal-operation commit family (§8.7.4).
@@ -59,34 +47,6 @@ pub enum Role {
     Fence,
 }
 
-/// A quorum policy. Open for extension (Q1): a host supplies one value at
-/// construction. What a host may NOT do is weaken the closed obligations,
-/// [`validate_era`] and [`validate_transition`] are run by the core on every
-/// configuration and every proposed reconfiguration, and a refusal is final.
-///
-/// # Contract a strategy must honour
-///
-/// - **Monotonicity.** A superset of a quorum is a quorum. The gate's complement
-///   identity, two families fail to intersect iff some quorum's complement is a
-///   quorum of the other family, is only valid for upward-closed families, and every
-///   quorum family in §8.2–§8.5 is upward-closed by construction.
-/// - **Strictness about membership.** Unknown or duplicated nodes in `members` are
-///   refused (`false`), which [`crate::configuration::Configuration::weight_of_set`] already implements for
-///   weight-based strategies. The gate enumerates subsets of a configuration union,
-///   and a cross-era subset can legitimately contain nodes one of the two
-///   configurations does not know; those subsets must simply fail the predicate.
-pub trait QuorumStrategy {
-    /// Is `members` a quorum for `role` under `config`? The ONLY thing a strategy
-    /// decides. Everything else, intersection, cross-era closure, is checked
-    /// mechanically from this predicate.
-    fn is_quorum(&self, role: Role, config: &Configuration, members: &[NodeId]) -> bool;
-
-    /// Smallest quorum weight threshold for `role` under `config`, for diagnostics
-    /// and for tests that build minimal quorums. Strategies whose quorums are not
-    /// threshold-expressible return `None`; the exhaustive gate does not use this.
-    fn threshold(&self, role: Role, config: &Configuration) -> Option<u64>;
-}
-
 /// Which direction of an era boundary a cross-era refusal was found on.
 ///
 /// Both directions are gated because overlap mode (§8.7.7) sends era `e` to one set
@@ -96,15 +56,13 @@ pub trait QuorumStrategy {
 pub enum R2Direction {
     /// `ViewChange_current ⌢ Commit_next`, R2 exactly as §8.7.4 states it: a view
     /// change in era `e` must not select a history that omits an operation committed
-    /// under era `e+1`. This is the direction Q1's six-node counterexample violates.
+    /// under era `e+1`.
     Forward,
     /// `ViewChange_next ⌢ Commit_current`, [`crate::wire::Tag::PrepareOk`] evidence gathered under era
     /// `e+1` must intersect a commit quorum under era `e`, or a view change in the
     /// new era can install a history the old era's committers never saw (§8.7.4).
-    /// Not a
-    /// consequence of the forward direction when the two eras weight members
-    /// differently; `tests/quorum_contract.rs` constructs a strategy that passes
-    /// forward and is refused here.
+    /// Not a consequence of the forward direction when the two eras weight members
+    /// differently.
     Reverse,
 }
 
@@ -140,9 +98,7 @@ pub enum QuorumError {
     /// A family does not self-intersect (§8.3's `V_g ⌢ V_g`): two quorums of the same
     /// role in the same era are disjoint. Required because the fence family equals
     /// the view family in diskless VRR, so a boot-fenced replica must encounter the
-    /// volatile evidence that an earlier view was fenced; not required between
-    /// arbitrary phase-one quorums in the classical protocol family, which is why
-    /// a flexible-quorum policy satisfying `R1` can still fail here.
+    /// volatile evidence that an earlier view was fenced.
     SelfIntersectionViolation {
         /// The role whose family does not self-intersect.
         role: Role,
@@ -190,15 +146,14 @@ fn width_of(universe: &[NodeId]) -> u32 {
 
 /// Does some quorum of `family_a` have a complement (within `universe`) that is a
 /// quorum of `family_b`? By the complement identity that is exactly the failure of
-/// the two families to intersect, for the upward-closed families the trait contract
-/// requires.
+/// the two families to intersect, for the upward-closed families the quorum rule
+/// admits.
 ///
 /// This is the fast scan: `2^N` masks, two predicate evaluations each, which is the
 /// entire cost of validating a *legal* configuration. The two families may belong to
 /// different configurations (cross-era): subsets containing nodes a configuration
 /// does not know simply fail its predicate.
 fn disjoint_quorums_exist(
-    strategy: &dyn QuorumStrategy,
     family_a: (Role, &Configuration),
     family_b: (Role, &Configuration),
     universe: &[NodeId],
@@ -207,8 +162,12 @@ fn disjoint_quorums_exist(
     debug_assert!(n <= MAX_MEMBERS);
     let full = (1u32 << n) - 1;
     (0..=full).any(|mask| {
-        strategy.is_quorum(family_a.0, family_a.1, &members_of(universe, mask))
-            && strategy.is_quorum(family_b.0, family_b.1, &members_of(universe, full ^ mask))
+        WeightedMajority.is_quorum(family_a.0, family_a.1, &members_of(universe, mask))
+            && WeightedMajority.is_quorum(
+                family_b.0,
+                family_b.1,
+                &members_of(universe, full ^ mask),
+            )
     })
 }
 
@@ -229,12 +188,11 @@ fn disjoint_quorums_exist(
 /// predicate evaluations in the worst case, at `N <= 16` still well under a second,
 /// and a refusal is a terminal preflight event, not steady state.
 fn find_disjoint_pair(
-    strategy: &dyn QuorumStrategy,
     family_a: (Role, &Configuration),
     family_b: (Role, &Configuration),
     universe: &[NodeId],
 ) -> Option<(Vec<NodeId>, Vec<NodeId>)> {
-    if !disjoint_quorums_exist(strategy, family_a, family_b, universe) {
+    if !disjoint_quorums_exist(family_a, family_b, universe) {
         return None;
     }
 
@@ -247,7 +205,7 @@ fn find_disjoint_pair(
             if mask.count_ones() != size {
                 continue;
             }
-            if !strategy.is_quorum(family_a.0, family_a.1, &members_of(universe, mask)) {
+            if !WeightedMajority.is_quorum(family_a.0, family_a.1, &members_of(universe, mask)) {
                 continue;
             }
             let complement = full ^ mask;
@@ -257,7 +215,11 @@ fn find_disjoint_pair(
                     if sub & !complement != 0 || sub.count_ones() != inner {
                         continue;
                     }
-                    if strategy.is_quorum(family_b.0, family_b.1, &members_of(universe, sub)) {
+                    if WeightedMajority.is_quorum(
+                        family_b.0,
+                        family_b.1,
+                        &members_of(universe, sub),
+                    ) {
                         return Some((members_of(universe, mask), members_of(universe, sub)));
                     }
                 }
@@ -284,24 +246,19 @@ fn check_cap(config: &Configuration) -> Result<(), QuorumError> {
 /// diskless VRR), and `Fence ⌢ Restart`.
 ///
 /// Each named obligation is discharged separately even though they coincide for
-/// [`WeightedMajority`], where all four roles are the strict majority, because a
-/// future strategy that splits roles is still fully gated, and a refusal must name
-/// the obligation it found, not the one that happens to share its arithmetic.
+/// [`WeightedMajority`], where all four roles are the strict majority: a refusal must
+/// name the obligation it found, not the one that happens to share its arithmetic.
 ///
 /// Cost: three obligations, each a `2^N` subset scan with two predicate evaluations
 /// per subset on the valid path; `N <= `[`crate::configuration::MAX_MEMBERS`], so at most 3 × 65536 × 2
 /// evaluations per call, microseconds. A refusal carries the inclusion-minimal
 /// witness and pays the `3^N` enumeration bound, the refusal-witness contract of
 /// `docs/uvr-durability-model.md` §8.7.4.
-pub fn validate_era(
-    strategy: &dyn QuorumStrategy,
-    config: &Configuration,
-) -> Result<(), QuorumError> {
+pub fn validate_era(config: &Configuration) -> Result<(), QuorumError> {
     check_cap(config)?;
     let universe: Vec<NodeId> = config.order().iter().map(|member| member.node).collect();
 
     if let Some((commit, view_change)) = find_disjoint_pair(
-        strategy,
         (Role::Commit, config),
         (Role::ViewChange, config),
         &universe,
@@ -312,7 +269,6 @@ pub fn validate_era(
         });
     }
     if let Some((first, second)) = find_disjoint_pair(
-        strategy,
         (Role::ViewChange, config),
         (Role::ViewChange, config),
         &universe,
@@ -323,12 +279,9 @@ pub fn validate_era(
             second,
         });
     }
-    if let Some((fence, restart)) = find_disjoint_pair(
-        strategy,
-        (Role::Fence, config),
-        (Role::Restart, config),
-        &universe,
-    ) {
+    if let Some((fence, restart)) =
+        find_disjoint_pair((Role::Fence, config), (Role::Restart, config), &universe)
+    {
         return Err(QuorumError::FenceRestartViolation { fence, restart });
     }
     Ok(())
@@ -336,7 +289,7 @@ pub fn validate_era(
 
 /// Validates a proposed era transition against the cross-era obligation `R2`
 /// (§8.7.4), in **both** directions: `ViewChange_current ⌢ Commit_next`
-/// ([`R2Direction::Forward`], Q1's counterexample direction) and `ViewChange_next ⌢
+/// ([`R2Direction::Forward`]) and `ViewChange_next ⌢
 /// Commit_current` ([`R2Direction::Reverse`]). Overlap mode sends era `e` to one set
 /// and era `e+1` to another, so both directions of the boundary must be safe, not
 /// only the forward one: [`crate::wire::Tag::PrepareOk`] evidence gathered under `e+1` must intersect a
@@ -353,7 +306,6 @@ pub fn validate_era(
 /// Cost: two directions, each a `2^N` scan with two predicate evaluations per subset
 /// on the valid path; at most 2 × 65536 × 2 evaluations, microseconds.
 pub fn validate_transition(
-    strategy: &dyn QuorumStrategy,
     current: &Configuration,
     next: &Configuration,
 ) -> Result<(), QuorumError> {
@@ -369,24 +321,18 @@ pub fn validate_transition(
         return Err(QuorumError::MembershipCapExceeded { cap: MAX_MEMBERS });
     }
 
-    if let Some((view_change, commit)) = find_disjoint_pair(
-        strategy,
-        (Role::ViewChange, current),
-        (Role::Commit, next),
-        &universe,
-    ) {
+    if let Some((view_change, commit)) =
+        find_disjoint_pair((Role::ViewChange, current), (Role::Commit, next), &universe)
+    {
         return Err(QuorumError::R2Violation {
             direction: R2Direction::Forward,
             view_change,
             commit,
         });
     }
-    if let Some((view_change, commit)) = find_disjoint_pair(
-        strategy,
-        (Role::ViewChange, next),
-        (Role::Commit, current),
-        &universe,
-    ) {
+    if let Some((view_change, commit)) =
+        find_disjoint_pair((Role::ViewChange, next), (Role::Commit, current), &universe)
+    {
         return Err(QuorumError::R2Violation {
             direction: R2Direction::Reverse,
             view_change,
@@ -436,7 +382,6 @@ pub enum PivotError {
 /// A leader that finds no split (non-pivotal, low-weight) gets `None`:
 /// the fallback to stop-the-world is a latency outcome, not an error.
 pub fn construct_pivot(
-    strategy: &dyn QuorumStrategy,
     current: &Configuration,
     next: &Configuration,
     leader: NodeId,
@@ -458,10 +403,10 @@ pub fn construct_pivot(
         if !q_ii.contains(&leader) {
             continue;
         }
-        if !strategy.is_quorum(Role::Commit, current, &q_ii) {
+        if !WeightedMajority.is_quorum(Role::Commit, current, &q_ii) {
             continue;
         }
-        if !strategy.is_quorum(Role::Commit, next, &q_ii) {
+        if !WeightedMajority.is_quorum(Role::Commit, next, &q_ii) {
             continue;
         }
         // qI = (universe \ qII) ∪ {leader}
@@ -472,7 +417,7 @@ pub fn construct_pivot(
             .collect();
         q_i.push(leader);
         q_i.dedup();
-        if !strategy.is_quorum(Role::ViewChange, current, &q_i) {
+        if !WeightedMajority.is_quorum(Role::ViewChange, current, &q_i) {
             continue;
         }
         // Cardinality: |qI| + |qII| = N + 1
@@ -490,7 +435,6 @@ pub fn construct_pivot(
 /// A refusal is bad input, never a fault: the reconfigure request is
 /// rejected before the operation enters the log.
 pub fn validate_pivot(
-    strategy: &dyn QuorumStrategy,
     current: &Configuration,
     next: &Configuration,
     leader: NodeId,
@@ -522,46 +466,50 @@ pub fn validate_pivot(
         return Err(PivotError::IntersectionNotLeader);
     }
     // qI legal under config(e).
-    if !strategy.is_quorum(Role::ViewChange, current, &pivot.q_i) {
+    if !WeightedMajority.is_quorum(Role::ViewChange, current, &pivot.q_i) {
         return Err(PivotError::QiNotLegal);
     }
     // qII legal under config(e).
-    if !strategy.is_quorum(Role::Commit, current, &pivot.q_ii) {
+    if !WeightedMajority.is_quorum(Role::Commit, current, &pivot.q_ii) {
         return Err(PivotError::QiiNotLegalCurrent);
     }
     // qII legal under config(e+1).
-    if !strategy.is_quorum(Role::Commit, next, &pivot.q_ii) {
+    if !WeightedMajority.is_quorum(Role::Commit, next, &pivot.q_ii) {
         return Err(PivotError::QiiNotLegalNext);
     }
     Ok(())
 }
 
-/// The shipped default: strict weighted majority, `floor(T/2) + 1`, for every role
+/// The quorum rule: strict weighted majority, `floor(T/2) + 1`, for every role
 /// (§8.4). All four roles coincide, the match is exhaustive rather than a wildcard
 /// so that a fifth role is a compile error here, not a silently defaulted case.
 ///
 /// §8.7.5 proves its closure across consecutive eras under the §8.7.2 operation
 /// alphabet, and `tests/quorum_contract.rs` re-runs that proof computationally over
-/// every configuration reachable at small sizes, which is why this strategy can be
-/// the default rather than merely a suggestion.
+/// every configuration reachable at small sizes.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WeightedMajority;
 
-impl QuorumStrategy for WeightedMajority {
-    fn is_quorum(&self, role: Role, config: &Configuration, members: &[NodeId]) -> bool {
+impl WeightedMajority {
+    /// Is `members` a quorum for `role` under `config`? Everything else,
+    /// intersection, cross-era closure, is checked mechanically from this
+    /// predicate.
+    pub fn is_quorum(&self, role: Role, config: &Configuration, members: &[NodeId]) -> bool {
         let threshold = match role {
             Role::Commit | Role::ViewChange | Role::Restart | Role::Fence => config.total() / 2 + 1,
         };
         // Duplicates and unknown members are refused by `weight_of_set`, which is the
-        // single copy of that rule, a strategy that deduplicated for itself would
-        // hold a second one.
+        // single copy of that rule.
         match config.weight_of_set(members) {
             Some(weight) => weight >= threshold,
             None => false,
         }
     }
 
-    fn threshold(&self, role: Role, config: &Configuration) -> Option<u64> {
+    /// Smallest quorum weight threshold for `role` under `config`, for diagnostics
+    /// and for tests that build minimal quorums. The exhaustive gate does not use
+    /// this.
+    pub fn threshold(&self, role: Role, config: &Configuration) -> Option<u64> {
         match role {
             Role::Commit | Role::ViewChange | Role::Restart | Role::Fence => {
                 Some(config.total() / 2 + 1)

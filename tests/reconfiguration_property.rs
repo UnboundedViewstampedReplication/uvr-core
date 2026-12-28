@@ -36,7 +36,6 @@ use proptest::test_runner::Config;
 
 use uvr::configuration::{Configuration, Member, Snapshot, SystemOperation, Weight};
 use uvr::ids::{Era, NodeId, Slot};
-use uvr::quorum::WeightedMajority;
 use uvr::reconfiguration::EraStep;
 
 /// A random in-domain starting configuration: three nodes, each weight
@@ -193,7 +192,7 @@ fn assert_mass_rule(prev: &Configuration, next: &Configuration, ops: &[SystemOpe
 
 /// Property 3: the exhaustive closed gate accepts the transition.
 fn assert_quorum_safe(prev: &Configuration, next: &Configuration) {
-    uvr::quorum::validate_transition(&WeightedMajority, prev, next).unwrap_or_else(|error| {
+    uvr::quorum::validate_transition(prev, next).unwrap_or_else(|error| {
         panic!("transition {prev:?} → {next:?} failed the gate: {error:?}")
     });
 }

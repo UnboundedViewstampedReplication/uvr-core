@@ -112,7 +112,6 @@ use uvr::journal::{Journal, LogEntry, Payload, SegmentedBlackboard};
 use uvr::message::{Body, EraProof, EvidenceKind, Message};
 use uvr::observe::Diagnostic;
 use uvr::progress::{ProgressSnapshot, Status};
-use uvr::quorum::WeightedMajority;
 use uvr::replica::{Input, Pivot, PublishOutcome, Replica, TimedInput, ViewChangeKnobs};
 use uvr::wire::{Header, Tag};
 
@@ -137,7 +136,7 @@ const CASE_TICK: u64 = 100;
 /// the table above and the enumeration cannot drift apart.
 const CASES: u64 = 10_208;
 
-type TestReplica = Replica<SegmentedBlackboard, WeightedMajority>;
+type TestReplica = Replica<SegmentedBlackboard>;
 
 // ---------------------------------------------------------------------------
 // The rigged quorum: the quorum object swapped per cluster size, 3 to 6.
@@ -207,7 +206,6 @@ fn provisioned(size: u32) -> TestReplica {
         n(0),
         system(0),
         order_of(size),
-        WeightedMajority,
         SegmentedBlackboard::new(),
         Stability::Volatile,
         KNOBS,

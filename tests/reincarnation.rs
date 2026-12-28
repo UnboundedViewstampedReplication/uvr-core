@@ -50,7 +50,7 @@ use uvr::lifecycle::{
 use uvr::message::{Body, Message};
 use uvr::observe::Diagnostic;
 use uvr::progress::Status;
-use uvr::quorum::{QuorumStrategy, Role, WeightedMajority};
+use uvr::quorum::{Role, WeightedMajority};
 use uvr::replica::{PlanRefusal, forced_steps};
 use uvr::wire::{Header, Pack, Tag, Unpack, UnpackError};
 
@@ -196,8 +196,7 @@ fn fold(ops: &[SystemOperation]) -> Configuration {
 /// standalone safety rests on.
 fn assert_era_safe(steps: &[Configuration]) {
     for pair in steps.windows(2) {
-        uvr::quorum::validate_transition(&WeightedMajority, &pair[0], &pair[1])
-            .expect("the step is era-safe");
+        uvr::quorum::validate_transition(&pair[0], &pair[1]).expect("the step is era-safe");
         let quorum = |config: &Configuration| {
             config
                 .order()

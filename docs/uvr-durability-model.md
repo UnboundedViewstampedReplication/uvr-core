@@ -873,7 +873,7 @@ The host may batch journal writes, defer a flush, or apply several committed ope
 
 ### 13.7 Quorum-policy optimisations
 
-Weighted quorums and the even-sized configuration described in §8 reduce steady-state acknowledgements or permit controlled membership evolution. They are selected quorum strategies with explicit intersection proofs, not transport hints. The planned Unbounded VSR generation-transition protocol is specified in §8.7.
+Weighted quorums and the even-sized configuration described in §8 reduce steady-state acknowledgements or permit controlled membership evolution. The planned Unbounded VSR generation-transition protocol is specified in §8.7.
 
 ### 13.8 Fuse: packed reconfiguration phase-twos
 
@@ -943,9 +943,8 @@ The pre-rewrite `Replica::new` created an empty normal replica in view zero; use
 8. Publish immutable progress for observation; prohibit mutation through diagnostics, transport, timers, or transfer side channels.
 9. Keep quorum evidence and transfer state process-local and explicitly scoped.
 10. Leave physical storage, retained-history policy, batching, flush cadence, and reclamation entirely to the host.
-11. Make quorum policy pluggable by semantic role, validate family intersections rather than counts, and retain strict majority as the initial policy.
-12. Support the Unbounded VSR extension specified in §8.7; keep its pivot construction, planned transition, fallback, and crash proof distinct from the ordinary VRR-2012 view-change path.
-13. Require a host-supplied event-start `u64` on every input; serve the classic recovery-nonce role from it and perform no clock reads inside the core.
+11. Support the Unbounded VSR extension specified in §8.7; keep its pivot construction, planned transition, fallback, and crash proof distinct from the ordinary VRR-2012 view-change path.
+12. Require a host-supplied event-start `u64` on every input; serve the classic recovery-nonce role from it and perform no clock reads inside the core.
 
 ## 16. References
 

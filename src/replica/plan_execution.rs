@@ -34,7 +34,7 @@ use crate::progress::Status;
 
 use super::{
     InputKind, Journal, JournalMutation, PlanExecutionUpdate, PlanRefusal, PlannedTransition,
-    QuorumStrategy, Replica,
+    Replica,
 };
 
 /// Why a [`SubmitPlan`](super::Input::SubmitPlan) input was refused before
@@ -56,7 +56,7 @@ pub(in crate::replica) struct PlannedSequence {
     pub next: usize,
 }
 
-impl<J: Journal, Q: QuorumStrategy> Replica<J, Q> {
+impl<J: Journal> Replica<J> {
     /// A plan submission at the admin ingress (`docs/uvr-protocols.md`,
     /// the solver chapter): validate against the current committed
     /// configuration, answer the verdict, and on acceptance arm the machine.
