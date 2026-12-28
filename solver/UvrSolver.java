@@ -1,6 +1,19 @@
 // request running with -ea enable assertions for all testing everywhere to match rust panic
 /// UvrSolver: the UVR solver's reducer atom, scalar-array model.
 ///
+/// Abstract versus concrete. Abstractly UVR solves to create a plan and
+/// folds that plan over the abstract configuration structures; that is a
+/// capability statement in any language. This file is one concrete
+/// implementation of the fold: the reducer, an explicit iterative fold-left
+/// over the operation array that validates and applies each operation and
+/// computes the resulting configuration with independent era, slot and view
+/// counters. The idealised fold-left is written imperatively because the
+/// prover carries explicit loops with invariants and measures, not an
+/// abstract fold combinator; that is a proof-shape choice, not a change to
+/// the mathematics. The reducer answers what a plan computes and whether
+/// every operation is legal. It does not search for plans: that is
+/// UvrPlanner, and a host applies a returned plan with this same reducer.
+///
 /// A one-file sandbox. The membership is parallel primitive arrays:
 /// nodes[i] votes with weights[i]. The Op, Config and Result records are
 /// data carriers at the boundary; inside the proved core there are no

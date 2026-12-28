@@ -1,5 +1,12 @@
 //! The UVR solver's reducer atom, scalar-array model: the Verus mirror.
 //!
+//! Abstract versus concrete: as in `UvrSolver.java`, this is the concrete
+//! reducer — an explicit iterative fold-left that validates and applies the
+//! plan and computes the resulting configuration and counters. Abstractly
+//! UVR solves to create a plan and folds it over the abstract configuration
+//! structures; the planner half lives in `planner.rs`. The imperative fold
+//! is the shape the prover carries, not a change to the mathematics.
+//!
 //! This mirrors `UvrSolver.java` in the `solver/` folder: the operation
 //! alphabet, the legality rules, `applyOne`, the array helpers, `suffix`, and
 //! the three fold variants. The membership is parallel arrays: `nodes[i]`

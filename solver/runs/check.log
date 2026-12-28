@@ -1,6 +1,6 @@
 $ make check
 $ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --check Hello.java
-real 1.65
-user 3.31
-sys 0.72
+real 1.92
+user 3.44
+sys 0.73
 exit=0

@@ -1,6 +1,12 @@
 //! The UVR planner: bounded construction of reconfiguration plans, the
 //! Verus mirror of `UvrPlanner.java`.
 //!
+//! Abstract versus concrete: the abstract capability is that UVR solves to
+//! create a plan; this is the concrete planner half, constructing bounded
+//! candidate paths and returning one only when the reducer consumes it
+//! fully and reaches the goal. Solving is separated from applying: the host
+//! applies a returned plan by running the same reducer.
+//!
 //! Every candidate is checked by the reducer in [`crate`] before it can be
 //! returned. The search is exhaustive over the three possible starting
 //! weights (zero, one and two) for removal and replacement. Leader-moving

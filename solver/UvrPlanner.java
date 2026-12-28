@@ -1,6 +1,15 @@
 // request running with -ea enable assertions for all testing everywhere to match rust panic
 /// UvrPlanner: bounded construction of reconfiguration plans.
 ///
+/// Abstract versus concrete. The abstract capability is that UVR solves to
+/// create a plan; this file is the concrete planner half of that capability.
+/// It constructs bounded candidate paths (add, remove, move leader, replace)
+/// and returns a candidate only when UvrSolver's reducer consumes it fully
+/// and reaches the goal. Solving — whether a legal plan exists — is separated
+/// from applying: the reducer computes the resulting configuration, and a
+/// host applies a returned plan by running the same reducer. Offline,
+/// online or inline use is one algorithm, not three.
+///
 /// Every candidate is checked by UvrSolver's reducer before it can be
 /// returned. The search is exhaustive over the three possible starting
 /// weights (zero, one and two) for removal and replacement. Leader-moving
