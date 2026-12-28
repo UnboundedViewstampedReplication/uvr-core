@@ -123,8 +123,13 @@ For a casting-vote transition, the leader is the sole common member of the selec
 It collects the other new-era promises while old-era decisions continue, then makes its own promise locally and resumes under the new ballot.
 No pipeline bound or prediction of phase-one latency is required.
 
-UVR adds the VR view to the UPaxos era in its ballot.
-Substituting a configuration era for VR's epoch replaces the suspending epoch change with non-stop adjacent-era reconfiguration.
+Van Renesse, Schiper and Schneider relate Viewstamped Replication, Paxos and Zab under a common multi-consensus abstraction, explicitly identifying the VSR view with the Paxos ballot and the VSR view identifier with the ballot number~\cite{vanrenesse2015}.
+Lamport permits a Paxos ballot number to be a lexicographically ordered pair of an integer and a proposer identity~\cite{lamport1998}.
+Howard and Mortier compare Paxos and Raft and state the term requirements: total order, disjoint allocation between servers and the availability of a fresh greater term~\cite{howard2020}.
+Turner extends this construction to dynamically reconfigurable Paxos with lexicographically ordered ballots carrying era, counter and owner~\cite{turner}.
+Michael \emph{et al.}\ identify the normal-operation and view-change exchanges of VR with the two phases of Paxos~\cite{diskless-tr}.
+The careful ballot construction in UVR draws these relations together: the lexicographically ordered $(\mathit{era},\mathit{view})$ pair preserves the Paxos ballot discipline, carries Turner's configuration era, and retains VR techniques for deterministic leadership rotation, view change after leader failure and state synchronisation.
+Substituting a configuration era for the VR epoch replaces the suspending epoch change with non-stop adjacent-era reconfiguration.
 Section~\ref{sec:background} defines the era--view ballot and its leader-selection arithmetic.
 
 UVR applies Michael \emph{et al.}'s suggestion of generating a fresh identity on diskless crash resumption~\cite{diskless-tr}.
@@ -1138,6 +1143,7 @@ be compared with executable behaviour.
 \bibitem{diskless-tr} E. Michael, D. R. K. Ports, N. Kr. Sharma, and A. Szekeres, ``Recovering shared objects without stable storage [extended version],'' University of Washington, Tech. Rep. UW-CSE-17-08-01, Aug. 2017. [Online]. Available: \url{https://syslab.cs.washington.edu/papers/recovering-tr17.pdf}
 \bibitem{par} R. Alagappan, A. Ganesan, E. Lee, A. Albarghouthi, V. Chidambaram, A. C. Arpaci-Dusseau, and R. H. Arpaci-Dusseau, ``Protocol-aware recovery for consensus-based storage,'' in \emph{USENIX FAST}, 2018. [Online]. Available: \url{https://www.usenix.org/system/files/conference/fast18/fast18-alagappan.pdf}
 \bibitem{pms} L. Lamport, ``Paxos made simple,'' \emph{ACM SIGACT News}, vol. 32, no. 4, pp. 51--58, 2001.
+\bibitem{lamport1998} L. Lamport, ``The part-time parliament,'' \emph{ACM Transactions on Computer Systems}, vol. 16, no. 2, pp. 133--169, 1998, doi: \href{https://doi.org/10.1145/279227.279229}{10.1145/279227.279229}.
 \bibitem{ongaro2014} D. Ongaro and J. Ousterhout, ``In search of an understandable consensus algorithm,'' in \emph{Proc. 2014 USENIX Annual Technical Conference (ATC)}, 2014, pp. 305--319.
 \bibitem{ongaro2014-extended} D. Ongaro and J. Ousterhout, ``In search of an understandable consensus algorithm (extended version),'' 2014. [Online]. Available: \url{https://raft.github.io/}
 \bibitem{lamport2019-turing} L. Lamport, ``The Paxos algorithm or how to win a Turing Award,'' Part 2, lecture, 2019. [Online]. Available: \url{https://youtu.be/8-Bc5Lqgx_c}
