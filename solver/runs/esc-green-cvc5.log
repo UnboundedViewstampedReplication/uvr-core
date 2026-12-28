@@ -1,0 +1,14 @@
+$ make esc-cvc5
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --esc --prover=cvc5 Hello.java
+Hello.java:41: warning: --esc is not yet sound for pattern-matching switch statements and expressions
+        return switch (m) {
+               ^
+Hello.java:105: verify: Validity is unknown - time or memory limit reached: : Aborted proof: timeout
+        private static int countAtMost(Entry[] xs, long t) {
+                           ^
+1 warning
+1 verification failure
+real 304.11
+user 237.89
+sys 54.08
+exit=6

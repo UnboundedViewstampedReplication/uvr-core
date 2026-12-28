@@ -1,0 +1,41 @@
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --esc --counterexample Hello.java
+# red path: Hello.java carries a deliberately false //@ assert in monotone:
+#     //@ assert xs[i].term() > xs[i + 1].term();
+# ESC must refute it. This run is expected to fail.
+Hello.java:38: warning: --esc is not yet sound for pattern-matching switch statements and expressions
+        return switch (m) {
+               ^
+Hello.java:62: verify: The prover cannot establish an assertion (Assert) in method monotone
+            //@ assert xs[i].term() > xs[i + 1].term();
+                ^
+
+COUNTEREXAMPLE
+xs_1961_1961___8 = REF!val!4
+Hello__heap___0_1944___10 = 1
+java.lang.Object_`alloc___473_0___3 = (let ((a!1 (store (store (store ((as const (Array REF Int)) (- 18120)) REF!val!7 (- 17025)) REF!val!9 (- 20252)) REF!val!8 (- 1372)))) (store a!1 REF!val!4 0))
+java.lang.Object___owner_2072_0___4 = ((as const (Array REF REF)) REF!val!5)
+Hello.Entry_term = ((as const (Array REF Int)) 0)
+xs_0_0___5 = REF!val!2
+`exception_1944_1944___6 = NULL
+`terminationPosition_1944_1944___7 = 0
+__JML_FeasCheck_ = 0
+`result_1944_1944___9 = false
+__JMLtemp0_1961 = REF!val!4
+arrays_REF_0 = (let ((a!1 (store (store (store ((as const (Array Int REF)) REF!val!8) 30477 REF!val!6) 30478 REF!val!7) 33107 REF!val!9))) ((as const (Array REF (Array Int REF))) (store a!1 2147483648 REF!val!5)))
+_JML__tmp`3 = REF!val!4
+_JML__tmp`4 = true
+_JML__tmp`5 = false
+`conditionalResult_6_1961 = true
+_JML__tmp`12 = true
+_JML__tmp`13 = true
+_JML__tmp`14 = true
+_JML__tmp`15 = true
+_JML__tmp`17 = true
+Pre_1_1670_1632___11 = true
+
+1 warning
+1 verification failure
+real 4.28
+user 7.51
+sys 1.34
+exit=6

@@ -1,0 +1,71 @@
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --version
+openjml 21.0.30
+real 0.73
+user 0.31
+sys 0.52
+exit=0
+
+$ cat /Users/Shared/openjml/version-info.txt
+21.0.30
+OpenJML f961724426e9890e823028b05325d718b4ee1f15
+Specs e71468031475d91b728e0207c223953f844da4d4
+JMLAnnotations b598ab62d812b2db361c190aeecc2df712f7d107
+Solvers 61f3d4aa142075db17972a5f2ac35b7deeb11029
+openjml.github.io 5e557f73e0bac4f4dd70313d267dc27cf8fc516e
+exit=0
+
+$ ls /Users/Shared/openjml
+demos
+install-vscode-extension
+install-vscode-extension.bat
+install-vscode-extension.ps1
+jdk
+JML_Reference_Manual.pdf
+jmlruntime.jar
+libs
+lsp
+mac-setup
+openjml
+openjml-compile
+openjml-compile.bat
+openjml-java
+openjml-java.bat
+openjml-lsp
+openjml-lsp.bat
+openjml-run
+openjml-run.bat
+openjml.bat
+openjml.properties-template
+openjml.vsix
+OpenJMLUserGuide.pdf
+os-name.sh
+README
+setup-exports
+setup-exports.bat
+setup-jvm
+setup-vars
+setup-vars.bat
+Solvers-macos-arm64
+specs
+tutorial
+version-info.txt
+exit=0
+
+$ ls /Users/Shared/openjml/Solvers-macos-arm64
+alt-ergo-2.6.3
+bitwuzla-0.9.1
+cvc5-1.3.2
+smtinterpol-2.5.jar
+yices2-2.6.5
+yices2-2.7.0
+z3-4.10.2
+z3-4.12.6
+z3-4.14.1
+z3-4.16.0
+z3-4.3.1
+z3-4.8.12
+z3-5.1.0
+exit=0
+
+install root: /Users/Shared/openjml (release asset openjml-macos-arm64-21.0.30.zip unzipped to a short path)
+bundled solvers: /Users/Shared/openjml/Solvers-macos-arm64 (z3, cvc5-1.3.2)

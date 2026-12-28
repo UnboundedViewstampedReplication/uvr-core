@@ -1,0 +1,73 @@
+$ make bounds-bug
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --esc --counterexample BoundsBug.java
+BoundsBug.java:16: verify: The prover cannot establish an assertion (PossiblyTooLargeIndex) in method doubleAllOffByOne
+            out[i] = 2 * weights[i];
+               ^
+
+COUNTEREXAMPLE
+weights_536_536___9 = REF!val!4
+BoundsBug__heap___0_511___11 = 1
+java.lang.Object_`alloc___243_0___3 = (store (store ((as const (Array REF Int)) 9) REF!val!8 3) REF!val!4 0)
+java.lang.Object___owner_2072_0___4 = (store ((as const (Array REF REF)) REF!val!15) REF!val!4 REF!val!6)
+java.lang.Object_`isalloc___243_0___5 = ((as const (Array REF Bool)) false)
+weights_0_0___6 = REF!val!2
+`exception_511_511___7 = NULL
+`terminationPosition_511_511___8 = 0
+__JML_FeasCheck_ = 0
+`result_511_511___10 = REF!val!2
+_JML__tmp`0 = true
+_JML__tmp`1 = true
+_JML__tmp`2 = true
+_JML__tmp`3 = true
+Pre_1_455_438___12 = true
+arrays_LONG_0 = (store ((as const (Array REF (Array Int Int))) ((as const (Array Int Int)) 26)) REF!val!4 (store ((as const (Array Int Int)) 16) 2147483647 4611686018427387904))
+
+BoundsBug.java:16: verify: The prover cannot establish an assertion (ArithmeticOperationRange) in method doubleAllOffByOne: long multiply out of range
+            out[i] = 2 * weights[i];
+                       ^
+
+COUNTEREXAMPLE
+weights_536_536___9 = REF!val!4
+BoundsBug__heap___0_511___11 = 1
+java.lang.Object_`alloc___243_0___3 = (store (store ((as const (Array REF Int)) 9) REF!val!8 3) REF!val!4 0)
+java.lang.Object___owner_2072_0___4 = (store ((as const (Array REF REF)) REF!val!16) REF!val!4 REF!val!6)
+java.lang.Object_`isalloc___243_0___5 = ((as const (Array REF Bool)) false)
+weights_0_0___6 = REF!val!2
+`exception_511_511___7 = NULL
+`terminationPosition_511_511___8 = 0
+__JML_FeasCheck_ = 0
+`result_511_511___10 = REF!val!2
+_JML__tmp`0 = true
+_JML__tmp`1 = true
+_JML__tmp`2 = true
+_JML__tmp`3 = true
+Pre_1_455_438___12 = true
+arrays_LONG_0 = (store ((as const (Array REF (Array Int Int))) ((as const (Array Int Int)) 26)) REF!val!4 (store ((as const (Array Int Int)) 16) 2147483646 4611686018427387904))
+
+BoundsBug.java:16: verify: The prover cannot establish an assertion (PossiblyNegativeIndex) in method doubleAllOffByOne
+            out[i] = 2 * weights[i];
+               ^
+
+COUNTEREXAMPLE
+weights_536_536___9 = REF!val!4
+BoundsBug__heap___0_511___11 = 1
+java.lang.Object_`alloc___243_0___3 = (store (store ((as const (Array REF Int)) 9) REF!val!8 3) REF!val!4 0)
+java.lang.Object___owner_2072_0___4 = (store ((as const (Array REF REF)) REF!val!16) REF!val!4 REF!val!6)
+java.lang.Object_`isalloc___243_0___5 = ((as const (Array REF Bool)) false)
+weights_0_0___6 = REF!val!2
+`exception_511_511___7 = NULL
+`terminationPosition_511_511___8 = 0
+__JML_FeasCheck_ = 0
+`result_511_511___10 = REF!val!2
+_JML__tmp`0 = true
+_JML__tmp`1 = true
+_JML__tmp`2 = true
+_JML__tmp`3 = true
+Pre_1_455_438___12 = true
+arrays_LONG_0 = (store ((as const (Array REF (Array Int Int))) ((as const (Array Int Int)) 27)) REF!val!4 (store ((as const (Array Int Int)) 26) (- 1) 4611686018427387904))
+
+3 verification failures
+real 2.63
+user 3.88
+sys 0.78
+exit=6
