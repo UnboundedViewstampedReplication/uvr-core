@@ -789,17 +789,10 @@ carry the design, none of which touches a quorum rule.
 A node outside the cluster never assumes the cluster will come to it. On
 startup it announces that it wishes to join, carrying its frontiers under the
 deployment's authenticated transport. The announcement is an admission
-request, not a consensus round or an epidemic protocol. It is sent to the
-known members needed to reach the current leader. Any node that hears the
-request answers with the (era, membership) pair it has committed locally;
-era advances only when a committed batch is applied, so no honest response
-names an era the cluster has not committed. The joiner adopts the maximum
-reported era with that response's membership, flushes the pair to durable
-storage whenever the adoption changes, and keeps its own retransmission
-loop: a request lost in flight is re-sent naming the current frontiers, and
-the announcement's retransmission loop supplies reliability rather than a
-separate discovery protocol. The joiner never assumes it has heard the latest era, so it
-always sends to all nodes it knows.
+request, not a consensus round or an epidemic protocol. Every hearer records
+the request; only the leader answers and drives acquisition. Retransmission
+covers loss and leader change, and the committed stream supplies the era and
+membership evidence.
 
 \paragraph{The Join-Witness List}
 Every node that hears a join request records the sender on an operator-visible witness list; the leader alone acts on the list. It replays the
