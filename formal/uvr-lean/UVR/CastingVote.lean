@@ -3,8 +3,11 @@
 
   Setting: the cluster is in era e under leader ℓ with ballot b. The next
   configuration is chosen; ℓ must move to a ballot b' with e(b') = e(b)+1.
-  ℓ has a CASTING VOTE if there are quorums q ∈ QII_{e(b)} and q' ∈ QI_{e(b)+1}
-  with q ∩ q' = {ℓ}. ℓ then sends prepare(b') ONLY to q' \ {ℓ}, keeps streaming
+  ℓ has a CASTING VOTE if there are quorums q ∈ QII_{e(b)} and q' ∈ QI_{e(b)}
+  with q ∩ q' = {ℓ}. The prospective phase-one quorum q' is drawn under the
+  OLD era: the next era's configuration is not committed until the
+  transition's round trip completes, so preparation cannot rely on it.
+  ℓ then sends prepare(b') ONLY to q' \ {ℓ}, keeps streaming
   era-e proposals under b to q, and finally promises b' to itself, which
   completes phase-one of b' at a moment of ℓ's own choosing (no network delay).
 
@@ -14,7 +17,8 @@
     q \ {ℓ} is unchanged: the era-e pipeline is not stalled by phase-one of b'.
     (This is the "non-stop" claim, stated as a safety property of the guard.)
   * `completes_phase1` — the moment ℓ adds its own promise, the promisers
-    cover q' ∈ QI_{e(b)+1}, i.e. the quorum obligation of P5 for b' is met.
+    cover q', the prospective phase-one quorum for b' drawn under the old
+    era, so the prepare-quorum obligation for b' is met.
   * Agreement needs NO new assumption: Theorem 10 already covers every history
     including this schedule, because the casting-vote mode only chooses WHO is
     sent prepare(b') and WHEN ℓ promises; it never relaxes P1–P7.

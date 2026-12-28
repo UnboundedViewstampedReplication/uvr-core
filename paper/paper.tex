@@ -480,9 +480,9 @@ history conditions and the host preserves the identity and crash boundaries.
 Suppose a leader $\ell$ serves at ballot $b=(\mathit{era},\mathit{view})$ with an active decision quorum $q$.
 To prepare ballot $b'=(\mathit{era}+1,\mathit{view}')$ for the next era, it chooses a prospective phase-one quorum $q'$ with
 \begin{equation}
-q\in\QII_e,\qquad q'\in\QI_{e+1},\qquad q\cap q'=\{\ell\}.
+q\in\QII_e,\qquad q'\in\QI_e,\qquad q\cap q'=\{\ell\}.
 \end{equation}
-This is Turner's casting-vote condition. The leader first sends prepare requests only 
+This is Turner's casting-vote construction, with the prospective phase-one quorum drawn under the old era: the next era's configuration is not committed until the transition's round trip completes, so no preparation can rely on it. The leader first sends prepare requests only 
 to $q'\setminus\{\ell\}$. Their promises do not disable an acceptor in $q$. The leader 
 withholds its own promise and may continue proposing at $b$, provided no other event 
 invalidates the old ballot's guards.
