@@ -563,7 +563,7 @@ exercised on this path.
 The extended version published with the code~\cite{artifact} provides a Lean theorem that composes an era-based agreement theorem with replacement weights and an abstract identity lifecycle. The work builds upon Turner's P2--P7: promises preserve their fences, reports identify prior acceptances, proposals preserve the selected history, and chosen values have quorum evidence. A well-founded total ballot order and the ballot/slot era conditions complete the contract. The extended version states each hypothesis and the exercise that connects operational executions to it.
 
 \begin{theorem}[Three-voter Crash-Stop-Reincarnation]
-For a history using Table~\ref{tab:reincarnationweights}, under the stated order, era and history conditions, any two values chosen for the same slot are equal. The first batch reduces the failed identity to zero voting weight and admits the fresh identity at zero; the second grants the fresh identity unit weight. The retired identity remains without voting authority when subsequent configurations preserve its exclusion. Along the stipulated identity lifecycle, a superseded identity never becomes current again. In a unit-weight three-voter configuration, any leader has a casting vote between two equal one-node minorities; at the promotion boundary, the surviving leader is the singleton overlap shown in Figure~\ref{fig:overlap}.
+For a history using Table~\ref{tab:reincarnationweights}, under the stated order, era and history conditions, any two values chosen for the same slot are equal. The first batch reduces the failed identity to zero voting weight and admits the fresh identity at zero; the second grants the fresh identity unit weight. The retired identity remains without voting authority when subsequent configurations preserve its exclusion. Along the stipulated identity lifecycle, a superseded identity never becomes current again. In a unit-weight three-voter configuration, any leader has a casting vote; at the promotion boundary, the surviving leader is the singleton overlap shown in Figure~\ref{fig:overlap}.
 \end{theorem}
 
 \begin{proof}
@@ -841,8 +841,7 @@ application of the cluster membership reconfiguration operations
 chosen by the leader. The set of members and their flexible Paxos
 voting weights are identical. Upon reincarnation and rejoining, the promoted
 witness's committed prefix is indistinguishable from a member that
-caught up by ordinary state transfer. The streamed acceptances and the induced promise floor leave
-the witness's accept history equivalent to the leader's.
+caught up by ordinary state transfer.
 It promotes with its floor equal to the leader's view. A node that
 joins through this path arrives at its first fence at the cluster's
 current era, having seen a commit. A replica that has reincarnated,
