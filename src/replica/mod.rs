@@ -2952,7 +2952,7 @@ impl<J: Journal> Replica<J> {
     /// into the advertised view nor serves it.
     fn content_ingress(
         &self,
-        from: NodeId,
+        _from: NodeId,
         message: &Message,
         slot: Slot,
         kind: InputKind,

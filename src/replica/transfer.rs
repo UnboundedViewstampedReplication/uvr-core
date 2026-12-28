@@ -272,7 +272,12 @@ impl<J: Journal> Replica<J> {
             self.progress.status(),
             self.progress.config().current().era
         );
-        if record.config.weight_of(from).is_none() {
+        if self
+            .progress
+            .config()
+            .record(header.view.era())
+            .is_some_and(|record| record.config.weight_of(from).is_none())
+        {
             return self.drop_plan(Diagnostic::UnknownSender { sender: from }, kind);
         }
         // Shape first (§13.1): the header slot names the covered range's

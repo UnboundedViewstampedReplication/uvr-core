@@ -65,6 +65,7 @@ fn route(sender: Sender, era: EraRel, boot: Boot) -> Route {
                 Boot::Normal => Route::Answer,
                 Boot::Rejoining => Route::Fenced,
             },
+            EraRel::Greater => Route::Stale,
         },
     }
 }

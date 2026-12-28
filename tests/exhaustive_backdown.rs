@@ -403,15 +403,6 @@ fn fixture(role: Role) -> TestReplica {
     }
 }
 
-/// The fixture's own identity on the sender axis.
-#[rustfmt::skip]
-fn own_of(role: Role) -> NodeId {
-    match role {
-        Role::Primary | Role::Participant => n(1),
-        Role::Backup => n(0),
-    }
-}
-
 // ---------------------------------------------------------------------------
 // The route: what the guards do with each case, derived from the guard
 // order of the handlers, not from their implementation outcomes.

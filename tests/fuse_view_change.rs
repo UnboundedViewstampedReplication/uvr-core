@@ -417,7 +417,8 @@ fn selection_is_view_first_not_length_first() {
     assert_eq!(
         entries.len(),
         5,
-        "the private tail is gone from the journal"
+        "the private tail is gone from the journal\n{}",
+        h.trace_dump()
     );
     assert_fused_slots(&h, n(0), 4, 1, &join_and_promote_ops());
     assert_eq!(h.snapshot(n(0)).expect("live").committed, 4);

@@ -125,6 +125,7 @@ impl<J: Journal> Replica<J> {
         kind: InputKind,
     ) -> Result<PlannedTransition, PlanRefusal> {
         let target = view_change.target;
+        let record = self.progress.config().record(target.era());
         // The fence: once a `Role::Fence` quorum holds, the node records
         // its own evidence and reports it to the designated new primary
         // (§9.1). A node that IS the new primary keeps its evidence local.
@@ -132,7 +133,9 @@ impl<J: Journal> Replica<J> {
             view_change.evidence.entry(self.own)
         {
             let fences: Vec<NodeId> = view_change.fences.iter().copied().collect();
-            if WeightedMajority.is_quorum(Role::Fence, &record.config, &fences) {
+            if record.is_some_and(|record| {
+                WeightedMajority.is_quorum(Role::Fence, &record.config, &fences)
+            }) {
                 let own = self.own_evidence(journal);
                 slot.insert(own);
                 if self.primary_of(target) != Some(self.own) {
@@ -145,7 +148,9 @@ impl<J: Journal> Replica<J> {
         {
             if view_change.selected.is_none() {
                 let reporters: Vec<NodeId> = view_change.evidence.keys().copied().collect();
-                if WeightedMajority.is_quorum(Role::ViewChange, &record.config, &reporters) {
+                if record.is_some_and(|record| {
+                    WeightedMajority.is_quorum(Role::ViewChange, &record.config, &reporters)
+                }) {
                     view_change.selected = Some(select_history(&view_change.evidence));
                 }
             }
@@ -282,7 +287,8 @@ impl<J: Journal> Replica<J> {
         kind: InputKind,
     ) -> Result<PlannedTransition, PlanRefusal> {
         let header = message.header;
-        if record.config.weight_of(from).is_none() {
+        let record = self.progress.config().record(header.view.era());
+        if record.is_some_and(|record| record.config.weight_of(from).is_none()) {
             return self.drop_plan(Diagnostic::UnknownSender { sender: from }, kind);
         }
         let target = self
@@ -336,6 +342,7 @@ impl<J: Journal> Replica<J> {
         kind: InputKind,
     ) -> Result<PlannedTransition, PlanRefusal> {
         let header = message.header;
+        let record = self.progress.config().record(header.view.era());
         // Planned evidence belongs to the non-stop overlap path
         // (§8.7.7): it is routed by its kind, distinguishable on the
         // wire, and never lands in the ordinary attempt, where it would
@@ -345,7 +352,7 @@ impl<J: Journal> Replica<J> {
                 journal, from, message, retained, accepted, committed, suffix, era_proof, at, kind,
             );
         }
-        if record.config.weight_of(from).is_none() {
+        if record.is_some_and(|record| record.config.weight_of(from).is_none()) {
             return self.drop_plan(Diagnostic::UnknownSender { sender: from }, kind);
         }
         // Shape: the header slot names the reported accepted frontier
@@ -356,7 +363,7 @@ impl<J: Journal> Replica<J> {
         if header.slot != accepted
             || committed > accepted
             || !suffix_shape_ok(suffix, accepted)
-            || !self.era_proof_ok(journal, record, era_proof)
+            || record.is_none_or(|record| !self.era_proof_ok(journal, record, era_proof))
         {
             return self.drop_plan(Diagnostic::MalformedViewChange, kind);
         }
@@ -430,7 +437,6 @@ impl<J: Journal> Replica<J> {
         kind: InputKind,
     ) -> Result<PlannedTransition, PlanRefusal> {
         let header = message.header;
-        let current = self.progress.current();
         if self.primary_of(header.view) != Some(from) {
             return self.drop_plan(
                 Diagnostic::StartViewNotFromPrimary {
@@ -440,10 +446,11 @@ impl<J: Journal> Replica<J> {
                 kind,
             );
         }
+        let record = self.progress.config().record(header.view.era());
         if header.slot != accepted
             || committed > accepted
             || !suffix_shape_ok(suffix, accepted)
-            || !self.era_proof_ok(journal, record, era_proof)
+            || record.is_none_or(|record| !self.era_proof_ok(journal, record, era_proof))
         {
             return self.drop_plan(Diagnostic::MalformedViewChange, kind);
         }
@@ -692,20 +699,5 @@ impl<J: Journal> Replica<J> {
                 ..Bookkeeping::default()
             });
         Ok(WinOutcome::Installed(Box::new(plan)))
-    }
-}
-
-/// Whether `op`, the establishing operation a [`crate::wire::Tag::StartView`] offer's era
-/// proof carries, names `node` as a member the era admits: the [`crate::configuration::SystemOperation::Join`]
-/// that inserts it, the [`crate::configuration::SystemOperation::Increment`] that promotes it, or a batch carrying
-/// either. A departure ([`crate::configuration::SystemOperation::Decrement`], [`crate::configuration::SystemOperation::Leave`]) does not admit; the offer
-/// is the node's catch-up route (§10), and a departing node is not
-/// catching up.
-fn establishing_op_names(op: &SystemOperation, node: NodeId) -> bool {
-    match op {
-        SystemOperation::Join { node: joined, .. } => *joined == node,
-        SystemOperation::Increment(named) => *named == node,
-        SystemOperation::Batch(ops) => ops.iter().any(|sub_op| establishing_op_names(sub_op, node)),
-        _ => false,
     }
 }

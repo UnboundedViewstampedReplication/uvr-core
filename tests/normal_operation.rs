@@ -12,7 +12,7 @@
 
 use uvr::configuration::INIT_SLOT;
 use uvr::effects::Effect;
-use uvr::ids::{Ballot, Era, OperationId, Slot, View};
+use uvr::ids::{Era, OperationId, Slot};
 use uvr::journal::{LogEntry, Payload};
 use uvr::message::{Body, Message};
 use uvr::observe::Diagnostic;

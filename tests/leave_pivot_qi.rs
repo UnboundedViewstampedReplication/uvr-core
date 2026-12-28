@@ -206,11 +206,7 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
     deliver(&mut h, n(0), Tag::StartView);
     deliver(&mut h, n(2), Tag::StartView);
     assert_eq!(current_view(&h, n(0)), era3_view(4), "n0 installs v'");
-    assert_eq!(
-        current_view(&h, n(2)),
-        era2_view(1),
-        "n2 retains the offer"
-    );
+    assert_eq!(current_view(&h, n(2)), era2_view(1), "n2 retains the offer");
     deliver(&mut h, n(1), Tag::GetState);
     deliver(&mut h, n(2), Tag::NewState);
     assert_eq!(
@@ -219,18 +215,10 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
         "the fetched commit folded era 3"
     );
     h.tick(n(2));
-    assert_eq!(
-        current_view(&h, n(2)),
-        era3_view(4),
-        "n2 installs v'"
-    );
+    assert_eq!(current_view(&h, n(2)), era3_view(4), "n2 installs v'");
     assert_eq!(status_of(&h, n(2)), Status::Normal);
 
     h.deliver_all();
     h.assert_safety();
-    assert_eq!(
-        current_era(&h, n(3)),
-        Era::new(2),
-        "no era-3 traffic"
-    );
+    assert_eq!(current_era(&h, n(3)), Era::new(2), "no era-3 traffic");
 }
