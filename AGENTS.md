@@ -37,9 +37,31 @@ No instruction conflicts with Andon; if one appears to, Andon wins.
 - Code that exposes no useful service has no value. Code that can only be tested in
   production is legacy at the moment it is written.
 
+## One mathematics, several expressions
+
+This repository presents a mathematical argument; it is not a software project
+with an explanatory paper attached. That argument is expressed in several
+notations: English prose and definitions, the paper's formal mathematics, Lean
+proofs, TLA+ models, and executable implementations including Java with JML,
+Rust and Verus. Other faithful expressions may follow. Each carries the same
+invariants and transitions; none is a licence to reshape the argument for its
+own convenience.
+
+No notation is inherently primary. The invariants belong to the mathematics,
+not to any evaluator, proof assistant, model checker or programming language.
+A pinned implementation may provide a useful conformance coordinate, but it
+does not thereby become the arbiter of meaning. Where two expressions disagree,
+the disagreement is to be localised and resolved, not settled by appeal to
+rank.
+
+Working code forms part of the published work. The implementations, models and
+proofs are intended to be run, checked and reproduced, with the supporting
+evidence recorded. Their inclusion is deliberate: the mathematics is
+communicated through prose, formal argument and working artefacts alike.
+
 ## Documentation
 
-- Documentation must be the timeless target end state. We practice
+- Documentation must be the timeless target end state. We practise
   markdown-driven development (MDD): the markdown states what the system IS.
 - The local voice is British English. Preserve British spelling and usage in
   prose, documentation, papers, comments, and user-facing text; do not
@@ -67,7 +89,7 @@ see [docs/testing.md](docs/testing.md). The discipline in brief:
 
 ## Issue, bugs, plan and review discipline
 
-- A code-review observation is a suspected, unconfirmed behavior until a reproduction test fails on the unchanged code.
+- A code-review observation is a suspected, unconfirmed behaviour until a reproduction test fails on the unchanged code.
 - A plan, ticket, or read-only review may describe the observed path and specify a
   reproduction test. It must not prescribe, predict, or name a fix or root cause.
 - Create and run the smallest public-path reproduction before changing our SANS-IO library code.
@@ -93,7 +115,7 @@ see [docs/testing.md](docs/testing.md). The discipline in brief:
 - You are FORBIDDEN to push on a dirty working tree. Period. 
 - You are FORBIDDEN to stash or move aside any work on a dirty working tree unless explicity ask to by the user and that must be done in a manner that makes todo items so that the work is not lost. 
 - The user may ask to park work by a branch and tag that is not going into main you MUST raise a gh issue naming the parted tag as future work. 
-- Releases MUST be from a tag on main never any feature branch. For as long as we are in a 0.x.y alpha you are FORBIDDEN from adding complexity to perseve prior state of behavour any new version requires all state reset and can and should break all API up until 1.a.b-Mx milestones. 
+- Releases MUST be from a tag on main never any feature branch. For as long as we are in a 0.x.y alpha you are FORBIDDEN from adding complexity to perseve prior state of behaviour any new version requires all state reset and can and should break all API up until 1.a.b-Mx milestones.
 - 
 ## PRs And Push
 
@@ -203,7 +225,7 @@ This codebase is safety first. This means you will never force push nor do a git
 
 The deliverable crate is sans-I/O with zero runtime dependencies; that
 property belongs to the library, not to the proof or build tooling. The Lean
-formalization (`formal/uvr-lean/`) pins Mathlib `v4.33.1` (matching the
+formalisation (`formal/uvr-lean/`) pins Mathlib `v4.33.1` (matching the
 toolchain) as build-time proof tooling. Per-file imports stay targeted
 (`Mathlib.Tactic.*` modules only, never a full `Mathlib` import); the
 elaboration timing measurements behind that ruling are recorded in the

@@ -90,7 +90,7 @@ cargo test
 ```
 
 The testing regime of three test styles, the role matrix, and the
-exhaustive guard-proofs license are stated
+exhaustive guard-proofs licence are stated
 in [docs/testing.md](docs/testing.md).
 
 The Maelstrom demo binary in this repo implements a trivial key-value store protocol. 
@@ -116,7 +116,7 @@ repository of the [organisation](https://github.com/orgs/UnboundedViewstampedRep
 ## Why this exists
 
 Why write yet another strong consistency algorithm? 
-UVR is not really a really new algorithm; it is dynamic cluster recondiguration for Viewstamped Replication. 
+UVR is not really a really new algorithm; it is dynamic cluster reconfiguration for Viewstamped Replication.
 Yet we change the ballot from being the VR `{epoch, view}’ to be `{era, view}` where `era` is 
 the UPaxos era. 
 We also change how we define identity. 

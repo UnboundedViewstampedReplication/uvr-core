@@ -28,7 +28,7 @@ in the decision record below.
 
 ## Open for extension
 
-Quorum families, journal durability, packetization, state transfer, clocks, security, node
+Quorum families, journal durability, packetisation, state transfer, clocks, security, node
 naming and node-id assignment, transaction and locking discipline.
 
 These are host policy. We ship a default and a trait; we do not ship a choice.
@@ -57,7 +57,7 @@ activity; a 20 ms unit presumes ~10 ms RTT, ~5 ms one-way between two DCs. Each
 failed or interrupted election attempt doubles the window (unit, `2·unit`,
 `4·unit`, …, capped at 5000 ms), split into a fixed part and a uniform random part
 that both grow with the window, the fixed part so a duel survivor gets real work
-done inside its window, the random part so dueling hosts' timers spread and one
+done inside its window, the random part so duelling hosts' timers spread and one
 election completes while the other waits, and the counter resets to the unit on
 commit or adopt. The host draws the random part and delivers its ticks; the core
 only counts. The schedule's arithmetic is published as pure functions in `backoff`;
@@ -81,7 +81,7 @@ the recommendation is documented on `ViewChangeKnobs`.
 | `replica::transfer` | state transfer sequencing; sizing is the host's | §4, §13.1, W5 |
 | `replica::reconfiguration` | membership and weight change; not yet implemented | §8.7.1–§8.7.8 |
 | `effects` | the output half of the transition, as inert data | §6, §7 |
-| `backoff` | the recommended randomized-timeout schedule, as pure arithmetic for the host | S4 |
+| `backoff` | the recommended randomised-timeout schedule, as pure arithmetic for the host | S4 |
 
 ## Module dependency graph
 
@@ -123,7 +123,7 @@ gates. `effects` is a leaf: nothing in the core consumes an effect, because effe
 returned to the host, never performed. `observe` reads `progress` and is read by nothing
 inside the core; it exists for the host and the C ABI. `backoff` has no edges at all:
 it depends on nothing inside the core and nothing inside the core depends on it, pure
-arithmetic published for the host (the randomized-timeout recommendation, S4).
+arithmetic published for the host (the randomised-timeout recommendation, S4).
 
 The graph above is acyclic, and stays so by ruling. A proposed edge that would create a
 cycle is a signal that a responsibility is in the wrong module.
@@ -233,7 +233,7 @@ The core performs no clock reads and opens no sockets: every message it approves
 is released as an effect, once, and every timeout the cluster's liveness rests
 on is the host's. Whatever the timeout durations and whatever mechanism arms
 them, they are the host's. A repeated send is a relay of what the core has
-already released, never a message the host composes (the authorization rule for
+already released, never a message the host composes (the authorisation rule for
 replayed messages of `uvr-durability-model.md` §13.2; retransmission is host
 transport policy there). The papers make the repeated send the implementation's
 matter: the protocol descriptions of Viewstamped Replication Revisited (2012)
@@ -381,17 +381,17 @@ Big-endian because it is the network order the wire already implies and because 
 a hex dump readable in the same order as the struct definition.
 
 **Consequence.** Larger datagrams than a varint encoding. Accepted, the host owns
-packetization (W5) and can compress a whole datagram if it cares, which is a better place
+packetisation (W5) and can compress a whole datagram if it cares, which is a better place
 for that trade than inside a protocol invariant.
 
 #### W5, No `MAX_DATAGRAM` in the core
 
-**Context.** The alpha embedded datagram sizing, so the core made packetization decisions
+**Context.** The alpha embedded datagram sizing, so the core made packetisation decisions
 using a constant chosen at compile time by someone who did not know the transport.
 
 **Decision.** No maximum datagram size, chunk size, or fragment count constant exists in
 the core. Encoders report the size they require; decoders report incomplete input. The
-host owns all packetization and all state-transfer sizing.
+host owns all packetisation and all state-transfer sizing.
 
 **Consequence.** Every encode site returns a required-size signal that callers must
 handle, and every decode site distinguishes "malformed" from "incomplete". More surface
@@ -495,14 +495,14 @@ disk growth is not the core's problem and the core will not warn about it.
 
 #### S2, Stability is `plan` / `publish` / confirm; no host callbacks across the ABI
 
-**Context.** §7 and §12 require the host to serialize the publication interval. A
+**Context.** §7 and §12 require the host to serialise the publication interval. A
 callback-based durability hook is the conventional design.
 
 **Decision.** A three-phase handshake: the core produces a `plan`, the host performs the
 durability action, the host `publish`es and confirms the outcome. No host callback is
 invoked from inside the core, and none crosses the C ABI.
 
-**Rationale.** A callback invoked inside `publish` would re-enter the §12 serialized
+**Rationale.** A callback invoked inside `publish` would re-enter the §12 serialised
 transition interval. The reentrancy is not analysable, and across a C ABI it is not even
 type-checkable.
 
@@ -621,15 +621,15 @@ The rule is stated over per-node mass moved, not over the net total change: the
 zero-net, mass-2 identity swap is refused, and a leader crash cannot compress it.
 The leader evaluates any batch as a what-if on an immutable clone before proposing it,
 and the reducer partitions an operation stream into maximal legal era batches
-(`src/reconfiguration-fold.rs`). The itemized rules are
+(`src/reconfiguration-fold.rs`). The itemised rules are
 `docs/uvr-protocols.md` (the reconfiguration-rules chapter).
 
 **Rationale.**
 
 1. The named mathematics is enough: two strict majorities intersect by the pigeonhole
    principle; majorities intersect when per-node mass moved is ≤ 1 (Turner's
-   Lemma 2, formalized as ladder rung 9 `WeightedGeneral.scaled_overlap`); uniform
-   scaling preserves every quorum family by common-factor normalization.
+   Lemma 2, formalised as ladder rung 9 `WeightedGeneral.scaled_overlap`); uniform
+   scaling preserves every quorum family by common-factor normalisation.
 2. A net-total rule alone would admit the mass-2 swap `(1,1,1) → (1,1,c:0,d:1)`, whose
    era-`e` majority `{b,c}` and era-`e+1` majority `{a,d}` are disjoint, exactly the
    Q1 counterexample shape, caught here before consensus rather than after.
@@ -647,7 +647,7 @@ identity and the leader drives the forced sequence
 
 #### B1, Seqlock over a POD snapshot for lockless observation
 
-**Context.** §12 requires the host to serialize the transition interval. Diagnostics,
+**Context.** §12 requires the host to serialise the transition interval. Diagnostics,
 metrics and the C ABI must read `Progress` from outside that interval. The obvious
 alternative is an `Arc` swap with reader counting.
 
@@ -811,7 +811,7 @@ no residual `Apache` string remains, so the disagreement cannot silently return.
 
 #### P3, Dependency stance: empty non-optional set, allowlisted dev-dependencies
 
-**Context.** The W3 `--features serde` round trip needs some format to serialize
+**Context.** The W3 `--features serde` round trip needs some format to serialise
 *through*. An earlier attempt hand-rolled a `Serializer`/`Deserializer` pair inside
 `tests/wire_contract.rs` to avoid a `serde_json` dev-dependency. That was the wrong
 trade, and is reverted: 370 lines of hand-rolled serde plumbing exercises *serde*, not

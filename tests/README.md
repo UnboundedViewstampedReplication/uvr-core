@@ -8,7 +8,7 @@ the layering that licenses the property generators' prunes — see
   implementation files under `src/`.
 - Put unit, contract, and regression tests in `tests/`. Put shared test support in
   `tests/harness/` or `tests/support/`.
-- Exercise behavior through the public interface. Do not add a public or test-only
+- Exercise behaviour through the public interface. Do not add a public or test-only
   production API merely to expose private state to a test.
 - If an old private-state test describes an unreachable condition and duplicates an
   invariant already owned by a public type, delete the unreachable test and keep the

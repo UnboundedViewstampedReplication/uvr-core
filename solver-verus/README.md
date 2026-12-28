@@ -123,7 +123,7 @@ triggers. Beyond that, four facts the tooling settles in its own way:
   not reach an arithmetic check inside a loop.
 - Specification `%` is `spec_euclidean_mod` and is typed by its operands, so
   the primary cycle slot is reduced in `i64` on both sides of its bridge.
-- `matches` pattern bindings scope over the consequent of an unparenthesized
+- `matches` pattern bindings scope over the consequent of an unparenthesised
   `matches ... ==> ...`; parenthesising the pattern severs the bindings.
 - Data carriers and constants declared outside `verus!` blocks carry
   `verus_verify` to exist for the verifier at all.

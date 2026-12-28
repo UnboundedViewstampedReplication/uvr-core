@@ -283,7 +283,7 @@ Three invariant clauses rule which peer messages the transition refuses. The cor
 
 ## 7. Transition publication and durability
 
-For each state-changing input, the host must serialize the following interval:
+For each state-changing input, the host must serialise the following interval:
 
 ```text
 1. read the current published state and journal view;
@@ -404,7 +404,7 @@ The following transformations have precise quorum effects when each configuratio
 | Increase or decrease one replica's weight by one | Consecutive weighted-majority families universally intersect. |
 | Join or leave a zero-weight replica | Leaves the voting quorum family unchanged. |
 
-The one-unit rule is an intersection lemma, not a complete reconfiguration protocol. Promotion still requires state transfer, and removal still requires activation of the new configuration to fence messages authorized only by the old configuration.
+The one-unit rule is an intersection lemma, not a complete reconfiguration protocol. Promotion still requires state transfer, and removal still requires activation of the new configuration to fence messages authorised only by the old configuration.
 
 ### 8.6 Reconfiguration overlap
 
@@ -427,7 +427,7 @@ It does not imply any other pairwise intersection by transitivity. In particular
 The chain transfers to VRR as a necessary history-preservation condition: the view-change evidence associated with the transition must overlap both the old commit family and the new commit family. It is not by itself a complete diskless-VRR reconfiguration proof. Such a protocol must additionally specify:
 
 1. which committed operation activates generation `g+1`;
-2. which configuration authorizes each message while the transition is incomplete;
+2. which configuration authorises each message while the transition is incomplete;
 3. how old-generation voters become fenced;
 4. how recovery intersects volatile view-fence knowledge across the boundary; and
 5. when a zero-weight standby is sufficiently caught up to receive positive weight.
@@ -508,7 +508,7 @@ primary(view) = config(era).order[
 
 A replica may propose a view only if its accepted history contains the committed reconfiguration operation establishing that view's era. View-number gaps are legal. Era and view are fixed-width counters: exhaustion stops the protocol, and wraparound is forbidden.
 
-Turner's relation between ballot era and slot era becomes the following VSR relation between the current view and the configuration authorizing an operation slot:
+Turner's relation between ballot era and slot era becomes the following VSR relation between the current view and the configuration authorising an operation slot:
 
 ```text
 era(view) + 1 >= era(slot) >= era(view)
@@ -601,14 +601,14 @@ The notation distinguishes quorum families (`QI`, `QII`) from the concrete quoru
 The non-stop transition is:
 
 1. `L` sends `Prepare` for the reconfiguration operation to `qII` under view `v`.
-2. When acknowledgements from `qII` commit the operation, era `e+1` is established. `L` may continue streaming further operations to the same `qII` under `v`; these slots are authorized by `config(e+1)`.
+2. When acknowledgements from `qII` commit the operation, era `e+1` is established. `L` may continue streaming further operations to the same `qII` under `v`; these slots are authorised by `config(e+1)`.
 3. `L` selects `v' > v` such that `era(v') = e+1` and `primary(v') = L` under the new ordered membership. View-number gaps are permitted.
 4. `L` sends `PlannedViewChange(v')` only to `qI - {L}`. This message solicits planned view-change evidence. It is never sent to `qII - {L}` and does not itself make a recipient stop accepting otherwise valid `Prepare` messages in view `v`.
-5. Each recipient records the planned target separately from `current_view` and returns its `DoViewChange` evidence for `v'`. After `L` has all responses from `qI - {L}`, it casts the final vote locally. Completion of `qI` and `L`'s switch to `v'` are one serialized node transition. `L` retains its own accepted history, which is at least as complete as every history it generated and sent during overlap mode.
+5. Each recipient records the planned target separately from `current_view` and returns its `DoViewChange` evidence for `v'`. After `L` has all responses from `qI - {L}`, it casts the final vote locally. Completion of `qI` and `L`'s switch to `v'` are one serialised node transition. `L` retains its own accepted history, which is at least as complete as every history it generated and sent during overlap mode.
 6. `L` broadcasts `StartView(v', suffix, accepted, committed)` to every member of `config(e+1)`. The bounded-suffix and missing-range rules in §13.1 apply.
 7. `L` sends subsequent operations under `v'` to a legal `QII_(e+1)` quorum.
 
-The operation stream need not pause during steps 1–7: while planned view-change evidence is collected, `L` continues committing operations through `qII` in view `v`. `PlannedViewChange` is not `StartViewChange`: it neither establishes the ordinary diskless view fence nor changes `current_view` at a recipient. Its safety depends on the disjoint concrete quorum routing and on `L` supplying the casting vote as the serialized transition point.
+The operation stream need not pause during steps 1–7: while planned view-change evidence is collected, `L` continues committing operations through `qII` in view `v`. `PlannedViewChange` is not `StartViewChange`: it neither establishes the ordinary diskless view fence nor changes `current_view` at a recipient. Its safety depends on the disjoint concrete quorum routing and on `L` supplying the casting vote as the serialised transition point.
 
 #### 8.7.8 Primary failure during overlap mode
 
@@ -625,7 +625,7 @@ The planned target is not a completed view fence and is discarded or superseded 
 
 ### 9.1 VRR-2012
 
-A timeout initiates a view change; it does not authorize a new primary by itself:
+A timeout initiates a view change; it does not authorise a new primary by itself:
 
 ```text
 replica R enters view v+1
@@ -734,7 +734,7 @@ Operation {
 
 Commitment and application are separate state transitions. When a replica locally learns that an operation is committed, it emits an ordered application upcall containing `(slot, OperationId, payload)`. Every replica applies the operation to its local host state, so every replica emits the same ordered application sequence.
 
-The host reports `Applied { slot }` as a later serialized input. The completion carries no result: application results never enter consensus state.
+The host reports `Applied { slot }` as a later serialised input. The completion carries no result: application results never enter consensus state.
 
 A host may retain an ephemeral `OperationId -> pending request` association. After successful application and completion publication, the host returns its result only when such an association still exists; otherwise it discards the result. On process failure the pending connections and associations disappear, while the operation may nevertheless commit and apply. An I/O failure therefore means the caller cannot know the write outcome and must reconnect and query according to the host protocol.
 
@@ -823,11 +823,11 @@ The suffix is `DoViewChange` evidence, not shared node state and not a new mutab
 
 ### 13.2 Transport coalescing and speculative replay
 
-A host may coalesce multiple independently valid logical messages into one transport packet when its framing preserves their order. For example, it may place already-authorized retransmissions of recent normal-operation messages before the view-change frame. Duplicate delivery is harmless because protocol handlers must be idempotent.
+A host may coalesce multiple independently valid logical messages into one transport packet when its framing preserves their order. For example, it may place already-authorised retransmissions of recent normal-operation messages before the view-change frame. Duplicate delivery is harmless because protocol handlers must be idempotent.
 
 This is only a performance hint:
 
-- a replayed `Prepare` or `Commit` must have been authorized by the core; the host may not synthesize protocol messages from journal contents;
+- a replayed `Prepare` or `Commit` must have been authorised by the core; the host may not synthesise protocol messages from journal contents;
 - a replica already fenced into a later view does not resume participation in an earlier view merely to send replay traffic;
 - receivers may reject old-view normal messages after observing the view-change fence;
 - replay traffic does not count as `DoViewChange` evidence and cannot replace the missing-range fallback; and
@@ -849,7 +849,7 @@ A host may perform a non-fencing liveness probe before dispatching a view-change
 
 ### 13.6 Batching persistence and application
 
-The host may batch journal writes, defer a flush, or apply several committed operations in one application transaction. The published `committed` and `applied` frontiers advance only when the corresponding transition has completed under the selected durability profile. Batching does not weaken the serialized transition-publication interval or manufacture exactly-once external effects.
+The host may batch journal writes, defer a flush, or apply several committed operations in one application transaction. The published `committed` and `applied` frontiers advance only when the corresponding transition has completed under the selected durability profile. Batching does not weaken the serialised transition-publication interval or manufacture exactly-once external effects.
 
 ### 13.7 Quorum-policy optimisations
 

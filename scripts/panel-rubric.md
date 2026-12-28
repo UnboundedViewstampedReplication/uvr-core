@@ -15,10 +15,10 @@ The paper may be an early draft. Some sections may contain placeholder text
 reviewer must:
 
 - Grade placeholder sections as **U** (Ungraded) — not F. A U grade means the
-  section is recognized as a placeholder in an early outline draft and is not
+  section is recognised as a placeholder in an early outline draft and is not
   evaluated for quality.
 - Record the warning text verbatim so the author knows the reviewer saw it.
-- Not penalize the paper for warned omissions; only penalize silent gaps.
+- Not penalise the paper for warned omissions; only penalise silent gaps.
 
 ## Grading scale
 
@@ -27,7 +27,7 @@ reviewer must:
 | A | Fully satisfied. The section, figure, or table is complete, correct, and well-presented. |
 | B | Satisfied with minor deviations. The content is present but could be improved. |
 | C | Gap with warned placeholder. The paper carries an explicit warning that this is work-in-progress. |
-| D | Gap without warning. The content is missing or incomplete with no acknowledgment. |
+| D | Gap without warning. The content is missing or incomplete with no acknowledgement. |
 | F | Broken or wrong. The content is present but contains errors, broken references, or false claims. |
 | U | Ungraded. The section is a placeholder (lorem ipsum, TODO, or explicit draft warning). |
 
@@ -102,7 +102,7 @@ and their forward/backward references.
 After building the concept map, list:
 
 - Omissions: material that is referenced but not present.
-- Errors: wrong citations, broken references, mislabeled figures.
+- Errors: wrong citations, broken references, mislabelled figures.
 - Broken items: LaTeX errors, undefined references, missing captions.
 - Dangling references: "see Section X" where Section X does not exist.
 - Unreferenced figures or tables: a float that is never cited in the text.

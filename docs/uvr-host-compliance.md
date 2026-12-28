@@ -109,7 +109,7 @@ A case is one JSON object:
 
 - `id` MUST be stable and unique; it names the case in every report.
 - `theorem` names the Lean theorem the case pins
-  (`formal/uvr-lean/`): the corpus and the formalization share one
+  (`formal/uvr-lean/`): the corpus and the formalisation share one
   vocabulary, and a family's cases name the theorems of the rung the
   family is seeded from.
 - `clause` states the obligation in RFC 2119 terms; `keywords` carries

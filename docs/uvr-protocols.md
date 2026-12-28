@@ -242,8 +242,8 @@ intersections of integer sets", has standard names:
 | Rule | Named result |
 |---|---|
 | Two strict majorities of one configuration intersect | the **pigeonhole principle**: strict-majority threshold `floor(T/2) + 1` exceeds half the total, so two disjoint sets would exceed the total |
-| Majorities intersect when the **per-node mass moved** is ≤ 1 | Turner's **Lemma 2** (general weighted-majority overlap), formalized as ladder rung 9 `WeightedGeneral.scaled_overlap` |
-| `DOUBLE`/`HALVE` change no quorum family | **common-factor normalization**: the majority threshold `floor(T/2) + 1` scales with `T`, so `18/27 = 2/3`, the "zero op" |
+| Majorities intersect when the **per-node mass moved** is ≤ 1 | Turner's **Lemma 2** (general weighted-majority overlap), formalised as ladder rung 9 `WeightedGeneral.scaled_overlap` |
+| `DOUBLE`/`HALVE` change no quorum family | **common-factor normalisation**: the majority threshold `floor(T/2) + 1` scales with `T`, so `18/27 = 2/3`, the "zero op" |
 | Even totals need one more than half, odd totals split exactly | `floor(T/2) + 1` is the strict-majority threshold: even `T` is "eager" (`2n → n+1`), odd `2n+1 → n+1` splits evenly |
 
 The exhaustive check the tests use is `uvr::quorum::validate_transition` (the full
@@ -259,7 +259,7 @@ Cluster state is **folded history, never ambient mutation**:
   functions. No lock, no shared mutable state: the what-if on a clone is
   thread-safe by construction.
 - The durable record is a **snapshot** plus a **WAL of legal operations**. The
-  snapshot is a validated object: it serializes (`serde` feature) and re-inflates
+  snapshot is a validated object: it serialises (`serde` feature) and re-inflates
   only through a constructor that re-checks every invariant (domain {0,1,2},
   duplicate-free, non-empty unless era 0, total ≥ 1). The WAL carries
   `SystemOperation` values, already serde and wire types, and replay is the fold.
@@ -386,7 +386,7 @@ Reincarnation takes advantage of "The network is faster than the disk"
 (<https://simbo1905.wordpress.com/2024/04/12/the-network-is-faster-than-the-disk/>).
 For nano-state that fits in memory, disk flushes can be **deferred**: the forced
 reconfiguration rounds of §5 are network round trips, which are cheaper than fsyncs.
-The four-superblock mark is **one fsync amortized over the whole epoch**, not
+The four-superblock mark is **one fsync amortised over the whole epoch**, not
 per-operation durability. The dirty check is therefore paid once per restart, and the
 correctness cost of same-identity amnesia is avoided entirely instead of being paid
 per operation as a flush.
@@ -459,7 +459,7 @@ integral:
 
 Every era above is a legal batch of the reconfiguration-rules chapter, so every intermediate era is
 quorum-safe by the same invariant. (Scaled steps preserve overlap by common-factor
-normalization, the checked `WeightedGeneral.scaled_overlap` result covers each step.)
+normalisation, the checked `WeightedGeneral.scaled_overlap` result covers each step.)
 
 ### 6. Membership-discard check
 

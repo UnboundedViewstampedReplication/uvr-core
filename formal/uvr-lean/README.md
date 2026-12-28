@@ -117,18 +117,18 @@ reconfiguration, client linearizability and progress remain integration work.
 
 ## Proof tooling
 
-The formalization is written in plain Lean 4 with Mathlib as build-time
+The formalisation is written in plain Lean 4 with Mathlib as build-time
 proof tooling. Solvers and automation were surveyed before the work began;
 what contributed and what did not:
 
 - omega, built into Lean, zero install, routinely used.
 - Aesop, exercised (4/4 propositional theorems solved). Not a dependency
-  of the formalization. Record: `study/lean-solvers-cli-omega-aesop.md`.
+  of the formalisation. Record: `study/lean-solvers-cli-omega-aesop.md`.
 - lean-auto / Duper, exercised (2/3 theorems solved, T2 commutativity timed
   out at 500 s). Not a dependency. Record:
   `study/lean-solvers-cli-lean-auto.md`.
 - Veil, never tire-kicked: it pins v4.32.0 and pulls Mathlib, and the
-  formalization uses plain Lean by design. Record:
+  formalisation uses plain Lean by design. Record:
   the archived tree at tag dumpster-before-paper-reorg, `study/outcomes-paper.md`.
 - LeanLTL, never exercised beyond checkout: past-time operators remain
   future work. Record: `study/outcomes-paper.md`.

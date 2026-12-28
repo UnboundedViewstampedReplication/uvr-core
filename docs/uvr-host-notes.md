@@ -149,7 +149,7 @@ answer is proposed.
   Today's answer in the normative documents is yes: a repeated send is a
   relay of effects the core has already released, never a message the host
   composes (`architecture.md`, liveness subsection, "The leader's resend
-  policy", resting on `uvr-durability-model.md` §13.2's authorization rule
+  policy", resting on `uvr-durability-model.md` §13.2's authorisation rule
   for replayed messages and on Viewstamped Replication Revisited 2012 §4.1,
   where the primary re-sends the proposal that is lagging). A deployment
   preferring the core to re-emit on tick would instead want the core's tick

@@ -105,9 +105,9 @@ The action correspondence is deliberately to the design statement:
 
 | Action | Status | Design obligation |
 |---|---|---|
-| `ProposeCommand`, `ReceivePrepare`, `CommitNext`, `ReceiveCommit` | base, era-generalized | normal replication; slot routing by `EraOfSlot` |
-| `EnterViewChange` through `ReceiveStartView` | base, era-generalized | view fencing, retained-history provenance, establishing-entry certification |
-| `Crash` | base, era-generalized | the crash event fences the identity and forgets the volatile protocol state; the fenced replica sends nothing (UVR's Crash-Stop-Self-Evict reincarnation replaces the classic recovery exchange) |
+| `ProposeCommand`, `ReceivePrepare`, `CommitNext`, `ReceiveCommit` | base, era-generalised | normal replication; slot routing by `EraOfSlot` |
+| `EnterViewChange` through `ReceiveStartView` | base, era-generalised | view fencing, retained-history provenance, establishing-entry certification |
+| `Crash` | base, era-generalised | the crash event fences the identity and forgets the volatile protocol state; the fenced replica sends nothing (UVR's Crash-Stop-Self-Evict reincarnation replaces the classic recovery exchange) |
 | `ProposeReconfig` | new | one establishing operation and one consecutive era boundary |
 | `SendPlannedViewChange`, `AnswerPlannedViewChange` | new | planned evidence that does not fence its sender |
 | `CastPlannedVote` | new | the leader remains `Normal`, installs its own retained log, and changes `currentView` and `retainedView` atomically |
@@ -118,7 +118,7 @@ transition consumes only voter identity. The planned/ordinary distinction is
 carried by the message type itself; the M4 mutation deliberately erases that
 distinction. The normative cast (`CastPlannedVote`) installs the leader's own
 log and quantifies over no message evidence, so it does not generate one
-identical successor per irrelevant `PlannedOk`; the unserialized-cast defect
+identical successor per irrelevant `PlannedOk`; the unserialised-cast defect
 has its own action (`CastPlannedVoteFromEvidence`) quantified over a chosen
 planned report.
 
@@ -380,7 +380,7 @@ mutations with 1. Evidence logs and digests are in
 
 `InitialLeader = "a"` and `Reborn = "d"` are fixed definitions, so the fifth
 voter is `f` (`a` starts in the leader role, `d` remains outside the voter set
-and is never eligible for it) and the recursion/majority machinery generalizes
+and is never eligible for it) and the recursion/majority machinery generalises
 to any member count. The five-node config was also offered to the symbolic
 checker Apalache, which rejected the model outright; that outcome is recorded
 in the archived tree at tag dumpster-before-paper-reorg (`research/apalache-smoke.md`).
