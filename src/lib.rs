@@ -82,6 +82,12 @@ pub mod ids;
 #[cfg(feature = "c-abi")]
 #[path = "c-abi-seam.rs"]
 pub mod c_abi;
+// The solver's C API: the Planner and the Reducer over flat byte buffers
+// (`docs/solver-c-abi.md`). Same feature and same ownership law as the replica
+// seam above, minus the state: nothing is retained between calls.
+#[cfg(feature = "c-abi")]
+#[path = "c-abi-solve.rs"]
+pub mod c_abi_solve;
 #[path = "ingress-policy.rs"]
 pub mod ingress;
 #[path = "invariant-check.rs"]

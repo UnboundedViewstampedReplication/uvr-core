@@ -8,12 +8,7 @@
 #   make e2e           # build Docker image and run all Maelstrom tests
 
 BIN        := $(CURDIR)/target/release/maelstrom-lin-kv
-CBIN       := $(CURDIR)/.c-build/maelstrom-c-abi
 HOST       ?= rust
-ifeq ($(HOST),c-abi)
-BIN        := $(CBIN)
-export UVR_C_ABI := 1
-endif
 LEIN       := mise exec -- lein
 SHELL      := /bin/bash
 
@@ -27,7 +22,7 @@ RATE       ?= 20
 INTERVAL   ?= 10
 WORKLOAD   ?= lin-kv
 
-.PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all test-rust test-c-abi maelstrom-c-abi test-c-abi-smoke serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
+.PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all test-rust solver-driver serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
 
 zig-bootstrap:
 	@bash zig/bootstrap.sh
@@ -54,9 +49,7 @@ help:
 	@echo "make build           - release-build the cdylib and the Maelstrom node"
 	@echo "make test-clean      - lin-kv, no faults (plumbing + baseline linearizability)"
 	@echo "make test-rust       - the pure-Rust Maelstrom host"
-	@echo "make maelstrom-c-abi - the C99 line pump over the C ABI core"
-	@echo "make test-c-abi      - alias for maelstrom-c-abi"
-	@echo "make test-c-abi-smoke - C99 drives three Rust replicas directly"
+	@echo "make solver-driver  - build the C API library and drive the solver through it"
 	@echo "make test-partition  - lin-kv under network partitions"
 	@echo "make test-kill       - lin-kv under process kill/restart"
 	@echo "make test-resurrect  - lin-kv, persisted nodes under kill (in-place reincarnation)"
@@ -88,11 +81,6 @@ hooks:
 
 build:
 	cargo build --release --all-targets --features maelstrom
-ifeq ($(HOST),c-abi)
-	cargo build --release --features maelstrom,c-abi
-	mkdir -p .c-build
-	cc -std=c99 -Wall -Wextra -Werror examples/c-abi/maelstrom.c target/release/libuvr.a -lpthread -ldl -lm -o $(CBIN)
-endif
 
 test:
 	# The Maelstrom adapter binary is feature-gated; the lane must build it.
@@ -156,15 +144,11 @@ test-clean: build
 test-rust:
 	$(MAKE) test-clean HOST=rust
 
-maelstrom-c-abi:
-	$(MAKE) test-clean HOST=c-abi
-
-test-c-abi: maelstrom-c-abi
-
-test-c-abi-smoke: build
+# The solver's C API (`docs/solver-c-abi.md`): the library with the `c-abi`
+# feature, then the Python driver over it.
+solver-driver:
 	cargo build --features c-abi
-	cc -std=c99 -Wall -Wextra -Werror -Iinclude examples/c-abi/smoke.c target/debug/libuvr.a -lpthread -ldl -lm -o .c-build/smoke
-	.c-build/smoke
+	python3 scripts/solver_driver.py
 
 test-partition: build
 	$(call run_maelstrom,--nemesis partition --nemesis-interval $(INTERVAL))

@@ -101,6 +101,30 @@ void uvr_string_free(char *text);
 uvr_bytes *uvr_replica_journal(const uvr_replica *replica);
 void uvr_journal_free(uvr_bytes *bytes);
 
+/* The solver: the Planner and the Reducer (`docs/solver-c-abi.md`).
+ *
+ * Each call is pure: bytes in, bytes out, nothing retained and nothing to
+ * free. The caller owns both buffers. Every value is encoded by the wire
+ * codec; the layouts are in `docs/solver-c-abi.md`. On a status other than
+ * UVR_SOLVE_OK, *out_len is 0; on UVR_SOLVE_TOO_SMALL it is the size needed.
+ */
+enum {
+    UVR_SOLVE_OK = 0,
+    UVR_SOLVE_NO_PLAN = 1,
+    UVR_SOLVE_MALFORMED = 2,
+    UVR_SOLVE_REFUSED = 3,
+    UVR_SOLVE_TOO_SMALL = 4,
+    UVR_SOLVE_PANICKED = 5
+};
+
+/* The Planner: the legal path from one configuration to another. */
+int32_t uvr_solve(const uint8_t *req, size_t req_len,
+                  uint8_t *out, size_t out_cap, size_t *out_len);
+
+/* The Reducer: the fold of a path into slots from a starting ballot. */
+int32_t uvr_fold(const uint8_t *req, size_t req_len,
+                 uint8_t *out, size_t out_cap, size_t *out_len);
+
 #ifdef __cplusplus
 }
 #endif

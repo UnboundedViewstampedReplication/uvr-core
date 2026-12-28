@@ -10,6 +10,7 @@ nav = [
   { "Protocols" = "uvr-protocols.md" },
   { "Fuse" = "uvr-fuse.md" },
   { "Durability Model" = "uvr-durability-model.md" },
+  { "Solver C API" = "solver-c-abi.md" },
   { "I/O Obligations" = "uvr-io-obligations.md" },
   { "Host Compliance" = "uvr-host-compliance.md" },
   { "Application Protocol" = "uvr-application-protocol.md" },

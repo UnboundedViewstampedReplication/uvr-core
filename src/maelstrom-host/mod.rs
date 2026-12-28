@@ -14,13 +14,11 @@
 //!
 //! # Two entry points, one host
 //!
-//! The host runs as a Rust binary (`src/bin/maelstrom-lin-kv/main.rs`) and
-//! through the C ABI in the
-//! `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration
-//! (`src/c-abi-seam.rs`, `include/uvr.h`, `examples/c-abi/maelstrom.c`).
-//! The ABI is plain C, so a Java, Python, C++ or C99 host can embed the same
-//! node (`docs/uvr-durability-model.md` §12); the two entry points serve that
-//! embedding demonstration and the Maelstrom fault-injection test.
+//! The host runs as a Rust binary (`src/bin/maelstrom-lin-kv/main.rs`). The
+//! same host also drives the core through the C ABI seam
+//! (`src/c-abi-seam.rs`, `include/uvr.h`), so the seam is exercised under
+//! Maelstrom as the native core is; the ABI is plain C, so a host in any
+//! language can embed the same node (`docs/uvr-durability-model.md` §12).
 
 mod kv;
 mod proto;
@@ -74,10 +72,8 @@ enum Event {
     Eof,
 }
 
-/// C ABI entry points called by the C99 line pump
-/// (`examples/c-abi/maelstrom.c`) for the
-/// `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration
-/// (`docs/uvr-durability-model.md` §12).
+/// C ABI entry points a foreign-language caller uses to drive this host
+/// line by line (`docs/uvr-durability-model.md` §12).
 #[cfg(feature = "c-abi")]
 mod launcher {
     use super::*;
@@ -90,7 +86,7 @@ mod launcher {
         f(host.get_or_insert_with(NodeRunner::default));
     }
 
-    /// Feeds one JSON line from the C99 host into the Maelstrom host.
+    /// Feeds one JSON line from a foreign-language caller into the Maelstrom host.
     #[unsafe(no_mangle)]
     pub extern "C" fn uvr_host_line(line: *const c_char) -> c_int {
         if line.is_null() {
@@ -109,7 +105,7 @@ mod launcher {
         }
     }
 
-    /// Advances the host clock by one tick; the C99 host polls every 100 ms
+    /// Advances the host clock by one tick; the caller polls every 100 ms
     /// (`docs/architecture.md` S4).
     #[unsafe(no_mangle)]
     pub extern "C" fn uvr_host_tick() {
@@ -177,9 +173,7 @@ pub fn run() {
 }
 
 /// The replica under test: either the in-process Rust core or the C ABI
-/// handle used by the
-/// `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration
-/// (`docs/uvr-durability-model.md` §12).
+/// handle, driven through the seam (`docs/uvr-durability-model.md` §12).
 enum Core {
     #[allow(dead_code)]
     Rust(Box<Node>),
@@ -223,9 +217,7 @@ fn progress_for_host(
 }
 
 /// Adapts host inputs and effects to the C ABI seam (`src/c-abi-seam.rs`).
-/// Enabled by the `c-abi` feature for the
-/// `uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host` demonstration
-/// (`docs/uvr-durability-model.md` §12).
+/// Enabled by the `c-abi` feature (`docs/uvr-durability-model.md` §12).
 #[cfg(feature = "c-abi")]
 mod core_abi {
     use super::*;
@@ -889,9 +881,8 @@ impl NodeRunner {
                 // amnesiac-voter risk (docs/uvr-io-obligations.md, the
                 // boot-gate chapter §5).
                 let own = genesis_order[index].node;
-                // UVR_C_ABI selects the C ABI core for the
-                // uvr-core<-(C-ABI)->host(C99)<-(C-ABI)->maelstrom-host demo
-                // (`docs/uvr-durability-model.md` §12).
+                // UVR_C_ABI selects the C ABI seam as the core under
+                // test (`docs/uvr-durability-model.md` §12).
                 #[cfg(feature = "c-abi")]
                 if std::env::var_os("UVR_C_ABI").is_some() {
                     match core_abi::provision(own, &genesis_order, knobs) {

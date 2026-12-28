@@ -1,0 +1,270 @@
+# The solver's C API
+
+The replica core already has a C API: the seam in `src/c-abi-seam.rs` and the
+header `include/uvr.h` export the replica's step surface. The solver had no
+such surface. This document specifies it, the tests that hold it to its word,
+and the driver that exercises it.
+
+The surface is a shim, not an architecture. The solver is a pure function; the
+C API exists so a host can call it without knowing which expression of the
+mathematics sits behind it: the native Rust expression or the Verus-proved
+expression. Nothing further sits behind it.
+
+The driver is a Python script. It loads the library through `ctypes`, declares
+the two calls and sends them requests. It is glue: it exists to exercise the
+surface, it is not a product, it is not a second expression of the
+mathematics, and no reader is required to use Python. The library takes no
+runtime dependency from it.
+
+## Abstract and concrete
+
+The paper speaks in the abstract. Its Solver makes a solution and its fold
+consumes that solution at runtime.
+
+This implementation is concrete, and it uses two names where the paper uses
+those roles. The split below, and the Planner's internal use of the fold, are
+implementation details of this example. They are not a specification of UVR.
+
+| Abstract (the paper) | Concrete (this example) | The C call |
+| --- | --- | --- |
+| Solver | the Planner, acting in the solver role | `uvr_solve` |
+| solution | the path of operations the Planner returns | the response of `uvr_solve` |
+| fold | the Reducer, acting in the fold role | `uvr_fold` |
+
+Together the Planner and the Reducer form the solver subsystem. The Planner
+does not decide legality on its own: every candidate it considers is checked
+by the fold engine, the same engine the Reducer runs, and a path is returned
+only when each of its operations applies in turn. The durability model states
+the rule as G30 and names the paper's solver section.
+
+## What the host does, and what the solver never does
+
+| Obligation | Owner |
+| --- | --- |
+| Choose the intent (the target configuration) | host |
+| Resolve identities into that intent | host |
+| Persist anything, ever | host |
+| Track an identity table, frontiers or durable state | host |
+| Compute a path, or fold one into slots | solver subsystem |
+| Report the slots, eras and views a fold produces | solver subsystem |
+
+The solver is stateless: two identical requests give identical answers. It
+retains no pointer, holds no handle and advances nothing. The caller owns both
+buffers and every byte in them; nothing is allocated for the caller to free.
+
+## Components
+
+```mermaid
+flowchart TB
+    subgraph HOSTCOMP["Host"]
+        IT["Intent: identity table and target configuration"]
+        DS["Durable state and frontiers of the application"]
+    end
+    subgraph SOLVER["Solver subsystem: pure and stateless"]
+        subgraph EXPR["Concrete expression"]
+            PL["Planner: solver role"]
+            RD["Reducer: fold role"]
+        end
+    end
+    DRV["Python driver: ctypes glue"]
+    IT -- "target configuration" --> PL
+    DS -- "committed operations" --> RD
+    PL -- "check each candidate by the fold engine" --> RD
+    PL -- "path: simulation, no side effects" --> IT
+    RD -- "slots, eras, views and counters" --> DS
+    DRV -- "uvr_solve, uvr_fold" --> PL
+    DRV -- "uvr_solve, uvr_fold" --> RD
+    PL -. "native Rust or Verus-proved" .- RD
+```
+
+The host uses the subsystem twice, in two different moods.
+
+- **Planning.** The host hands the Planner a target. The Planner checks each
+  candidate by the fold engine and returns a path. This is a simulation of a
+  future that may never happen: the side effects are zero, nothing is
+  persisted and no frontier moves. The host is free to discard the path.
+- **Folding at the upcall.** When a reconfiguration entry commits, the host
+  hands the Reducer the committed operations. The fold that comes back is the
+  actual one: only when it succeeds does the host apply it and bump its
+  durable state.
+
+Both the Planner and the Reducer are exposed to the host, through one C API.
+
+## Sequence: the leader turns a rejoin into a plan
+
+A reincarnation reaches the leader as a request carrying the superseded and
+the current identity. The leader resolves the two identities in its own
+durable identity map, forms the target configuration that replaces the old
+identity with the new, and asks the Planner for a path to it. The path then
+becomes the next nominated reconfiguration, exactly as any other would have.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant A as Host
+    participant L as Leader
+    participant P as Planner
+    participant R as Reducer
+    participant N as Peers
+    A->>L: reincarnation request (old identity, new identity)
+    L->>L: resolve both identities in the host identity table
+    L->>L: form the target configuration: the new identity in the old one's place
+    L->>P: uvr_solve (current configuration, target configuration)
+    P->>R: check each candidate by the fold engine
+    R-->>P: applies in turn, or refused
+    P-->>L: the path of operations
+    L->>L: select the path as the next nominated reconfiguration
+    L->>N: nominate the reconfiguration
+    N-->>L: the protocol's promises and accepts
+```
+
+Computing a path creates no host obligation of the kind a durable effect
+creates. The host may plan freely, refuse to plan, or plan and not nominate;
+the path commits it to nothing.
+
+## Sequence: the commit-side fold
+
+When a reconfiguration entry commits, every replica hands its host a
+membership-change upcall. This is not the application's upcall. The host calls
+the Reducer, and the result decides the branch.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Replica core
+    participant H as Host
+    participant R as Reducer
+    C->>H: membership-change upcall at commit
+    H->>R: uvr_fold (ballot, slot, configuration, committed operations)
+    alt the fold succeeded
+        R-->>H: the slots, with the era and view each establishes
+        H->>H: apply the reconfiguration and bump the durable host state
+    else the fold was refused
+        R-->>H: refused, no slots
+        H->>H: drop the invalid reconfiguration and keep state
+    end
+```
+
+## The frontier rule, stated precisely
+
+Three parties are involved and only two of them move anything.
+
+- The **replica core** advances the protocol frontiers, as effects of its own
+  transition. That is the algorithm's work and is reached through the replica
+  seam.
+- The **host** bumps its own durable application state after a successful
+  fold.
+- The **solver** advances nothing. Its result reports the slot, era and view
+  each step of the fold establishes, as information; no function in the
+  solver retains or mutates a frontier.
+
+This division is to be checked against the protocols document before any
+runtime wiring is built on it.
+
+## The calls
+
+```c
+int32_t uvr_solve(const uint8_t *req, size_t req_len,
+                  uint8_t *out, size_t out_cap, size_t *out_len);
+int32_t uvr_fold(const uint8_t *req, size_t req_len,
+                 uint8_t *out, size_t out_cap, size_t *out_len);
+```
+
+Both calls have the same shape. The request is the `req_len` bytes at `req`.
+The response is written to the `out_cap` bytes at `out` and its length to
+`out_len`. `req` may be null only when `req_len` is 0; `out` may be null only
+when `out_cap` is 0; the two buffers must not overlap. A request of zero
+length is malformed. Every status other than `UVR_SOLVE_OK` leaves `out_len`
+0.
+
+| Status | Meaning |
+| --- | --- |
+| `UVR_SOLVE_OK` | The response is in `out`; `out_len` is its length. |
+| `UVR_SOLVE_NO_PLAN` | `uvr_solve` only: no legal path exists. The search is exhaustive, so this is a proof of unreachability. |
+| `UVR_SOLVE_MALFORMED` | The request is not a well-formed encoding, a configuration breaks an invariant the fold keeps, or a pointer is not as the call requires. |
+| `UVR_SOLVE_REFUSED` | `uvr_fold` only: an operation is refused where the fold meets it, or a slot or era would overflow. |
+| `UVR_SOLVE_TOO_SMALL` | The response needs more than `out_cap` bytes; `out_len` holds the size needed. |
+| `UVR_SOLVE_PANICKED` | The call panicked. No state exists to corrupt; the caller may retry. |
+
+The refusal does not yet say which operation failed or how many were
+consumed. The fold the call wraps answers with slots or nothing, so the call
+reports exactly that.
+
+## Byte layout
+
+Every field is encoded by the wire codec (`src/wire-codec.rs`): fixed-width
+integers, big-endian, operations with their wire discriminants. No type of
+the library is laid out for the caller and no second numbering exists.
+
+A **configuration** is:
+
+| Field | Bytes |
+| --- | --- |
+| era | 4 |
+| member count | 4 |
+| members, in succession order | 36 each: host identifier (16), identity (16), weight (4) |
+
+At most sixteen members are read. A configuration is admitted only if the
+fold's own invariant check accepts it: distinct identities, weights in
+{0, 1, 2}, an empty membership only in era 0, and a positive total in every
+later era.
+
+An **operation list** is a count (4 bytes) followed by that many
+operations.
+
+The **`uvr_solve` request** is two configurations, the current and the
+target. Its response is an operation list: the path from the current to the
+target.
+
+The **`uvr_fold` request** is:
+
+| Field | Bytes |
+| --- | --- |
+| starting era | 4 |
+| starting view | 4 |
+| starting slot | 8 |
+| the configuration the path starts from | as above |
+| the operation list | as above |
+
+Its response is a count of steps (4 bytes) followed by that many steps. A
+step is its slot (8), the era it establishes (4), the view the cluster holds
+at its commit (4), and the operations the slot carries, as an operation list.
+
+## Tests
+
+The calls are tested in Rust, in `src/c-abi-solve.rs`, through the exported
+functions themselves with raw buffers:
+
+- a path the Planner returns is folded by the Reducer, slot by slot and era
+  by era;
+- a target with no legal path is `UVR_SOLVE_NO_PLAN`, not an error;
+- a short buffer is `UVR_SOLVE_TOO_SMALL` with the size needed, and a buffer
+  of exactly that size succeeds;
+- a truncated request, a request with trailing bytes, a configuration
+  outside its invariants and a null pointer are each `UVR_SOLVE_MALFORMED`;
+- a null `out_len` is accepted;
+- an operation on an absent member is `UVR_SOLVE_REFUSED`.
+
+```sh
+cargo test --locked --features c-abi --lib c_abi_solve
+```
+
+## The driver
+
+`scripts/solver_driver.py` loads the built library and drives both calls: it
+plans a replacement of one member, folds the path it planned, sends a
+malformed request, and asks for a path that cannot exist. It checks each
+status and prints what came back.
+
+```sh
+make solver-driver
+```
+
+## Implementation surface
+
+- Header: the declarations and statuses sit in `include/uvr.h` beside
+  `uvr_replica_*`.
+- Shim: `src/c-abi-solve.rs`, behind the same `c-abi` feature as the replica
+  seam and exported from the same `staticlib` and `cdylib` targets.
+- The Rust-internal consumption of the proved expression shares this
+  mapping discipline, so no legality logic is written twice.

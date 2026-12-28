@@ -1,5 +1,4 @@
 /target/
-/.c-build/
 # Maelstrom run artifacts and per-node durable state.
 /maelstrom/store/
 /.state/
@@ -29,6 +28,10 @@ study/agent366-papers-offline/
 __pycache__/
 .idea/
 .kg/
+
+# Local OpenCode skill mirrors (canonical copies in secret gists or upstream
+# skill registries), never tracked.
+.opencode/skills/testing-onion/
 *.proptest-regressions
 
 # Generated documentation site: docs/docs builds docs/src from the repo

@@ -1,0 +1,441 @@
+//! The solver's C API: the Planner and the Reducer over flat byte buffers.
+//!
+//! `docs/solver-c-abi.md` is the specification. The abstract Solver makes a
+//! solution and the fold consumes it; this concrete example exposes the two
+//! as `uvr_solve` (the Planner) and `uvr_fold` (the Reducer). That split, and
+//! the Planner's own use of the fold engine, are implementation details of
+//! this example, not a specification of UVR.
+//!
+//! Every value crosses as the bytes of the normative wire codec
+//! (`crate::wire`): no type of this crate is laid out for a foreign caller,
+//! and no second field numbering exists. The caller owns both buffers and
+//! every byte in them. The library allocates nothing that a caller later has
+//! to release, keeps no state between calls, and retains no pointer.
+
+#![allow(unsafe_code)]
+#![allow(missing_docs)]
+#![allow(clippy::missing_safety_doc)]
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use crate::configuration::{Configuration, MAX_MEMBERS, Member, Snapshot, SystemOperation};
+use crate::ids::{Era, Slot};
+use crate::solve;
+use crate::wire::{Pack, PackWriter, Unpack, UnpackCursor};
+
+/// The call succeeded; `out_len` bytes of the response are in `out`.
+pub const UVR_SOLVE_OK: i32 = 0;
+/// The Planner found no legal path: `out_len` is 0. An exhaustive search makes
+/// this a proof of unreachability, not a timeout.
+pub const UVR_SOLVE_NO_PLAN: i32 = 1;
+/// The request or the caller's pointers are not a well-formed encoding of the
+/// call, or a configuration breaks an invariant the fold keeps. `out_len` is 0.
+pub const UVR_SOLVE_MALFORMED: i32 = 2;
+/// The Reducer refused the path: an operation is illegal where the fold meets
+/// it, or a counter would overflow. `out_len` is 0.
+pub const UVR_SOLVE_REFUSED: i32 = 3;
+/// The response needs more than `out_cap` bytes; `out_len` holds the size it
+/// needs, so the caller can retry with a larger buffer.
+pub const UVR_SOLVE_TOO_SMALL: i32 = 4;
+/// The call panicked. `out_len` is 0.
+pub const UVR_SOLVE_PANICKED: i32 = 5;
+
+/// The Planner: the legal path of operations from one configuration to
+/// another, or the proof that none exists.
+///
+/// # Safety
+///
+/// `req` must hold `req_len` readable bytes, or be null with `req_len` 0.
+/// `out` must hold `out_cap` writable bytes, or be null with `out_cap` 0.
+/// `out` and `req` must not overlap.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uvr_solve(
+    req: *const u8,
+    req_len: usize,
+    out: *mut u8,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let mut cursor = UnpackCursor::new(request(req, req_len)?);
+        let current = configuration(&mut cursor)?;
+        let target = configuration(&mut cursor)?;
+        finished(&cursor)?;
+        Ok(solve::solve(&current, &target).map(|path| {
+            let mut bytes = Vec::new();
+            pack_operations(&path, &mut bytes);
+            bytes
+        }))
+    }));
+    deliver(result, out, out_cap, out_len, NO_PLAN)
+}
+
+/// The Reducer: the fold of a path into slots from a starting ballot and slot,
+/// computing the era and the view each slot establishes.
+///
+/// # Safety
+///
+/// As for [`uvr_solve`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uvr_fold(
+    req: *const u8,
+    req_len: usize,
+    out: *mut u8,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let mut cursor = UnpackCursor::new(request(req, req_len)?);
+        let era = unpack(&mut cursor)?;
+        let view = unpack(&mut cursor)?;
+        let slot: Slot = unpack(&mut cursor)?;
+        let current = configuration(&mut cursor)?;
+        let path = operations(&mut cursor)?;
+        finished(&cursor)?;
+        let steps = solve::fold(&path, &current, (era, view, slot));
+        Ok(steps.map(|steps| {
+            let mut bytes = Vec::new();
+            pack_u32(&mut bytes, steps.len());
+            for step in &steps {
+                pack(&mut bytes, &step.slot);
+                pack(&mut bytes, &step.era);
+                pack(&mut bytes, &step.view);
+                pack_operations(&step.ops, &mut bytes);
+            }
+            bytes
+        }))
+    }));
+    deliver(result, out, out_cap, out_len, REFUSED)
+}
+
+/// The work of one call: `Ok(None)` is the call's own negative answer, which
+/// every entry point reports with its own status.
+type Work = Result<Option<Vec<u8>>, i32>;
+
+const NO_PLAN: i32 = UVR_SOLVE_NO_PLAN;
+const REFUSED: i32 = UVR_SOLVE_REFUSED;
+
+/// Reports the work in the caller's buffer and status.
+fn deliver(
+    result: std::thread::Result<Work>,
+    out: *mut u8,
+    out_cap: usize,
+    out_len: *mut usize,
+    negative: i32,
+) -> i32 {
+    let (status, bytes) = match result {
+        Ok(Ok(Some(bytes))) => (UVR_SOLVE_OK, bytes),
+        Ok(Ok(None)) => (negative, Vec::new()),
+        Ok(Err(status)) => (status, Vec::new()),
+        Err(_) => (UVR_SOLVE_PANICKED, Vec::new()),
+    };
+    // SAFETY: the caller guarantees `out_len` is a valid pointer or null, and
+    // `out` holds `out_cap` writable bytes.
+    unsafe {
+        if !out_len.is_null() {
+            *out_len = bytes.len();
+        }
+        if status != UVR_SOLVE_OK {
+            return status;
+        }
+        if bytes.is_empty() {
+            return UVR_SOLVE_OK;
+        }
+        if out.is_null() || out_cap < bytes.len() {
+            if !out_len.is_null() {
+                *out_len = bytes.len();
+            }
+            return UVR_SOLVE_TOO_SMALL;
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len());
+    }
+    UVR_SOLVE_OK
+}
+
+/// The request bytes, or the status that says the caller's pointers are wrong.
+fn request(req: *const u8, req_len: usize) -> Result<&'static [u8], i32> {
+    if req_len == 0 {
+        // A zero-length request is a well-formed empty slice, though no entry
+        // point accepts one as a whole request.
+        return Ok(&[]);
+    }
+    if req.is_null() {
+        return Err(UVR_SOLVE_MALFORMED);
+    }
+    // SAFETY: the caller guarantees `req_len` readable bytes at `req`.
+    Ok(unsafe { std::slice::from_raw_parts(req, req_len) })
+}
+
+/// Reads one wire value.
+fn unpack<T: Unpack>(cursor: &mut UnpackCursor<'_>) -> Result<T, i32> {
+    T::unpack(cursor).map_err(|_| UVR_SOLVE_MALFORMED)
+}
+
+/// Reads a `u32` count that cannot exceed `cap` and cannot claim more items
+/// than the remaining bytes could hold.
+fn count(cursor: &mut UnpackCursor<'_>, cap: u32) -> Result<usize, i32> {
+    let count = unpack::<u32>(cursor)?;
+    if count > cap
+        || usize::try_from(count)
+            .ok()
+            .is_none_or(|n| n > cursor.remaining())
+    {
+        return Err(UVR_SOLVE_MALFORMED);
+    }
+    Ok(count as usize)
+}
+
+/// Reads a configuration: its era, then its members in succession order. The
+/// fold's own invariant check admits it or refuses it.
+fn configuration(cursor: &mut UnpackCursor<'_>) -> Result<Configuration, i32> {
+    let era: Era = unpack(cursor)?;
+    let members = count(cursor, MAX_MEMBERS)?;
+    let mut order = Vec::new();
+    for _ in 0..members {
+        order.push(unpack::<Member>(cursor)?);
+    }
+    Snapshot { era, order }
+        .inflate()
+        .map_err(|_| UVR_SOLVE_MALFORMED)
+}
+
+/// Reads a list of operations.
+fn operations(cursor: &mut UnpackCursor<'_>) -> Result<Vec<SystemOperation>, i32> {
+    let len = count(cursor, u32::MAX)?;
+    let mut path = Vec::new();
+    for _ in 0..len {
+        path.push(unpack(cursor)?);
+    }
+    Ok(path)
+}
+
+/// Refuses a request that did not consume all of its bytes.
+fn finished(cursor: &UnpackCursor<'_>) -> Result<(), i32> {
+    cursor.finish().map_err(|_| UVR_SOLVE_MALFORMED)
+}
+
+/// Appends a `u32` count and the operations it counts.
+fn pack_operations(operations: &[SystemOperation], bytes: &mut Vec<u8>) {
+    pack_u32(bytes, operations.len());
+    for operation in operations {
+        pack(bytes, operation);
+    }
+}
+
+/// Appends a list length.
+fn pack_u32(bytes: &mut Vec<u8>, len: usize) {
+    pack(
+        bytes,
+        &u32::try_from(len).expect("a list the fold produced fits a u32"),
+    );
+}
+
+/// Appends one wire value.
+fn pack<T: Pack>(bytes: &mut Vec<u8>, value: &T) {
+    let needed = value.packed_len();
+    let mut field = vec![0u8; needed];
+    let mut writer = PackWriter::new(&mut field, needed).expect("the field is sized by packed_len");
+    value.pack(&mut writer);
+    let written = writer.written();
+    bytes.extend_from_slice(&field[..written]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::View;
+
+    fn member(system: u128, node: u128, weight: u32) -> Member {
+        Member {
+            system: crate::ids::HostId::new(system).expect("non-zero system"),
+            node: crate::ids::NodeId::new(node),
+            weight: crate::configuration::Weight(weight),
+        }
+    }
+
+    /// A configuration request: era, then the members in succession order.
+    fn configuration(era: u32, members: &[(u128, u128, u32)]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        pack(&mut bytes, &Era::new(era));
+        pack_u32(&mut bytes, members.len());
+        for &(system, node, weight) in members {
+            pack(&mut bytes, &member(system, node, weight));
+        }
+        bytes
+    }
+
+    fn trio(fthird: u128) -> Vec<u8> {
+        configuration(1, &[(9, 1, 1), (9, 2, 1), (9, fthird, 1)])
+    }
+
+    fn call(
+        f: unsafe extern "C" fn(*const u8, usize, *mut u8, usize, *mut usize) -> i32,
+        req: &[u8],
+        out: &mut [u8],
+    ) -> (i32, usize) {
+        let mut out_len = usize::MAX;
+        // SAFETY: the buffers are live for the call and do not overlap.
+        let status = unsafe {
+            f(
+                req.as_ptr(),
+                req.len(),
+                out.as_mut_ptr(),
+                out.len(),
+                &mut out_len,
+            )
+        };
+        (status, out_len)
+    }
+
+    fn operations_from(bytes: &[u8]) -> Vec<SystemOperation> {
+        let mut cursor = UnpackCursor::new(bytes);
+        let ops = operations(&mut cursor).expect("a response decodes");
+        finished(&cursor).expect("a response has no trailing bytes");
+        ops
+    }
+
+    fn fold_request(
+        era: u32,
+        view: u32,
+        slot: u64,
+        current: &[u8],
+        path: &[SystemOperation],
+    ) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        pack(&mut bytes, &Era::new(era));
+        pack(&mut bytes, &View::new(view));
+        pack(&mut bytes, &Slot(slot));
+        bytes.extend_from_slice(current);
+        pack_operations(path, &mut bytes);
+        bytes
+    }
+
+    #[test]
+    fn the_planner_returns_a_path_the_reducer_folds() {
+        let mut request = trio(3);
+        request.extend(trio(4));
+        let mut out = [0u8; 1024];
+        let (status, len) = call(uvr_solve, &request, &mut out);
+        assert_eq!(status, UVR_SOLVE_OK);
+        let path = operations_from(&out[..len]);
+        assert!(!path.is_empty());
+
+        let fold = fold_request(1, 1, 2, &trio(3), &path);
+        let mut steps = [0u8; 4096];
+        let (status, len) = call(uvr_fold, &fold, &mut steps);
+        assert_eq!(status, UVR_SOLVE_OK, "the planner's own path must fold");
+        let mut cursor = UnpackCursor::new(&steps[..len]);
+        let count = count(&mut cursor, u32::MAX).expect("a step count");
+        assert_eq!(count, path.len());
+        // The fold's leader-stability law, re-derived here from the public
+        // configuration API: a step's reported view is the starting view when
+        // the step carries no rider, and otherwise the view its rider names;
+        // in both cases the primary the step leaves is the primary the
+        // preceding configuration had at the preceding view. A replacement
+        // of a member keeps the leader, not the view: the rider moves the view.
+        let mut base = Snapshot {
+            era: Era::new(1),
+            order: vec![member(9, 1, 1), member(9, 2, 1), member(9, 3, 1)],
+        }
+        .inflate()
+        .expect("the current configuration is valid");
+        let mut view = View::new(1);
+        for (index, _) in path.iter().enumerate() {
+            let slot: Slot = unpack(&mut cursor).expect("a slot");
+            let era: Era = unpack(&mut cursor).expect("an era");
+            let reported: View = unpack(&mut cursor).expect("a view");
+            let ops = operations(&mut cursor).expect("a slot's operations");
+            assert_eq!(slot, Slot(3 + index as u64));
+            assert_eq!(era, Era::new(2 + index as u32));
+            assert!(!ops.is_empty());
+            let leader = base.primary(view);
+            base = base.apply(&ops[0], slot).expect("the step applies");
+            let after = match ops.as_slice() {
+                [_, SystemOperation::Nominate { from, offset }] => {
+                    assert_eq!(*from, view);
+                    View::new(view.get() + *offset)
+                }
+                [..] => view,
+            };
+            assert_eq!(reported, after);
+            assert_eq!(base.primary(after), leader, "the primary survives the step");
+            view = after;
+        }
+        finished(&cursor).expect("no trailing bytes");
+    }
+
+    #[test]
+    fn an_impossible_target_is_no_plan_not_an_error() {
+        let mut request = trio(3);
+        request.extend(configuration(0, &[]));
+        let mut out = [0u8; 64];
+        let (status, len) = call(uvr_solve, &request, &mut out);
+        assert_eq!(status, UVR_SOLVE_NO_PLAN);
+        assert_eq!(len, 0);
+    }
+
+    #[test]
+    fn a_short_buffer_reports_the_size_needed() {
+        let mut request = trio(3);
+        request.extend(trio(4));
+        let (status, needed) = call(uvr_solve, &request, &mut []);
+        assert_eq!(status, UVR_SOLVE_TOO_SMALL);
+        assert!(needed > 0);
+        let mut out = vec![0u8; needed - 1];
+        assert_eq!(call(uvr_solve, &request, &mut out).0, UVR_SOLVE_TOO_SMALL);
+        let mut out = vec![0u8; needed];
+        let (status, written) = call(uvr_solve, &request, &mut out);
+        assert_eq!((status, written), (UVR_SOLVE_OK, needed));
+    }
+
+    #[test]
+    fn malformed_requests_are_refused_by_status() {
+        let mut out = [0u8; 256];
+        let full = trio(3).len() * 2;
+        let truncated = &trio(3)[..trio(3).len() - 1];
+        assert_eq!(call(uvr_solve, truncated, &mut out).0, UVR_SOLVE_MALFORMED);
+
+        let mut trailing = trio(3);
+        trailing.extend(trio(4));
+        trailing.push(0);
+        assert_eq!(trailing.len(), full + 1);
+        assert_eq!(call(uvr_solve, &trailing, &mut out).0, UVR_SOLVE_MALFORMED);
+
+        // A weight the fold cannot produce.
+        let overweight = configuration(1, &[(9, 1, 1), (9, 2, 1), (9, 3, 3)]);
+        let mut request = trio(3);
+        request.extend(overweight);
+        assert_eq!(call(uvr_solve, &request, &mut out).0, UVR_SOLVE_MALFORMED);
+
+        // A null request with a length.
+        let mut out_len = 0usize;
+        let status =
+            unsafe { uvr_solve(std::ptr::null(), 1, std::ptr::null_mut(), 0, &mut out_len) };
+        assert_eq!(status, UVR_SOLVE_MALFORMED);
+        assert_eq!(out_len, 0);
+
+        // A null output-length pointer.
+        let mut request = trio(3);
+        request.extend(trio(4));
+        let status = unsafe {
+            uvr_solve(
+                request.as_ptr(),
+                request.len(),
+                out.as_mut_ptr(),
+                out.len(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(status, UVR_SOLVE_OK);
+    }
+
+    #[test]
+    fn the_reducer_refuses_an_illegal_operation() {
+        let absent = SystemOperation::Increment(crate::ids::NodeId::new(42));
+        let fold = fold_request(1, 1, 2, &trio(3), &[absent]);
+        let mut out = [0u8; 256];
+        let (status, len) = call(uvr_fold, &fold, &mut out);
+        assert_eq!(status, UVR_SOLVE_REFUSED);
+        assert_eq!(len, 0);
+    }
+}
