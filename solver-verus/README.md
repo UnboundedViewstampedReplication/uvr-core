@@ -44,5 +44,49 @@ specification directly, which avoids an early-return loop proof. Quantifiers
 that need them carry explicit slot triggers. There are no `assume`, `admit`,
 `external_body`, `unimplemented!` or `todo!` escape hatches in the source.
 
-The mirror deliberately matches `f60cbb1`; later Java nomination and quorum
-arithmetic work is a separate phase, not silently included here.
+The mirror deliberately matches `f60cbb1`; later Java nomination work is not
+silently included here. The quorum invariant lives in independent proof files,
+so the parity mirror remains unchanged.
+
+## Quorum invariant proof race
+
+Six self-contained techniques prove the same complete arithmetic contract:
+the total and selected response-set weights are exact sums of their respective
+coordinates, a strict majority is `2 * quorum_weight > total_weight`, and the
+margin is `2 * response_weight - total_weight`. `majority_at_both_ends` proves
+that one response set has a positive margin under both the before and after
+weightings. No technique replaces this with a non-strict comparison, a division,
+or an aggregate bound detached from the selected coordinates.
+
+| File | Proof shape | Verified / errors | Wall time | Record |
+| --- | --- | ---: | ---: | --- |
+| `quorum/direct.rs` | direct sequence sums over `Seq::take` prefixes | 9 / 0 | 0.49 s | `verus/runs/quorum-direct.log` |
+| `quorum/prefix.rs` | materialised prefix-sum vectors | 12 / 0 | 0.54 s | `verus/runs/quorum-prefix.log` |
+| `quorum/recursive.rs` | recursive specification and executable suffix ranges | 10 / 0 | 0.51 s | `verus/runs/quorum-recursive.log` |
+| `quorum/induction.rs` | explicit terminating induction lemmas for sum bounds | 12 / 0 | 0.50 s | `verus/runs/quorum-induction.log` |
+| `quorum/ghost.rs` | ghost mathematical accumulators shadow executable sums | 10 / 0 | 0.48 s | `verus/runs/quorum-ghost.log` |
+| `quorum/model.rs` | indexed recursive prefix model with loop accumulators | 10 / 0 | 0.49 s | `verus/runs/quorum-model.log` |
+
+Run all six concurrently, with a 3600-second cap and one Verus worker per file:
+
+```sh
+sh verus/race-quorum.sh
+```
+
+The runner uses the pinned release directly, clears the Homebrew environment,
+and passes `--no-cheating`, so assumptions, admissions and external bodies are
+rejected rather than merely absent by convention. The equivalent single-file
+command is:
+
+```sh
+/usr/bin/time -p timeout 3600 \
+  env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH \
+  RUSTUP_TOOLCHAIN=1.100.1-aarch64-apple-darwin \
+  .tmp/verus-toolchain/verus-arm64-macos/verus \
+  --no-cheating --num-threads 1 --expand-errors quorum/model.rs
+```
+
+Every technique has its own full output record, including `real` wall time and
+exit status. `verus/runs/quorum-race.log` is the parallel run's status and wall-
+time summary. All six exited zero. At this sub-second resolution the race
+demonstrates six complete proofs rather than a meaningful performance ordering.

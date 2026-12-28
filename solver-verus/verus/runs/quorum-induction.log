@@ -1,0 +1,8 @@
+technique=induction
+cap_seconds=3600
+$ timeout 3600 env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH RUSTUP_TOOLCHAIN=1.100.1-aarch64-apple-darwin /Users/Shared/UnboundedViewstampedReplication/uvr-core/solver-verus/.tmp/verus-toolchain/verus-arm64-macos/verus --no-cheating --num-threads 1 --expand-errors quorum/induction.rs
+verification results:: 12 verified, 0 errors
+real 0.50
+user 0.39
+sys 0.07
+exit=0
