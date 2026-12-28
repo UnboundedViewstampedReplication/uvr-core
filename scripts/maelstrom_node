@@ -1,0 +1,11 @@
+#!/bin/sh
+# The Maelstrom node as one executable path. Maelstrom's `--bin` takes a
+# single executable (maelstrom/src/maelstrom/process.clj start-node!), so
+# this launcher execs the Python line pump with the library the lane built:
+# `target/debug/libuvr.dylib` carries the `c-abi` and `maelstrom` features
+# and exports the host launcher seam the driver drives.
+#
+# Arguments pass through to the driver; the launcher discovers nothing.
+set -eu
+HERE=$(dirname "$0")
+exec python3 "$HERE/maelstrom_driver.py" "$HERE/../target/debug/libuvr.dylib" "$@"

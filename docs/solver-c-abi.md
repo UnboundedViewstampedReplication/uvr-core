@@ -292,5 +292,14 @@ cargo build --features c-abi,maelstrom
 python3 scripts/maelstrom_driver.py target/debug/libuvr.dylib
 ```
 
+The lane entry point is `make maelstrom-python`: it builds the library, then
+runs the lin-kv lane the Makefile's defaults define — five nodes, one hundred
+and eighty seconds, rate twenty, concurrency two per node, no nemesis — with
+the driver as the node. Maelstrom's `--bin` takes a single executable path,
+so the checked-in launcher `scripts/maelstrom_node` execs the driver with the
+library it built, and the lane runs with `UVR_C_ABI` set and
+`MAELSTROM_UVR_STATE_DIR` naming the state dir the lane owns under `.tmp/`,
+emptied first so every run starts from first life.
+
 The bindings it drives the launcher through sit in
 `scripts/uvr_replica_ffi.py`, beside the replica seam it already declares.

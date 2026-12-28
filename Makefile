@@ -22,7 +22,7 @@ RATE       ?= 20
 INTERVAL   ?= 10
 WORKLOAD   ?= lin-kv
 
-.PHONY: help build check test corpus-export test-clean test-partition test-kill test-resurrect test-all test-rust solver-driver replica-self-check serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
+.PHONY: help build check test corpus-export test-clean test-rust maelstrom-python test-partition test-kill test-resurrect test-all test-rust solver-driver replica-self-check serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
 
 zig-bootstrap:
 	@bash zig/bootstrap.sh
@@ -49,6 +49,7 @@ help:
 	@echo "make build           - release-build the cdylib and the Maelstrom node"
 	@echo "make test-clean      - lin-kv, no faults (plumbing + baseline linearizability)"
 	@echo "make test-rust       - the pure-Rust Maelstrom host"
+	@echo "make maelstrom-python - lin-kv through the Python line pump over the C ABI"
 	@echo "make solver-driver  - build the C API library and drive the solver through it"
 	@echo "make replica-self-check - build the replica seam library and exchange one round through ctypes"
 	@echo "make test-partition  - lin-kv under network partitions"
@@ -144,6 +145,25 @@ test-clean: build
 
 test-rust:
 	$(MAKE) test-clean HOST=rust
+
+# The Python driver lane: test-clean's lin-kv scenario with the Python line
+# pump (scripts/maelstrom_driver.py) as the node. Maelstrom's `--bin` takes
+# one executable path, so the checked-in launcher scripts/maelstrom_node
+# execs the driver with the library; the library is built with the `c-abi`
+# and `maelstrom` features first, and the lane is the persisted mode: the
+# state dir is its own under `.tmp/`, emptied first so every run starts from
+# first life, while the volatile lanes above are untouched. The variables
+# ride the lane's invocation; the JVM passes them to every node process.
+PYTHON_STATE ?= $(CURDIR)/.tmp/state-python
+
+maelstrom-python:
+	cargo build --features c-abi,maelstrom
+	rm -rf $(PYTHON_STATE)
+	mkdir -p $(PYTHON_STATE)
+	cd maelstrom && UVR_C_ABI=1 MAELSTROM_UVR_STATE_DIR=$(PYTHON_STATE) $(LEIN) run test \
+		-w $(WORKLOAD) --bin $(CURDIR)/scripts/maelstrom_node \
+		--node-count $(NODES) --time-limit $(TIME_LIMIT) \
+		--rate $(RATE) --concurrency 2n
 
 # The solver's C API (`docs/solver-c-abi.md`): the library with the `c-abi`
 # feature, then the Python driver over it.
