@@ -23,6 +23,7 @@ import UVR.Fuse
 import UVR.Witness
 import UVR.IdentityLaw
 import UVR.ViewJump
+import UVR.Nominate
 import UVR.BallotEncoding
 import UVR.CommitTelescoping
 import UVR.Core

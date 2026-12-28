@@ -12,11 +12,11 @@ positive-weight sequence do not move it.
 namespace UVR
 namespace Leader
 
-variable {A : Type} [Inhabited A]
+variable {A : Type}
 
 /-- The leader at view `v`: the voter at position `v` modulo the number of
 voters. -/
-def leaderAt (voters : List A) (v : Nat) : A :=
+def leaderAt [Inhabited A] (voters : List A) (v : Nat) : A :=
   voters[v % voters.length]!
 
 /-- The view can always be advanced to point at any given leader position:
@@ -48,7 +48,7 @@ theorem view_advances_to_any_leader (voters : List A) (v i : Nat)
 /-- The leader depends only on the voter sequence: scaling or weight edits
 that preserve the positive-weight sequence do not move the leader, so the
 leader is unchanged across an era boundary that leaves the sequence alone. -/
-theorem leader_stable_while_unchanged (voters voters' : List A) (v : Nat)
+theorem leader_stable_while_unchanged [Inhabited A] (voters voters' : List A) (v : Nat)
     (h : voters' = voters) :
     leaderAt voters' v = leaderAt voters v := by
   rw [h]

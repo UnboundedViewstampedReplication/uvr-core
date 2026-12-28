@@ -102,7 +102,7 @@ structure Commit (A : Type u) (V : Type v) (Q : QSys A) where
 that hold nothing each acknowledge slot 2. The primary counts both for
 slot 1 and commits it. No supporter holds slot 1: the committed entry exists
 only at the primary, and its loss loses a committed entry. -/
-theorem naive_commit_can_lose_entry (v : V) :
+theorem naive_commit_can_lose_entry (_v : V) :
     ∃ c : Commit Nat V majorityThree,
       c.slot = 1 ∧
       (∀ a ack, c.acks a = some ack → vouches ack 1 ∧ ¬ holds ack.log 1) := by

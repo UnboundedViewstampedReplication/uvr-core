@@ -131,7 +131,7 @@ epoch `i`. This is the global overlay of a collection of local traces: each
 acceptor contributes its own free/bound reports and votes, and nothing else
 is asserted. -/ 
 def overlay (T : Topology A) (i : Nat) (v0 : V)
-    (s : A → Acceptor V) (tr : A → History V) : Paxos A Nat V where
+    (_s : A → Acceptor V) (tr : A → History V) : Paxos A Nat V where
   lt := Nat.lt
   topology := T
   epochs := ⟨fun b => b, fun _ => i⟩
@@ -173,7 +173,7 @@ theorem overlay_core (T : Topology A) (i : Nat) (v0 : V)
     (overlay T i v0 s tr).CoreInv where
   order := ⟨Nat.lt_wfRel.wf,
     fun _ _ _ hxy hyz => Nat.lt_trans hxy hyz,
-    fun a h => Nat.lt_asymm h h,
+    fun _ h => Nat.lt_asymm h h,
     fun x y => Nat.lt_trichotomy x y⟩
   ballotEraMono := fun _ _ hbc => Nat.le_of_lt hbc
   free := (overlay_reports T i v0 s tr hsound).free
@@ -211,11 +211,11 @@ def toProtocol (T : Topology A) (i : Nat) (v0 : V)
   order :=
     ⟨Nat.lt, Nat.lt_wfRel.wf,
       fun _ _ _ hxy hyz => Nat.lt_trans hxy hyz,
-      fun a h => Nat.lt_asymm h h,
+      fun _ h => Nat.lt_asymm h h,
       fun x y => Nat.lt_trichotomy x y⟩
   topology := T
   epochs := ⟨fun b => b, fun _ => i⟩
-  ballotEraMono := fun b c hbc => Nat.le_of_lt hbc
+  ballotEraMono := fun _ _ hbc => Nat.le_of_lt hbc
   nonemptyI := hI
   nonemptyII := hII
   default := v0
