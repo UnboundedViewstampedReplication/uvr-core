@@ -1,0 +1,106 @@
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --esc --counterexample --prover=z3 ../.tmp/overlap-red/step3-readiness-from-acceptances-instead-of-promises/UvrOverlap.java
+../.tmp/overlap-red/step3-readiness-from-acceptances-instead-of-promises/UvrOverlap.java:518: verify: The prover cannot establish an assertion (Postcondition: ../.tmp/overlap-red/step3-readiness-from-acceptances-instead-of-promises/UvrOverlap.java:505:) in method readyCast
+        return state == COLLECTING
+        ^
+../.tmp/overlap-red/step3-readiness-from-acceptances-instead-of-promises/UvrOverlap.java:505: verify: Associated declaration: ../.tmp/overlap-red/step3-readiness-from-acceptances-instead-of-promises/UvrOverlap.java:518:
+    //@ ensures \result ==> promisesCoverProspective(seenPromise, prospectiveQPrime, leader);
+        ^
+
+COUNTEREXAMPLE
+nodes_22970_22970___44 = REF!val!16
+oldWeights_22984_22984___45 = REF!val!17
+newWeights_23003_23003___46 = REF!val!18
+activeQ_23033_23033___47 = REF!val!19
+prospectiveQPrime_23052_23052___48 = REF!val!20
+leader_23075_23075___49 = 0
+oldEra_23096_23096___50 = 27999
+oldView_23109_23109___51 = 2950
+newEra_23123_23123___52 = 28000
+newView_23136_23136___53 = 16221
+suffixBoundary_23150_23150___54 = 31162
+seenPromise_23184_23184___55 = REF!val!21
+phaseTwoAcceptors_23207_23207___56 = REF!val!22
+state_23238_23238___57 = 0
+selfPromised_23253_23253___58 = false
+successorCommitted_23275_23275___59 = true
+validSuffixReport_23311_23311___60 = true
+pipelineFrontier_23335_23335___61 = 31162
+supersedingFence_23361_23361___62 = false
+UvrOverlap__heap___0_22944___64 = 1
+java.lang.Long_MAX_VALUE = 9223372036854775807
+java.lang.Long_TYPE = REF!val!12
+java.lang.Object_`alloc___493_0___21 = (let ((a!1 (store (store (store ((as const (Array REF Int)) (- 19744)) REF!val!20 (- 10249)) REF!val!17 (- 12813)) REF!val!16 (- 32059)))) (store (store (store (store a!1 REF!val!18 (- 14270)) REF!val!22 (- 30323)) REF!val!19 (- 32214)) REF!val!12 (- 5838)))
+UvrOverlap_COLLECTING = 0
+UvrOverlap_CAST = 1
+UvrOverlap_ABORTED = 2
+UvrOverlap_KIND_PROMISE = 1
+UvrOverlap_KIND_ACCEPTANCE = 2
+UvrOverlap_ADMITTED = 0
+UvrOverlap_UNCHANGED_UNKNOWN_SENDER = 1
+UvrOverlap_UNCHANGED_STALE_TARGET = 2
+UvrOverlap_UNCHANGED_DUPLICATE = 3
+UvrOverlap_UNCHANGED_NONMEMBER = 4
+UvrOverlap_UNCHANGED_LEADER = 5
+UvrOverlap_UNCHANGED_KIND = 6
+UvrOverlap_UNCHANGED_STATE = 7
+UvrOverlap_UNCHANGED_REPORT = 8
+UvrOverlap_UNCHANGED_SLOT = 9
+java.lang.Long_MIN_VALUE = (- 9223372036854775808)
+java.lang.Long_SIZE = 64
+java.lang.Long_BYTES = 8
+java.lang.Object___owner_2072_0___22 = (store ((as const (Array REF REF)) REF!val!15) REF!val!21 REF!val!23)
+nodes_0_0___23 = REF!val!2
+oldWeights_0_0___24 = REF!val!2
+newWeights_0_0___25 = REF!val!2
+activeQ_0_0___26 = REF!val!2
+prospectiveQPrime_0_0___27 = REF!val!2
+leader_0_0___28 = 0
+oldEra_0_0___29 = 0
+oldView_0_0___30 = 0
+newEra_0_0___31 = 0
+newView_0_0___32 = 0
+suffixBoundary_0_0___33 = 0
+seenPromise_0_0___34 = REF!val!2
+phaseTwoAcceptors_0_0___35 = REF!val!2
+state_0_0___36 = 0
+selfPromised_0_0___37 = false
+successorCommitted_0_0___38 = false
+validSuffixReport_0_0___39 = false
+pipelineFrontier_0_0___40 = 0
+supersedingFence_0_0___41 = false
+`exception_22944_22944___42 = NULL
+`terminationPosition_22944_22944___43 = 0
+__JML_FeasCheck_ = 0
+`result_22944_22944___63 = false
+arrays_LONG_0 = (let ((a!1 (store (store (store ((as const (Array Int Int)) 2) (- 7) 21631) (- 1) 6756) 1 1))) (let ((a!2 (store (store (store (store a!1 (- 8) 2581) (- 5) 21632) (- 3) (- 27578)) (- 4) (- 20851)))) (store ((as const (Array REF (Array Int Int))) (store ((as const (Array Int Int)) 1) 0 2)) REF!val!17 (store (store a!2 (- 2) 20819) (- 6) (- 36839)))))
+arrays_bool_0 = (let ((a!1 (store (store ((as const (Array REF (Array Int Bool))) ((as const (Array Int Bool)) false)) REF!val!20 (store ((as const (Array Int Bool)) true) 2147483648 false)) REF!val!22 (store ((as const (Array Int Bool)) true) 2147483648 false)))) (store a!1 REF!val!19 (store ((as const (Array Int Bool)) true) 1 false)))
+_JML__tmp`0 = true
+_JML__tmp`1 = true
+_JML__tmp`2 = true
+`conditionalResult_3_22984 = true
+`conditionalResult_5_23003 = true
+`conditionalResult_7_23033 = true
+`conditionalResult_9_23052 = true
+`conditionalResult_11_23184 = true
+`conditionalResult_13_23207 = true
+_JML__tmp`15 = true
+_JML__tmp`16 = true
+_JML__tmp`22 = true
+_JML__tmp`28 = true
+_JML__tmp`30 = true
+_JML__tmp`38 = true
+_JML__tmp`46 = true
+_JML__tmp`54 = true
+_JML__tmp`61 = true
+_JML__tmp`66 = true
+_JML__tmp`70 = true
+_JML__tmp`76 = true
+_JML__tmp`82 = true
+Pre_1_22170_21235___65 = true
+
+2 verification failures
+real 10.18
+user 10.39
+sys 1.35
+openjml_exit=6
+expected red control: step3/readiness-from-acceptances-instead-of-promises (OpenJML exit 6)

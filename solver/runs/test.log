@@ -1,8 +1,8 @@
 $ make test
 $ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH javac UvrSolver.java UvrSolverTest.java && /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH java -cp . UvrSolverTest
-real 0.36
-user 0.73
-sys 0.03
+real 0.43
+user 0.79
+sys 0.05
 replacement: consumed 4, eras 4, slots 4, views 0, membership [1,2,4] weights [1,1,1]
 scaling: double then halve round-trips, consumed 2, eras 2
 badHalve: stopped at the odd-weight halve, tail names it, membership frozen at [2,1,1]

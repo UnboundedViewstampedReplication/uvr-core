@@ -1,0 +1,5 @@
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --esc --prover=z3 UvrOverlap.java
+real 3.41
+user 7.99
+sys 1.03
+exit=0

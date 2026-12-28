@@ -27,6 +27,11 @@
 //!   advance. It moves the view by a strictly positive offset that
 //!   must not wrap the u32 view domain.
 //!
+//! TODO(deferred): as in `UvrSolver.java`, the standalone leader-change
+//! Nominate is legal but its slot discipline is not yet expressed: a rider
+//! stays co-located at its carrier's slot, while a standalone Nominate must
+//! be committed in its own slot to make the era effective. Not fixed now.
+//!
 //! The counters are independent: every non-rider operation consumed advances
 //! era and slot by one, and every Nominate rider advances the view by its
 //! offset. `consumed` counts every operation, riders included. Primary

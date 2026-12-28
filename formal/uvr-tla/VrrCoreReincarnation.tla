@@ -157,6 +157,15 @@ ViewChange(l) ==
                    crashed, aborted>>
 
 (***************************************************************************
+ * TODO(deferred): no standalone Nominate operation is modelled anywhere in
+ * the TLA+ suite. ViewChange above changes a live leader without changing
+ * era; a standalone Nominate must additionally be committed in its own slot
+ * to make the era effective, while a rider stays co-located at its
+ * carrier's slot. That operation and its slot discipline are deferred
+ * modelling work, not a statement that the operation is illegal.
+ ***************************************************************************)
+
+(***************************************************************************
  * Bump: the dead victim identity is fenced (weight forced to 0, recorded
  * in bumped, never to vote again) and the node reopens under the new
  * identity d, which starts at weight 0 until it joins.  The victim

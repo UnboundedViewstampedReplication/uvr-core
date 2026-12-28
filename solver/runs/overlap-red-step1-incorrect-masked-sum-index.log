@@ -1,0 +1,103 @@
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --esc --counterexample --prover=z3 ../.tmp/overlap-red/step1-incorrect-masked-sum-index/UvrOverlap.java
+../.tmp/overlap-red/step1-incorrect-masked-sum-index/UvrOverlap.java:267: verify: The prover cannot establish an assertion (PossiblyNegativeIndex) in method maskedTotal
+                sum += weights[i - 1];
+                              ^
+
+COUNTEREXAMPLE
+weights_10330_10330___10 = REF!val!16
+selected_10349_10349___11 = REF!val!17
+UvrOverlap__heap___0_10311___13 = 1
+java.lang.Long_TYPE = REF!val!12
+java.lang.Object_`alloc___493_0___4 = (store (store ((as const (Array REF Int)) (- 9297)) REF!val!17 (- 23807)) REF!val!12 (- 18297))
+UvrOverlap_COLLECTING = 0
+UvrOverlap_CAST = 1
+UvrOverlap_ABORTED = 2
+UvrOverlap_KIND_PROMISE = 1
+UvrOverlap_KIND_ACCEPTANCE = 2
+UvrOverlap_ADMITTED = 0
+UvrOverlap_UNCHANGED_UNKNOWN_SENDER = 1
+UvrOverlap_UNCHANGED_STALE_TARGET = 2
+UvrOverlap_UNCHANGED_DUPLICATE = 3
+UvrOverlap_UNCHANGED_NONMEMBER = 4
+UvrOverlap_UNCHANGED_LEADER = 5
+UvrOverlap_UNCHANGED_KIND = 6
+UvrOverlap_UNCHANGED_STATE = 7
+UvrOverlap_UNCHANGED_REPORT = 8
+UvrOverlap_UNCHANGED_SLOT = 9
+java.lang.Long_MIN_VALUE = (- 9223372036854775808)
+java.lang.Long_MAX_VALUE = 9223372036854775807
+java.lang.Long_SIZE = 64
+java.lang.Long_BYTES = 8
+java.lang.Object___owner_2072_0___5 = (store ((as const (Array REF REF)) REF!val!18) REF!val!17 REF!val!20)
+weights_0_0___6 = REF!val!2
+selected_0_0___7 = REF!val!2
+`exception_10311_10311___8 = NULL
+`terminationPosition_10311_10311___9 = 0
+__JML_FeasCheck_ = 0
+`result_10311_10311___12 = 0
+arrays_LONG_0 = ((as const (Array REF (Array Int Int))) (store ((as const (Array Int Int)) 9223372036854775808) 2990 0))
+arrays_bool_0 = ((as const (Array REF (Array Int Bool))) ((as const (Array Int Bool)) true))
+_JML__tmp`0 = true
+_JML__tmp`1 = true
+_JML__tmp`2 = true
+`conditionalResult_3_10349 = true
+_JML__tmp`5 = true
+_JML__tmp`6 = true
+_JML__tmp`10 = true
+_JML__tmp`14 = true
+Pre_1_10006_9891___14 = true
+
+../.tmp/overlap-red/step1-incorrect-masked-sum-index/UvrOverlap.java:263: verify: The prover cannot establish an assertion (LoopInvariant) in method maskedTotal
+        //@ maintaining sum == maskedSumTo(weights, selected, i);
+            ^
+
+COUNTEREXAMPLE
+weights_10330_10330___10 = REF!val!16
+selected_10349_10349___11 = REF!val!17
+UvrOverlap__heap___0_10311___13 = 1
+java.lang.Long_TYPE = REF!val!12
+java.lang.Object_`alloc___493_0___4 = (store (store ((as const (Array REF Int)) (- 9297)) REF!val!17 (- 23807)) REF!val!12 (- 18297))
+UvrOverlap_COLLECTING = 0
+UvrOverlap_CAST = 1
+UvrOverlap_ABORTED = 2
+UvrOverlap_KIND_PROMISE = 1
+UvrOverlap_KIND_ACCEPTANCE = 2
+UvrOverlap_ADMITTED = 0
+UvrOverlap_UNCHANGED_UNKNOWN_SENDER = 1
+UvrOverlap_UNCHANGED_STALE_TARGET = 2
+UvrOverlap_UNCHANGED_DUPLICATE = 3
+UvrOverlap_UNCHANGED_NONMEMBER = 4
+UvrOverlap_UNCHANGED_LEADER = 5
+UvrOverlap_UNCHANGED_KIND = 6
+UvrOverlap_UNCHANGED_STATE = 7
+UvrOverlap_UNCHANGED_REPORT = 8
+UvrOverlap_UNCHANGED_SLOT = 9
+java.lang.Long_MIN_VALUE = (- 9223372036854775808)
+java.lang.Long_MAX_VALUE = 9223372036854775807
+java.lang.Long_SIZE = 64
+java.lang.Long_BYTES = 8
+java.lang.Object___owner_2072_0___5 = (store ((as const (Array REF REF)) REF!val!18) REF!val!17 REF!val!20)
+weights_0_0___6 = REF!val!2
+selected_0_0___7 = REF!val!2
+`exception_10311_10311___8 = NULL
+`terminationPosition_10311_10311___9 = 0
+__JML_FeasCheck_ = 0
+`result_10311_10311___12 = 0
+arrays_LONG_0 = (let ((a!1 (store (store (store ((as const (Array Int Int)) 0) 3755 1) 10793 1) 10789 2))) (let ((a!2 (store (store (store (store a!1 10775 2) 3744 1) 3760 1) 3751 1))) ((as const (Array REF (Array Int Int))) (store (store a!2 10787 2) 3759 2))))
+arrays_bool_0 = (let ((a!1 (store (store (store ((as const (Array Int Bool)) false) 10780 true) 10793 true) 10789 true))) (let ((a!2 (store (store (store (store a!1 3751 true) 3757 true) 3747 true) 3753 true))) ((as const (Array REF (Array Int Bool))) (store (store (store a!2 3760 true) 10788 true) 10776 true))))
+_JML__tmp`0 = true
+_JML__tmp`1 = true
+_JML__tmp`2 = true
+`conditionalResult_3_10349 = true
+_JML__tmp`5 = true
+_JML__tmp`6 = true
+_JML__tmp`10 = true
+_JML__tmp`14 = true
+Pre_1_10006_9891___14 = true
+
+2 verification failures
+real 8.14
+user 9.55
+sys 1.54
+openjml_exit=6
+expected red control: step1/incorrect-masked-sum-index (OpenJML exit 6)

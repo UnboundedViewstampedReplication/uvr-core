@@ -39,6 +39,15 @@ CMD_TEST := $(TIME) $(BARE) $(JAVAC) $(SOLVER_SRCS) UvrSolverTest.java && $(TIME
 CMD_PLANNER_TEST := $(TIME) $(BARE) $(JAVAC) $(PLANNER_SRCS) UvrPlannerTest.java && $(TIME) $(BARE) $(JAVA_RUN) -cp . UvrPlannerTest
 CMD_BOUNDS_BUG := $(TIME) $(BARE) $(OPENJML) --esc --counterexample BoundsBug.java
 
+OVERLAP_SRCS := UvrOverlap.java
+OVERLAP_TEST_SRCS := UvrOverlap.java UvrOverlapTest.java
+CMD_OVERLAP_CHECK := $(TIME) $(BARE) $(OPENJML) --check $(OVERLAP_TEST_SRCS)
+CMD_OVERLAP_ESC := $(TIME) $(BARE) $(OPENJML) --esc --prover=z3 $(OVERLAP_SRCS)
+CMD_OVERLAP_ESC_CVC5 := $(TIME) $(BARE) $(OPENJML) --esc --prover=cvc5 $(OVERLAP_SRCS)
+CMD_OVERLAP_RAC := $(TIME) $(BARE) $(OPENJML) --rac $(OVERLAP_TEST_SRCS) && $(TIME) $(BARE) $(OPENJML_JAVA) -ea -cp . UvrOverlapTest
+CMD_OVERLAP_TEST := $(TIME) $(BARE) $(JAVAC) $(OVERLAP_TEST_SRCS) && $(TIME) $(BARE) $(JAVA_RUN) -ea -cp . UvrOverlapTest
+CMD_OVERLAP_RED := $(BARE) bash overlap-red-all.sh
+
 # Run a command, tee everything to its record under runs/, and fail with the
 # command's own exit status. $(1) target name, $(2) record, $(3) command.
 record = @mkdir -p $(RUNS); set -o pipefail; \
@@ -89,7 +98,25 @@ planner-test: guard
 bounds-bug: guard
 	$(call record,bounds-bug,runs/esc-bounds-bug.log,$(CMD_BOUNDS_BUG))
 
+overlap-check: guard
+	$(call record,overlap-check,runs/overlap-check.log,$(CMD_OVERLAP_CHECK))
+
+overlap-esc: guard
+	$(call record,overlap-esc,runs/overlap-esc-green.log,$(CMD_OVERLAP_ESC))
+
+overlap-esc-cvc5: guard
+	$(call record,overlap-esc-cvc5,runs/overlap-esc-cvc5.log,$(CMD_OVERLAP_ESC_CVC5))
+
+overlap-rac: guard
+	$(call record,overlap-rac,runs/overlap-rac.log,$(CMD_OVERLAP_RAC))
+
+overlap-test: guard
+	$(call record,overlap-test,runs/overlap-test.log,$(CMD_OVERLAP_TEST))
+
+overlap-red: guard
+	$(call record,overlap-red,runs/overlap-red.log,$(CMD_OVERLAP_RED))
+
 clean:
 	rm -f -- $(MAIN).class $(MAIN)\$$*.class
 
-.PHONY: all guard check esc esc-cvc5 rac compile solver-check solver-esc test planner-check planner-esc planner-test bounds-bug clean
+.PHONY: all guard check esc esc-cvc5 rac compile solver-check solver-esc test planner-check planner-esc planner-test bounds-bug overlap-check overlap-esc overlap-esc-cvc5 overlap-rac overlap-test overlap-red clean

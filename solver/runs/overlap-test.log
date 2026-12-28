@@ -1,0 +1,10 @@
+$ make overlap-test
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH javac UvrOverlap.java UvrOverlapTest.java && /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH java -ea -cp . UvrOverlapTest
+real 0.33
+user 0.62
+sys 0.04
+UvrOverlap bounded examples passed through step 6
+real 0.11
+user 0.02
+sys 0.01
+exit=0

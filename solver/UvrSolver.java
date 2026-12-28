@@ -43,6 +43,13 @@
 ///   Nominate:  an in-era rider: no membership change and no era or slot
 ///              advance. It moves the view by a strictly positive offset that
 ///              must not wrap the u32 view domain.
+/// TODO(deferred): a standalone leader-change Nominate is legal and needs
+/// no planning, but its slot discipline is not yet expressed here. A rider
+/// at the end of a membership sequence stays co-located at that sequence's
+/// slot; a standalone Nominate must be committed in its own slot to make
+/// the era effective. Today the reducer moves neither era nor slot for any
+/// Nominate. Era moves only with membership change. Not fixed now: the
+/// happy-path ladder comes first.
 ///
 /// The counters are independent: every non-rider operation consumed advances
 /// era and slot by one, and every Nominate rider advances the view by its
@@ -256,6 +263,8 @@ public final class UvrSolver {
 
     /// The serving primary at a view: positive-weight voters in configuration
     /// order, indexed by view modulo their count. No voters means no primary.
+    /// This sequence is zero-indexed. TLA+ expresses the same selection with
+    /// `(view % Len(order)) + 1` because TLA+ sequences are one-indexed.
     //@ requires nodes != null && weights != null;
     //@ requires nodes.length == weights.length;
     //@ requires (\forall int j; 0 <= j && j < weights.length;

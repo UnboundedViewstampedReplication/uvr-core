@@ -1,0 +1,50 @@
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --esc --counterexample --prover=z3 ../.tmp/overlap-red/step1-array-bound-less-than-or-equal/UvrOverlap.java
+../.tmp/overlap-red/step1-array-bound-less-than-or-equal/UvrOverlap.java:244: verify: The prover cannot establish an assertion (PossiblyTooLargeIndex) in method total
+            sum += weights[i];
+                          ^
+
+COUNTEREXAMPLE
+weights_9510_9510___8 = REF!val!15
+UvrOverlap__heap___0_9497___10 = 1
+java.lang.Long_TYPE = REF!val!11
+java.lang.Object_`alloc___493_0___3 = (store ((as const (Array REF Int)) (- 26726)) REF!val!11 (- 14263))
+UvrOverlap_COLLECTING = 0
+UvrOverlap_CAST = 1
+UvrOverlap_ABORTED = 2
+UvrOverlap_KIND_PROMISE = 1
+UvrOverlap_KIND_ACCEPTANCE = 2
+UvrOverlap_ADMITTED = 0
+UvrOverlap_UNCHANGED_UNKNOWN_SENDER = 1
+UvrOverlap_UNCHANGED_STALE_TARGET = 2
+UvrOverlap_UNCHANGED_DUPLICATE = 3
+UvrOverlap_UNCHANGED_NONMEMBER = 4
+UvrOverlap_UNCHANGED_LEADER = 5
+UvrOverlap_UNCHANGED_KIND = 6
+UvrOverlap_UNCHANGED_STATE = 7
+UvrOverlap_UNCHANGED_REPORT = 8
+UvrOverlap_UNCHANGED_SLOT = 9
+java.lang.Long_MIN_VALUE = (- 9223372036854775808)
+java.lang.Long_MAX_VALUE = 9223372036854775807
+java.lang.Long_SIZE = 64
+java.lang.Long_BYTES = 8
+java.lang.Object___owner_2072_0___4 = ((as const (Array REF REF)) REF!val!14)
+weights_0_0___5 = REF!val!2
+`exception_9497_9497___6 = NULL
+`terminationPosition_9497_9497___7 = 0
+__JML_FeasCheck_ = 0
+`result_9497_9497___9 = 0
+arrays_LONG_0 = ((as const (Array REF (Array Int Int))) ((as const (Array Int Int)) 0))
+_JML__tmp`0 = true
+_JML__tmp`1 = true
+_JML__tmp`2 = true
+_JML__tmp`3 = true
+_JML__tmp`4 = true
+_JML__tmp`6 = true
+Pre_1_9209_9166___11 = true
+
+1 verification failure
+real 5.52
+user 9.64
+sys 1.30
+openjml_exit=6
+expected red control: step1/array-bound-less-than-or-equal (OpenJML exit 6)

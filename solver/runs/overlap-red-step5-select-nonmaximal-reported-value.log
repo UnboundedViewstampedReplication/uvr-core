@@ -1,0 +1,62 @@
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --esc --counterexample --prover=z3 ../.tmp/overlap-red/step5-select-nonmaximal-reported-value/UvrOverlap.java
+../.tmp/overlap-red/step5-select-nonmaximal-reported-value/UvrOverlap.java:762: verify: The prover cannot establish an assertion (LoopInvariant) in method greatestReportForSlot
+        //@ maintaining best >= 0 ==> (\forall int j; 0 <= j && j < i;
+            ^
+
+COUNTEREXAMPLE
+slots_35776_35776___16 = REF!val!15
+ballotEras_35790_35790___17 = REF!val!16
+ballotViews_35809_35809___18 = REF!val!17
+values_35829_35829___19 = REF!val!18
+slot_35842_35842___20 = 0
+UvrOverlap__heap___0_35738___22 = 1
+java.lang.Long_TYPE = REF!val!11
+java.lang.Object_`alloc___493_0___7 = (let ((a!1 (store (store (store ((as const (Array REF Int)) (- 12062)) REF!val!18 (- 1919)) REF!val!17 (- 6945)) REF!val!16 (- 31102)))) (store a!1 REF!val!15 (- 14860)))
+UvrOverlap_COLLECTING = 0
+UvrOverlap_CAST = 1
+UvrOverlap_ABORTED = 2
+UvrOverlap_KIND_PROMISE = 1
+UvrOverlap_KIND_ACCEPTANCE = 2
+UvrOverlap_ADMITTED = 0
+UvrOverlap_UNCHANGED_UNKNOWN_SENDER = 1
+UvrOverlap_UNCHANGED_STALE_TARGET = 2
+UvrOverlap_UNCHANGED_DUPLICATE = 3
+UvrOverlap_UNCHANGED_NONMEMBER = 4
+UvrOverlap_UNCHANGED_LEADER = 5
+UvrOverlap_UNCHANGED_KIND = 6
+UvrOverlap_UNCHANGED_STATE = 7
+UvrOverlap_UNCHANGED_REPORT = 8
+UvrOverlap_UNCHANGED_SLOT = 9
+java.lang.Long_MIN_VALUE = (- 9223372036854775808)
+java.lang.Long_MAX_VALUE = 9223372036854775807
+java.lang.Long_SIZE = 64
+java.lang.Long_BYTES = 8
+java.lang.Object___owner_2072_0___8 = (store (store (store ((as const (Array REF REF)) REF!val!19) REF!val!16 REF!val!14) REF!val!17 REF!val!21) REF!val!18 REF!val!23)
+slots_0_0___9 = REF!val!2
+ballotEras_0_0___10 = REF!val!2
+ballotViews_0_0___11 = REF!val!2
+values_0_0___12 = REF!val!2
+slot_0_0___13 = 0
+`exception_35738_35738___14 = NULL
+`terminationPosition_35738_35738___15 = 0
+__JML_FeasCheck_ = 0
+`result_35738_35738___21 = 0
+_JML__tmp`0 = true
+_JML__tmp`1 = true
+_JML__tmp`2 = true
+`conditionalResult_3_35790 = true
+`conditionalResult_5_35809 = true
+`conditionalResult_7_35829 = true
+_JML__tmp`9 = true
+_JML__tmp`10 = true
+_JML__tmp`18 = true
+_JML__tmp`26 = true
+Pre_1_35105_34898___23 = true
+arrays_LONG_0 = (let ((a!1 (store (store (store ((as const (Array Int Int)) 30323) 30382 30322) 13962 5689) 63242 30321)) (a!2 (store (store (store ((as const (Array Int Int)) (- 8920)) 37669 19211) 32196 (- 10686)) 63242 17064))) (store (store ((as const (Array REF (Array Int Int))) ((as const (Array Int Int)) 0)) REF!val!16 (store (store a!1 63243 30324) 1 18056)) REF!val!17 a!2))
+
+1 verification failure
+real 5.64
+user 9.71
+sys 1.26
+openjml_exit=6
+expected red control: step5/select-nonmaximal-reported-value (OpenJML exit 6)

@@ -1,0 +1,79 @@
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --esc --counterexample --prover=z3 ../.tmp/overlap-red/step2-admit-sender-outside-qprime/UvrOverlap.java
+../.tmp/overlap-red/step2-admit-sender-outside-qprime/UvrOverlap.java:376: verify: The prover cannot establish an assertion (Postcondition: ../.tmp/overlap-red/step2-admit-sender-outside-qprime/UvrOverlap.java:340:) in method admitPromise
+        return ADMITTED;
+        ^
+../.tmp/overlap-red/step2-admit-sender-outside-qprime/UvrOverlap.java:340: verify: Associated declaration: ../.tmp/overlap-red/step2-admit-sender-outside-qprime/UvrOverlap.java:376:
+    //@ ensures \result == ADMITTED ==> kind == KIND_PROMISE
+        ^
+
+COUNTEREXAMPLE
+seenPromise_15162_15162___28 = REF!val!32
+prospectiveQPrime_15185_15185___29 = REF!val!16
+leader_15208_15208___30 = 0
+state_15220_15220___31 = 0
+targetEra_15240_15240___32 = 0
+targetView_15256_15256___33 = 0
+kind_15272_15272___34 = 1
+sender_15282_15282___35 = 1
+messageEra_15303_15303___36 = 0
+messageView_15320_15320___37 = 0
+validReport_15341_15341___38 = true
+UvrOverlap__heap___0_15130___40 = 1
+java.lang.Long_TYPE = REF!val!12
+java.lang.Object_`alloc___493_0___13 = (store (store (store ((as const (Array REF Int)) 15) REF!val!16 0) REF!val!32 (- 12383)) REF!val!12 (- 21803))
+UvrOverlap_COLLECTING = 0
+UvrOverlap_CAST = 1
+UvrOverlap_ABORTED = 2
+UvrOverlap_KIND_PROMISE = 1
+UvrOverlap_KIND_ACCEPTANCE = 2
+UvrOverlap_ADMITTED = 0
+UvrOverlap_UNCHANGED_UNKNOWN_SENDER = 1
+UvrOverlap_UNCHANGED_STALE_TARGET = 2
+UvrOverlap_UNCHANGED_DUPLICATE = 3
+UvrOverlap_UNCHANGED_NONMEMBER = 4
+UvrOverlap_UNCHANGED_LEADER = 5
+UvrOverlap_UNCHANGED_KIND = 6
+UvrOverlap_UNCHANGED_STATE = 7
+UvrOverlap_UNCHANGED_REPORT = 8
+UvrOverlap_UNCHANGED_SLOT = 9
+java.lang.Long_MIN_VALUE = (- 9223372036854775808)
+java.lang.Long_MAX_VALUE = 9223372036854775807
+java.lang.Long_SIZE = 64
+java.lang.Long_BYTES = 8
+java.lang.Object___owner_2072_0___14 = (store (store ((as const (Array REF REF)) REF!val!33) REF!val!16 REF!val!19) REF!val!32 REF!val!17)
+seenPromise_0_0___15 = REF!val!2
+prospectiveQPrime_0_0___16 = REF!val!2
+leader_0_0___17 = 0
+state_0_0___18 = 0
+targetEra_0_0___19 = 0
+targetView_0_0___20 = 0
+kind_0_0___21 = 0
+sender_0_0___22 = 0
+messageEra_0_0___23 = 0
+messageView_0_0___24 = 0
+validReport_0_0___25 = false
+`exception_15130_15130___26 = NULL
+`terminationPosition_15130_15130___27 = 0
+__JML_FeasCheck_ = 0
+`result_15130_15130___39 = 0
+_JML__tmp`0 = true
+_JML__tmp`1 = true
+_JML__tmp`2 = true
+`conditionalResult_3_15185 = true
+_JML__tmp`5 = true
+_JML__tmp`6 = true
+_JML__tmp`10 = true
+_JML__tmp`14 = true
+_JML__tmp`19 = true
+_JML__tmp`25 = true
+arrays_bool_0 = (store ((as const (Array REF (Array Int Bool))) ((as const (Array Int Bool)) false)) REF!val!16 (store ((as const (Array Int Bool)) true) 1 false))
+Pre_1_13615_13338___41 = true
+_JML__tmp`29 = REF!val!32
+_JML__tmp`28 = 2
+
+2 verification failures
+real 5.91
+user 10.07
+sys 1.29
+openjml_exit=6
+expected red control: step2/admit-sender-outside-qprime (OpenJML exit 6)

@@ -312,6 +312,9 @@ impl Configuration {
     /// The primary of `view`: `voters[view mod voters]` (§1.2, §8.4), or
     /// `None` on the void configuration.
     ///
+    /// This sequence is zero-indexed. TLA+ expresses the same selection with
+    /// `(view % Len(order)) + 1` because TLA+ sequences are one-indexed.
+    ///
     /// The index is over the positive-weight members' sequence, in the order
     /// the plan supplied, unsorted and unmodified. View 0 selects the first
     /// voter; a learner (weight 0, §8.4) keeps its succession position for
@@ -488,6 +491,13 @@ impl Configuration {
             // its own (`docs/uvr-protocols.md`, the NOMINATE chapter): its bump
             // enters the era of the batch that carries it, so a solitary
             // entry names an era nothing enters and is refused by name.
+            // TODO(deferred): this solitary-nomination refusal is
+            // implementation-only and unsupported by the mathematics. A
+            // standalone leader change is legal and needs no planning; it
+            // must be committed in its own slot to make the era effective,
+            // while a rider stays co-located at its carrier's slot. The ban
+            // is to be removed and the slot discipline expressed; not done
+            // now, the happy-path ladder comes first.
             SystemOperation::Nominate { .. } => Err(ConfigError::SolitaryNomination),
             // A single operation is a one-element era of its own, exactly as
             // before the batch form existed: era first, then the per-op

@@ -1,0 +1,81 @@
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --esc --counterexample --prover=z3 ../.tmp/overlap-red/step0-unequal-array-lengths/UvrOverlap.java
+../.tmp/overlap-red/step0-unequal-array-lengths/UvrOverlap.java:996: verify: The prover cannot establish an assertion (Precondition: ../.tmp/overlap-red/step0-unequal-array-lengths/UvrOverlap.java:184:) in method validSurface
+            && weightsInRange(oldWeights, newWeights)
+                             ^
+../.tmp/overlap-red/step0-unequal-array-lengths/UvrOverlap.java:184: verify: Associated declaration: ../.tmp/overlap-red/step0-unequal-array-lengths/UvrOverlap.java:996:
+    static boolean weightsInRange(long[] oldWeights, long[] newWeights) {
+                   ^
+../.tmp/overlap-red/step0-unequal-array-lengths/UvrOverlap.java:178: verify: Precondition conjunct is false: oldWeights.length == newWeights.length
+    //@ requires oldWeights.length == newWeights.length;
+                                   ^
+
+COUNTEREXAMPLE
+nodes_48165_48165___28 = REF!val!16
+oldWeights_48179_48179___29 = REF!val!17
+newWeights_48198_48198___30 = REF!val!18
+activeQ_48228_48228___31 = REF!val!19
+prospectiveQPrime_48247_48247___32 = REF!val!20
+leader_48270_48270___33 = 18771
+oldEra_48291_48291___34 = 9223372036854775807
+oldView_48304_48304___35 = 0
+newEra_48318_48318___36 = 9223372036854775807
+newView_48331_48331___37 = 0
+suffixBoundary_48353_48353___38 = (- 1)
+UvrOverlap__heap___0_48136___40 = 1
+java.lang.Long_TYPE = REF!val!12
+java.lang.Object_`alloc___493_0___13 = (let ((a!1 (store (store (store ((as const (Array REF Int)) (- 13880)) REF!val!19 (- 16385)) REF!val!18 (- 21558)) REF!val!12 (- 101)))) (store (store a!1 REF!val!17 (- 14427)) REF!val!16 (- 16181)))
+UvrOverlap_COLLECTING = 0
+UvrOverlap_CAST = 1
+UvrOverlap_ABORTED = 2
+UvrOverlap_KIND_PROMISE = 1
+UvrOverlap_KIND_ACCEPTANCE = 2
+UvrOverlap_ADMITTED = 0
+UvrOverlap_UNCHANGED_UNKNOWN_SENDER = 1
+UvrOverlap_UNCHANGED_STALE_TARGET = 2
+UvrOverlap_UNCHANGED_DUPLICATE = 3
+UvrOverlap_UNCHANGED_NONMEMBER = 4
+UvrOverlap_UNCHANGED_LEADER = 5
+UvrOverlap_UNCHANGED_KIND = 6
+UvrOverlap_UNCHANGED_STATE = 7
+UvrOverlap_UNCHANGED_REPORT = 8
+UvrOverlap_UNCHANGED_SLOT = 9
+java.lang.Long_MIN_VALUE = (- 9223372036854775808)
+java.lang.Long_MAX_VALUE = 9223372036854775807
+java.lang.Long_SIZE = 64
+java.lang.Long_BYTES = 8
+java.lang.Object___owner_2072_0___14 = (store (store (store ((as const (Array REF REF)) REF!val!15) REF!val!19 REF!val!25) REF!val!18 REF!val!23) REF!val!16 REF!val!21)
+nodes_0_0___15 = REF!val!2
+oldWeights_0_0___16 = REF!val!2
+newWeights_0_0___17 = REF!val!2
+activeQ_0_0___18 = REF!val!2
+prospectiveQPrime_0_0___19 = REF!val!2
+leader_0_0___20 = 0
+oldEra_0_0___21 = 0
+oldView_0_0___22 = 0
+newEra_0_0___23 = 0
+newView_0_0___24 = 0
+suffixBoundary_0_0___25 = 0
+`exception_48136_48136___26 = NULL
+`terminationPosition_48136_48136___27 = 0
+__JML_FeasCheck_ = 0
+`result_48136_48136___39 = true
+arrays_LONG_0 = (store ((as const (Array REF (Array Int Int))) (store ((as const (Array Int Int)) 3) 2147483646 1)) REF!val!17 (store ((as const (Array Int Int)) (- 11775)) 15527 (- 1)))
+arrays_bool_0 = ((as const (Array REF (Array Int Bool))) ((as const (Array Int Bool)) true))
+_JML__tmp`0 = true
+_JML__tmp`1 = true
+_JML__tmp`2 = true
+`conditionalResult_3_48179 = true
+`conditionalResult_5_48198 = true
+`conditionalResult_7_48228 = true
+`conditionalResult_9_48247 = true
+_JML__tmp`11 = true
+_JML__tmp`12 = true
+_JML__tmp`18 = true
+Pre_1_46936_46835___41 = true
+
+3 verification failures
+real 7.90
+user 9.81
+sys 1.33
+openjml_exit=6
+expected red control: step0/unequal-array-lengths (OpenJML exit 6)

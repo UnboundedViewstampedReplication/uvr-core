@@ -916,13 +916,11 @@ the identical configuration, so inside a `SystemOperation::Batch` it is
 a zero-mass rider under R14, and the seat it takes is the last
 sub-operation of every establishing batch that carries no scaling
 operation: the rider shares the step's own slot, so the bump lands
-exactly when the step's era is established. A solitary `Nominate` entry
-is refused by the fold with
-`ConfigError::SolitaryNomination`, a nomination never establishes an era
-of its own. A zero offset is refused with
-`ConfigError::ZeroNominationOffset`, the jump strictly increases
-(ViewJump's rule). A batch of one nomination is a legal zero-mass batch,
-a rotation instrument the solver does not use.
+exactly when the step's era is established. A standalone `Nominate` entry
+is legal: it folds in the current era and establishes no era of its own.
+A zero offset is refused with `ConfigError::ZeroNominationOffset`, the jump
+strictly increases (ViewJump's rule). A batch of one nomination is a legal
+zero-mass batch, a rotation instrument the solver does not use.
 
 R13's solitude reserves the scaling eras: `Double` and `Halve` preserve
 the positive-weight sequence elementwise, a positive weight stays

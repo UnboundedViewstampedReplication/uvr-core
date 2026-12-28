@@ -1,0 +1,10 @@
+$ make overlap-rac
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --rac UvrOverlap.java UvrOverlapTest.java && /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml-java -ea -cp . UvrOverlapTest
+real 2.42
+user 5.96
+sys 0.81
+UvrOverlap bounded examples passed through step 6
+real 1.03
+user 0.64
+sys 0.51
+exit=0

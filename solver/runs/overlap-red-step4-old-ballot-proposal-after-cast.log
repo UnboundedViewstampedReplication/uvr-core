@@ -1,0 +1,62 @@
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --esc --counterexample --prover=z3 ../.tmp/overlap-red/step4-old-ballot-proposal-after-cast/UvrOverlap.java
+../.tmp/overlap-red/step4-old-ballot-proposal-after-cast/UvrOverlap.java:684: verify: The prover cannot establish an assertion (Postcondition: ../.tmp/overlap-red/step4-old-ballot-proposal-after-cast/UvrOverlap.java:680:) in method mayEmitOldProposal
+            return oldProposalOpen || state == CAST;
+            ^
+../.tmp/overlap-red/step4-old-ballot-proposal-after-cast/UvrOverlap.java:680: verify: Associated declaration: ../.tmp/overlap-red/step4-old-ballot-proposal-after-cast/UvrOverlap.java:684:
+        //@ ensures \result <==> state == COLLECTING && oldProposalOpen;
+            ^
+
+COUNTEREXAMPLE
+java.lang.Object_`alloc___24702_0___1 = (let ((a!1 (store (store (store ((as const (Array REF Int)) (- 12617)) REF!val!22 (- 21237)) REF!val!17 (- 1323)) REF!val!18 (- 18457)))) (store (store (store a!1 REF!val!19 (- 840)) REF!val!12 (- 16907)) REF!val!15 0))
+UvrOverlap__heap___0_32241___20 = 1
+java.lang.Long_TYPE = REF!val!12
+UvrOverlap_COLLECTING = 0
+UvrOverlap_CAST = 1
+UvrOverlap_ABORTED = 2
+UvrOverlap_KIND_PROMISE = 1
+UvrOverlap_KIND_ACCEPTANCE = 2
+UvrOverlap_ADMITTED = 0
+UvrOverlap_UNCHANGED_UNKNOWN_SENDER = 1
+UvrOverlap_UNCHANGED_STALE_TARGET = 2
+UvrOverlap_UNCHANGED_DUPLICATE = 3
+UvrOverlap_UNCHANGED_NONMEMBER = 4
+UvrOverlap_UNCHANGED_LEADER = 5
+UvrOverlap_UNCHANGED_KIND = 6
+UvrOverlap_UNCHANGED_STATE = 7
+UvrOverlap_UNCHANGED_REPORT = 8
+UvrOverlap_UNCHANGED_SLOT = 9
+java.lang.Long_MIN_VALUE = (- 9223372036854775808)
+java.lang.Long_MAX_VALUE = 9223372036854775807
+java.lang.Long_SIZE = 64
+java.lang.Long_BYTES = 8
+java.lang.Object_theHashCode_2969_0___3 = (store (store ((as const (Array REF Int)) (- 2147465061)) REF!val!18 (- 2147460037)) REF!val!17 (- 2147471192))
+java.lang.Object___owner_2072_0___4 = (store (store ((as const (Array REF REF)) REF!val!19) REF!val!18 REF!val!22) REF!val!17 REF!val!24)
+UvrOverlap.Runtime_suffixBoundary_26110_0___5 = ((as const (Array REF Int)) 590)
+UvrOverlap.Runtime_targetView_26061_0___6 = ((as const (Array REF Int)) 2446)
+UvrOverlap.Runtime_targetEra_26013_0___7 = ((as const (Array REF Int)) 32278)
+UvrOverlap.Runtime_currentView_25963_0___8 = ((as const (Array REF Int)) 2446)
+UvrOverlap.Runtime_currentEra_25914_0___9 = ((as const (Array REF Int)) 32278)
+UvrOverlap.Runtime_state_25816_0___10 = ((as const (Array REF Int)) 1)
+UvrOverlap.Runtime_leader_25772_0___11 = ((as const (Array REF Int)) 2974)
+UvrOverlap.Runtime_prospectiveQPrime_25717_0___12 = ((as const (Array REF REF)) REF!val!17)
+UvrOverlap.Runtime_seenPromise_25662_0___13 = ((as const (Array REF REF)) REF!val!18)
+java.lang.Object_`isalloc___24702_0___14 = ((as const (Array REF Bool)) true)
+UvrOverlap.Runtime_selfPromised_25863_0___15 = ((as const (Array REF Bool)) true)
+UvrOverlap.Runtime_oldProposalOpen_26166_0___16 = ((as const (Array REF Bool)) false)
+`exception_32241_32241___17 = NULL
+`terminationPosition_32241_32241___18 = 0
+__JML_FeasCheck_ = 0
+`THIS = |`THIS|
+`THIS = |`THIS|
+`result_32241_32241___19 = false
+_JML__tmp`0 = true
+arrays_bool_0 = ((as const (Array REF (Array Int Bool))) ((as const (Array Int Bool)) false))
+_JML__tmp`37 = true
+Pre_1_0_32046___21 = true
+
+2 verification failures
+real 5.15
+user 9.54
+sys 1.25
+openjml_exit=6
+expected red control: step4/old-ballot-proposal-after-cast (OpenJML exit 6)

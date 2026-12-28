@@ -1,0 +1,77 @@
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --esc --counterexample --prover=z3 ../.tmp/overlap-red/step2-planned-promise-as-phase-two-acceptance/UvrOverlap.java
+../.tmp/overlap-red/step2-planned-promise-as-phase-two-acceptance/UvrOverlap.java:428: verify: The prover cannot establish an assertion (Postcondition: ../.tmp/overlap-red/step2-planned-promise-as-phase-two-acceptance/UvrOverlap.java:395:) in method admitAcceptance
+        return ADMITTED;
+        ^
+../.tmp/overlap-red/step2-planned-promise-as-phase-two-acceptance/UvrOverlap.java:395: verify: Associated declaration: ../.tmp/overlap-red/step2-planned-promise-as-phase-two-acceptance/UvrOverlap.java:428:
+    //@ ensures \result == ADMITTED ==> kind == KIND_ACCEPTANCE
+        ^
+
+COUNTEREXAMPLE
+acceptors_17706_17706___28 = REF!val!32
+members_17727_17727___29 = REF!val!16
+slot_17741_17741___30 = 0
+ballotEra_17752_17752___31 = 0
+ballotView_17768_17768___32 = 0
+kind_17792_17792___33 = 3
+sender_17802_17802___34 = 0
+messageSlot_17815_17815___35 = 0
+messageEra_17833_17833___36 = 0
+messageView_17850_17850___37 = 0
+validAcceptance_17879_17879___38 = true
+UvrOverlap__heap___0_17671___40 = 1
+java.lang.Long_TYPE = REF!val!12
+java.lang.Object_`alloc___493_0___13 = (store (store (store ((as const (Array REF Int)) 15) REF!val!32 (- 30594)) REF!val!16 (- 28888)) REF!val!12 (- 17208))
+UvrOverlap_COLLECTING = 0
+UvrOverlap_CAST = 1
+UvrOverlap_ABORTED = 2
+UvrOverlap_KIND_PROMISE = 1
+UvrOverlap_KIND_ACCEPTANCE = 2
+UvrOverlap_ADMITTED = 0
+UvrOverlap_UNCHANGED_UNKNOWN_SENDER = 1
+UvrOverlap_UNCHANGED_STALE_TARGET = 2
+UvrOverlap_UNCHANGED_DUPLICATE = 3
+UvrOverlap_UNCHANGED_NONMEMBER = 4
+UvrOverlap_UNCHANGED_LEADER = 5
+UvrOverlap_UNCHANGED_KIND = 6
+UvrOverlap_UNCHANGED_STATE = 7
+UvrOverlap_UNCHANGED_REPORT = 8
+UvrOverlap_UNCHANGED_SLOT = 9
+java.lang.Long_MIN_VALUE = (- 9223372036854775808)
+java.lang.Long_MAX_VALUE = 9223372036854775807
+java.lang.Long_SIZE = 64
+java.lang.Long_BYTES = 8
+java.lang.Object___owner_2072_0___14 = (store (store ((as const (Array REF REF)) REF!val!33) REF!val!32 REF!val!17) REF!val!16 REF!val!19)
+acceptors_0_0___15 = REF!val!2
+members_0_0___16 = REF!val!2
+slot_0_0___17 = 0
+ballotEra_0_0___18 = 0
+ballotView_0_0___19 = 0
+kind_0_0___20 = 0
+sender_0_0___21 = 0
+messageSlot_0_0___22 = 0
+messageEra_0_0___23 = 0
+messageView_0_0___24 = 0
+validAcceptance_0_0___25 = false
+`exception_17671_17671___26 = NULL
+`terminationPosition_17671_17671___27 = 0
+__JML_FeasCheck_ = 0
+`result_17671_17671___39 = 0
+_JML__tmp`0 = true
+_JML__tmp`1 = true
+_JML__tmp`2 = true
+`conditionalResult_3_17727 = true
+_JML__tmp`5 = true
+_JML__tmp`6 = true
+_JML__tmp`10 = true
+_JML__tmp`14 = true
+arrays_bool_0 = (store ((as const (Array REF (Array Int Bool))) ((as const (Array Int Bool)) true)) REF!val!32 ((as const (Array Int Bool)) false))
+Pre_1_16350_16233___41 = true
+_JML__tmp`18 = REF!val!32
+_JML__tmp`17 = 1
+
+2 verification failures
+real 5.73
+user 9.68
+sys 1.27
+openjml_exit=6
+expected red control: step2/planned-promise-as-phase-two-acceptance (OpenJML exit 6)

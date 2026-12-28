@@ -1,0 +1,56 @@
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --esc --counterexample --prover=z3 ../.tmp/overlap-red/step3-second-shared-member/UvrOverlap.java
+../.tmp/overlap-red/step3-second-shared-member/UvrOverlap.java:217: verify: The prover cannot establish an assertion (LoopInvariant) in method singletonAtLeader
+        //@ maintaining (\forall int j; 0 <= j && j < i;
+            ^
+
+COUNTEREXAMPLE
+activeQ_8428_8428___12 = REF!val!16
+prospectiveQPrime_8447_8447___13 = REF!val!17
+leader_8470_8470___14 = 25532
+UvrOverlap__heap___0_8400___16 = 1
+java.lang.Long_TYPE = REF!val!12
+java.lang.Object_`alloc___493_0___5 = (store (store ((as const (Array REF Int)) 0) REF!val!16 (- 3577)) REF!val!12 (- 15046))
+UvrOverlap_COLLECTING = 0
+UvrOverlap_CAST = 1
+UvrOverlap_ABORTED = 2
+UvrOverlap_KIND_PROMISE = 1
+UvrOverlap_KIND_ACCEPTANCE = 2
+UvrOverlap_ADMITTED = 0
+UvrOverlap_UNCHANGED_UNKNOWN_SENDER = 1
+UvrOverlap_UNCHANGED_STALE_TARGET = 2
+UvrOverlap_UNCHANGED_DUPLICATE = 3
+UvrOverlap_UNCHANGED_NONMEMBER = 4
+UvrOverlap_UNCHANGED_LEADER = 5
+UvrOverlap_UNCHANGED_KIND = 6
+UvrOverlap_UNCHANGED_STATE = 7
+UvrOverlap_UNCHANGED_REPORT = 8
+UvrOverlap_UNCHANGED_SLOT = 9
+java.lang.Long_MIN_VALUE = (- 9223372036854775808)
+java.lang.Long_MAX_VALUE = 9223372036854775807
+java.lang.Long_SIZE = 64
+java.lang.Long_BYTES = 8
+java.lang.Object___owner_2072_0___6 = (store ((as const (Array REF REF)) REF!val!20) REF!val!16 REF!val!18)
+activeQ_0_0___7 = REF!val!2
+prospectiveQPrime_0_0___8 = REF!val!2
+leader_0_0___9 = 0
+`exception_8400_8400___10 = NULL
+`terminationPosition_8400_8400___11 = 0
+__JML_FeasCheck_ = 0
+`result_8400_8400___15 = false
+_JML__tmp`0 = true
+_JML__tmp`1 = true
+_JML__tmp`2 = true
+`conditionalResult_3_8447 = true
+_JML__tmp`5 = true
+_JML__tmp`6 = true
+_JML__tmp`10 = true
+_JML__tmp`14 = true
+Pre_1_8090_7945___17 = true
+arrays_bool_0 = ((as const (Array REF (Array Int Bool))) ((as const (Array Int Bool)) true))
+
+1 verification failure
+real 5.25
+user 9.77
+sys 1.26
+openjml_exit=6
+expected red control: step3/second-shared-member (OpenJML exit 6)

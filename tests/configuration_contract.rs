@@ -1030,20 +1030,19 @@ fn era_advances_by_exactly_one_per_accepted_operation() {
 }
 
 // ---------------------------------------------------------------------------
-// 8b. The nomination's seats: a rider, never a solitary era
+// 8b. The nomination's in-era seats
 // ---------------------------------------------------------------------------
 
-/// The nomination's three seats (`docs/uvr-protocols.md`, the NOMINATE chapter): a
-/// solitary entry is refused by name, a zero offset is refused by name, and a
-/// rider folds to the identical configuration inside the establishing batch
-/// of the era its bump enters, so the batch's fold is the fold of its
-/// mass-moving ops alone.
+/// A standalone nomination and a carried rider establish no era and move no
+/// membership (`docs/uvr-protocols.md`, the NOMINATE chapter). A zero offset
+/// is refused by name. A rider's batch folds exactly as its mass-moving
+/// operations alone.
 #[test]
-fn nominate_is_a_rider_that_never_establishes_an_era_of_its_own() {
+fn nominate_is_an_in_era_operation_with_a_positive_offset() {
     let config = initialised(&[N0, N1, N2]);
 
-    // A solitary nomination never establishes an era: refused by name, the
-    // fold's answer to an entry whose bump names an era nothing enters.
+    // A standalone nomination is legal and leaves the configuration in the
+    // same era. It needs no carrier or solver search.
     assert_eq!(
         config.apply(
             &SystemOperation::Nominate {
@@ -1052,8 +1051,12 @@ fn nominate_is_a_rider_that_never_establishes_an_era_of_its_own() {
             },
             Slot(3)
         ),
-        Err(ConfigError::SolitaryNomination)
+        Ok(config.clone())
     );
+
+    // TODO: Demonstrate full-cluster replacement: replace every non-leader,
+    // move leadership with one standalone Nominate, then let the new leader
+    // replace the old one.
 
     // A zero offset names no increment: the jump strictly increases, so the
     // rider is refused inside the batch, at its point in the sequence.

@@ -1,0 +1,86 @@
+$ /usr/bin/time -p env -u HOMEBREW_PREFIX -u PKG_CONFIG_PATH /Users/Shared/openjml/openjml --esc --counterexample --prover=z3 ../.tmp/overlap-red/step1-prospective-quorum-under-forbidden-new-weights/UvrOverlap.java
+../.tmp/overlap-red/step1-prospective-quorum-under-forbidden-new-weights/UvrOverlap.java:311: verify: The prover cannot establish an assertion (Postcondition: ../.tmp/overlap-red/step1-prospective-quorum-under-forbidden-new-weights/UvrOverlap.java:298:) in method validPaperPivot
+        return uniqueNodes(nodes)
+        ^
+../.tmp/overlap-red/step1-prospective-quorum-under-forbidden-new-weights/UvrOverlap.java:298: verify: Associated declaration: ../.tmp/overlap-red/step1-prospective-quorum-under-forbidden-new-weights/UvrOverlap.java:311:
+    //@ ensures \result <==> (uniqueNodes(nodes)
+        ^
+
+COUNTEREXAMPLE
+nodes_12557_12557___28 = REF!val!16
+oldWeights_12571_12571___29 = REF!val!17
+newWeights_12590_12590___30 = REF!val!18
+activeQ_12620_12620___31 = REF!val!19
+prospectiveQPrime_12639_12639___32 = REF!val!20
+leader_12662_12662___33 = 0
+oldEra_12683_12683___34 = 0
+oldView_12696_12696___35 = 0
+newEra_12710_12710___36 = 1
+newView_12723_12723___37 = 19980
+suffixBoundary_12745_12745___38 = 0
+UvrOverlap__heap___0_12525___40 = 1
+java.lang.Long_MAX_VALUE = 9223372036854775807
+java.lang.Long_TYPE = REF!val!12
+java.lang.Object_`alloc___493_0___13 = (let ((a!1 (store (store (store ((as const (Array REF Int)) (- 6439)) REF!val!16 (- 27918)) REF!val!17 (- 14186)) REF!val!19 (- 19716)))) (store (store a!1 REF!val!20 (- 14991)) REF!val!12 (- 4490)))
+UvrOverlap_COLLECTING = 0
+UvrOverlap_CAST = 1
+UvrOverlap_ABORTED = 2
+UvrOverlap_KIND_PROMISE = 1
+UvrOverlap_KIND_ACCEPTANCE = 2
+UvrOverlap_ADMITTED = 0
+UvrOverlap_UNCHANGED_UNKNOWN_SENDER = 1
+UvrOverlap_UNCHANGED_STALE_TARGET = 2
+UvrOverlap_UNCHANGED_DUPLICATE = 3
+UvrOverlap_UNCHANGED_NONMEMBER = 4
+UvrOverlap_UNCHANGED_LEADER = 5
+UvrOverlap_UNCHANGED_KIND = 6
+UvrOverlap_UNCHANGED_STATE = 7
+UvrOverlap_UNCHANGED_REPORT = 8
+UvrOverlap_UNCHANGED_SLOT = 9
+java.lang.Long_MIN_VALUE = (- 9223372036854775808)
+java.lang.Long_SIZE = 64
+java.lang.Long_BYTES = 8
+java.lang.Object___owner_2072_0___14 = (let ((a!1 (store (store (store ((as const (Array REF REF)) REF!val!15) REF!val!16 REF!val!21) REF!val!17 REF!val!23) REF!val!19 REF!val!25))) (store a!1 REF!val!20 REF!val!27))
+nodes_0_0___15 = REF!val!2
+oldWeights_0_0___16 = REF!val!2
+newWeights_0_0___17 = REF!val!2
+activeQ_0_0___18 = REF!val!2
+prospectiveQPrime_0_0___19 = REF!val!2
+leader_0_0___20 = 0
+oldEra_0_0___21 = 0
+oldView_0_0___22 = 0
+newEra_0_0___23 = 0
+newView_0_0___24 = 0
+suffixBoundary_0_0___25 = 0
+`exception_12525_12525___26 = NULL
+`terminationPosition_12525_12525___27 = 0
+__JML_FeasCheck_ = 0
+`result_12525_12525___39 = false
+arrays_LONG_0 = (store ((as const (Array REF (Array Int Int))) (store ((as const (Array Int Int)) 1) (- 1) (- 27475))) REF!val!17 ((as const (Array Int Int)) 2))
+arrays_bool_0 = (store ((as const (Array REF (Array Int Bool))) ((as const (Array Int Bool)) true)) REF!val!20 (store ((as const (Array Int Bool)) true) (- 12609) false))
+oldTotal_12776_12776___41 = 0
+_JML__tmp`0 = true
+_JML__tmp`1 = true
+_JML__tmp`2 = true
+`conditionalResult_3_12571 = true
+`conditionalResult_5_12590 = true
+`conditionalResult_7_12620 = true
+`conditionalResult_9_12639 = true
+_JML__tmp`11 = true
+_JML__tmp`12 = true
+_JML__tmp`18 = true
+_JML__tmp`22 = true
+_JML__tmp`30 = true
+_JML__tmp`38 = true
+_JML__tmp`45 = true
+_JML__tmp`50 = true
+_JML__tmp`54 = true
+_JML__tmp`58 = true
+Pre_1_12024_11349___42 = true
+
+2 verification failures
+real 8.10
+user 8.58
+sys 1.36
+openjml_exit=6
+expected red control: step1/prospective-quorum-under-forbidden-new-weights (OpenJML exit 6)

@@ -101,7 +101,7 @@ A crashed host resumes with a fresh identity and joins at zero voting weight.
 It receives replicated state as a standby before committed operations give it positive weight.
 The leader's planner constructs a reducer-checked plan that joins the fresh identity, retires the old identity and preserves adjacent-era quorum intersections.
 Nomination riders advance the view to retain the stable leader.
-The plan runs through ordinary VR phase two beside normal client traffic; a Fuse envelope carries its consecutive operations in one unfragmented datagram per recipient.
+The plan runs through ordinary VR phase two beside normal client traffic; in a five-member cluster of the Chubby or ZooKeeper size, sized to survive two simultaneous failures, a Fuse envelope typically carries its consecutive operations in one unfragmented datagram per recipient~\cite{chandra2007,zookeeper}.
 
 Turner supplies the UPaxos quorum and agreement theory.
 UVR adds the constructive planner, the nomination rider and fused execution.
@@ -582,13 +582,13 @@ For five original voters, $n_0$ is replaced by $n_5$ while $n_1,\ldots,n_4$ surv
 \toprule
 Stage & $n_0$ & $n_1$ & $n_2$ & $n_3$ & $n_4$ & $n_5$ & leader view\\
 \midrule
-Initial & 1&1&1&1&1&0 & 1\\
-Double & 2&2&2&2&2&0 & 6 (+5)\\
+Initial & 1&1&1&1&1&\textendash & 1\\
+Double & 2&2&2&2&2&\textendash & 6 (+5)\\
 Join, increment & 2&2&2&2&2&1 & 7 (+1)\\
 Decrement old & 1&2&2&2&2&1 & 13 (+6)\\
-Decrement, leave & 0&2&2&2&2&1 & 15 (+2)\\
-Increment new & 0&2&2&2&2&2 & 20 (+5)\\
-Halve & 0&1&1&1&1&1 & 25 (+5)\\
+Decrement, leave & \textendash&2&2&2&2&1 & 15 (+2)\\
+Increment new & \textendash&2&2&2&2&2 & 20 (+5)\\
+Halve & \textendash&1&1&1&1&1 & 25 (+5)\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -598,7 +598,7 @@ Both schedules are exercised by the Rust tests, and the extended version~\cite{a
 With all five unit voters responding, a leader has the casting pair $\{\ell,a,b\}$ and $\{\ell,c,d\}$. After one voter fails, obtaining the corresponding responding split requires more care. The mechanical transformations in Table~\ref{tab:weights} organise the weighted replacement while preserving the agreement invariant; the extended version supplies their safety argument and the distinction between abstract witnesses and protocol receipts.
 
 \begin{theorem}[Five-voter Crash-Stop-Reincarnation]
-For a history using Table~\ref{tab:weights}, under the same order, era and P2--P7 conditions, any two values chosen for the same slot are equal. After the fourth batch the old identity has zero weight; after the sixth the replacement and all four survivors have unit weight. Preserving exclusion in subsequent configurations and enforcing the identity lifecycle retain the old identity's retirement.
+For a history using Table~\ref{tab:weights}, under the same order, era and P2--P7 conditions, any two values chosen for the same slot are equal. After the fourth batch the old identity is no longer a member; after the sixth the replacement and all four survivors have unit weight. Preserving exclusion in subsequent configurations and enforcing the identity lifecycle retain the old identity's retirement.
 \end{theorem}
 \begin{proof}
 Doubling and exact halving preserve the majority family. Each of the four intervening boundaries changes one unit of voting mass. The same local intersection argument therefore applies six times. Induction over these boundaries establishes the era intersection invariant, and Turner's theorem gives agreement. Evaluation of the commands gives the stated final weights.
@@ -750,7 +750,7 @@ A ballot is the pair $b = (\mathit{era}, \mathit{view})$ under the lexicographic
 \begin{equation*}
 \ell(v) = \mathit{voters}[\,v \bmod |\mathit{voters}|\,],
 \end{equation*}
-the positive-weight sequence in membership order. A boundary that changes that sequence moves the arithmetic mid-plan: at an unmoved view number the new arithmetic may name a different node, and no node can independently compute a stable leader through the transition. The nomination rider settles the assignment at the committed slot itself. The command $\code{Nominate}\{\mathit{from}, u\}$ rides as the last sub-operation of every establishing batch that carries no scaling operation (a solitary nomination is refused, and a zero offset is refused), and a node applies it as a compare-and-swap: serving the view $\mathit{from}$, it publishes $\code{Ballot}\{\mathit{era}', \mathit{from} + u\}$, the era component being the era the batch's own fold established. The emission names the least positive offset re-electing the serving leader,
+the positive-weight sequence in membership order. A boundary that changes that sequence moves the arithmetic mid-plan: at an unmoved view number the new arithmetic may name a different node, and no node can independently compute a stable leader through the transition. The nomination rider settles the assignment at the committed slot itself. The command $\code{Nominate}\{\mathit{from}, u\}$ rides as the last sub-operation of every establishing batch that carries no scaling operation (a zero offset is refused), and a node applies it as a compare-and-swap: serving the view $\mathit{from}$, it publishes $\code{Ballot}\{\mathit{era}', \mathit{from} + u\}$, the era component being the era the batch's own fold established. The emission names the least positive offset re-electing the serving leader,
 \begin{equation*}
 u = \min\{\,u' > 0 : \ell_{\mathit{next}}(v + u') = \ell_{\mathit{prev}}(v)\,\}.
 \end{equation*}
@@ -814,7 +814,7 @@ and commit to the witness. The witness never votes: quorum membership is
 decided by the configuration alone. The witness list is volatile, so a
 successor leader needs a fresh announcement; the joiner's own retransmission
 supplies it and keeps acquisition moving. When a committed batch makes the
-witness a member, every node removes the entry; delivery as both voter and
+witness a voter, every node removes the entry; delivery as both voter and
 witness in the window between the commit and the removal is covered by
 deduplication and merely wastes I/O.
 

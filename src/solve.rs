@@ -152,6 +152,11 @@ pub fn fold(
         (era, slot) = (era.next()?, slot.next()?);
         let after = base.apply(op, slot).ok()?;
         let mut ops = vec![op.clone()];
+        // FIXME: Why are Double and Halve excluded from this search? No
+        // operation should be excluded without a mathematical justification.
+        // This Rust path is tainted and suspect at
+        // f781aba883fde83845c51dde342f96a1b57c60af; reconcile it with the
+        // current Java/OpenJML solver work.
         if !matches!(op, SystemOperation::Double | SystemOperation::Halve)
             && let Some(leader) = base.primary(view)
         {
