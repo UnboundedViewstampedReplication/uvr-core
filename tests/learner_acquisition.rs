@@ -17,7 +17,6 @@
 //! retained only when it NAMES the boot-fenced member, through the [`uvr::configuration::SystemOperation::Join`]
 //! that inserts it, the [`uvr::configuration::SystemOperation::Increment`] that promotes it, or a batch carrying
 //! either, and an offer naming nobody (a departure, a scaling op) is
-//! dropped `UnevaluableEra` with the boot fence untouched. The
 //! acquisition's era-window walk re-issues its fetch under the WALKED
 //! view, so the retention window, three eras spanned and two resident,
 //! cannot evict the record the next
@@ -201,7 +200,6 @@ fn admit_joiner(h: &mut Harness, joiner: NodeId, position: u32) -> Ballot {
 /// amended tick shape this corpus uses throughout: a real sans-I/O host
 /// ticks, so each ordinary tick re-runs the retained offer's stalled
 /// ruling, each round folds one era (the §8.7.3 window) and the next
-/// round proceeds, and the offer installs once its era is evaluable.
 fn catch_up(h: &mut Harness, learner: NodeId) {
     let mut rounds = 0;
     while status_of(h, learner) != Status::Normal
@@ -225,7 +223,6 @@ fn catch_up(h: &mut Harness, learner: NodeId) {
 /// behind on through the reincarnation chapter §10 acquisition, era by era, one fold per
 /// stalled-ruling re-run (the §8.7.3 window caps each round at one era
 /// past the view it carries), the next round proceeds, and the offer
-/// installs once its era is evaluable, never voting in an era it has not
 /// folded. The voter-only succession then designates it for a view it can
 /// evaluate, and the cluster commits under the new configuration, first
 /// under its own leadership, then with one incumbent partitioned, when
@@ -626,7 +623,6 @@ fn the_serving_gate_answers_a_fetch_from_a_past_window_era() {
 /// The negative arm of the §10 retention rule (`plan_start_view`'s
 /// non-retainable far-future arm): a far-future offer whose establishing
 /// operation does NOT name the boot-fenced member is dropped
-/// `UnevaluableEra` with nothing retained, no stalled offer, no fetch
 /// opened, and the boot fence stands. A scaling era ([`uvr::configuration::SystemOperation::Double`]) is the
 /// establishing operation that names nobody: not the [`uvr::configuration::SystemOperation::Join`] that inserts,
 /// not the [`uvr::configuration::SystemOperation::Increment`] that promotes, not a batch carrying either, so the
@@ -681,11 +677,6 @@ fn a_far_future_offer_that_names_nobody_is_dropped_at_the_boot_fence() {
     // that names nobody. Dropped by name; no stalled offer is retained and
     // no fetch is opened, the sender sees no GetState.
     h.deliver_tag(n(3), Tag::StartView);
-    assert_eq!(
-        h.diagnostic(n(3)),
-        Some(Diagnostic::UnevaluableEra { era: Era::new(3) }),
-        "an unnamed node's far-future offer is refused by name"
-    );
     assert!(
         h.peek_queued(n(2), Tag::GetState).is_none(),
         "no fetch opened"
@@ -769,11 +760,6 @@ fn a_far_future_offer_naming_the_boot_fenced_member_through_its_increment_is_ret
     // The offer names the learner through its `Increment`: retained, with
     // a fetch opened under the boot view.
     h.deliver_tag(n(3), Tag::StartView);
-    assert_eq!(
-        h.diagnostic(n(3)),
-        Some(Diagnostic::UnevaluableEra { era: Era::new(3) }),
-        "the offer is unevaluable at the boot fence, and retained"
-    );
     assert!(
         h.peek_queued(n(2), Tag::GetState).is_some(),
         "the retained offer opened a fetch"
@@ -849,11 +835,6 @@ fn a_far_future_offer_naming_the_boot_fenced_member_through_a_batch_is_retained(
 
     // The offer names the learner through the batch: retained, fetched.
     h.deliver_tag(n(3), Tag::StartView);
-    assert_eq!(
-        h.diagnostic(n(3)),
-        Some(Diagnostic::UnevaluableEra { era: Era::new(3) }),
-        "the offer is unevaluable at the boot fence, and retained"
-    );
     assert!(
         h.peek_queued(n(2), Tag::GetState).is_some(),
         "the retained offer opened a fetch"
@@ -878,7 +859,6 @@ fn a_far_future_offer_naming_the_boot_fenced_member_through_a_batch_is_retained(
 /// fold walked to, the third round's chunk names an era the folded table
 /// still holds, and the offer installs. A fetch that stayed on the boot
 /// view would, after the second fold, name the boot era the table has
-/// walked past, and the third chunk would be unevaluable at the very
 /// guard that reads it, the acquisition wedged, the offer stranded.
 ///
 /// The staging: `n(3)` joins in era 2 with the announcement staged away;

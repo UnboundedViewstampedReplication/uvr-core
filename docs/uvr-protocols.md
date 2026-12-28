@@ -549,7 +549,6 @@ acquisition rule:
   already verified against the local journal. The node stays fenced: it
   adopts no view, its votes are never counted, and it serves nothing.
   The admitting era folds exactly there, which makes the leader's
-  `StartView` evaluable and the ordinary install completes the catch-up.
 - **Era-by-era catch-up:** a boot-fenced member admitted several eras
   past its boot table catches up era by era, one fold per stalled-ruling
   re-run: an offer more than one era past is retained when it NAMES the
@@ -558,7 +557,6 @@ acquisition rule:
   is capped at one era past the view it carries (the §8.7.3 era window),
   each ordinary tick re-runs the retained ruling, the walked view carries
   the next round's fetch, and the offer installs, the ordinary install,
-  once its era is evaluable. The member never votes in an era it has not
   folded, and the walked view never adopts: the node stays at its boot fence
   (`Rejoining`) until the retained offer installs.
 - **Authority:** unchanged, a learner votes only after a committed
@@ -1107,11 +1105,7 @@ before/after progress pair that differs in nothing.
 membership-discard of the reincarnation chapter §6, with the documented
 entry-ticket exceptions, the `Reincarnation` announcement, the
 `GossipRequest`, and the departing member's solicited
-`EvidenceKind::Planned` answer (R5). Past the discard, an era outside the
-retention window is refused as `Diagnostic::UnevaluableEra`, the
-configuration that would judge the message being gone, and for
-normal-operation traffic the sender must be the primary the message's
-own view selects: `Diagnostic::SenderNotPrimary`.
+`EvidenceKind::Planned` answer (R5).
 
 **Slot before ballot, the content class's own law.** A content message
 whose slot sits at or below the receiver's committed frontier is dropped
@@ -1120,21 +1114,6 @@ ballot is read. The law is slot-drop-first, and its one sentence of
 consequence: a higher ballot at an at-or-below-committed slot is a full
 drop, the promise untouched.
 
-What the drop foregoes, and why it is free. The model keeps its cross-slot
-ratchet, unchanged; the code's guard is strictly stricter than the model
-needs. A deterministic drop is indistinguishable, to every proof and to
-every peer, from the network losing the message, and message loss is
-already in the environment's contract of every safety proof: delivery is
-never assumed, a loss is a legal run. The code refines the model, nothing
-is weakened. What is foregone is only redundant view gossip riding
-committed-slot traffic: no data, because a committed slot already holds
-its data by quorum; no progress, because progress concerns uncommitted
-slots; and the view news such a message might have carried is learned
-from current traffic by any reachable node, and on its first leader
-attempt by an unreachable one. The checked corroboration is
-`formal/uvr-lean/evidence/guard-order-fence-precedes-slot.md`: the
-cross-slot discharge holds under the weaker ratchet too, belt and braces
-on top of the refinement argument.
 
 **Ballot.** Above the committed frontier the ballot decides. A lower
 ballot never passes: normal-operation traffic behind the current view is

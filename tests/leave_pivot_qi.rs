@@ -209,7 +209,7 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
     assert_eq!(
         current_view(&h, n(2)),
         era2_view(1),
-        "n2 retains the offer until its era is evaluable"
+        "n2 retains the offer"
     );
     deliver(&mut h, n(1), Tag::GetState);
     deliver(&mut h, n(2), Tag::NewState);
@@ -222,7 +222,7 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
     assert_eq!(
         current_view(&h, n(2)),
         era3_view(4),
-        "n2 installs v' once evaluable"
+        "n2 installs v'"
     );
     assert_eq!(status_of(&h, n(2)), Status::Normal);
 
@@ -231,6 +231,6 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
     assert_eq!(
         current_era(&h, n(3)),
         Era::new(2),
-        "no era-3 traffic is evaluable at the departed member"
+        "no era-3 traffic"
     );
 }

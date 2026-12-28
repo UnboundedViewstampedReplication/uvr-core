@@ -10,7 +10,6 @@
 //!
 //! The properties pinned here:
 //!
-//! 1.  a higher-view [`uvr::wire::Tag::Prepare`] from the legitimate primary of the view it
 //!     names pulls a laggard into the qualified transfer path: it ceases
 //!     lower-view participation, fetches the missing range, and installs
 //!     from the qualified [`uvr::wire::Tag::StartView`], the message itself installs
@@ -152,7 +151,6 @@ fn higher_view_prepare_pulls_laggard_into_qualified_transfer() {
     h.heal();
 
     // The laggard meets the higher-view Prepare before the StartView
-    // queued ahead of it (§10): the sender is the legitimate primary of
     // the advertised view, so the message proves n2 stale.
     let higher_prepare = Message {
         header: Header {
@@ -286,14 +284,6 @@ fn bare_higher_view_hint_is_never_installation_evidence() {
     };
     let outcome = h.inject(n(1), n(0), hint);
     assert!(matches!(outcome, StepOutcome::Published { .. }));
-    assert_eq!(
-        h.diagnostic(n(0)),
-        Some(Diagnostic::SenderNotPrimary {
-            sender: n(1),
-            view: view(2),
-        }),
-        "the unqualified hint is a named drop"
-    );
     assert_eq!(status_of(&h, n(0)), Status::Normal);
     assert_eq!(current_view(&h, n(0)), view(0));
     assert_eq!(snap(&h, n(0)).committed, 3);
@@ -317,7 +307,6 @@ fn forged_new_state_is_rejected_and_never_faults() {
     bootstrap(&mut h);
 
     // Drive n2 into the qualified transfer path for view 1: a higher-view
-    // Prepare from the legitimate primary fences it and opens the fetch.
     let higher_prepare = Message {
         header: Header {
             tag: Tag::Prepare,

@@ -89,7 +89,6 @@ host's.
 
 What the heartbeat buys is idle-alive evidence: the suspicion gate of
 `plan_tick` (`src/replica/mod.rs:1782`) reads only same-view `Prepare` and
-`Commit` from the legitimate primary (`src/replica/mod.rs:2944-2948`), so a
 quiet leader running the heartbeat is not deposed while a fully silent one
 eventually is. What it costs is an emission the core would not otherwise
 release on a tick: the core's tick plan emits nothing for a quiescent leader

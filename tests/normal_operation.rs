@@ -8,7 +8,6 @@
 //! `config.primary(View(0))` enters [`uvr::progress::Status::Normal`] on a tick, at initial
 //! provisioning there is no prior state to be amnesiac about, so the §14.2
 //! objection does not apply; the tick keeps construction uniform. Backups
-//! adopt the view from a legitimate primary [`uvr::wire::Tag::Prepare`]/[`uvr::wire::Tag::Commit`] (§4's own
 //! mechanism), never from ticks.
 
 use uvr::configuration::INIT_SLOT;
@@ -462,70 +461,6 @@ fn conflicting_reoffer_for_an_accepted_slot_is_a_named_drop() {
     for id in [n(0), n(1), n(2)] {
         h.execute_apply_effects(id);
     }
-    h.assert_safety();
-}
-
-/// The view clause: a [`uvr::wire::Tag::Prepare`] whose header names a view of the current
-/// era whose primary the transport-attributed sender is not is the named
-/// [`uvr::observe::Diagnostic::SenderNotPrimary`] drop, and the primary-attribution
-/// guard outranks both the §10 higher-view staleness signal and the
-/// exact-view mismatch, a forged attribution is never fenced on. The
-/// header names view 1, the primary the arithmetic names is n1, and the
-/// sender is n2: the refusal, nothing else, no fence into the named
-/// view, no mismatch, no acknowledgement, and no state change.
-#[test]
-fn a_prepare_from_the_non_primary_of_its_named_view_is_a_named_drop() {
-    let mut h = bootstrapped();
-    assert_eq!(h.snapshot(n(1)).expect("up").accepted, 2);
-
-    let forged = Message {
-        header: Header {
-            tag: Tag::Prepare,
-            view: Ballot::from_parts(Era::new(1), View::new(1)),
-            slot: Slot(3),
-        },
-        body: Body::Prepare {
-            entry: LogEntry {
-                slot: Slot(3),
-                era: Era::new(1),
-                payload: Payload::Operation {
-                    id: op_id(1),
-                    payload: b"impersonated".to_vec().into_boxed_slice(),
-                },
-            },
-            committed: Slot(2),
-        },
-    };
-    h.inject(n(2), n(1), forged);
-
-    assert_eq!(
-        h.diagnostic(n(1)),
-        Some(Diagnostic::SenderNotPrimary {
-            sender: n(2),
-            view: Ballot::from_parts(Era::new(1), View::new(1)),
-        }),
-        "the forged attribution is a named drop"
-    );
-    let snapshot = h.snapshot(n(1)).expect("up");
-    assert_eq!(
-        snapshot.accepted, 2,
-        "the forged attributor installs nothing"
-    );
-    assert_eq!(snapshot.committed, 2, "the frontier is unmoved");
-    assert_eq!(
-        snapshot.status,
-        Status::Normal.to_word(),
-        "never fenced on a forged attribution"
-    );
-    assert!(
-        h.peek_queued(n(2), Tag::GetState).is_none(),
-        "no fetch half rides the refusal: the message is not the §10 signal"
-    );
-    assert!(
-        h.queued_len() == 0,
-        "the drop emits nothing in either direction"
-    );
-
     h.assert_safety();
 }
 

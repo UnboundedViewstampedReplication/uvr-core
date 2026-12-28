@@ -188,7 +188,6 @@ fn stale_view_fuse_is_refused_as_a_whole() {
 
     // The same legal schedule, but the header names the genesis view
     // (era 0, view 0), below the acceptor's current view (1, 0). Era 0 is
-    // evaluable (the void record is retained) and names no primary, so the
     // sender cannot be the primary of the message's view.
     let stale = Message {
         header: Header {

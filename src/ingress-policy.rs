@@ -10,24 +10,6 @@
 //! node still at its boot fence keeps the fence's own ingress, see
 //! [`guard_at_boot_fence`]; the fence's adoption and retransmission
 //! discipline rides same-view content the serving node would drop.
-//!
-//! # What the drop foregoes, and why it is free
-//!
-//! The drop is a refinement of the model, not a weakening of it. The safety
-//! proofs' environment already admits message loss, and delivery is never
-//! assumed anywhere: a guard that deterministically drops an arrival is
-//! indistinguishable, to every proof and to every peer, from the network
-//! losing it. What the model's ratchet is denied by the drop is only
-//! redundant view gossip riding content the receiver has already committed:
-//! no data is lost, a committed slot already holds its data by quorum; no
-//! progress is lost, progress concerns uncommitted slots; and the view news
-//! the message carried is learned from current traffic by any reachable
-//! node, and on its first leader attempt by an unreachable one. The checked
-//! corroboration is recorded in
-//! `formal/uvr-lean/evidence/guard-order-fence-precedes-slot.md`: the
-//! cross-slot discharge holds under the weaker ratchet too, belt and braces
-//! on top of the refinement argument.
-//!
 //! # Scope, and the boundary the guard does not cross
 //!
 //! The guard covers the content class, [`crate::wire::Tag::Prepare`] and

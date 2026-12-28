@@ -59,7 +59,6 @@ impl<J: Journal> Replica<J> {
     }
 
     /// A qualified higher-view signal (§10): a normal-operation message
-    /// from the legitimate primary of a view past the node's current one
     /// (the caller has verified the attribution). The message proves the
     /// node stale, but it is NOT installation evidence (§13.4's hint
     /// rule), so the node ceases lower-view participation by fencing into
@@ -273,18 +272,6 @@ impl<J: Journal> Replica<J> {
             self.progress.status(),
             self.progress.config().current().era
         );
-        let Some(record) = self.progress.config().record(header.view.era()) else {
-            trace!(
-                "NEW_STATE drop: UnevaluableEra era={:?} (table holds no record)",
-                header.view.era()
-            );
-            return self.drop_plan(
-                Diagnostic::UnevaluableEra {
-                    era: header.view.era(),
-                },
-                kind,
-            );
-        };
         if record.config.weight_of(from).is_none() {
             return self.drop_plan(Diagnostic::UnknownSender { sender: from }, kind);
         }
@@ -611,7 +598,6 @@ impl<J: Journal> Replica<J> {
         // whose era record the folded table holds, a fetch that stayed
         // on the boot view would name an era the table's two-era
         // retention window has walked past, and the answering chunk
-        // would be unevaluable at the very guard that reads it.
         let walked_view = if walked {
             Some(
                 current

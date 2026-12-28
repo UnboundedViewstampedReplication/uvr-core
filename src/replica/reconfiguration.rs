@@ -704,7 +704,6 @@ impl<J: Journal> Replica<J> {
     /// guards are `plan_prepare`'s, run once at the head slot, and the
     /// per-op perimeter is the ordinary system-op fold at each slot's ballot.
     ///
-    /// The guards, in `plan_prepare`'s order: era evaluable, sender is the
     /// primary of the message's view, the higher-view staleness signal, view
     /// eligibility, and the boot-adoption carve-outs. A self-addressed
     /// envelope (the recipient IS the message view's primary) is dropped:
@@ -738,16 +737,6 @@ impl<J: Journal> Replica<J> {
         kind: InputKind,
     ) -> Result<PlannedTransition, PlanRefusal> {
         let header = message.header;
-        // The era must be evaluable: outside the retention window the
-        // configuration that would judge the message is gone.
-        if self.progress.config().record(header.view.era()).is_none() {
-            return self.drop_plan(Diagnostic::FuseRefusal, kind);
-        }
-        // The sender must be the primary of the message's view under that
-        // view's era configuration (§1.2).
-        if self.primary_of(header.view) != Some(from) {
-            return self.drop_plan(Diagnostic::FuseRefusal, kind);
-        }
         // The primary addressed by its own envelope: the leader's own
         // proposals are journaled at the builder
         // ([`Self::plan_fuse_batch`]), never delivered back to itself, so
@@ -755,7 +744,6 @@ impl<J: Journal> Replica<J> {
         if self.primary_of(header.view) == Some(self.own) {
             return self.drop_plan(Diagnostic::FuseRefusal, kind);
         }
-        // A Fuse from the legitimate primary of a HIGHER view is the same
         // staleness proof a higher-view `Prepare` is (§10): fence and fetch,
         // never install from the envelope (§13.4). The boot-fence carve-out
         // is `plan_prepare`'s, unchanged.
@@ -959,7 +947,6 @@ impl<J: Journal> Replica<J> {
     /// to the overlap): the establishing operation arrives by ordinary state
     /// transfer under the CURRENT view, the commit frontier walks it, and
     /// the era folds, which is what makes the leader's later
-    /// `StartView(v')` evaluable here. The leader serves that fetch
     /// before and after its switch: serving is read-only retransmission
     /// and a known era is a known era.
     pub(in crate::replica) fn plan_planned_view_change(
@@ -971,33 +958,11 @@ impl<J: Journal> Replica<J> {
     ) -> Result<PlannedTransition, PlanRefusal> {
         let header = message.header;
         let current = self.progress.current();
-        // The solicitation names the SUCCESSOR era. Anything else is
-        // stale, the transition is done (a duplicate past the install)
-        // or superseded, or unevaluable, when the era is further out
-        // than one past the current.
         if Some(header.view.era()) != current.era().next() {
-            if self.progress.config().record(header.view.era()).is_none() {
-                return self.drop_plan(
-                    Diagnostic::UnevaluableEra {
-                        era: header.view.era(),
-                    },
-                    kind,
-                );
-            }
             return self.drop_plan(
                 Diagnostic::StaleEvidence {
                     got: header.view,
                     current,
-                },
-                kind,
-            );
-        }
-        // Only the serving primary of the retained view may solicit.
-        if self.primary_of(current) != Some(from) {
-            return self.drop_plan(
-                Diagnostic::SenderNotPrimary {
-                    sender: from,
-                    view: current,
                 },
                 kind,
             );

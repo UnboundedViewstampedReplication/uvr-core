@@ -413,7 +413,6 @@ fn reordered_start_view_is_retained_and_installed_by_the_tick_redrive() {
 
     // The offer is not dropped: it is retained, and the already-open
     // fetch keeps running (the contiguous-prefix rule, applied to the era
-    // that makes the offer evaluable).
     let offer = deliver(&mut h, n(2), Tag::StartView);
     assert!(
         matches!(offer.outcome, StepOutcome::Published { .. }),
@@ -433,7 +432,7 @@ fn reordered_start_view_is_retained_and_installed_by_the_tick_redrive() {
     assert_eq!(
         current_view(&h, n(2)),
         transition_view(),
-        "the retained offer installed once evaluable"
+        "the retained offer installed"
     );
     assert_eq!(status_of(&h, n(2)), Status::Normal);
 

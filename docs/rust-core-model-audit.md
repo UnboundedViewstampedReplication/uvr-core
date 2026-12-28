@@ -72,7 +72,6 @@ the model would say about the same message.
 | `slot <= committed` → `Drop(StaleSlot)` | `guard` | A legal `freePromise`, `boundPromise` or `acceptance` at that slot (the model has no frontier). Dropping it loses nothing: the slot is chosen, S6 already holds, and no later guard at that slot can produce a second choice (`theorem8`). | **Restriction** |
 | `incoming < promised` → `Drop(ViewMismatch)` | `guard` | The global model has no view. In the concrete acceptor model, `promise` refuses `b ≤ maxBal` and `accept` refuses `b < maxBal`; the message is exactly Lamport's rejected lower ballot. | **Refinement** (of the concrete acceptor) |
 | `incoming == promised` → `Continue` | `guard` | Serves the current view's traffic. | Refinement |
-| `incoming > promised` → `Promise` | `guard` | A higher ballot from the legitimate primary: the acceptor raises its floor (a `freePromise`/`boundPromise` step) and fetches what it lacks. | Refinement |
 | Boot fence: `incoming > promised` → `Drop` | `guard_at_boot_fence` | A fenced node (`Rejoining`, `Joining`) refuses a higher view rather than adopting it. The model has no boot state. A node that is not yet a member of any era refuses everything: it is absent from `A`, and no quorum counts it. | **Restriction** |
 
 ### 2.2 Normal operation (`src/replica/normal.rs`)
@@ -101,7 +100,6 @@ the model would say about the same message.
 | Filter | Count in the tree | Model | Class |
 | --- | --- | --- | --- |
 | `StaleEvidence`, `StaleViewChange`, `EvidenceNotCollected`, `StartViewFromStaleView`, `StartViewNotFromPrimary`, `MalformedViewChange` | 15 | The model has **no view-change transition at all**. Its `proposal` guard requires a `QI` quorum of promises; the implementation obtains that quorum through the view-change protocol, which is where a new ballot is established. Each refusal is a refusal to count evidence that would not satisfy the `proposal` guard. | **Restriction** of an **unmodelled** protocol phase. See section 4. |
-| `UnevaluableEra`: era outside the retention window | 7 | `promisedTopology` bounds a promise's ballot era by the slot's era. | Refinement |
 | `UnknownSender` | 4 | As above. | Refinement |
 | `GapDetected`, `StaleTransfer`, `MalformedTransfer`, `TransferNotServed` | 12 | State transfer is how a replica obtains entries another has accepted. The model's history is global, so transfer is not a transition; refusing to serve or accept a transfer is loss. | Restriction |
 | `ReincarnationRefused` | 3 | No reincarnation in the model; identity is fixed. | Restriction of an unmodelled phase |
@@ -226,7 +224,6 @@ carries.
 | Grade | Rule | Rust enforcement | Model |
 | --- | --- | --- | --- |
 | --- | --- | --- | --- | --- |
-| 1 | The sender is the primary of the view it names | `ingress::guard`, `Diagnostic::SenderNotPrimary` | Covered by the system model. The model and the code assume a non-Byzantine cluster on authenticated, integrity-protected channels, so a message's sender is who it says it is. The check reads the model's `proposed i b` from the header view and `primary(view)` | Ruling, section 7 |
 | 1 | An entry's era is the view's era or its successor | `Diagnostic::EraDiscipline` | Present. An accepted ballot's era is at most its slot's era (`UVR.Core.Commit.accepted_era_le`, axiom-free): an acceptance follows a proposal, a proposal rests on a quorum's promises, and every promise at a slot is bounded by that slot's era, which the applied operations fix. The code's window is this bound read at the boundary | Covered |
 | 2 | One value per ballot at an acceptor | `Diagnostic::ConflictingEntry` | Present: `value i b` is a function and `acceptance` records the ballot only | Covered |
 | 2 | Votes come from distinct, weighted members | `DuplicatePrepareOk`, `UnknownSender`, weight-0 learners | Present: `q a` is a predicate over acceptors, so a member counts once or not at all | Covered |

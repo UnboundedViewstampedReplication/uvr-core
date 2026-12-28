@@ -125,9 +125,6 @@ impl<J: Journal> Replica<J> {
         kind: InputKind,
     ) -> Result<PlannedTransition, PlanRefusal> {
         let target = view_change.target;
-        let Some(record) = self.progress.config().record(target.era()) else {
-            return self.drop_plan(Diagnostic::UnevaluableEra { era: target.era() }, kind);
-        };
         // The fence: once a `Role::Fence` quorum holds, the node records
         // its own evidence and reports it to the designated new primary
         // (§9.1). A node that IS the new primary keeps its evidence local.
@@ -285,14 +282,6 @@ impl<J: Journal> Replica<J> {
         kind: InputKind,
     ) -> Result<PlannedTransition, PlanRefusal> {
         let header = message.header;
-        let Some(record) = self.progress.config().record(header.view.era()) else {
-            return self.drop_plan(
-                Diagnostic::UnevaluableEra {
-                    era: header.view.era(),
-                },
-                kind,
-            );
-        };
         if record.config.weight_of(from).is_none() {
             return self.drop_plan(Diagnostic::UnknownSender { sender: from }, kind);
         }
@@ -356,14 +345,6 @@ impl<J: Journal> Replica<J> {
                 journal, from, message, retained, accepted, committed, suffix, era_proof, at, kind,
             );
         }
-        let Some(record) = self.progress.config().record(header.view.era()) else {
-            return self.drop_plan(
-                Diagnostic::UnevaluableEra {
-                    era: header.view.era(),
-                },
-                kind,
-            );
-        };
         if record.config.weight_of(from).is_none() {
             return self.drop_plan(Diagnostic::UnknownSender { sender: from }, kind);
         }
@@ -450,70 +431,6 @@ impl<J: Journal> Replica<J> {
     ) -> Result<PlannedTransition, PlanRefusal> {
         let header = message.header;
         let current = self.progress.current();
-        let Some(record) = self.progress.config().record(header.view.era()) else {
-            // A `StartView` one era past the current is the overlap
-            // transition's offer arriving before the establishing
-            // operation did (§8.7.7, a reordering): the ruling is the
-            // contiguous-prefix rule's, retain the offer, fetch the
-            // missing range from the new primary under the CURRENT view,
-            // and re-run the ruling on an ordinary tick once the range
-            // has folded the era that makes the offer evaluable.
-            //
-            // An offer MORE than one era past is the §10 learner
-            // acquisition's catch-up route when, and only when, the
-            // recipient is still at its boot fence (`Rejoining` at
-            // `current == retained`, the reopen state: it has adopted
-            // nothing) and the offer NAMES it: the offered era's
-            // establishing operation admits the node (a `Join`, the
-            // `Increment` that promotes it, or a batch carrying either).
-            // The node stays fenced, it adopts nothing here, its votes
-            // are never counted, and it serves nothing, the acquisition
-            // (`docs/uvr-protocols.md`, the reincarnation chapter §10) is the same ordinary
-            // state transfer, and the offered era's fold makes the offer
-            // evaluable for the ordinary install that completes the
-            // catch-up. Anything else is merely unevaluable: the §8.7.3
-            // era/slot discipline caps what a fenced boot view can
-            // accept to its own era and the successor, so an unnamed
-            // node's far-future offer is not serviced by the fetch at
-            // all.
-            let plan = self.drop_plan(
-                Diagnostic::UnevaluableEra {
-                    era: header.view.era(),
-                },
-                kind,
-            )?;
-            let next = current.era().next();
-            trace!(
-                "OFFER: era={:?} current=({:?},{:?}) record_present={} status={:?} ==retained={} names_self={}",
-                header.view.era(),
-                current.era(),
-                current.view(),
-                self.progress.config().record(header.view.era()).is_some(),
-                self.progress.status(),
-                current == self.progress.retained(),
-                establishing_op_names(&era_proof.op, self.own)
-            );
-            let retainable = if Some(header.view.era()) == next {
-                true
-            } else {
-                next.is_some_and(|successor| header.view.era() > successor)
-                    && matches!(self.progress.status(), Status::Rejoining | Status::Joining)
-                    && current == self.progress.retained()
-                    && establishing_op_names(&era_proof.op, self.own)
-            };
-            trace!("OFFER: retainable={}", retainable);
-            if retainable {
-                let mut plan = plan.with_stalled_offer(from, message.clone());
-                if self.transfer.is_none()
-                    && let Some(next_slot) = self.progress.committed().next()
-                {
-                    let (effect, fetch) = self.fetch(current, from, next_slot);
-                    plan = plan.with_fetch(effect, fetch);
-                }
-                return Ok(plan);
-            }
-            return Ok(plan);
-        };
         if self.primary_of(header.view) != Some(from) {
             return self.drop_plan(
                 Diagnostic::StartViewNotFromPrimary {

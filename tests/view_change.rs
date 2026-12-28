@@ -590,7 +590,6 @@ fn start_view_conflicting_at_a_committed_slot_faults() {
     apply_all(&mut h, [0, 1, 2]);
     assert_eq!(snap(&h, n(2)).committed, 3);
 
-    // Fabricate a StartView from the legitimate primary of view 1 whose
     // suffix rewrites the committed slot 3. No honest quorum produces this.
     let forged = Message {
         header: Header {
@@ -906,7 +905,6 @@ fn bounded_suffix_packing_break_never_emits_a_hole() {
 }
 
 // 13. The §4 status gate is named: a node mid view change drops even
-//     SAME-VIEW traffic from the legitimate primary, and the drop names the
 //     status gate, `ViewMismatch` is reserved for a view that differs. The
 //     churn-window rejoin hunt printed `ViewMismatch { got == current }`
 //     thousands of times because both the Prepare and the Commit handlers
@@ -924,7 +922,6 @@ fn a_same_view_message_at_a_fencing_node_names_the_status_gate() {
     h.partition(vec![n(0)], vec![n(1), n(2)]);
     tick_into_view_change(&mut h, n(0), view(1));
 
-    // A same-view Prepare from the legitimate primary of view 1: the view
     // matches, the status refuses.
     let prepare = Message {
         header: Header {

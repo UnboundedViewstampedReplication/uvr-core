@@ -279,9 +279,7 @@ Three invariant clauses rule which peer messages the transition refuses. The cor
 
 **The view clause: a message not in the node's view is refused.** Exact-view validation is the fence (§2 rules 4 and 5): only the current view's traffic is served.
 
-- A normal-operation message from behind or outside the node's current view is refused as `Diagnostic::ViewMismatch`; a message whose era is outside the retention window, or whose sender is not the primary of the view it names, is refused first as `Diagnostic::UnevaluableEra` or `Diagnostic::SenderNotPrimary`, the guards run in that order. A same-view message whose refusal is the receiver's own status (`ViewChange`, an entry state) is refused as `Diagnostic::StatusGate`.
 - A state vote from behind the attempt's fence target is refused as `Diagnostic::StaleViewChange`; evidence for a view the node is not fencing into, or for one already finished, is refused as `Diagnostic::StaleEvidence`; an install offer for a view behind the node's is refused as `Diagnostic::StartViewFromStaleView`.
-- One carve-out is the §10 rule: a normal-operation message from the legitimate primary of a higher view is the qualified staleness signal, the node fences into the advertised view, fetches what it lacks, and installs only from protocol-qualified evidence; the message itself is never installation evidence (§13.4).
 
 ## 7. Transition publication and durability
 

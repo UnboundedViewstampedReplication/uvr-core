@@ -151,11 +151,9 @@ impl<J: Journal> Replica<J> {
     ) -> Result<PlannedTransition, PlanRefusal> {
         let header = message.header;
         // The ingress ruling (`crate::ingress`) has already run: the era
-        // was evaluable, the sender was the primary the header's view
         // selects, the entry's slot is above the committed frontier, and
         // the header's view equals the current view, the `Admitted` proof
         // of all four in the signature. A higher-view Prepare from the
-        // legitimate primary never reaches here: it is the §10 staleness
         // signal and the dispatch routed it to the fence-and-fetch
         // transition, and a boot-fenced node's §10 carve-out refused it
         // whole instead, no view adopted, no vote ever counted. The
@@ -691,7 +689,6 @@ impl<J: Journal> Replica<J> {
     ) -> Result<PlannedTransition, PlanRefusal> {
         let header = message.header;
         // The ingress ruling (`crate::ingress`) has already run, exactly as
-        // `plan_prepare` states it: the era was evaluable, the sender was
         // the primary the header's view selects, the carried frontier is
         // above the committed frontier, and the header's view equals the
         // current view, the `Admitted` proof in the signature. A

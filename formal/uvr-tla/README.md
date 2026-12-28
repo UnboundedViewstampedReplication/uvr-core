@@ -140,7 +140,6 @@ The eras model makes these state-space cuts:
    Era proofs and the three-record `OverlapTable` retention window are not model
    variables. Consequently the model permits a follower to join a later-era
    fence without already holding that era's committed establishing operation;
-   Rust requires an evaluable local era record before accepting that fence.
 5. The planned request is broadcast. This over-approximates routing to the
    selected old-era view quorum by permitting more replies, never fewer.
 6. Application and replay state are omitted because they feed no quorum.
@@ -171,8 +170,6 @@ era-1 fence without locally knowing the establishing entry committed, but a
 primary may not install that view until the maximum committed frontier in its
 selected ordinary reports covers the establishing slot. Merely preserving the
 entry is insufficient to prove that every `Normal` era-1 replica knows the
-configuration is established. Rust's stricter era-record guard is an
-implementation refinement of this model boundary.
 
 ### Configurations and measured runs
 

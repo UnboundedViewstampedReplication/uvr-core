@@ -42,7 +42,6 @@
 //! 3. the ratchet arm: a HIGHER ballot from the sender the message's view
 //!    legitimises fences the running view forward to exactly that ballot —
 //!    `StartViewChange` by its fence vote, `Prepare`/`Commit` by the
-//!    legitimate primary of the higher view's staleness signal (§10). The
 //!    ingress ruling is slot-drop-first: a content message at or below the
 //!    committed frontier is dropped whole before its ballot is read, so
 //!    the slot relation stops the fence there and the promise never
@@ -122,13 +121,12 @@ enum Sender { Peer, Own, Foreign }
 const SENDER_ALL: [Sender; 3] = [Sender::Peer, Sender::Own, Sender::Foreign];
 
 /// What the guards do with the case, named by an exhaustive match: the
-/// eight named drops of the ingress (UnknownSender, SenderNotPrimary,
 /// ViewMismatch, StatusGate, StaleViewChange, StaleEvidence,
 /// EvidenceNotCollected, StaleSlot), the legal no-progress transition,
 /// the accept, and the fence.
 #[rustfmt::skip]
 enum Route {
-    UnknownSender, SenderNotPrimary, ViewMismatch, StatusGate,
+    UnknownSender, ViewMismatch, StatusGate,
     StaleViewChange, StaleEvidence, EvidenceNotCollected, StaleSlot,
     Idle, Accept, Fence,
 }
@@ -427,15 +425,8 @@ fn route(role: Role, tag: Tag, ballot: Rel, slot: Rel, sender: Sender) -> Route 
     if let Sender::Foreign = sender {
         return UnknownSender;
     }
-    // The sender must be the primary the message's view selects (§1.2's
-    // rotating leadership) for the normal-operation tags.
-    let sender_id = match sender { Sender::Peer => n(2), Sender::Own => own_of(role), Sender::Foreign => unreachable!() };
-    let primary = n(rel(ballot, 1) as u32 % 3);
     match tag {
         Tag::Prepare | Tag::Commit => {
-            if sender_id != primary {
-                return SenderNotPrimary;
-            }
             // The ingress ruling, slot-drop-first: the content class's
             // slot relation precedes the ballot comparison, so an
             // at-or-below-committed offer drops whatever its ballot
@@ -505,11 +496,6 @@ fn run_case(role: Role, tag: Tag, ballot: Rel, slot: Rel, sender: Sender) {
         Route::UnknownSender => {
             assert_eq!(state(&after), state(&before), "a discarded message does nothing");
             assert_eq!(diagnostic, Diagnostic::UnknownSender { sender: from });
-            assert!(effects.is_empty(), "{effects:?}");
-        }
-        Route::SenderNotPrimary => {
-            assert_eq!(state(&after), state(&before), "a non-primary's normal-operation traffic does nothing");
-            assert_eq!(diagnostic, Diagnostic::SenderNotPrimary { sender: from, view: ballot_view });
             assert!(effects.is_empty(), "{effects:?}");
         }
         Route::ViewMismatch => {

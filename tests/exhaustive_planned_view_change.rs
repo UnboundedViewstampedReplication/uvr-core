@@ -53,7 +53,7 @@ const BOOT_ALL: [Boot; 2] = [Boot::Normal, Boot::Rejoining];
 
 /// What the handler does with the case, named by an exhaustive match.
 #[rustfmt::skip]
-enum Route { UnknownSender, Stale, Unevaluable, Fenced, Answer }
+enum Route { UnknownSender, Stale, Fenced, Answer }
 
 #[rustfmt::skip]
 fn route(sender: Sender, era: EraRel, boot: Boot) -> Route {
@@ -61,7 +61,6 @@ fn route(sender: Sender, era: EraRel, boot: Boot) -> Route {
         Sender::Foreign => Route::UnknownSender,
         Sender::Primary => match era {
             EraRel::Less => Route::Stale,
-            EraRel::Greater => Route::Unevaluable,
             EraRel::Equal => match boot {
                 Boot::Normal => Route::Answer,
                 Boot::Rejoining => Route::Fenced,
@@ -105,12 +104,11 @@ fn run_case(sender: Sender, era: EraRel, boot: Boot) {
     let sent = released(&outcome);
     let published = matches!(outcome, StepOutcome::Published { .. });
     match route(sender, era, boot) {
-        Route::UnknownSender | Route::Stale | Route::Unevaluable | Route::Fenced => {
+        Route::UnknownSender | Route::Stale | Route::Fenced => {
             assert!(published && sent.is_empty(), "a dropped solicitation emits nothing: {sent:?}");
             let named = match route(sender, era, boot) {
                 Route::UnknownSender => matches!(diagnostic, Some(Diagnostic::UnknownSender { sender: x }) if x == from),
                 Route::Stale => matches!(diagnostic, Some(Diagnostic::StaleEvidence { got, .. }) if got == header_view),
-                Route::Unevaluable => matches!(diagnostic, Some(Diagnostic::UnevaluableEra { era }) if era == header_view.era()),
                 Route::Fenced => matches!(diagnostic, Some(Diagnostic::StaleViewChange { got, .. }) if got == header_view),
                 _ => false,
             };

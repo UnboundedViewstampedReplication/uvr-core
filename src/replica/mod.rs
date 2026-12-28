@@ -56,7 +56,6 @@
 //!
 //! VRR-2012 §5 is live: tick-driven timeout detection (S4, the knob is
 //! [`ViewChangeKnobs::primary_timeout`], and only same-view [`crate::wire::Tag::Prepare`]/[`crate::wire::Tag::Commit`]
-//! from the legitimate primary count as activity), the [`crate::wire::Tag::StartViewChange`]
 //! fence ([`crate::quorum::Role::Fence`]), [`crate::wire::Tag::DoViewChange`] evidence
 //! ([`crate::quorum::Role::ViewChange`]), and [`crate::wire::Tag::StartView`] installation. History selection
 //! ranks by `retained` view first, then `accepted` frontier (§1.3), the
@@ -505,7 +504,6 @@ pub enum PublishOutcome {
 /// Both are policy, not consensus rules: correctness never depends on their
 /// values. `primary_timeout` is measured in host ticks (S4, the core reads
 /// no clock): a [`crate::progress::Status::Normal`] backup that has seen no same-view [`crate::wire::Tag::Prepare`] or
-/// [`crate::wire::Tag::Commit`] from the legitimate primary for more than `primary_timeout`
 /// ticks enters the next view change. `0` disables tick-driven suspicion
 /// (the bootstrap and message-driven view changes still run); the genesis
 /// bootstrap then behaves exactly as the bootstrap rule specifies.
@@ -1008,7 +1006,6 @@ struct Bookkeeping {
     /// The gossip-witness-list update (the reincarnation gossip doc).
     witnesses: WitnessesUpdate,
     /// Refresh of the primary-activity baseline (S4): the tick of a
-    /// same-view [`crate::wire::Tag::Prepare`]/[`crate::wire::Tag::Commit`] from the legitimate primary, or of a
     /// [`crate::wire::Tag::StartView`] adoption, the new primary has just proved itself alive.
     activity: Option<Tick>,
 }
@@ -1185,7 +1182,6 @@ pub struct Replica<J: Journal> {
     /// The host's view-change knobs (W5).
     knobs: ViewChangeKnobs,
     /// The tick of the last same-view [`crate::wire::Tag::Prepare`]/[`crate::wire::Tag::Commit`] from the
-    /// legitimate primary, or of the last view adoption (S4). The baseline
     /// the timeout in [`ViewChangeKnobs::primary_timeout`] measures from.
     primary_activity: Tick,
     /// The in-flight view-change attempt, if any. Volatile, the
@@ -1706,7 +1702,6 @@ impl<J: Journal> Replica<J> {
     /// [`crate::progress::Status::Rejoining`] node whose primary has been silent for more than
     /// [`ViewChangeKnobs::primary_timeout`] ticks enters the next view
     /// change. Silence is measured from the last same-view [`crate::wire::Tag::Prepare`] or
-    /// [`crate::wire::Tag::Commit`] from the legitimate primary (or the last view adoption);
     /// the primary of the current view never suspects itself, and a
     /// [`crate::progress::Status::Joining`] node or already-[`crate::progress::Status::ViewChange`] node has nothing to suspect,
     /// a stalled attempt is state transfer's repair (§10), not a fresh timeout.
@@ -2624,7 +2619,6 @@ impl<J: Journal> Replica<J> {
 
     /// The primary of `view` under its era's configuration, or `None` when
     /// the era is outside the retention window (the message is then
-    /// unevaluable).
     fn primary_of(&self, view: Ballot) -> Option<NodeId> {
         self.progress
             .config()
@@ -2949,14 +2943,10 @@ impl<J: Journal> Replica<J> {
     }
 
     /// The content-class ingress: the qualification the Prepare and Commit
-    /// handlers share (the era must be evaluable, the sender must be the
-    /// primary the message's view selects), then the slot and ballot ruling
     /// of [`crate::ingress`], the single place the ingress law is stated.
     ///
     /// The order is the observable protocol: the membership discard of
-    /// [`Self::plan_peer`] has already fired, the era and primary gates
-    /// precede the ruling (a message whose era is unevaluable is refused as
-    /// such, whatever its ballot carries), and a node still inside its boot
+    /// [`Self::plan_peer`] has already fired, and a node still inside its boot
     /// fence runs the ruling's carve-out
     /// ([`crate::ingress::guard_at_boot_fence`], §10): it neither fences
     /// into the advertised view nor serves it.
@@ -2968,31 +2958,6 @@ impl<J: Journal> Replica<J> {
         kind: InputKind,
     ) -> Result<ContentIngress, PlanRefusal> {
         let header = message.header;
-        // The era must be evaluable: outside the retention window the
-        // configuration that would judge the message is gone.
-        if self.progress.config().record(header.view.era()).is_none() {
-            return self
-                .drop_plan(
-                    Diagnostic::UnevaluableEra {
-                        era: header.view.era(),
-                    },
-                    kind,
-                )
-                .map(|plan| ContentIngress::Dropped(Box::new(plan)));
-        }
-        // The sender must be the primary of the message's view under that
-        // view's era configuration (§1.2).
-        if self.primary_of(header.view) != Some(from) {
-            return self
-                .drop_plan(
-                    Diagnostic::SenderNotPrimary {
-                        sender: from,
-                        view: header.view,
-                    },
-                    kind,
-                )
-                .map(|plan| ContentIngress::Dropped(Box::new(plan)));
-        }
         // The ruling: the node's boot fence selects the carve-out, and the
         // slot relation precedes the ballot comparison in both.
         let current = self.progress.current();
@@ -3014,10 +2979,8 @@ impl<J: Journal> Replica<J> {
     /// view-change exchange, the non-stop overlap exchange (§8.7.7), and
     /// state transfer are live.
     ///
-    /// A same-view [`crate::wire::Tag::Prepare`] or [`crate::wire::Tag::Commit`] from the legitimate primary is
     /// proof of primary life: whatever its outcome (accept, gap, named
     /// drop), it refreshes the suspicion baseline (S4). A higher-view
-    /// [`crate::wire::Tag::Prepare`]/[`crate::wire::Tag::Commit`] from the legitimate primary of the view it names
     /// is proof the node is stale (§10): the node fences into that view
     /// and fetches, but the message itself installs nothing (§13.4). The
     /// content class reaches its handlers only through the ingress
@@ -3064,7 +3027,6 @@ impl<J: Journal> Replica<J> {
         let header = message.header;
         let current = self.progress.current();
         let primary_life = match &message.body {
-            // A same-view Prepare/Commit from the legitimate primary: the
             // primary is alive (a backup's baseline).
             Body::Prepare { .. } | Body::Commit { .. } => {
                 header.view == current && self.primary_of(header.view) == Some(from)
@@ -3084,13 +3046,11 @@ impl<J: Journal> Replica<J> {
                     && self.primary_of(current) == Some(self.own)
                     && !self.stop_the_world_transition_outstanding()
             }
-            // A same-view Fuse from the legitimate primary: the equivalent
             // sequence of `Prepare`s (`docs/uvr-fuse.md` §1), the
             // primary is alive (a backup's baseline).
             Body::Fuse { .. } => {
                 header.view == current && self.primary_of(header.view) == Some(from)
             }
-            // A same-view transfer chunk from the legitimate primary: the
             // view it answers a fetch under is alive.
             Body::NewState { .. } => {
                 header.view == current && self.primary_of(header.view) == Some(from)

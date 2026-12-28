@@ -1116,7 +1116,6 @@ fn f_boot_fetch_route_acquires_the_admitting_era() {
 
     // The retained offer re-runs on an ordinary tick (the contiguous-prefix
     // rule): the
-    // fetched era makes it evaluable, the install adopts the view, and
     // the boot fence is discharged by the fetch the standby opened.
     h.tick(bumped);
     assert_eq!(

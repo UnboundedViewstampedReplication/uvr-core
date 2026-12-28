@@ -43,22 +43,6 @@ use crate::progress::Status;
 pub enum Diagnostic {
     /// The transition dropped nothing.
     None,
-    /// The message's era is outside the configuration retention window, so
-    /// the configuration that would judge it is gone: the message is
-    /// unevaluable. A peer that far behind must state-transfer (VRR-2012's §10
-    /// recovery, guarded here by era proofs; §14.2).
-    UnevaluableEra {
-        /// The unevaluable era.
-        era: Era,
-    },
-    /// The sender is not the primary of the message's view under that view's
-    /// era configuration (§1.2's rotating leadership).
-    SenderNotPrimary {
-        /// The transport-attributed sender.
-        sender: NodeId,
-        /// The view the message claimed.
-        view: Ballot,
-    },
     /// The message's view differs from the node's current view and no
     /// adoption rule applies. View change and restart have their own
     /// adoption rules; normal operation drops the message.

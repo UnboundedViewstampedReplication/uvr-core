@@ -1359,7 +1359,6 @@ pub struct EraRecord {
 /// This is not a configuration history. It exists to evaluate quorums under era `e`
 /// and era `e+1` in the same instant, non-stop transitions and stop-the-world both
 /// (§8.7.7), and to rule on a lagging peer's previous-era traffic as a decision
-/// (evaluable) rather than incapacity (`Diagnostic::UnevaluableEra`).
 ///
 /// The journal may reclaim the physical slabs that carried the establishing operations
 /// (S1); this table is what remains correct afterwards, which is its reason to exist.
@@ -1373,9 +1372,7 @@ pub struct EraRecord {
 /// practice `current - 1` and `current`, since `current + 1` is not yet established.
 /// Overlap mode (§8.7.7) evaluates quorums under era `e` and era `e+1` in the same
 /// instant, so both must be resident. The previous era is retained so that in-flight
-/// messages from a peer that has not yet learned of the era change remain *evaluable*
 /// rather than merely undecidable. A message naming an era outside the window is not
-/// evaluable and is **dropped**, not faulted, a peer that far behind must obtain a
 /// current state by state transfer (§14.2; VRR-2012's §10 names the same obligation
 /// recovery), which is the mechanism
 /// VRR-2012 already requires for a stale peer. The window is deliberately small: an
@@ -1428,8 +1425,6 @@ impl OverlapTable {
     /// The record for `era`, if it is inside the retention window.
     ///
     /// `None` means either the era was evicted or it was never established, and the
-    /// caller need not distinguish: both make a message naming that era unevaluable,
-    /// and an unevaluable message is dropped (see the type docs). Where two records
     /// exist for one era, possible only for era 0, established by both genesis and
     /// [`SystemOperation::Void`], the latest is returned.
     #[must_use]
