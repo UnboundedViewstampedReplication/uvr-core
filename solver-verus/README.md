@@ -102,11 +102,12 @@ Verus contracts erased. The scalar arrays, fixed witnesses, named unchanged
 outcomes, `Runtime` fields and transition guards retain their Java meanings;
 only Rust's total indexing and explicit numeric bounds are added.
 
-The geometric witness is `valid_paper_pivot`: both `active_q` and
-`prospective_q_prime` are strict majorities under the **old-era** weights, their
-intersection is exactly the leader, the era advances once, and the new weights
-select the target primary. `valid_surface` additionally makes malformed shapes
-ordinary false outcomes.
+The geometric witness is `valid_paper_pivot`: `active_q` is a strict majority
+under the **old-era** weights (phase two of the old era), `prospective_q_prime`
+is a strict majority under the **new-era** weights (phase one of the crossing
+ballot's era), their intersection is exactly the leader, the era advances once,
+and the new weights select the target primary. `valid_surface` additionally
+makes malformed shapes ordinary false outcomes.
 
 `admit_promise` and `admit_acceptance` keep phase-one and phase-two evidence in
 separate boolean arrays. Their named outcomes cover state, kind, unknown sender,

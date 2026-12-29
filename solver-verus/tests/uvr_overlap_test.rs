@@ -113,13 +113,14 @@ fn java_surface_and_arithmetic_examples() {
         b.suffix_boundary,
     ));
 
-    // G1: a singleton new-era majority is not the selected old-era qI witness.
+    // The singleton prospective set is a new-era majority only: a member
+    // of the crossing ballot's phase-one family. G1 accepts it.
     let singleton = vec![false, false, true];
     assert!(strict_majority(
         masked_total(&b.new_weights, &singleton),
         total(&b.new_weights),
     ));
-    assert!(!valid_paper_pivot(
+    assert!(valid_paper_pivot(
         &b.nodes,
         &b.old_weights,
         &b.new_weights,
@@ -527,7 +528,8 @@ fn exhaustive_primary_surface_and_selection_domains() {
     }
 
     // Every surface in the two-node closed weight/mask/ballot domain agrees
-    // with an independent scalar oracle, including both old-era majority legs.
+    // with an independent scalar oracle: the active leg under old-era weights
+    // and the prospective leg under new-era weights.
     for n in 0..=2 {
         let nodes: Vec<i64> = (0..n).map(|i| i as i64).collect();
         for old_code in 0..3usize.pow(n as u32) {
@@ -552,7 +554,7 @@ fn exhaustive_primary_surface_and_selection_domains() {
                                         && positive[new_view as usize % positive.len()] == leader;
                                     let expected = leader < n
                                         && majority(&old, &active)
-                                        && majority(&old, &prospective)
+                                        && majority(&new, &prospective)
                                         && active[leader]
                                         && prospective[leader]
                                         && (0..n)

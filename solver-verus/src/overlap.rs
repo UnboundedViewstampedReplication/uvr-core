@@ -1,8 +1,10 @@
 //! Runtime overlap vote counting, a direct Verus port of `solver/UvrOverlap.java`.
 //!
-//! The fixed little-q witnesses are distinct from response evidence. Both the
-//! active and prospective masks are strict majorities under the old era. The
-//! ordinary Rust build runs these same bodies with specification code erased.
+//! The fixed little-q witnesses are distinct from response evidence. The active
+//! phase-two set is measured under the old era's configuration; the prospective
+//! phase-one set is measured under the crossing ballot's era, the new era's
+//! configuration. The ordinary Rust build runs these same bodies with
+//! specification code erased.
 //!
 //! Who does what (`docs/architecture.md` Q3): this kernel admits, refuses,
 //! casts, aborts and certifies; it names no view. The Planner names the view a
@@ -157,8 +159,8 @@ pub open spec fn valid_paper_pivot_value(
         0 <= i < nodes.len() && 0 <= j < nodes.len() && i < j ==> nodes[i] != nodes[j])
     &&& 2 * masked_sum_to(old_weights, active_q, nodes.len() as int)
         > sum_to(old_weights, nodes.len() as int)
-    &&& 2 * masked_sum_to(old_weights, prospective_q_prime, nodes.len() as int)
-        > sum_to(old_weights, nodes.len() as int)
+    &&& 2 * masked_sum_to(new_weights@, prospective_q_prime, nodes.len() as int)
+        > sum_to(new_weights@, nodes.len() as int)
     &&& active_q[leader] && prospective_q_prime[leader]
     &&& (forall|j: int| 0 <= j < active_q.len() && j != leader
         ==> !(active_q[j] && prospective_q_prime[j]))
@@ -578,7 +580,9 @@ pub fn strict_majority(quorum_weight: i64, total_weight: i64) -> bool {
     2 * quorum_weight > total_weight
 }
 
-/// The geometric casting witness. Both little-q sets are old-era majorities.
+/// The geometric casting witness. The active phase-two set is an old-era
+/// majority; the prospective phase-one set is a new-era majority of the
+/// crossing ballot's era, and the new weights select the target primary.
 #[cfg_attr(verus_only, verus_spec(result =>
     requires
         nodes@.len() == old_weights@.len(),
@@ -611,9 +615,10 @@ pub fn valid_paper_pivot(
     suffix_boundary: i64,
 ) -> bool {
     let old_total = total(old_weights);
+    let new_total = total(new_weights);
     unique_nodes(nodes)
         && strict_majority(masked_total(old_weights, active_q), old_total)
-        && strict_majority(masked_total(old_weights, prospective_q_prime), old_total)
+        && strict_majority(masked_total(new_weights, prospective_q_prime), new_total)
         && singleton_at_leader(active_q, prospective_q_prime, leader)
         && new_era == old_era + 1
         && primary_index(new_weights, new_view) == leader as isize
@@ -909,7 +914,7 @@ pub fn phase_one_complete(
 pub struct Runtime {
     /// Nonleader phase-one receipts.
     pub seen_promise: Vec<bool>,
-    /// Fixed prospective old-era vote set.
+    /// Fixed prospective new-era vote set.
     pub prospective_q_prime: Vec<bool>,
     /// Casting leader's array index.
     pub leader: usize,
@@ -1518,8 +1523,8 @@ pub fn response_set_preserved(
             0 <= i < nodes@.len() && 0 <= j < nodes@.len() && i < j ==> nodes@[i] != nodes@[j]),
         result ==> 2 * masked_sum_to(old_weights@, active_q@, nodes@.len() as int)
             > sum_to(old_weights@, nodes@.len() as int),
-        result ==> 2 * masked_sum_to(old_weights@, prospective_q_prime@, nodes@.len() as int)
-            > sum_to(old_weights@, nodes@.len() as int),
+        result ==> 2 * masked_sum_to(new_weights@, prospective_q_prime@, nodes@.len() as int)
+            > sum_to(new_weights@, nodes@.len() as int),
         result ==> active_q@[leader as int] && prospective_q_prime@[leader as int],
         result ==> (forall|j: int| 0 <= j < active_q@.len() && j != leader
             ==> !(active_q@[j] && prospective_q_prime@[j])),
@@ -1550,8 +1555,8 @@ pub fn valid_surface(
         && leader < nodes.len()
         && strict_majority(masked_total(old_weights, active_q), total(old_weights))
         && strict_majority(
-            masked_total(old_weights, prospective_q_prime),
-            total(old_weights),
+            masked_total(new_weights, prospective_q_prime),
+            total(new_weights),
         )
         && singleton_at_leader(active_q, prospective_q_prime, leader)
         && old_era >= 0
@@ -1575,7 +1580,7 @@ pub struct Boundary {
     pub new_weights: Vec<i64>,
     /// Active old-era commit witness.
     pub active_q: Vec<bool>,
-    /// Prospective phase-one witness, also measured in the old era.
+    /// Prospective phase-one witness, measured in the new era.
     pub prospective_q_prime: Vec<bool>,
     /// Leader index.
     pub leader: usize,

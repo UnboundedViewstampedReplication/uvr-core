@@ -1,7 +1,7 @@
 {
   "_type": "seal",
   "folder": "solver-verus/src",
-  "seal": "66d5bc8cc8516ac5ab5fe8c1be3048d042474eb77a4594c853347d70aefc8a23",
+  "seal": "4bcd4100030cac74eb1ad89ee1af4453b0632763aedb51a63017cdc6582a2871",
   "files": [
     {
       "path": "lib.rs",
@@ -9,7 +9,7 @@
     },
     {
       "path": "overlap.rs",
-      "sha256": "dd65c886c1f6c9afae9eba2d5db616db52e600a65ba7d33767954d3d4f4f0658"
+      "sha256": "775f60802ef1d103e5e3a518e94df98e300ab8fbb9769cd143345f6fef410e88"
     },
     {
       "path": "planner.rs",

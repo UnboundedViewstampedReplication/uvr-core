@@ -85,8 +85,9 @@ planner 构造有界重构计划；只有当 reducer 完整消耗候选、且目
 Rust 构建擦除 Verus 契约后执行完全相同的函数体。标量数组、固定 witness、具名不变
 结果、`Runtime` 字段和转换卫兵保持 Java 语义；仅增加 Rust 全函数下标与显式数值界。
 
-几何 witness 是 `valid_paper_pivot`：`active_q` 与 `prospective_q_prime` 都在
-**旧 era** 权重下构成严格多数，其交集恰为 leader，era 前进一次，且新权重选择目标主节点。
+几何 witness 是 `valid_paper_pivot`：`active_q` 在**旧 era** 权重下构成严格多数（旧 era 的
+phase two），`prospective_q_prime` 在**新 era** 权重下构成严格多数（crossing ballot 的
+era 的 phase one），其交集恰为 leader，era 前进一次，且新权重选择目标主节点。
 `valid_surface` 还将畸形形状作为普通的 false 结果。
 
 `admit_promise` 与 `admit_acceptance` 用分离的布尔数组保存 phase-one 与 phase-two
