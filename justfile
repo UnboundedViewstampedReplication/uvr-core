@@ -132,3 +132,10 @@ runpod-clean-state:
 # Show H200 stock and the Secure Cloud price.
 runpod-stock:
     {{ ctl }} gpu list | jq '.[] | select(.gpuId == "{{ gpu }}")'
+
+# Full smoke cycle: stop, start, harness loop, stop (scripts/leanstral-smoke.sh).
+[no-cd]
+runpod-smoke *ARGS:
+    #!/bin/zsh
+    set -euo pipefail
+    exec {{ justfile_directory() }}/scripts/leanstral-smoke.sh {{ ARGS }}
