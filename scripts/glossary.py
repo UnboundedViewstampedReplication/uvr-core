@@ -50,6 +50,9 @@ FIELD_LABELS = (
     "Dependency",
     "Required or chosen",
 )
+# Concepts the extraction recorded but the design no longer carries. Their
+# rows stay in the fragments file as literal text; their codes do not exist.
+RETIRED_CODES = frozenset({"E06"})
 COORD = re.compile(r"Paragraph\s+(\d{3})\s*/\s*([A-Za-z0-9\-]+)")
 
 
@@ -159,7 +162,11 @@ def build(links: dict):
         raise SystemExit("FAIL: parsed no concepts")
     if not fragments:
         raise SystemExit("FAIL: parsed no fragments")
+    retired_entries = [e for e in entries if e.code in RETIRED_CODES]
+    active = [e for e in entries if e.code not in RETIRED_CODES]
 
+    # full lookup: fragments that name a retired concept must still match, so
+    # the row can carry the EXTINCT marker instead of a dangling code.
     by_key, title_collisions = {}, []
     for e in entries:
         key = normalise(e.title)
@@ -172,14 +179,19 @@ def build(links: dict):
             alias = normalise(re.split(r"\s*\(", tail, maxsplit=1)[0])
             if alias:
                 by_key.setdefault(alias, e.code)
+    # cross-references and dependencies only ever resolve to living codes
+    by_key_active = {k: c for k, c in by_key.items() if c not in RETIRED_CODES}
 
     unresolved_concept = []
     for rec in fragments:
-        codes, literals = [], []
+        codes, literals, extinct = [], [], 0
         for name in split_list(rec["fields"].get("Concept", "")):
             bare = re.sub(r"\s*\(.*?\)\s*", "", name).strip().rstrip(".")
             code = by_key.get(normalise(bare))
-            if code:
+            if code and code in RETIRED_CODES:
+                literals.append(f"{name} [EXTINCT]")
+                extinct += 1
+            elif code:
                 codes.append(code)
             else:
                 literals.append(name)
@@ -187,6 +199,7 @@ def build(links: dict):
                     unresolved_concept.append(f"{rec['coord']}: {name!r}")
         rec["econcepts"] = codes
         rec["econcepts_lits"] = literals
+        rec["extinct"] = extinct
 
     code_by_coord = {rec["coord"]: rec["fcode"] for rec in fragments}
     unresolved_also = 0
@@ -205,7 +218,7 @@ def build(links: dict):
                     unresolved_also += 1
         raw = " ".join(t for _, t in e.fields.get("Direct dependencies", []))
         e.deps_raw = raw
-        e.deps_e = [by_key.get(normalise(n)) for n in split_list(raw)]
+        e.deps_e = [by_key_active.get(normalise(n)) for n in split_list(raw)]
         e.deps_e = [c for c in e.deps_e if c]
 
     def cell(text):
@@ -221,7 +234,7 @@ def build(links: dict):
         "`uv run scripts/glossary.py build docs`.",
         "",
     ]
-    for e in entries:
+    for e in active:
         meaning = " ".join(t for _, t in e.fields.get("Meaning", []))
         first = " ".join(t for _, t in e.fields.get("First appearance", []))
         classification = " ".join(t for _, t in e.fields.get("Classification", []))
@@ -241,6 +254,44 @@ def build(links: dict):
         lines += [f"- also: {f}" for f in e.also]
         lines += [f"- also-raw: Paragraph {f}" for f in e.also_lits]
         lines.append("")
+
+    def render_record(e: Entry, retired: bool):
+        out = [f"## {e.code}", f"- term: {e.title}"]
+        first = " ".join(t for _, t in e.fields.get("First appearance", []))
+        classification = " ".join(t for _, t in e.fields.get("Classification", []))
+        meaning = " ".join(t for _, t in e.fields.get("Meaning", []))
+        if first:
+            out.append(f"- first: {first}")
+        if classification:
+            out.append(f"- class: {classification}")
+        if meaning:
+            out.append(f"- meaning: {meaning}")
+        for _, tail in e.fields.get("Equivalent wording", []):
+            out.append(f"- alias: {tail}")
+        raw = " ".join(t for _, t in e.fields.get("Direct dependencies", []))
+        if raw:
+            out.append(f"- deps: {raw} (EXTINCT)")
+        for fcode in e.also:
+            out.append(f"- also: {fcode}")
+        for lit in e.also_lits:
+            out.append(f"- also-raw: Paragraph {lit}")
+        if retired:
+            out.append("- status: EXTINCT")
+        return out
+
+    if retired_entries:
+        lines += [
+            "# Retired concepts - EXTINCT",
+            "",
+            "Not part of the design. Records are kept for provenance only:",
+            "no dependency resolves to them, no fragment maps to their codes,",
+            "and the fragments file cites them with the ` [EXTINCT]` marker.",
+            "Every retired record's last field is `- status: EXTINCT`.",
+            "",
+        ]
+        for e in retired_entries:
+            lines += render_record(e, True)
+            lines.append("")
     TERMS.parent.mkdir(parents=True, exist_ok=True)
     TERMS.write_text("\n".join(lines), encoding="utf-8")
 
@@ -290,6 +341,9 @@ def build(links: dict):
         "`F<NNNN>` names one sentence at one paragraph coordinate, in dataset",
         "order. A concept's `also:` lines point at fragment codes; a",
         "fragment's `concepts:` column names concept codes.",
+        "A retired concept keeps its record in the terms file with",
+        "`- status: EXTINCT`, and the fragments file cites it as `name [EXTINCT]`",
+        "rather than mapping it to a living code.",
         "",
         "## Searching",
         "",
@@ -318,7 +372,8 @@ def build(links: dict):
         "",
         "## Manifest",
         "",
-        f"- concepts: {len(entries)} records with E codes",
+        f"- concepts: {len(entries)} records with E codes,"
+        f" of which {len(retired_entries)} EXTINCT",
         f"- fragments: {len(fragments)} records with F codes",
         f"- sentence concepts named outside the glossary: "
         f"{len({l.split(': ', 1)[1].lower() for l in unresolved_concept})}"
@@ -337,7 +392,10 @@ def build(links: dict):
     ]
     READ.write_text("\n".join(readme), encoding="utf-8")
 
-    print(f"concepts: {len(entries)}")
+    print(f"concepts: {len(entries)} records"
+          f" ({len(retired_entries)} EXTINCT, retired codes:"
+          f" {', '.join(sorted(RETIRED_CODES))}"
+          f" = {', '.join(e.title for e in retired_entries)})")
     if title_collisions:
         print(f"title collisions indexed to first: {len(title_collisions)}")
         for c in title_collisions[:5]:
@@ -388,8 +446,18 @@ def find(pattern: str, which: str = "both") -> int:
 def lookup(name: str) -> int:
     """Name or alias -> E code, by walking the terms file."""
     want = normalise(name)
+    text = TERMS.read_text(encoding="utf-8").splitlines()
+    # pair each record's heading with its trailing `- status: EXTINCT` line
+    extinct = set()
+    for i, line in enumerate(text):
+        if line == "- status: EXTINCT":
+            for back in range(i, max(i - 40, -1), -1):
+                m = re.match(r"^## ((?:E|T)\d+)$", text[back])
+                if m:
+                    extinct.add(m.group(1))
+                    break
     current, code, aliases_hit = None, None, 0
-    for line in TERMS.read_text(encoding="utf-8").splitlines():
+    for line in text:
         m = re.match(r"^## ((?:E|T)\d+)$", line)
         if m:
             current = m.group(1)
@@ -403,7 +471,8 @@ def lookup(name: str) -> int:
             elif want in alias:
                 aliases_hit += 1
     if code:
-        print(f"{name} -> {code}")
+        mark = " (EXTINCT)" if code in extinct else ""
+        print(f"{name} -> {code}{mark}")
         return 0
     raise SystemExit(f"no concept named {name!r}"
                      + (f"; {aliases_hit} partial alias hit(s)" if aliases_hit else ""))

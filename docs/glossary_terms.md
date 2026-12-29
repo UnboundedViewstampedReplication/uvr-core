@@ -97,26 +97,6 @@ Aliases cross-reference their concept; fragments live in
 - also: F0476
 - also: F0546
 
-## E06
-- term: Nomination rider
-- first: Paragraph 000 / S5.
-- class: safety; reconfiguration.
-- meaning: UVR adds one reconfiguration operation that advances the view at an era boundary so deterministic leadership is retained when the voter sequence changes; it shares its carrier operation's era. Leader assignment becomes part of the committed membership transition without crash-driven view change.
-- alias: nomination at an era boundary (Paragraph 018 / S6); planner-emitted nomination rider (Paragraph 025 / S8); stable-leader plan (Paragraph 057 / Caption S1); stable-leader nomination (Paragraph 062 / Caption S1); nomination-enabled leadership movement (Paragraph 026 / S2); nomination (Paragraph 020 / S3 wording).
-- deps: weighted configuration; quorum families; view-based primary selection.
-- deps-e: E71, E16
-- also: F0051
-- also: F0099
-- also: F0146
-- also: F0158
-- also: F0175
-- also: F0184
-- also: F0341
-- also: F0385
-- also: F0547
-- also-raw: Paragraph 062/Caption
-- also-raw: Paragraph 071/Invariant
-
 ## E07
 - term: Ordinary phase-two execution
 - first: Paragraph 000 / S6.
@@ -2100,7 +2080,7 @@ Aliases cross-reference their concept; fragments live in
 - meaning: Each establishing operation advances era, while a nomination rider shares its carrier operation's era: membership/era movement is distinguished from the rider's view-only role.
 - alias: establishing operation / establishing batch (Paragraph 082 / S5 dependency wording).
 - deps: configuration era; nomination rider; per-slot fold.
-- deps-e: E72, E06, E52
+- deps-e: E72, E52
 - also: F0386
 - also-raw: Paragraph 071/Body
 
@@ -2391,7 +2371,7 @@ Aliases cross-reference their concept; fragments live in
 - meaning: Executable nomination supplies operational leader assignment while the era map supplies adjacent-era discipline: selecting the leader is distinguished from preserving quorum evidence.
 - alias: None recorded.
 - deps: nomination rider; era follows the log; adjacent-era quorum intersection.
-- deps-e: E06, E92, E05
+- deps-e: E92, E05
 - also: F0099
 - also: F0178
 - also: F0185
@@ -2403,7 +2383,7 @@ Aliases cross-reference their concept; fragments live in
 - meaning: At moving boundaries parentheses show rider offsets; at scaling boundaries they show the full leader-preserving voter cycle: two uses of the tables' parenthesised numbers with the same underlying primary-selection rule.
 - alias: nomination examples in replacement schedules (Paragraph 082 / S13).
 - deps: nomination rider; scaling-boundary view cycle.
-- deps-e: E06, E157
+- deps-e: E157
 - also: F0394
 - also-raw: Paragraph 057/Caption
 - also-raw: Paragraph 062/Caption
@@ -2415,7 +2395,7 @@ Aliases cross-reference their concept; fragments live in
 - meaning: The three-voter schedule has no scaling boundary, so its nomination riders accompany both era transitions within the fused reconfiguration round: the general Fuse and nomination rules applied to the two-era example.
 - alias: None recorded.
 - deps: three-voter schedule; nomination rider; Fuse envelope.
-- deps-e: E06, E24
+- deps-e: E24
 
 ## E205
 - term: Five-voter scaled Fuse plan
@@ -2610,7 +2590,7 @@ Aliases cross-reference their concept; fragments live in
 - meaning: After processing a fused slab whose era/view ballot increments, leader commit implies replicas have promised the new ballot; replicas are then in the new configuration era with matching view numbers: the configuration/leadership result of the committed fused transition.
 - alias: None recorded.
 - deps: tail-promise fencing; nomination rider; committed membership operation.
-- deps-e: E176, E06, E93
+- deps-e: E176, E93
 - also: F0388
 - also: F0430
 
@@ -2966,7 +2946,7 @@ Aliases cross-reference their concept; fragments live in
 - meaning: The abstract frames the mechanism: the planner constructs reducer-checked reconfiguration plans whose adjacent eras preserve crash-consistent quorums and whose nomination riders advance the view to retain a stable leader; each replica applies the plan using the normal VR phase-two protocol; a Fuse envelope replicates the bounded plan in one consensus round trip while the stable leader uses casting votes to avoid a pipeline stall.
 - alias: re-expresses **Reducer-checked plan** (E04), **Adjacent-era quorum intersection** (E05), **Nomination rider** (E06), **Ordinary phase-two execution** (E07), **Leader casting vote** (E08), **One-round reconfiguration budget** (E25) and **Bounded Fuse envelope** (E26) - the abstract-level framing of the same ideas.
 - deps: reducer-checked plan; adjacent-era quorum intersection; nomination rider; Fuse envelope.
-- deps-e: E04, E05, E06, E24
+- deps-e: E04, E05, E24
 
 ## E260
 - term: Artefact enumeration
@@ -2984,7 +2964,7 @@ Aliases cross-reference their concept; fragments live in
 - meaning: Turner supplies the UPaxos quorum and agreement theory. UVR adds the constructive planner, the nomination rider and fused execution. The sentence divides the contribution between external theory and UVR's three constructions.
 - alias: re-expresses **UPaxos proof basis** (E30) for the Turner half and **Planner** (E43), **Nomination rider** (E06) and **Fuse envelope** (E24) for the UVR half; the dataset phrases the same attribution at Paragraph 114 / S2 ("adds constructive solver, nomination rider and fused wire execution").
 - deps: UPaxos proof basis; planner; nomination rider; Fuse envelope.
-- deps-e: E30, E43, E06, E24
+- deps-e: E30, E43, E24
 - also: F0547
 
 ## E262
@@ -3074,7 +3054,7 @@ Aliases cross-reference their concept; fragments live in
 - meaning: The command alphabet adds or removes members, changes integer voting weights and carries nomination riders; the NOMINATE row takes the current view and a positive offset and advances the view without changing membership, era or slot, and a zero or wrapping offset is refused; the caption adds that the nomination rider shares its carrier's slot and era.
 - alias: re-expresses **Reconfiguration operation alphabet** (E23), **Nomination rider** (E06), **Compare-and-swap nomination** (E199), **Least leader-preserving view offset** (E81) and **Schedule view-offset notation** (E203).
 - deps: nomination rider; reconfiguration operation alphabet; least leader-preserving view offset.
-- deps-e: E06, E23, E81
+- deps-e: E23, E81
 - also: F0341
 - also: F0386
 
@@ -3125,3 +3105,30 @@ Aliases cross-reference their concept; fragments live in
 - meaning: "Can it be solved" and "has it been applied" are different questions with different evidence. Solving is the planner constructing a candidate and the reducer validating it; applying is the reducer computing the actual resulting configuration and the host running that calculation. A plan that solves has not thereby updated anything.
 - alias: none; governs how **Reducer-checked plan** (E04) and **Reducer-checked plan acceptance predicate** (E234) should be read.
 - deps: solve-to-plan capability (E272); concrete reducer (E274).
+
+# Retired concepts - EXTINCT
+
+Not part of the design. Records are kept for provenance only:
+no dependency resolves to them, no fragment maps to their codes,
+and the fragments file cites them with the ` [EXTINCT]` marker.
+Every retired record's last field is `- status: EXTINCT`.
+
+## E06
+- term: Nomination rider
+- first: Paragraph 000 / S5.
+- class: safety; reconfiguration.
+- meaning: UVR adds one reconfiguration operation that advances the view at an era boundary so deterministic leadership is retained when the voter sequence changes; it shares its carrier operation's era. Leader assignment becomes part of the committed membership transition without crash-driven view change.
+- alias: nomination at an era boundary (Paragraph 018 / S6); planner-emitted nomination rider (Paragraph 025 / S8); stable-leader plan (Paragraph 057 / Caption S1); stable-leader nomination (Paragraph 062 / Caption S1); nomination-enabled leadership movement (Paragraph 026 / S2); nomination (Paragraph 020 / S3 wording).
+- deps: weighted configuration; quorum families; view-based primary selection. (EXTINCT)
+- also: F0051
+- also: F0099
+- also: F0146
+- also: F0158
+- also: F0175
+- also: F0184
+- also: F0341
+- also: F0385
+- also: F0547
+- also-raw: Paragraph 062/Caption
+- also-raw: Paragraph 071/Invariant
+- status: EXTINCT
