@@ -1,0 +1,83 @@
+{
+  "_type": "seal",
+  "folder": "solver",
+  "seal": "05a7257b56c8b13452d53a9c07f72bf49e18dad75c189162cb0ca5d313c39aea",
+  "files": [
+    {
+      "path": ".gitignore",
+      "sha256": "6893d3ae3af7ad57ba73cb775b074d0051fe50f559904d576e63ec15c7043c59"
+    },
+    {
+      "path": "BoundsBug.java",
+      "sha256": "4da8568bcddc405fc132a1234e4dfac1a71be0caeaf377d6c7e2b73c9c750de2"
+    },
+    {
+      "path": "Hello.java",
+      "sha256": "8f77d6cc2362607a660a17261f7c01106eeecbc80bfc667989378326b1b034aa"
+    },
+    {
+      "path": "Makefile",
+      "sha256": "f32ff1e5bfa96642bfc1fdbef4bc714b13869291634add1002a8c1780b8531e1"
+    },
+    {
+      "path": "ProofAccumulator.java",
+      "sha256": "1dc660064e81aafd86f18badb638ea569b94700cfcb80cc90ceb8b3afbb90883"
+    },
+    {
+      "path": "ProofDirect.java",
+      "sha256": "d99e10581f6521dd655b6587bb0908d5cd36ec6649f7f14b6ee82e621f0e57c0"
+    },
+    {
+      "path": "ProofModel.java",
+      "sha256": "8172f68135542d9468b266056ec2d529164c40f250e6dd4e222fb9493fb53f0a"
+    },
+    {
+      "path": "ProofPrefix.java",
+      "sha256": "63587d70312861d14bd46e4285bb670addfa048a4425fd1d48094f0a291eb7f2"
+    },
+    {
+      "path": "ProofRecursive.java",
+      "sha256": "9968db74fd295d452b74915df8f023f7b7a9bff46bac39764c70365e6d60c9c7"
+    },
+    {
+      "path": "README.md",
+      "sha256": "28cd21b77cb7cea67ac2e9de09fffe5063f1837834c01ef7f15292ea161adbd5"
+    },
+    {
+      "path": "README.zh-CN.md",
+      "sha256": "2076757bfc146f0860638c69bd971174ab4b6e55f932e434794f39b3687b9f6f"
+    },
+    {
+      "path": "UvrOverlap.java",
+      "sha256": "6a62110114c7eccb7669b3b3f3bb0a781e9a7b4315fc0776ef729b11cd4fda90"
+    },
+    {
+      "path": "UvrOverlapTest.java",
+      "sha256": "424a2e0773e9e63037b4c2d27dec5a7a6f819f86a5b1b8401a6bc71b3a007803"
+    },
+    {
+      "path": "UvrPlanner.java",
+      "sha256": "bf828843a279c3d973bb46ba723b91dd3d26b0b705fbfb651315cea3fabedfa4"
+    },
+    {
+      "path": "UvrPlannerTest.java",
+      "sha256": "8af4383aa08c6ab997957f402832828e5daa7a0d11f29c347a0a6efeaef5efa6"
+    },
+    {
+      "path": "UvrSolver.java",
+      "sha256": "3a279893bea0eb637c6e62258734773facb3fa6e331f410f26b168e17043a5c6"
+    },
+    {
+      "path": "UvrSolverTest.java",
+      "sha256": "e537f530348404ebc1b0ccae753b0a36e5ef73d148ec310c44c775ee00db2a96"
+    },
+    {
+      "path": "overlap-red-all.sh",
+      "sha256": "f8b28c3e801311b88b0c1e892ea7687833507877f65a5116a76f7fe5625863ae"
+    },
+    {
+      "path": "overlap-red-control.sh",
+      "sha256": "5eac161a717452f21fb03f023cfc361e1a346a7bdaef07b75837cf6411985e94"
+    }
+  ]
+}

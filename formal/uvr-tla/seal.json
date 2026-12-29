@@ -1,0 +1,151 @@
+{
+  "_type": "seal",
+  "folder": "formal/uvr-tla",
+  "seal": "67f00fc56a3f39e3652cc20419b7aff25268021201913752d8415a0d8c465a1d",
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "2d1fc45f563918dd6d4ae49d093fa78c2abc2c51e434567033c58b727460a6c7"
+    },
+    {
+      "path": "VrrCore.cfg",
+      "sha256": "7c92b1750f518b6f767358a02d1b8e573fe0ba6d8f2485ace8a68ecffbc28764"
+    },
+    {
+      "path": "VrrCore.tla",
+      "sha256": "edb6ab323a69b9ef226fb272ebf65e3cfacaab71323cbf2d209b1efe4deb4be5"
+    },
+    {
+      "path": "VrrCoreEras.cfg",
+      "sha256": "1f91a858af7cb8b0972535eb674665cde2637bd6c1824d4740b3770883d6fc3d"
+    },
+    {
+      "path": "VrrCoreEras.tla",
+      "sha256": "e0793a08908e8d3421d7e93313f924f92d8082b614daa872a2585f3c81d8dc66"
+    },
+    {
+      "path": "VrrCoreErasCrash.cfg",
+      "sha256": "3dd812d7db54efe5481a9be6b8fd9f1adfb80d5dea37cb96a45da087acbc1fa1"
+    },
+    {
+      "path": "VrrCoreErasDeep.cfg",
+      "sha256": "0edd886a751e5d099ff999192c72a46a1975433012a9fc1410585bfbfab3488d"
+    },
+    {
+      "path": "VrrCoreErasEven.cfg",
+      "sha256": "143e35afb41c9c6da33ea743e11b73d4fc9591c84b805ba0a389cbed1758ac5e"
+    },
+    {
+      "path": "VrrCoreErasEvenDeep.cfg",
+      "sha256": "882f4a3b5a27b41f95975e09df08c5446347024c566b7e70e178aae18b55934e"
+    },
+    {
+      "path": "VrrCoreErasEvenOverlap.cfg",
+      "sha256": "e58996aacbb3a53cceb0fc9213f3b7d5eff2a93886d1c3912c0cfd375e2cde2c"
+    },
+    {
+      "path": "VrrCoreErasM1.cfg",
+      "sha256": "d4fca78fafbaadfb7f77db760028410b68ab0128392b700e836f13c8ef3fcf6c"
+    },
+    {
+      "path": "VrrCoreErasM2.cfg",
+      "sha256": "1a489965d1e1bb840c26be4cfb6966001304d2bea0f8f61f41e4a76a40f3b7f1"
+    },
+    {
+      "path": "VrrCoreErasM4.cfg",
+      "sha256": "fa17157049caa165099ee1cd651a8cded485d3d8eb0689c64f6ebaa8743eb729"
+    },
+    {
+      "path": "VrrCoreErasM5.cfg",
+      "sha256": "eecc937785eac11b3d56d85e98f76bd13f506d05eaa46365cb88378c422ba96e"
+    },
+    {
+      "path": "VrrCoreErasM7.cfg",
+      "sha256": "fedb9f87efec529503dbd505bf84056e5b7d44d4ee58b5c0eff732b5438df409"
+    },
+    {
+      "path": "VrrCoreErasM8.cfg",
+      "sha256": "ceb7e69c2f42642b1ea1342244978e49829aae3bbda47797f3441a7618393182"
+    },
+    {
+      "path": "VrrCoreErasNoPivot.cfg",
+      "sha256": "070a00843151da43f076bf8220f9854e15addf59cf139110300cfa46d78dad20"
+    },
+    {
+      "path": "VrrCoreErasWitnessNonStop.cfg",
+      "sha256": "f9d849b037d0c418b30056bebd1d1b38deb5716f8d168b68cbdc020597e63b6f"
+    },
+    {
+      "path": "VrrCoreErasWitnessOverlap.cfg",
+      "sha256": "fb4a7e95bed690068ca3c2b6129661d482086932a33d0a91870e2d7a22ea94b3"
+    },
+    {
+      "path": "VrrCoreReincarnation.tla",
+      "sha256": "25ddc3c0516ab3ebb47890564e63810982f232e6bc940c0b6eeae2cd4d0fc017"
+    },
+    {
+      "path": "VrrCoreReincarnation2.cfg",
+      "sha256": "49c94f559ac5685762ec4b400ab2d05331f8e0323ae3daca6d79ce036c558f02"
+    },
+    {
+      "path": "VrrCoreReincarnation3.cfg",
+      "sha256": "1c85ceac5ecc317de70d79418de6dfee39fd5646d910b4cb799984a008867b5b"
+    },
+    {
+      "path": "VrrCoreReincarnationCrash.cfg",
+      "sha256": "b8063b3c255faccf2ef9ea2781cf01d414e3aad17a6f90c6cde82caa1b22a017"
+    },
+    {
+      "path": "VrrCoreReincarnationDouble.cfg",
+      "sha256": "395c5e187316130c7941a300cf979ff610ad518191fad2fa625c81268c3f9f38"
+    },
+    {
+      "path": "VrrCoreReincarnationFive.cfg",
+      "sha256": "72a4f805c5841bd12e8edd8c851b836d9e767e6cf93ccd2041683a201a321a19"
+    },
+    {
+      "path": "VrrCoreReincarnationFiveCompletes.cfg",
+      "sha256": "0902671d74548b6492a8f0678f8beddddb4f52186d5f268f3c1066b6818ec626"
+    },
+    {
+      "path": "VrrCoreReincarnationFiveM1.cfg",
+      "sha256": "e240fe353c9987fd35b2f0ce6f4209b5eeb9bbcdc8a6180561e89975038b9718"
+    },
+    {
+      "path": "VrrCoreReincarnationFiveM2.cfg",
+      "sha256": "01a3ef362501039896ce18321d8b524d6c15a4f03e0f2dd195ec4536349421c9"
+    },
+    {
+      "path": "VrrCoreReincarnationFiveStall.cfg",
+      "sha256": "c97a890072e95b225f143f8cdee1a095e9afb226022eeba4322f33dffc7e1492"
+    },
+    {
+      "path": "VrrCoreReincarnationFiveViews.cfg",
+      "sha256": "ea0f82aef09e1b215f2e54078aae220c038c9d2865d1d9bec17034ad1bd00ae6"
+    },
+    {
+      "path": "VrrCoreReincarnationM1.cfg",
+      "sha256": "894f0f5d93947e23e863d7b66767aff40aeb88fbf5019ad00c0616350a237cfa"
+    },
+    {
+      "path": "VrrCoreReincarnationM2.cfg",
+      "sha256": "202aa59327d7eed37569aaa4190129a9a3ebeacc494d5e87bd90fd3c54fb7411"
+    },
+    {
+      "path": "VrrCoreReincarnationM3.cfg",
+      "sha256": "51fc7760ce48d9a1bdff45d664616bb8370ed84a58cc054f2c49860ef4a328e3"
+    },
+    {
+      "path": "VrrCoreReincarnationM4.cfg",
+      "sha256": "1491579a003d3aea12a1ad046600f87e5a019c946a664a2836552fb5d009ed6e"
+    },
+    {
+      "path": "VrrCoreReincarnationM5.cfg",
+      "sha256": "d451df5dbfac39b762e3842466086542580f909cc5471b57959aa8336a142049"
+    },
+    {
+      "path": "VrrCoreReincarnationNominate.cfg",
+      "sha256": "d186abce8d2b9631d6b1efb5840806aeecc34dd40f92fc29857bc874b58e7854"
+    }
+  ]
+}
