@@ -19,7 +19,7 @@ LEAN_PROJECT_PRESENT = (REPO / "lean").is_dir()
 
 @unittest.skipUnless(
     LEAN_PROJECT_PRESENT,
-    "the UPaxos lean/ tree is not in this repository; the fixed-source tasks bind to it",
+    "the fixed-source lean/ tree is not in this repository; the fixed-source tasks bind to it",
 )
 class FixedSourceTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -149,7 +149,17 @@ class FixedSourceTests(unittest.TestCase):
     def test_reachability_task_json_has_no_extra_mathematical_changes(self) -> None:
         value = json.loads((REPO / "proof-tasks" / "reachability-001.json").read_text())
         self.assertEqual(value["fixed_source"], self.task.fixed_source)
-        self.assertIn("import UPaxos.Paxos\nimport UPaxos.Acceptor", value["fixed_source"])
+        # The corpus's exact module names are pinned by the tracked task
+        # JSON at the repository root; the header here is asserted by
+        # shape: the fixed source opens with its two import lines and
+        # carries no others.
+        header = value["fixed_source"].splitlines()[:2]
+        self.assertEqual(2, len(header))
+        self.assertTrue(all(line.startswith("import ") for line in header))
+        self.assertEqual(
+            header,
+            [line for line in value["fixed_source"].splitlines() if line.startswith("import ")],
+        )
         self.assertTrue(value["initial_prompt"].endswith("not a complete distributed history."))
 
 
