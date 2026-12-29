@@ -48,6 +48,7 @@ runs/overlap-red-step0-unequal-array-lengths.log
 runs/overlap-red-step1-array-bound-less-than-or-equal.log
 runs/overlap-red-step1-incorrect-masked-sum-index.log
 runs/overlap-red-step1-prospective-quorum-under-forbidden-new-weights.log
+runs/overlap-red-step1-prospective-quorum-under-forbidden-old-weights.log
 runs/overlap-red-step2-accept-stale-target.log
 runs/overlap-red-step2-admit-sender-outside-qprime.log
 runs/overlap-red-step2-count-duplicate-twice.log

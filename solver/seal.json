@@ -1,7 +1,7 @@
 {
   "_type": "seal",
   "folder": "solver",
-  "seal": "05a7257b56c8b13452d53a9c07f72bf49e18dad75c189162cb0ca5d313c39aea",
+  "seal": "a9e25a0b2addd936d7c3e9e2701c8b7a11a79dd47738451490006eeec38fa837",
   "files": [
     {
       "path": ".gitignore",
@@ -49,11 +49,11 @@
     },
     {
       "path": "UvrOverlap.java",
-      "sha256": "6a62110114c7eccb7669b3b3f3bb0a781e9a7b4315fc0776ef729b11cd4fda90"
+      "sha256": "9bc58f7459bb577d7dda3c1fdeece17766e78d31dc097e078ca76a6c5f034928"
     },
     {
       "path": "UvrOverlapTest.java",
-      "sha256": "424a2e0773e9e63037b4c2d27dec5a7a6f819f86a5b1b8401a6bc71b3a007803"
+      "sha256": "69ad318dca3bbf914b9289d22d1de7ff145acf5feae2a946d855675d3ada051b"
     },
     {
       "path": "UvrPlanner.java",
@@ -73,11 +73,11 @@
     },
     {
       "path": "overlap-red-all.sh",
-      "sha256": "f8b28c3e801311b88b0c1e892ea7687833507877f65a5116a76f7fe5625863ae"
+      "sha256": "edf2cef3362323ab57a7dd27004febe158a0cf9f8f8bbb9b627a5411f3867c0c"
     },
     {
       "path": "overlap-red-control.sh",
-      "sha256": "5eac161a717452f21fb03f023cfc361e1a346a7bdaef07b75837cf6411985e94"
+      "sha256": "7489598cf8d576f82455e17c1b153923a4537f3498df8f723344c6ebe418feae"
     }
   ]
 }

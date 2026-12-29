@@ -42,17 +42,17 @@ elif control == 'second-shared-member':
     replace('            if (i != leader && activeQ[i] && prospectiveQPrime[i]) {',
             '            if (false && i != leader && activeQ[i] && prospectiveQPrime[i]) {')
 elif control == 'omit-prospective-qprime-test':
-    replace('            && 2 * maskedSumTo(oldWeights, prospectiveQPrime, nodes.length)\n                > sumTo(oldWeights, nodes.length)',
-            '            && maskedSumTo(oldWeights, prospectiveQPrime, nodes.length) >= 0')
+    replace('            && 2 * maskedSumTo(newWeights, prospectiveQPrime, nodes.length)\n                > sumTo(newWeights, nodes.length)',
+            '            && maskedSumTo(newWeights, prospectiveQPrime, nodes.length) >= 0')
 elif control == 'array-bound-less-than-or-equal':
     replace('        while (i < weights.length) {\n            sum += weights[i];\n            i++;\n        }\n        return sum;\n    }\n\n    /// The voting mass of one fixed identity set.',
             '        while (i <= weights.length) {\n            sum += weights[i];\n            i++;\n        }\n        return sum;\n    }\n\n    /// The voting mass of one fixed identity set.')
 elif control == 'incorrect-masked-sum-index':
     replace('            if (selected[i]) {\n                sum += weights[i];\n            }',
             '            if (selected[i]) {\n                sum += weights[i - 1];\n            }')
-elif control == 'prospective-quorum-under-forbidden-new-weights':
-    replace('            && strictMajority(maskedTotal(oldWeights, prospectiveQPrime), oldTotal)',
-            '            && strictMajority(maskedTotal(newWeights, prospectiveQPrime), oldTotal)')
+elif control == 'prospective-quorum-under-forbidden-old-weights':
+    replace('            && strictMajority(maskedTotal(newWeights, prospectiveQPrime), newTotal)',
+            '            && strictMajority(maskedTotal(oldWeights, prospectiveQPrime), oldTotal)')
 elif control == 'count-duplicate-twice':
     replace('        if (seenPromise[sender]) {',
             '        if (false && seenPromise[sender]) {')

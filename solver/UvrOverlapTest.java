@@ -39,11 +39,12 @@ public final class UvrOverlapTest {
             b.activeQ(), b.prospectiveQPrime(), b.leader(), b.oldEra(), b.oldView(),
             b.newEra(), b.newView(), b.suffixBoundary());
 
-        // The singleton prospective set is a new-era majority only. G1 rejects it.
+        // The singleton prospective set is a new-era majority only: a member
+        // of the crossing ballot's phase-one family. G1 accepts it.
         assert UvrOverlap.strictMajority(
             UvrOverlap.maskedTotal(b.newWeights(), new boolean[] {false, false, true}),
             UvrOverlap.total(b.newWeights()));
-        assert !UvrOverlap.validPaperPivot(b.nodes(), b.oldWeights(), b.newWeights(),
+        assert UvrOverlap.validPaperPivot(b.nodes(), b.oldWeights(), b.newWeights(),
             b.activeQ(), new boolean[] {false, false, true}, b.leader(),
             b.oldEra(), b.oldView(), b.newEra(), b.newView(), b.suffixBoundary());
     }

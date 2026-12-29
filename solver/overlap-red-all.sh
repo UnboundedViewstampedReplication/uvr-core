@@ -10,7 +10,7 @@ controls=(
     'step0 omit-prospective-qprime-test'
     'step1 array-bound-less-than-or-equal'
     'step1 incorrect-masked-sum-index'
-    'step1 prospective-quorum-under-forbidden-new-weights'
+    'step1 prospective-quorum-under-forbidden-old-weights'
     'step2 count-duplicate-twice'
     'step2 admit-sender-outside-qprime'
     'step2 insert-leader-before-cast'

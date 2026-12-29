@@ -2,9 +2,9 @@
 /// Standalone scalar-array expression of the paper/Lean runtime overlap transition.
 ///
 /// The certified little-q sets are fixed witnesses; they are not redefined as
-/// whichever responses arrive. In particular, the prospective phase-one set is
-/// measured under the old era's configuration because the successor era is not
-/// committed until the transition's round trip completes.
+/// whichever responses arrive. The active phase-two set is measured under the
+/// old era's configuration; the prospective phase-one set is measured under the
+/// crossing ballot's era, the new era's configuration.
 public final class UvrOverlap {
 
     public static final int COLLECTING = 0;
@@ -281,8 +281,9 @@ public final class UvrOverlap {
         return 2 * quorumWeight > totalWeight;
     }
 
-    /// The geometric casting witness. Both little-q sets are old-era
-    /// majorities; newWeights is used only to identify the target primary.
+    /// The geometric casting witness. The active phase-two set is an old-era
+    /// majority; the prospective phase-one set is a new-era majority of the
+    /// crossing ballot's era, and the new weights select the target primary.
     //@ requires nodes != null && oldWeights != null && newWeights != null;
     //@ requires activeQ != null && prospectiveQPrime != null;
     //@ requires nodes.length == oldWeights.length && nodes.length == newWeights.length;
@@ -297,7 +298,7 @@ public final class UvrOverlap {
     //@ assignable \nothing;
     //@ ensures \result <==> (uniqueNodes(nodes)
     //@           && strictMajority(maskedTotal(oldWeights, activeQ), total(oldWeights))
-    //@           && strictMajority(maskedTotal(oldWeights, prospectiveQPrime), total(oldWeights))
+    //@           && strictMajority(maskedTotal(newWeights, prospectiveQPrime), total(newWeights))
     //@           && singletonAtLeader(activeQ, prospectiveQPrime, leader)
     //@           && newEra == oldEra + 1
     //@           && primaryIndex(newWeights, newView) == leader);
@@ -308,9 +309,10 @@ public final class UvrOverlap {
         long oldEra, long oldView, long newEra, long newView,
         long suffixBoundary) {
         long oldTotal = total(oldWeights);
+        long newTotal = total(newWeights);
         return uniqueNodes(nodes)
             && strictMajority(maskedTotal(oldWeights, activeQ), oldTotal)
-            && strictMajority(maskedTotal(oldWeights, prospectiveQPrime), oldTotal)
+            && strictMajority(maskedTotal(newWeights, prospectiveQPrime), newTotal)
             && singletonAtLeader(activeQ, prospectiveQPrime, leader)
             && newEra == oldEra + 1
             && primaryIndex(newWeights, newView) == leader;
@@ -974,8 +976,8 @@ public final class UvrOverlap {
     //@            i < j ==> nodes[i] != nodes[j]));
     //@ ensures \result ==> 2 * maskedSumTo(oldWeights, activeQ, nodes.length)
     //@           > sumTo(oldWeights, nodes.length);
-    //@ ensures \result ==> 2 * maskedSumTo(oldWeights, prospectiveQPrime, nodes.length)
-    //@           > sumTo(oldWeights, nodes.length);
+    //@ ensures \result ==> 2 * maskedSumTo(newWeights, prospectiveQPrime, nodes.length)
+    //@           > sumTo(newWeights, nodes.length);
     //@ ensures \result ==> activeQ[leader] && prospectiveQPrime[leader];
     //@ ensures \result ==> (\forall int j; 0 <= j && j < nodes.length;
     //@           j != leader ==> !(activeQ[j] && prospectiveQPrime[j]));
@@ -997,8 +999,8 @@ public final class UvrOverlap {
             && 0 <= leader && leader < nodes.length
             && 2 * maskedSumTo(oldWeights, activeQ, nodes.length)
                 > sumTo(oldWeights, nodes.length)
-            && 2 * maskedSumTo(oldWeights, prospectiveQPrime, nodes.length)
-                > sumTo(oldWeights, nodes.length)
+            && 2 * maskedSumTo(newWeights, prospectiveQPrime, nodes.length)
+                > sumTo(newWeights, nodes.length)
             && singletonAtLeader(activeQ, prospectiveQPrime, leader)
             && 0 <= oldEra && oldEra < Long.MAX_VALUE
             && 0 <= oldView && 0 <= newView
@@ -1037,8 +1039,8 @@ public final class UvrOverlap {
         //@ requires 0 <= leader && leader < nodes.length;
         //@ requires 2 * maskedSumTo(oldWeights, activeQ, nodes.length)
         //@           > sumTo(oldWeights, nodes.length);
-        //@ requires 2 * maskedSumTo(oldWeights, prospectiveQPrime, nodes.length)
-        //@           > sumTo(oldWeights, nodes.length);
+        //@ requires 2 * maskedSumTo(newWeights, prospectiveQPrime, nodes.length)
+        //@           > sumTo(newWeights, nodes.length);
         //@ requires activeQ[leader] && prospectiveQPrime[leader];
         //@ requires (\forall int j; 0 <= j && j < nodes.length;
         //@           j != leader ==> !(activeQ[j] && prospectiveQPrime[j]));

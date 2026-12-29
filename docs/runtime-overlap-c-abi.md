@@ -137,7 +137,7 @@ A **boundary** is the frozen surface of one era boundary:
 | old-era weights | list |
 | new-era weights | list |
 | `active_q`, the active old-era witness | list of flags |
-| `prospective_q_prime`, the prospective old-era witness | list of flags |
+| `prospective_q_prime`, the crossing-ballot new-era witness | list of flags |
 | leader, its index among the nodes | 4 |
 | old era, old view | 8 each |
 | target era, target view | 8 each |
