@@ -58,12 +58,14 @@ messages arrive); the non-virgin crossing slot (the bridgehead's machine
 arms on a fresh target, so no promisedV record enters at the cast); and any
 change to the era-indexed agreement or selection statements — none is made.
 
-A cross-notation disagreement is recorded, not resolved: `hfam` requires the
-prospective vote set in the CROSSING ballot's phase-one family, which is what
-P5 needs (the negative control shows the requirement is real), while the
-durability model's step-5 guard and the TLA+ `PivotExists` ask for an OLD-era
-view quorum. The five-node instance is provably not an old-era majority. The
-two readings are not reconciled here.
+The family premise is the protocol's own: `hfam` requires the prospective
+vote set in the CROSSING ballot's phase-one family, which is what P5 needs
+(the negative control shows the requirement is real). The durability model's
+pivot condition (`qI` legal under `config(e+1)`), the paper's governing
+equation (`q' ∈ QI_{e+1}`) and the TLA+ `PivotExists` guard
+(`IsViewQuorum(1, …)`) state the same crossing-era reading. The five-node
+instance is provably not an old-era majority, which is the point: the guard
+is the new era's.
 -/
 
 namespace OwnLogInstall

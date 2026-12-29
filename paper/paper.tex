@@ -477,9 +477,9 @@ The observant reader will note three facts about a cold-start cluster. It is com
 Suppose a leader $\ell$ serves at ballot $b=(\mathit{era},\mathit{view})$ with an active decision quorum $q$.
 To prepare ballot $b'=(\mathit{era}+1,\mathit{view}')$ for the next era, it chooses a prospective phase-one quorum $q'$ with
 \begin{equation}
-q\in\QII_e,\qquad q'\in\QI_e,\qquad q\cap q'=\{\ell\}.
+q\in\QII_e,\qquad q'\in\QI_{e+1},\qquad q\cap q'=\{\ell\}.
 \end{equation}
-This is Turner's casting-vote construction. The prospective phase-one quorum is drawn under the membership of the committed era at the leader where the leader is at the intersection of two sets. To perform the pivot the leader first sends prepare requests only 
+This is Turner's casting-vote construction. The prospective phase-one quorum belongs to the crossing ballot's own family in era $e+1$, under the membership committed at the leader, and the leader is at the intersection of the two sets. To perform the pivot the leader first sends prepare requests only
 to $q'\setminus\{\ell\}$. Their promises do not disable an acceptor in $q$. The leader 
 withholds its own promise and may continue proposing at $b$ until it is either interrupted or it has enough votes to complete the pivot.
 

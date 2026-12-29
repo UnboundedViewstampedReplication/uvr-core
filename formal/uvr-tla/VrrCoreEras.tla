@@ -685,11 +685,11 @@ PlannedResponders(leader, target) ==
               /\ candidate.view = target}}
 
 (****************************************************************************
- * The casting vote needs one old-era view quorum confined to the
- * responders plus the leader, meeting the planned (both-era) commit
+ * The casting vote needs one crossing-ballot (new-era) view quorum confined
+ * to the responders plus the leader, meeting the planned (both-era) commit
  * quorum in the leader alone.  View quorums are weight-upward-closed, so
  * for each candidate shared commit quorum qII it suffices to test the
- * MAXIMAL legal old-view set: the responders outside qII, plus the
+ * MAXIMAL legal new-era view set: the responders outside qII, plus the
  * leader.  One powerset quantification instead of two.
  ***************************************************************************)
 PivotExists(leader, responders) ==
@@ -697,7 +697,7 @@ PivotExists(leader, responders) ==
         /\ IsCommitQuorum(0, qII)
         /\ IsCommitQuorum(1, qII)
         /\ leader \in qII
-        /\ IsViewQuorum(0, (responders \ qII) \cup {leader})
+        /\ IsViewQuorum(1, (responders \ qII) \cup {leader})
 
 PlannedReports(leader, target) ==
     {m \in messages :

@@ -141,7 +141,8 @@ The eras model makes these state-space cuts:
    variables. Consequently the model permits a follower to join a later-era
    fence without already holding that era's committed establishing operation;
 5. The planned request is broadcast. This over-approximates routing to the
-   selected old-era view quorum by permitting more replies, never fewer.
+   selected crossing-ballot (new-era) view quorum by permitting more replies,
+   never fewer.
 6. Application and replay state are omitted because they feed no quorum.
    Checkpointing, application acknowledgement, and their durability barriers
    remain implementation contracts outside this model.

@@ -593,7 +593,7 @@ Let `L` be the primary of view `v` in era `e`. `L` may use non-stop reconfigurat
 
 ```text
 qI intersect qII = {L}
-qI  is legal under config(e)
+qI  is legal under config(e+1)
 qII is legal under config(e)
 qII is legal under config(e+1)
 ```
