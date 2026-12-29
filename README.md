@@ -26,24 +26,7 @@ Viewstamped Replication's quiet advantages — stable leadership and an orderly,
 
 ## This Repo
 
-`uvr-core` is a **sans-io** core library  written in Rust that implements parts of [Viewstamped Replication Revisited (VRR)](https://dspace.mit.edu/server/api/core/bitstreams/9f8c52b3-ea46-4fde-9dc9-354ed6d9c7d9/content), 
-while adding in the techniques of [Unbounded pipelining in dynamically reconfigurable Paxos clusters (UPaxos)](http://tessanddave.com/paxos-reconf-latest.pdf).
-UVR replaces VRR's Crash-Recovery with Crash-Stop-Reincarnation. On Turner's
-chained eras it adds the fused commit: a whole reconfiguration schedule,
-accepted atomically at every replica in one round trip, with the view
-advanced at each era boundary so the leader stays stable. The core exposes
-one C ABI over the wire codec, so an embedding host takes whole states as
-wire bytes through one header, `include/uvr.h`. Four families carry it: the
-solver calls `uvr_solve`, `uvr_fold` and `uvr_plan`; the replica step
-surface `uvr_replica_*`; the runtime-overlap kernel `uvr_overlap_*`; and the
-Maelstrom host launcher `uvr_host_line`, `uvr_host_tick` and `uvr_host_eof`.
-Python drives the surface through `ctypes` in `scripts/solver_driver.py` and
-`scripts/maelstrom_driver.py`; the host launcher builds under the
-`maelstrom` feature, which implies `c-abi`. LuaJIT and Java bindings are
-possible but no decision carries them.
-
-Sans-io means the whole protocol is a state machine: you hand a replica an input and drain the outputs it produced. 
-No sockets, no threads, no async runtime, no callbacks. 
+`uvr-core` is a sans-io core library written in Rust with a C-ABI that implements UVR. Sans-io means the whole protocol is a state machine: you hand a replica an input and drain the outputs it produced. No sockets, no threads, no async runtime, no callbacks. 
 The host owns transport, timers, and durability.
 
 This library also supplies the boot-fence example behind the `tbio-lifecycle` feature (`src/lifecycle/`).
