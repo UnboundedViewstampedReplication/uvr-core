@@ -6,10 +6,9 @@
 //!    proposed, the accepted frontier unchanged;
 //! 2. the geometry the non-stop transition is built on survives the whole
 //!    proposing round trip: `qI`, the prospective phase-one quorum, is
-//!    measured in the era the proposal runs under (the successor era is
-//!    not committed until the establishing round trip completes), so a
-//!    `qI` that is legal under config(e) and NOT under config(e+1) both
-//!    plans and solicits from its own members;
+//!    measured in the crossing ballot's era (the successor era's
+//!    configuration), so a `qI` that is legal under config(e+1) but NOT
+//!    under config(e) both plans and solicits from its own members;
 //! 3. at the armed leader, a stale target, a vote set the pivot never
 //!    named and a forged era proof are each refused by name, move
 //!    nothing, and leave the machine intact for the honest answer, whose
@@ -39,15 +38,15 @@ use uvr::progress::Status;
 use uvr::replica::{Pivot, PivotError, PlanRefusal};
 use uvr::wire::{Header, Tag};
 
-/// The commit vote set the proposal is anchored to (§8.7.6): the leader
-/// and the member the establishing `Increment` makes heavy, a commit
-/// quorum under config(e) (weight 2 of the era-1 threshold 2) and under
-/// config(e+1) (weight 3 of the era-2 threshold 3), intersecting `qI` in
-/// exactly the leader.
+/// The proposal's vote sets (§8.7.6), the crossed premise: `qII = {n0,
+/// n2}` is the phase-two commit quorum under config(e) (weight 2 of the
+/// era-1 threshold 2), `qI = {n0, n1}` is the prospective phase-one
+/// quorum under config(e+1) (weight 3 of the era-2 threshold 3), and the
+/// two sets intersect in exactly the leader.
 fn commit_set() -> Pivot {
     Pivot {
-        q_i: vec![n(0), n(2)],
-        q_ii: vec![n(0), n(1)],
+        q_i: vec![n(0), n(1)],
+        q_ii: vec![n(0), n(2)],
     }
 }
 
@@ -68,7 +67,7 @@ fn establish(h: &mut Harness) {
         ),
         "the establishing proposal publishes"
     );
-    deliver(h, n(1), Tag::Prepare);
+    deliver(h, n(2), Tag::Prepare);
     deliver(h, n(0), Tag::PrepareOk);
 }
 
@@ -194,12 +193,14 @@ fn pivot_legs_refuse_by_name_before_the_log() {
     // pivot, against the era-1 threshold 2 and the era-2 threshold 3:
     //
     // - `qI = {n0}` carries weight 1: not a view-change quorum under
-    //   config(e), the prospective phase-one quorum's own era;
+    //   config(e+1), the crossing ballot's era whose phase-one family
+    //   the prospective set belongs to;
     // - `qII = {n0}` carries weight 1: not a commit quorum under
-    //   config(e), the era the proposal runs in;
-    // - `qII = {n0, n2}` carries weight 2 under config(e) but 2 < 3
-    //   under config(e+1): not a commit quorum in the era the stream
-    //   will continue in.
+    //   config(e), the old era whose phase two commits the establishing
+    //   operation;
+    // - `qI = {n0, n2}` carries weight 2 under config(e) but 2 < 3
+    //   under config(e+1): the superseded split's shape, refused now by
+    //   the phase-one leg.
     let legs: Vec<(Pivot, PivotError, &str)> = vec![
         (
             Pivot {
@@ -207,11 +208,11 @@ fn pivot_legs_refuse_by_name_before_the_log() {
                 q_ii: vec![n(0), n(1)],
             },
             PivotError::QiNotLegal,
-            "qI is not a view-change quorum under config(e)",
+            "qI is not a view-change quorum under config(e+1)",
         ),
         (
             Pivot {
-                q_i: vec![n(0), n(2)],
+                q_i: vec![n(0), n(1)],
                 q_ii: vec![n(0)],
             },
             PivotError::QiiNotLegalCurrent,
@@ -219,11 +220,11 @@ fn pivot_legs_refuse_by_name_before_the_log() {
         ),
         (
             Pivot {
-                q_i: vec![n(0), n(1)],
-                q_ii: vec![n(0), n(2)],
+                q_i: vec![n(0), n(2)],
+                q_ii: vec![n(0), n(1)],
             },
-            PivotError::QiiNotLegalNext,
-            "qII is not a commit quorum under config(e+1)",
+            PivotError::QiNotLegal,
+            "qI is not a view-change quorum under config(e+1)",
         ),
     ];
     for (pivot, leg, because) in legs {
@@ -249,34 +250,35 @@ fn pivot_legs_refuse_by_name_before_the_log() {
 }
 
 #[test]
-fn the_prospective_phase_one_quorum_is_measured_in_the_proposal_era() {
+fn the_prospective_phase_one_quorum_is_measured_in_the_crossing_ballot_s_era() {
     let mut h = three_node_cluster(TIMEOUT);
     bootstrap(&mut h);
 
-    // The pivot's `qI = {n0, n2}` is a view-change quorum under config(e)
-    // (weight 2, threshold 2) and NOT under config(e+1) (weight 2,
-    // threshold 3): if the gate measured the prospective phase-one
-    // quorum in the era the stream will continue in, this proposal would
-    // be refused and the whole non-stop shape impossible. It plans.
+    // The pivot's `qI = {n0, n1}` is a view-change quorum under
+    // config(e+1) (weight 3, threshold 3), the crossing ballot's era the
+    // gate measures. Under the superseded premise the gate measured
+    // config(e) alone, and the superseded split `qI = {n0, n2}` (weight 2
+    // of 2 under config(e), 2 < 3 under config(e+1)) planned while the
+    // kernel rightly refused its boundary. The crossed pivot plans.
     let outcome = h.reconfigure(n(0), SystemOperation::Increment(n(1)), Some(commit_set()));
     assert!(
         matches!(outcome, StepOutcome::Published { .. }),
-        "the proposing gate measures qI in the era the proposal runs under: {outcome:?}"
+        "the proposing gate measures qI in the crossing ballot's era: {outcome:?}"
     );
     assert!(
-        h.peek_queued(n(1), Tag::Prepare).is_some(),
+        h.peek_queued(n(2), Tag::Prepare).is_some(),
         "the establishing entry goes to qII − {{L}}"
     );
     assert!(
-        h.peek_queued(n(2), Tag::Prepare).is_none(),
+        h.peek_queued(n(1), Tag::Prepare).is_none(),
         "and to nobody outside it"
     );
 
     // The commit routes the solicitation from the very `qI` the pivot
-    // named: `qI − {L}` is exactly n2, the era folds, and the leader's
+    // named: `qI − {L}` is exactly n1, the era folds, and the leader's
     // own promise stays in (1, 0) — the casting vote advances the
     // promise, not the commit of the establishing operation.
-    deliver(&mut h, n(1), Tag::Prepare);
+    deliver(&mut h, n(2), Tag::Prepare);
     deliver(&mut h, n(0), Tag::PrepareOk);
     assert_eq!(current_view(&h, n(0)), view(0), "the promise is withheld");
     assert_eq!(status_of(&h, n(0)), Status::Normal);
@@ -293,11 +295,11 @@ fn the_prospective_phase_one_quorum_is_measured_in_the_proposal_era() {
         "the pivot is threaded onto the era record at the fold"
     );
     let solicitation = h
-        .peek_queued(n(2), Tag::PlannedViewChange)
-        .expect("the solicitation is routed under the old era's qI");
+        .peek_queued(n(1), Tag::PlannedViewChange)
+        .expect("the solicitation is routed under the crossing ballot's era's qI");
     assert_eq!(solicitation.header.view, transition_view());
     assert!(
-        h.peek_queued(n(1), Tag::PlannedViewChange).is_none(),
+        h.peek_queued(n(2), Tag::PlannedViewChange).is_none(),
         "qII − {{L}} never sees the solicitation"
     );
     h.assert_safety();
@@ -313,8 +315,8 @@ fn stale_and_invalid_planned_evidence_move_nothing_and_the_machine_survives() {
     // A plausible but stale target: an era-(e+1) ballot that is not the
     // pivot's `v'`. The collection answers only the transition view the
     // proposal named.
-    let stale = planned_evidence(&h, n(2), Slot(2), era2_view(4), genesis_era_proof());
-    let outcome = h.inject(n(2), n(0), stale);
+    let stale = planned_evidence(&h, n(1), Slot(2), era2_view(4), genesis_era_proof());
+    let outcome = h.inject(n(1), n(0), stale);
     a_silent_drop(&outcome);
     assert_eq!(
         h.diagnostic(n(0)),
@@ -326,15 +328,15 @@ fn stale_and_invalid_planned_evidence_move_nothing_and_the_machine_survives() {
     );
 
     // A well-shaped answer from a member the pivot never put in `qI`:
-    // the heavy commit-vote member is not a phase-one voter here, and
+    // the phase-two acceptor is not a phase-one voter here, and
     // the collection refuses it by name, before any shape question.
-    let intruder = planned_evidence(&h, n(1), Slot(3), transition_view(), genesis_era_proof());
-    let outcome = h.inject(n(1), n(0), intruder);
+    let intruder = planned_evidence(&h, n(2), Slot(3), transition_view(), genesis_era_proof());
+    let outcome = h.inject(n(2), n(0), intruder);
     a_silent_drop(&outcome);
     assert_eq!(
         h.diagnostic(n(0)),
         Some(Diagnostic::EvidenceNotCollected {
-            sender: n(1),
+            sender: n(2),
             view: transition_view(),
         }),
         "a sender outside the pivot's vote set is not collected"
@@ -342,8 +344,8 @@ fn stale_and_invalid_planned_evidence_move_nothing_and_the_machine_survives() {
 
     // A `qI` member's answer carrying an era proof the leader's records
     // do not hold: invalid evidence, refused by name.
-    let invalid = planned_evidence(&h, n(2), Slot(2), transition_view(), forged_era_proof());
-    let outcome = h.inject(n(2), n(0), invalid);
+    let invalid = planned_evidence(&h, n(1), Slot(2), transition_view(), forged_era_proof());
+    let outcome = h.inject(n(1), n(0), invalid);
     a_silent_drop(&outcome);
     assert_eq!(
         h.diagnostic(n(0)),
@@ -359,7 +361,7 @@ fn stale_and_invalid_planned_evidence_move_nothing_and_the_machine_survives() {
         before,
         "the refusals moved nothing"
     );
-    deliver(&mut h, n(2), Tag::PlannedViewChange);
+    deliver(&mut h, n(1), Tag::PlannedViewChange);
     deliver(&mut h, n(0), Tag::DoViewChange);
     assert_eq!(
         current_view(&h, n(0)),
@@ -384,21 +386,21 @@ fn stale_and_invalid_planned_evidence_move_nothing_and_the_machine_survives() {
     // announcement still queued (§13.3): its own commit advance folds the
     // successor era, and only then can its offer install. The responder
     // never saw the establishing entry, its answer's fetch is still
-    // open: serving is read-only retransmission, the era folds at n2
-    // through the ordinary state transfer (§13.1, the contiguous-prefix
-    // rule), and only then do the offers install.
-    deliver(&mut h, n(1), Tag::Commit);
+    // open: serving is read-only retransmission, the era folds at the
+    // responder through the ordinary state transfer (§13.1, the
+    // contiguous-prefix rule), and only then do the offers install.
+    deliver(&mut h, n(2), Tag::Commit);
     deliver(&mut h, n(0), Tag::GetState);
-    deliver(&mut h, n(2), Tag::NewState);
-    assert_eq!(
-        uvr::ids::Era::new(2),
-        h.overlap_table(n(1)).expect("n1 is live").current().era,
-        "n1's own commit advance folded the successor era"
-    );
+    deliver(&mut h, n(1), Tag::NewState);
     assert_eq!(
         uvr::ids::Era::new(2),
         h.overlap_table(n(2)).expect("n2 is live").current().era,
-        "the fetched history folded the successor era at n2"
+        "n2's own commit advance folded the successor era"
+    );
+    assert_eq!(
+        uvr::ids::Era::new(2),
+        h.overlap_table(n(1)).expect("n1 is live").current().era,
+        "the fetched history folded the successor era at n1"
     );
     deliver(&mut h, n(1), Tag::StartView);
     deliver(&mut h, n(2), Tag::StartView);
@@ -413,8 +415,8 @@ fn stale_and_invalid_planned_evidence_move_nothing_and_the_machine_survives() {
     h.deliver_all();
     h.assert_safety();
     assert_eq!(
+        h.journal_entries(n(1)),
         h.journal_entries(n(0)),
-        h.journal_entries(n(2)),
         "the qI member's history is the leader's"
     );
 }

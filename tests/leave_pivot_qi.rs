@@ -1,12 +1,17 @@
-//! The Leave-pivot `qI` finding: a [`uvr::configuration::SystemOperation::Leave`] whose pivot places
-//! the departing member inside `qI`, the standby rides into `qI` on the
-//! §8.7.6 cardinality rule (`|qI| + |qII| = N + 1`), must still complete
-//! its planned quorum. The construction explicitly solicits the departed
-//! identity's vote (§8.7.7: "`qI − {L}` ... a
-//! member the reconfiguration removes must still get its vote in"), so the
-//! the reincarnation chapter §6 membership-discard at ingress must not swallow that one answer: the
-//! planned quorum completes with it, the transition publishes as one step,
-//! and the era never needs the ordinary fence.
+//! The Leave pivot under the crossed premise: [`uvr::configuration::SystemOperation::Leave`]'s
+//! pivot is `construct_pivot`'s own arithmetic, which places the departing
+//! standby inside `qII`, the old era's phase-two commit set, and the
+//! successor era's phase-one quorum `qI` inside the surviving members. The
+//! departed standby receives and accepts the establishing `Prepare` at
+//! weight zero; its acceptance carries no vote (R5: a leader counts no
+//! response from a zero-weight member toward any vote), the establishing
+//! operation's commit completes on the serving members' weight alone, and
+//! the planned quorum completes from `qI − {L}` through the ordinary
+//! state transfer. The membership-discard question the old premise staged
+//! here — the departed identity's solicited planned answer — no longer
+//! arises at a Leave boundary: the phase-one family the solicitation
+//! answers into is the crossing ballot's era's, and the successor era does
+//! not carry the departed identity.
 
 mod harness;
 
@@ -17,7 +22,6 @@ use common::{TIMEOUT, bootstrap, current_era, current_view, era2_view, n, snap, 
 use harness::{Harness, StepOutcome};
 use uvr::configuration::{OverlapTable, SystemOperation};
 use uvr::ids::{Ballot, Era, NodeId, Slot, View};
-use uvr::observe::Diagnostic;
 use uvr::progress::Status;
 use uvr::quorum::construct_pivot;
 use uvr::replica::ViewChangeKnobs;
@@ -88,42 +92,37 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
     }
 
     // Stage 2: the planned Leave. The pivot is `construct_pivot`'s own
-    // answer for (config(e), config(e+1), leader n1): qII = {n0, n1}, a
-    // commit quorum under both configurations, and qI = {n1, n2, n3}, a
-    // view-change quorum under config(e), with the cardinality rule
-    // |qI| + |qII| = N + 1 forcing the departing standby n3 into qI.
+    // answer for (config(e), config(e+1), leader n1) under the crossed
+    // premise: qI = {n0, n1}, a view-change quorum under config(e+1) —
+    // the era the Leave establishes — and qII = {n2, n3, n1}, a commit
+    // quorum under config(e) (weight 2 of threshold 2, the departing
+    // standby riding at weight zero), with the cardinality rule
+    // |qI| + |qII| = N + 1 covering the whole membership.
     let table = h.overlap_table(n(1)).expect("the primary is live");
     let accepted = Slot(snap(&h, n(1)).accepted);
     let next = era_after_leave(&table, accepted);
     let pivot = construct_pivot(&table.current().config, &next.current().config, n(1))
         .expect("the Leave is plannable");
-    assert_eq!(pivot.q_ii, vec![n(0), n(1)]);
+    assert_eq!(pivot.q_i, vec![n(0), n(1)]);
     // The vote sets are compared as sets: identities are opaque and carry
     // no order, so a pivot's members are enumerated in the configuration's
-    // succession order and never sorted by identity.
-    let mut q_i = pivot.q_i.clone();
-    q_i.sort_by_key(|id| {
-        table
-            .current()
-            .config
-            .index_of(*id)
-            .expect("a pivot member is in the current configuration")
-    });
-    assert_eq!(
-        q_i,
-        vec![n(1), n(2), n(3)],
-        "the departing member is inside qI by the pivot's own arithmetic"
-    );
+    // succession order and never sorted by identity; the constructor
+    // derives qII as the complement of qI with the leader appended, so
+    // the complement's members lead and the leader closes the set.
+    assert_eq!(pivot.q_ii, vec![n(2), n(3), n(1)]);
 
-    // The proposal routes its establishing Prepare to `qII − {L}` = {n0}
-    // only; the acceptance completes qII and the commit folds era 3
-    // (weights 1, 1, 1, n3 is gone) and solicits `qI − {L}` = {n2, n3}.
+    // The proposal routes its establishing Prepare to `qII − {L}` =
+    // {n2, n3}; the departing standby holds the establishing entry at
+    // weight zero and the serving member's acceptance completes qII
+    // (weight 2 of threshold 2), the commit folds era 3 (n3 is gone)
+    // and solicits `qI − {L}` = {n0}.
     let outcome = h.reconfigure(n(1), SystemOperation::Leave(n(3)), Some(pivot));
     assert!(
         matches!(outcome, StepOutcome::Published { .. }),
         "the Leave publishes: {outcome:?}"
     );
-    deliver(&mut h, n(0), Tag::Prepare);
+    deliver(&mut h, n(2), Tag::Prepare);
+    deliver(&mut h, n(3), Tag::Prepare);
     deliver(&mut h, n(1), Tag::PrepareOk);
     assert_eq!(
         current_era(&h, n(1)),
@@ -136,7 +135,8 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
         "the view has not moved"
     );
     // The commit announcement reaches the era-2 members; the serving
-    // members fold era 3 from it (§13.3).
+    // acceptor folds era 3 from its own commit advance, the departing
+    // standby's zero weight carrying nothing toward the quorum (R5).
     let c0 = deliver(&mut h, n(0), Tag::Commit);
     deliver(&mut h, n(2), Tag::Commit);
     assert!(
@@ -145,47 +145,24 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
         c0.outcome
     );
     assert_eq!(
-        current_era(&h, n(0)),
-        Era::new(3),
-        "n0 folds era 3 from the announcement"
-    );
-    assert_eq!(
         current_era(&h, n(2)),
-        Era::new(2),
-        "n2 holds no slot 4: its fold waits for the offer route (§10)"
+        Era::new(3),
+        "n2 folds era 3 from the announcement: it accepted the establishing entry"
     );
-
-    // The solicitation reaches BOTH qI recipients, the serving member n2
-    // and the departing n3, and both answer with planned evidence,
-    // retaining their views.
-    deliver(&mut h, n(2), Tag::PlannedViewChange);
-    let answer_outcome = deliver(&mut h, n(3), Tag::PlannedViewChange);
-    assert!(
-        matches!(answer_outcome.outcome, StepOutcome::Published { .. }),
-        "the departing member answers its solicitation: {:?}",
-        answer_outcome.outcome
-    );
-
-    // The serving member's answer arrives first: collected, quorum still
-    // incomplete (n3's vote is outstanding), no transition.
-    deliver(&mut h, n(1), Tag::DoViewChange);
     assert_eq!(
-        current_view(&h, n(1)),
-        era2_view(1),
-        "one vote does not complete the quorum"
+        current_era(&h, n(0)),
+        Era::new(2),
+        "n0 holds no slot 4: its fold waits for the offer route (§10)"
     );
 
-    // Correct behavior (§8.7.7, and the solicitation's own ruling: "a
-    // member the reconfiguration removes must still get its vote in"):
-    // the departed identity's solicited planned evidence completes the
-    // quorum, the transition publishes as ONE step (the switch to v' and
-    // the StartView to config(e+1)), and no drop was named for it.
+    // The solicitation reaches exactly one recipient, the serving member
+    // n0, and its planned evidence retains its view.
+    deliver(&mut h, n(0), Tag::PlannedViewChange);
+
+    // The answer completes the quorum (qI is the leader and n0): the
+    // transition publishes as ONE step (the switch to v' and the
+    // StartView to config(e+1)).
     deliver(&mut h, n(1), Tag::DoViewChange);
-    assert!(
-        !matches!(h.diagnostic(n(1)), Some(Diagnostic::UnknownSender { .. })),
-        "the departed member's solicited answer is counted, not dropped: {:?}",
-        h.diagnostic(n(1))
-    );
     assert_eq!(
         current_view(&h, n(1)),
         era3_view(4),
@@ -198,27 +175,31 @@ fn the_departed_qi_members_solicited_planned_vote_is_counted() {
         "StartView(v') goes to every member of config(e+1)"
     );
 
-    // The members install. n0 folded era 3 from the commit announcement,
-    // so its offer installs directly. n2 holds no slot 4: its offer is
+    // The members install. n2 folded era 3 from its own commit advance,
+    // so its offer installs directly. n0 holds no slot 4: its offer is
     // retained, the fetch it opened at the solicitation folds era 3
     // through the ordinary state transfer, and the tick re-runs the
     // retained ruling, the ordinary install (§10).
-    deliver(&mut h, n(0), Tag::StartView);
     deliver(&mut h, n(2), Tag::StartView);
-    assert_eq!(current_view(&h, n(0)), era3_view(4), "n0 installs v'");
-    assert_eq!(current_view(&h, n(2)), era2_view(1), "n2 retains the offer");
+    deliver(&mut h, n(0), Tag::StartView);
+    assert_eq!(current_view(&h, n(2)), era3_view(4), "n2 installs v'");
+    assert_eq!(current_view(&h, n(0)), era2_view(1), "n0 retains the offer");
     deliver(&mut h, n(1), Tag::GetState);
-    deliver(&mut h, n(2), Tag::NewState);
+    deliver(&mut h, n(0), Tag::NewState);
     assert_eq!(
-        current_era(&h, n(2)),
+        current_era(&h, n(0)),
         Era::new(3),
         "the fetched commit folded era 3"
     );
-    h.tick(n(2));
-    assert_eq!(current_view(&h, n(2)), era3_view(4), "n2 installs v'");
-    assert_eq!(status_of(&h, n(2)), Status::Normal);
+    h.tick(n(0));
+    assert_eq!(current_view(&h, n(0)), era3_view(4), "n0 installs v'");
+    assert_eq!(status_of(&h, n(0)), Status::Normal);
 
     h.deliver_all();
     h.assert_safety();
-    assert_eq!(current_era(&h, n(3)), Era::new(2), "no era-3 traffic");
+    assert_eq!(
+        current_era(&h, n(3)),
+        Era::new(3),
+        "the departing standby accepted the establishing entry and folded era 3 from its own commit advance; no StartView reaches it — config(e+1) does not carry it"
+    );
 }

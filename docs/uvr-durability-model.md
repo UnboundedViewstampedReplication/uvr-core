@@ -595,7 +595,6 @@ Let `L` be the primary of view `v` in era `e`. `L` may use non-stop reconfigurat
 qI intersect qII = {L}
 qI  is legal under config(e+1)
 qII is legal under config(e)
-qII is legal under config(e+1)
 ```
 
 For unweighted threshold quorums this corresponds to `|qI| + |qII| = N+1`. With weights, `L` must be pivotal. A low-weight primary may have no legal split. Failure to construct the pivot is not a protocol fault: the core falls back to the ordinary stop-the-world view-change path.

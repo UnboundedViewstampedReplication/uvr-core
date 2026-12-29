@@ -143,8 +143,9 @@ type TestReplica = Replica<SegmentedBlackboard>;
 // ---------------------------------------------------------------------------
 
 /// The `qII − {L}` vote set: the members whose `PrepareOk` commits the
-/// establishing entry. Weight 3 of the era-1 threshold for sizes 3 and 4,
-/// weight 4 for sizes 5 and 6, the leader's own weight 2 riding implicitly.
+/// establishing entry, the old era's phase two. Weight 3 of the era-1
+/// threshold for sizes 3 and 4, weight 4 for sizes 5 and 6, the leader's
+/// own weight 2 riding implicitly.
 fn qii_extras(size: u32) -> Vec<NodeId> {
     if size <= 4 {
         vec![n(1)]
@@ -164,8 +165,9 @@ fn qi_minus_leader(size: u32) -> Vec<NodeId> {
 }
 
 // The pivot of the size's arming proposal: the intersection is exactly
-// the leader `n0`, `qI` a view-change quorum under config(e), `qII` a
-// commit quorum under both configurations (§8.7.6).
+// the leader `n0`, `qI` a view-change quorum under config(e+1) — the
+// crossing ballot's era — `qII` a commit quorum under config(e), the old
+// era's phase two (§8.7.6).
 //
 // The test-side stand-in for the Planner (`docs/planner-protocol.md`): the
 /// nomination the plan carries for `op` at the replica's committed

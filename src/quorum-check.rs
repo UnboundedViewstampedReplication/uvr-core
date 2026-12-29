@@ -347,6 +347,9 @@ pub fn validate_transition(
 /// One variant per precondition of the pivot condition, so a refusal names
 /// exactly which leg failed. A refusal is bad input, never a fault: the
 /// reconfigure request is rejected before the operation enters the log.
+/// The two legality legs follow the ruled premise: the prospective
+/// phase-one set `qI` is asked of the crossing ballot's era
+/// (`config(e+1)`), the phase-two set `qII` of the old era (`config(e)`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum PivotError {
     /// A member appears twice in `qI`, twice in `qII`, or once in each
@@ -357,27 +360,31 @@ pub enum PivotError {
     IntersectionNotLeader,
     /// The leader is absent from `qI` or `qII`.
     LeaderAbsent,
-    /// `qI` is not a view-change quorum under `config(e)`.
+    /// `qI` is not a view-change quorum under `config(e+1)`, the crossing
+    /// ballot's era whose phase-one family the prospective set belongs to.
     QiNotLegal,
-    /// `qII` is not a commit quorum under `config(e)`.
+    /// `qII` is not a commit quorum under `config(e)`, the old era whose
+    /// phase two commits the establishing operation.
     QiiNotLegalCurrent,
-    /// `qII` is not a commit quorum under `config(e+1)`.
-    QiiNotLegalNext,
 }
 
 /// Constructs the concrete pivot for a non-stop reconfiguration (§8.7.6).
 ///
 /// From `config(e)` and `config(e+1)`, finds `qI`, `qII` with `qI ∩ qII =
-/// {L}`, `qI` a view-change quorum under `config(e)`, `qII` a commit
-/// quorum under both configs, and `|qI| + |qII| = N + 1` (the unweighted
-/// cardinality rule, which forces `qI ∪ qII` to cover the membership).
+/// {L}`, `qI` a view-change quorum under `config(e+1)` — phase one of the
+/// crossing ballot's era — `qII` a commit quorum under `config(e)` —
+/// phase two of the old era — and `|qI| + |qII| = N + 1` (the unweighted
+/// cardinality rule, which forces `qI ∪ qII` to cover the membership of
+/// both configurations).
 ///
-/// The algorithm enumerates subsets of the union of both memberships in
-/// increasing bitmask order, returning the first `qII` that satisfies
-/// every leg. It **terminates** because the powerset of a membership
-/// capped at [`crate::configuration::MAX_MEMBERS`] is finite (`2^16` subsets at most). It is
-/// **deterministic** because the enumeration order is fixed and the first
-/// match is returned, same inputs, same pivot, every time.
+/// The algorithm enumerates the prospective phase-one set over the union
+/// of both memberships in increasing bitmask order, deriving `qII` as the
+/// set's complement with the leader, and returns the first pair that
+/// satisfies every leg. It **terminates** because the powerset of a
+/// membership capped at [`crate::configuration::MAX_MEMBERS`] is finite
+/// (`2^16` subsets at most). It is **deterministic** because the
+/// enumeration order is fixed and the first match is returned, same
+/// inputs, same pivot, every time.
 ///
 /// A leader that finds no split (non-pivotal, low-weight) gets `None`:
 /// the fallback to stop-the-world is a latency outcome, not an error.
@@ -399,25 +406,25 @@ pub fn construct_pivot(
     let full = (1u32 << n) - 1;
     // Enumerate subsets in increasing bitmask order: deterministic.
     for mask in 0..=full {
-        let q_ii = members_of(&universe, mask);
-        if !q_ii.contains(&leader) {
+        let q_i = members_of(&universe, mask);
+        if !q_i.contains(&leader) {
             continue;
         }
-        if !WeightedMajority.is_quorum(Role::Commit, current, &q_ii) {
+        // qI: phase one of the crossing ballot's era — a view-change
+        // quorum under config(e+1).
+        if !WeightedMajority.is_quorum(Role::ViewChange, next, &q_i) {
             continue;
         }
-        if !WeightedMajority.is_quorum(Role::Commit, next, &q_ii) {
-            continue;
-        }
-        // qI = (universe \ qII) ∪ {leader}
-        let mut q_i: Vec<NodeId> = universe
+        // qII = (universe \ qI) ∪ {leader}
+        let mut q_ii: Vec<NodeId> = universe
             .iter()
-            .filter(|node| !q_ii.contains(node))
+            .filter(|node| !q_i.contains(node))
             .copied()
             .collect();
-        q_i.push(leader);
-        q_i.dedup();
-        if !WeightedMajority.is_quorum(Role::ViewChange, current, &q_i) {
+        q_ii.push(leader);
+        q_ii.dedup();
+        // qII: phase two of the old era — a commit quorum under config(e).
+        if !WeightedMajority.is_quorum(Role::Commit, current, &q_ii) {
             continue;
         }
         // Cardinality: |qI| + |qII| = N + 1
@@ -465,17 +472,13 @@ pub fn validate_pivot(
     if shared != [leader] {
         return Err(PivotError::IntersectionNotLeader);
     }
-    // qI legal under config(e).
-    if !WeightedMajority.is_quorum(Role::ViewChange, current, &pivot.q_i) {
+    // qI legal under config(e+1): phase one of the crossing ballot's era.
+    if !WeightedMajority.is_quorum(Role::ViewChange, next, &pivot.q_i) {
         return Err(PivotError::QiNotLegal);
     }
-    // qII legal under config(e).
+    // qII legal under config(e): phase two of the old era.
     if !WeightedMajority.is_quorum(Role::Commit, current, &pivot.q_ii) {
         return Err(PivotError::QiiNotLegalCurrent);
-    }
-    // qII legal under config(e+1).
-    if !WeightedMajority.is_quorum(Role::Commit, next, &pivot.q_ii) {
-        return Err(PivotError::QiiNotLegalNext);
     }
     Ok(())
 }
