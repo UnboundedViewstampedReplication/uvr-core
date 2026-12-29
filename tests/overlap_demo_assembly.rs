@@ -54,7 +54,10 @@ impl Node {
         let (to_node, inbound) = channel::<String>();
         std::thread::spawn(move || {
             while let Ok(line) = inbound.recv() {
-                if writeln!(stdin, "{line}").and_then(|()| stdin.flush()).is_err() {
+                if writeln!(stdin, "{line}")
+                    .and_then(|()| stdin.flush())
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -209,8 +212,14 @@ impl Cluster {
             let captures = Arc::clone(&captured);
             std::thread::spawn(move || {
                 while let Ok(message) = out.recv() {
-                    let dest = message.get("dest").and_then(Value::as_str).unwrap_or_default();
-                    let src = message.get("src").and_then(Value::as_str).unwrap_or_default();
+                    let dest = message
+                        .get("dest")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    let src = message
+                        .get("src")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
                     if !src.is_empty() && dest.starts_with('n') {
                         captures
                             .lock()
@@ -272,7 +281,10 @@ impl Cluster {
         assert!(
             kind == format!("{what}_ok"),
             "wanted {what}_ok, got {kind}: {reply}\n--- stderr mirror ---\n{}\n--- end stderr ---",
-            STDERR.lock().expect("the stderr mirror is not poisoned").join("\n")
+            STDERR
+                .lock()
+                .expect("the stderr mirror is not poisoned")
+                .join("\n")
         );
         kind
     }
@@ -303,12 +315,14 @@ struct Bench {
 
 impl Bench {
     fn start(name: &str) -> Bench {
-        let dir = std::env::temp_dir().join(format!("uvr-overlap-demo-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("uvr-overlap-demo-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("the state dir creates");
         let state = dir.to_string_lossy().to_string();
-        let roster: Vec<Value> =
-            (0..3).map(|index| Value::from(format!("n{index}"))).collect();
+        let roster: Vec<Value> = (0..3)
+            .map(|index| Value::from(format!("n{index}")))
+            .collect();
         let mut nodes: Vec<Node> = (0..3).map(|_| Node::spawn(&state)).collect();
         for (index, node) in nodes.iter_mut().enumerate() {
             let label = format!("n{index}");
@@ -485,11 +499,17 @@ mod tests {
             .iter()
             .filter(|line| line.contains("overlap: boundary admitted"))
             .count();
-        assert_eq!(planned, 1, "exactly the pivotal verb opened a collection: {lines:?}");
+        assert_eq!(
+            planned, 1,
+            "exactly the pivotal verb opened a collection: {lines:?}"
+        );
         let casts = lines
             .iter()
             .filter(|line| line.contains("overlap: cast: casting vote"))
             .count();
-        assert_eq!(casts, 1, "the second verb neither opened nor cast: {lines:?}");
+        assert_eq!(
+            casts, 1,
+            "the second verb neither opened nor cast: {lines:?}"
+        );
     }
 }

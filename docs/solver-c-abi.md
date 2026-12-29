@@ -41,7 +41,7 @@ the rule as G30 and names the paper's solver section.
 
 | Obligation | Owner |
 | --- | --- |
-| Choose the intent: a target configuration, or a change of leader | host |
+| Choose the intent: add a node, remove a node, replace a node, or move the leadership (`docs/planner-protocol.md`) | host |
 | Resolve identities into that intent | host |
 | Persist anything, ever | host |
 | Track an identity table, frontiers or durable state | host |
@@ -220,9 +220,11 @@ int32_t uvr_solve(const uint8_t *req, size_t req_len,
                   uint8_t *out, size_t out_cap, size_t *out_len);
 int32_t uvr_fold(const uint8_t *req, size_t req_len,
                  uint8_t *out, size_t out_cap, size_t *out_len);
+int32_t uvr_plan(const uint8_t *req, size_t req_len,
+                 uint8_t *out, size_t out_cap, size_t *out_len);
 ```
 
-Both calls have the same shape. The request is the `req_len` bytes at `req`.
+All three calls have the same shape. The request is the `req_len` bytes at `req`.
 The response is written to the `out_cap` bytes at `out` and its length to
 `out_len`. `req` may be null only when `req_len` is 0; `out` may be null only
 when `out_cap` is 0; the two buffers must not overlap. A request of zero
@@ -232,7 +234,7 @@ length is malformed. Every status other than `UVR_SOLVE_OK` leaves `out_len`
 | Status | Meaning |
 | --- | --- |
 | `UVR_SOLVE_OK` | The response is in `out`; `out_len` is its length. |
-| `UVR_SOLVE_NO_PLAN` | `uvr_solve` only: no legal path exists. The search is exhaustive, so this is a proof of unreachability. |
+| `UVR_SOLVE_NO_PLAN` | `uvr_solve` and `uvr_plan` only: no legal path exists. The search is exhaustive, so this is a proof of unreachability. |
 | `UVR_SOLVE_MALFORMED` | The request is not a well-formed encoding, a configuration breaks an invariant the fold keeps, or a pointer is not as the call requires. |
 | `UVR_SOLVE_REFUSED` | `uvr_fold` only: an operation is refused where the fold meets it, or a slot or era would overflow. |
 | `UVR_SOLVE_TOO_SMALL` | The response needs more than `out_cap` bytes; `out_len` holds the size needed. |
@@ -282,6 +284,43 @@ Its response is a count of steps (4 bytes) followed by that many steps. A
 step is its slot (8), the era it establishes (4), the view the cluster holds
 at its commit (4), and the operations the slot carries, as an operation list.
 
+## The Planner protocol: `uvr_plan`
+
+`uvr_plan` is the Planner protocol's entry (`docs/planner-protocol.md`,
+`docs/architecture.md` Q4): the host states the serving ballot and one intent,
+and the response is the plan. `uvr_solve` remains the path search between two
+configurations; a host states an intent, never a target configuration.
+
+An **intent** is an intent kind (1 byte) followed by what the kind names:
+
+| Kind | Constant | What follows the kind |
+| --- | --- | --- |
+| 1 | `UVR_PLAN_ADD` | the joining member's host identifier (16) and identity (16) |
+| 2 | `UVR_PLAN_REMOVE` | the identity to remove (16) |
+| 3 | `UVR_PLAN_REPLACE` | the replacement's host identifier (16) and identity (16), then the identity it replaces (16) |
+| 4 | `UVR_PLAN_MOVE` | the identity the leadership leaves (16), then the identity it moves to (16) |
+
+There is no fifth kind: any other kind byte is `UVR_SOLVE_MALFORMED`.
+
+The **`uvr_plan` request** is:
+
+| Field | Bytes |
+| --- | --- |
+| the serving era | 4 |
+| the serving view | 4 |
+| the configuration serving at that ballot | as above |
+| the intent | as above |
+
+Its response is an operation list: the plan. A membership intent's plan is the
+path to the intent's target with a `Nominate` after every establishing
+operation that is not a scaling operation, each nomination's offset the least
+positive offset whose view re-elects the serving leader under the
+configuration the operation reached. A move-leadership intent's plan is the one
+`Nominate` whose offset is the least positive offset whose view selects the
+identity the intent names, and it changes no membership. The serving leader is
+the primary of the serving view under the request's configuration, over the
+positive-weight voters.
+
 ## Tests
 
 The calls are tested in Rust, in `src/c-abi-solve.rs`, through the exported
@@ -289,6 +328,9 @@ functions themselves with raw buffers:
 
 - a path the Planner returns is folded by the Reducer, slot by slot and era
   by era;
+- `uvr_plan` adds a node and folds; a move-leadership intent is one
+  nomination; a fifth intent kind and a truncated intent are
+  `UVR_SOLVE_MALFORMED`;
 - a target with no legal path is `UVR_SOLVE_NO_PLAN`, not an error;
 - a short buffer is `UVR_SOLVE_TOO_SMALL` with the size needed, and a buffer
   of exactly that size succeeds;
@@ -299,6 +341,7 @@ functions themselves with raw buffers:
 
 ```sh
 cargo test --locked --features c-abi --lib c_abi_solve
+python3 -m unittest tests.test_planner_ffi
 ```
 
 ## The driver

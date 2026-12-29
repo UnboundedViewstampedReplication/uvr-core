@@ -143,6 +143,21 @@ int32_t uvr_solve(const uint8_t *req, size_t req_len,
 int32_t uvr_fold(const uint8_t *req, size_t req_len,
                  uint8_t *out, size_t out_cap, size_t *out_len);
 
+/*
+ * The Planner protocol's entry (`docs/planner-protocol.md`): the serving era
+ * and view, the current configuration and one intent go in; the plan, its
+ * nominations included, comes out. The intent is one kind byte followed by
+ * the identifiers the kind names; there is no fifth kind.
+ */
+enum {
+    UVR_PLAN_ADD = 1,
+    UVR_PLAN_REMOVE = 2,
+    UVR_PLAN_REPLACE = 3,
+    UVR_PLAN_MOVE = 4
+};
+int32_t uvr_plan(const uint8_t *req, size_t req_len,
+                 uint8_t *out, size_t out_cap, size_t *out_len);
+
 /* The runtime-overlap kernel: the leader's collector across one era
  * boundary (`docs/runtime-overlap-c-abi.md`). Same call shape and same buffer
  * law as uvr_solve: each call takes the whole state it needs as wire bytes

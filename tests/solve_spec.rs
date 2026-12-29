@@ -7,7 +7,7 @@
 
 use uvr::configuration::Member;
 use uvr::configuration::{Configuration, INIT_SLOT, SystemOperation};
-use uvr::ids::{Era, NodeId, Slot, View};
+use uvr::ids::{Era, HostId, NodeId, Slot, View};
 use uvr::solve::{self, Step};
 
 /// A lawful identity: host id in the high half, the first life.
@@ -305,4 +305,151 @@ fn the_exhaustive_grid_over_five_members_is_sound() {
             assert_legal_path(current, target);
         }
     }
+}
+
+// The Planner protocol (`docs/planner-protocol.md`, `docs/architecture.md`
+// Q3/Q4): the host states one intent; the Planner returns the plan, its
+// nominations included; a membership intent keeps the serving leader at
+// every step's quiesce, and a move-leadership intent lands it on the
+// identity named. The primary is positive-weight voters indexed by the view.
+
+use uvr::solve::Intent;
+
+/// The leader of `current` at `view`: the positive-weight members in succession
+/// order, indexed by the view, exactly as `Configuration::primary` elects.
+fn primary_of(current: &Configuration, view: View) -> NodeId {
+    current.primary(view).expect("a voter serves")
+}
+
+/// The plan's soundness: every op applies legally in order with its slot
+/// space, the nominations ride their establishing steps, and the leader named
+/// in `kept` elects at every step's quiesce, the establishing operation
+/// followed by the nomination that carries the view.
+fn assert_intent(
+    current: &Configuration,
+    view: View,
+    intent: &Intent,
+    kept: Option<NodeId>,
+) -> Vec<Step> {
+    let plan = solve::plan(current, view, intent)
+        .unwrap_or_else(|| panic!("the intent {intent:?} has a legal plan"));
+    let mut walking = current.clone();
+    let mut serving = view;
+    let mut slot = Slot(10);
+    let mut open = false;
+    for op in &plan {
+        slot = slot.next().expect("the test slot space is sufficient");
+        if let SystemOperation::Nominate { from, offset } = op {
+            assert_eq!(*from, serving, "a nomination's CAS names the running view");
+            assert!(*offset > 0, "a nomination strictly increases the view");
+            serving = View::new(serving.get() + offset);
+            if let Some(kept) = kept {
+                assert_eq!(
+                    walking.primary(serving),
+                    Some(kept),
+                    "the leader holds at the nomination's commit"
+                );
+            }
+            open = false;
+            continue;
+        }
+        assert!(
+            !open,
+            "every establishing step carries at most one nomination"
+        );
+        walking = walking.apply(op, slot).expect("every step is legal");
+        if matches!(op, SystemOperation::Double | SystemOperation::Halve) {
+            continue;
+        }
+        open = true;
+    }
+    assert!(
+        !open,
+        "every establishing operation is followed by its nomination"
+    );
+    if let Some(kept) = kept {
+        assert_eq!(
+            walking.primary(serving),
+            Some(kept),
+            "the leader holds at the plan's end"
+        );
+    }
+    solve::fold(&plan, current, (Era::new(1), view, Slot(10))).expect("the fold accepts the plan")
+}
+
+#[test]
+fn an_add_intent_joins_at_weight_zero_and_keeps_the_leader() {
+    let current = configuration(&[(1, 1), (2, 1), (3, 1)]);
+    let plan = assert_intent(
+        &current,
+        View::new(3),
+        &Intent::Add {
+            system: HostId::new(104).expect("non-zero"),
+            node: node(4),
+        },
+        Some(primary_of(&current, View::new(3))),
+    );
+    assert!(plan.len() >= 2, "a join and its nomination, at least");
+}
+
+#[test]
+fn a_remove_intent_drains_then_leaves_and_keeps_the_leader() {
+    assert_intent(
+        &configuration(&[(1, 1), (2, 1), (3, 1)]),
+        View::new(3),
+        &Intent::Remove(node(3)),
+        Some(node(1)),
+    );
+}
+
+#[test]
+fn a_replace_intent_seats_the_replacement_in_place_and_keeps_the_leader() {
+    assert_intent(
+        &configuration(&[(1, 1), (2, 1), (3, 1)]),
+        View::new(3),
+        &Intent::Replace {
+            system: HostId::new(108).expect("non-zero"),
+            node: node(5),
+            replaced: node(3),
+        },
+        Some(node(1)),
+    );
+}
+
+#[test]
+fn a_move_leadership_intent_is_one_nomination_on_unchanged_membership() {
+    let current = configuration(&[(1, 1), (2, 1), (3, 1), (4, 1), (5, 1)]);
+    let steps = assert_intent(
+        &current,
+        View::new(1),
+        &Intent::MoveLeadership {
+            from: node(2),
+            to: node(4),
+        },
+        None,
+    );
+    assert_eq!(steps.len(), 1, "one nomination, no membership change");
+    assert_eq!(
+        steps[0].view,
+        View::new(3),
+        "the least view past 1 selecting NodeId 4 is 3"
+    );
+    assert_eq!(current.primary(View::new(3)), Some(node(4)));
+}
+
+#[test]
+fn an_intent_whose_leader_is_not_serving_has_no_plan() {
+    let current = configuration(&[(1, 1), (2, 1), (3, 1)]);
+    assert!(
+        solve::plan(
+            &current,
+            View::new(3),
+            &Intent::MoveLeadership {
+                from: node(2),
+                to: node(4)
+            }
+        )
+        .is_none(),
+        "the intent names a leadership that is not serving"
+    );
 }

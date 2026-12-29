@@ -244,6 +244,15 @@ class Api:
             "uvr_replica_journal": ([ctypes.c_void_p], ctypes.POINTER(UvrBytes)),
             "uvr_journal_free": ([ctypes.POINTER(UvrBytes)], None),
         }
+        # The solver's C API (`docs/solver-c-abi.md`): the Planner protocol's
+        # three stateless calls over caller-owned buffers. `uvr_plan` is the
+        # intents entry (`docs/planner-protocol.md`): the serving ballot and
+        # exactly one intent go in, the plan's operations, nominations
+        # included, come out.
+        solver = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
+                  ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+        for name in ("uvr_solve", "uvr_fold", "uvr_plan"):
+            signature[name] = (solver, ctypes.c_int32)
         # The runtime-overlap kernel's C API (`docs/runtime-overlap-c-abi.md`):
         # eight stateless calls over caller-owned buffers, the surface the
         # demo's host keeps the boundary and runtime bytes against.

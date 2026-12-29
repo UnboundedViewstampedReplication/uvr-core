@@ -3224,6 +3224,7 @@ the shape of one example, not a specification of UVR.
 - class: host obligation
 - meaning: The target configuration and identity table the host chooses and resolves; the solver never chooses an intent.
 - deps: Host (T20)
+- status: EXTINCT
 
 ## T10
 - term: Planning
@@ -3721,4 +3722,13 @@ the shape of one example, not a specification of UVR.
 - first: Consequences of the constant leader
 - class: Planner guarantee
 - meaning: Every plan keeps the serving leader across each of its boundaries unless the intent moves the leadership, so a membership change is never a leader change and a leader is moved out of service before it is stopped.
+- source: docs/planner-protocol.md
+
+## T77
+- term: Planner intent
+- first: The Planner's contract
+- class: host request to the Planner
+- meaning: One of four kinds and no fifth: add a node, remove a node, replace a node, or move the leadership from one identity to another. The host states it with the current configuration; it never names a target configuration, a view, a ballot or a nomination.
+- relation: succeeds the extinct T09 sense; governed by Q4 in the decision record
+- deps: Planner protocol (T24)
 - source: docs/planner-protocol.md

@@ -177,6 +177,10 @@ overlap-driver:
 	cargo build --features c-abi
 	python3 scripts/overlap_driver.py
 
+planner-tests:
+	cargo build --features c-abi
+	python3 -m unittest tests.test_planner_ffi
+
 # The replica's C ownership seam (`include/uvr.h`): the library with the
 # `c-abi` and `maelstrom` features (the observation ABI is the `serde`
 # feature's, which `maelstrom` implies), then the ctypes self-check over it.

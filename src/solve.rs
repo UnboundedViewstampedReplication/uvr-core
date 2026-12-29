@@ -53,7 +53,6 @@ use crate::configuration::{Configuration, MAX_WEIGHT, SystemOperation};
 use crate::ids::{Era, NodeId, Slot, View};
 use std::collections::HashSet;
 
-#[cfg(feature = "c-abi")]
 use crate::ids::HostId;
 #[cfg(feature = "c-abi")]
 use crate::solve_adapter::{self, Fault, IdentityTable, Stop};
@@ -236,6 +235,158 @@ impl Step {
             _ => SystemOperation::Batch(self.ops.clone()),
         }
     }
+}
+
+/// One intent of the Planner protocol (`docs/planner-protocol.md`): the
+/// host states exactly one, with the current configuration, and never a
+/// target configuration, a view, a ballot or a nomination.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Intent {
+    /// Add a node: it joins at weight zero.
+    Add {
+        /// The joining identity's durable host identifier.
+        system: HostId,
+        /// The identity that joins.
+        node: NodeId,
+    },
+    /// Remove a node: the identity whose weight drains to zero before it leaves.
+    Remove(NodeId),
+    /// Replace a node: the replacement is seated in the replaced identity's place.
+    Replace {
+        /// The replacement's durable host identifier.
+        system: HostId,
+        /// The replacement's identity.
+        node: NodeId,
+        /// The identity the replacement supersedes.
+        replaced: NodeId,
+    },
+    /// Move the leadership from one identity to another, on unchanged membership.
+    MoveLeadership {
+        /// The identity the leadership leaves, the serving leader.
+        from: NodeId,
+        /// The identity the leadership moves to.
+        to: NodeId,
+    },
+}
+
+/// The least positive offset whose view selects `wanted` under `config`'s
+/// positive-weight voters, or `None` when no view does.
+fn least_view_selecting(config: &Configuration, from: View, wanted: NodeId) -> Option<u32> {
+    let voters = config
+        .order()
+        .iter()
+        .filter(|member| member.weight.0 != 0)
+        .count();
+    (1..=u32::try_from(voters).ok()?).find(|offset| {
+        from.get()
+            .checked_add(*offset)
+            .and_then(|view| config.primary(View::new(view)))
+            == Some(wanted)
+    })
+}
+
+/// The plan for one intent (`docs/planner-protocol.md`, `docs/architecture.md`
+/// Q4): the path to the intent's target with, after every establishing
+/// operation that is not a scaling operation, the nomination that carries
+/// the serving leader across the boundary, or `None` when no legal path
+/// exists. A move-leadership intent's plan is the one nomination whose view
+/// selects the identity named. The Planner names every view; the host and
+/// the replica core name none.
+pub fn plan(current: &Configuration, view: View, intent: &Intent) -> Option<Vec<SystemOperation>> {
+    if let Intent::MoveLeadership { from, to } = intent {
+        if current.primary(view) != Some(*from) {
+            return None;
+        }
+        let offset = least_view_selecting(current, view, *to)?;
+        return Some(vec![SystemOperation::Nominate { from: view, offset }]);
+    }
+    let weight = |node: &NodeId| {
+        current
+            .order()
+            .iter()
+            .find(|member| member.node == *node)
+            .map(|member| member.weight.0)
+    };
+    let position = |node: &NodeId| {
+        current
+            .order()
+            .iter()
+            .position(|member| member.node == *node)
+            .and_then(|position| u32::try_from(position).ok())
+    };
+    let target = match intent {
+        Intent::Add { system, node } => {
+            let end = u32::try_from(current.order().len()).ok()?;
+            current.apply(
+                &SystemOperation::Join {
+                    system: *system,
+                    node: *node,
+                    position: end,
+                },
+                Slot(0),
+            )
+        }
+        Intent::Remove(node) => {
+            let mut reached = current.clone();
+            for _ in 0..weight(node)? {
+                reached = reached
+                    .apply(&SystemOperation::Decrement(*node), Slot(0))
+                    .ok()?;
+            }
+            reached.apply(&SystemOperation::Leave(*node), Slot(0))
+        }
+        Intent::Replace {
+            system,
+            node,
+            replaced,
+        } => {
+            let steps = weight(replaced)?;
+            let at = position(replaced)?;
+            let mut reached = current
+                .apply(
+                    &SystemOperation::Join {
+                        system: *system,
+                        node: *node,
+                        position: at,
+                    },
+                    Slot(0),
+                )
+                .ok()?;
+            for _ in 0..steps {
+                reached = reached
+                    .apply(&SystemOperation::Increment(*node), Slot(0))
+                    .ok()?;
+            }
+            for _ in 0..steps {
+                reached = reached
+                    .apply(&SystemOperation::Decrement(*replaced), Slot(0))
+                    .ok()?;
+            }
+            reached.apply(&SystemOperation::Leave(*replaced), Slot(0))
+        }
+        Intent::MoveLeadership { .. } => unreachable!("a move of the leadership returned above"),
+    }
+    .ok()?;
+    let path = solve(current, &target)?;
+    let leader = current.primary(view)?;
+    let mut running = current.clone();
+    let mut serving = view;
+    let mut plan = Vec::with_capacity(path.len() * 2);
+    for operation in path {
+        running = running.apply(&operation, Slot(0)).ok()?;
+        plan.push(operation.clone());
+        if matches!(operation, SystemOperation::Double | SystemOperation::Halve) {
+            continue;
+        }
+        if let Some(offset) = least_view_selecting(&running, serving, leader) {
+            plan.push(SystemOperation::Nominate {
+                from: serving,
+                offset,
+            });
+            serving = View::new(serving.get() + offset);
+        }
+    }
+    Some(plan)
 }
 
 /// The fold's running state: the configuration reached, the counters, and the

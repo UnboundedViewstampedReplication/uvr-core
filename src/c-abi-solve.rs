@@ -31,8 +31,8 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use crate::configuration::{Configuration, MAX_MEMBERS, Member, Snapshot, SystemOperation};
-use crate::ids::{Era, Slot};
-use crate::solve;
+use crate::ids::{Era, HostId, NodeId, Slot, View};
+use crate::solve::{self, Intent};
 use crate::wire::{Pack, PackWriter, Unpack, UnpackCursor};
 
 /// The call succeeded; `out_len` bytes of the response are in `out`.
@@ -76,6 +76,46 @@ pub unsafe extern "C" fn uvr_solve(
         Ok(solve::solve(&current, &target).map(|path| {
             let mut bytes = Vec::new();
             pack_operations(&path, &mut bytes);
+            bytes
+        }))
+    }));
+    deliver(
+        result,
+        out,
+        out_cap,
+        out_len,
+        NO_PLAN,
+        UVR_SOLVE_TOO_SMALL,
+        UVR_SOLVE_PANICKED,
+    )
+}
+
+/// The Planner protocol's entry (`docs/planner-protocol.md`,
+/// `docs/architecture.md` Q4): the serving ballot, the current configuration
+/// and one intent go in; the plan, nominations included, comes out, or
+/// `UVR_SOLVE_NO_PLAN` when no legal plan exists.
+///
+/// # Safety
+///
+/// As for [`uvr_solve`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uvr_plan(
+    req: *const u8,
+    req_len: usize,
+    out: *mut u8,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let mut cursor = UnpackCursor::new(request(req, req_len, UVR_SOLVE_MALFORMED)?);
+        let _era: Era = unpack(&mut cursor)?;
+        let view: View = unpack(&mut cursor)?;
+        let current = configuration(&mut cursor)?;
+        let intent = intent(&mut cursor)?;
+        finished(&cursor)?;
+        Ok(solve::plan(&current, view, &intent).map(|plan| {
+            let mut bytes = Vec::new();
+            pack_operations(&plan, &mut bytes);
             bytes
         }))
     }));
@@ -247,6 +287,37 @@ fn operations(cursor: &mut UnpackCursor<'_>) -> Result<Vec<SystemOperation>, i32
     Ok(path)
 }
 
+/// Reads one intent: its kind byte, then the identifiers the kind names
+/// (`docs/solver-c-abi.md`). There is no fifth kind.
+fn intent(cursor: &mut UnpackCursor<'_>) -> Result<Intent, i32> {
+    let kind: u8 = unpack(cursor)?;
+    let intent = match kind {
+        1 => {
+            let system: HostId = unpack(cursor)?;
+            let node: NodeId = unpack(cursor)?;
+            Intent::Add { system, node }
+        }
+        2 => Intent::Remove(unpack::<NodeId>(cursor)?),
+        3 => {
+            let system: HostId = unpack(cursor)?;
+            let node: NodeId = unpack(cursor)?;
+            let replaced: NodeId = unpack(cursor)?;
+            Intent::Replace {
+                system,
+                node,
+                replaced,
+            }
+        }
+        4 => {
+            let from: NodeId = unpack(cursor)?;
+            let to: NodeId = unpack(cursor)?;
+            Intent::MoveLeadership { from, to }
+        }
+        _ => return Err(UVR_SOLVE_MALFORMED),
+    };
+    Ok(intent)
+}
+
 /// Refuses a request that did not consume all of its bytes.
 fn finished(cursor: &UnpackCursor<'_>) -> Result<(), i32> {
     cursor.finish().map_err(|_| UVR_SOLVE_MALFORMED)
@@ -346,6 +417,113 @@ mod tests {
         bytes.extend_from_slice(current);
         pack_operations(path, &mut bytes);
         bytes
+    }
+
+    /// An intent request: the serving ballot, the configuration and one intent.
+    fn plan_request(era: u32, view: u32, current: &[u8], intent: &Intent) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        pack(&mut bytes, &Era::new(era));
+        pack(&mut bytes, &View::new(view));
+        bytes.extend_from_slice(current);
+        pack(&mut bytes, &kind_of(intent));
+        match intent {
+            Intent::Add { system, node } => {
+                pack(&mut bytes, system);
+                pack(&mut bytes, node);
+            }
+            Intent::Remove(node) => pack(&mut bytes, node),
+            Intent::Replace {
+                system,
+                node,
+                replaced,
+            } => {
+                pack(&mut bytes, system);
+                pack(&mut bytes, node);
+                pack(&mut bytes, replaced);
+            }
+            Intent::MoveLeadership { from, to } => {
+                pack(&mut bytes, from);
+                pack(&mut bytes, to);
+            }
+        }
+        bytes
+    }
+
+    fn kind_of(intent: &Intent) -> u8 {
+        match intent {
+            Intent::Add { .. } => 1,
+            Intent::Remove(_) => 2,
+            Intent::Replace { .. } => 3,
+            Intent::MoveLeadership { .. } => 4,
+        }
+    }
+
+    #[test]
+    fn the_planner_protocol_adds_a_node_and_keeps_the_leader() {
+        let request = plan_request(
+            3,
+            1,
+            &configuration(3, &[(9, 1, 1), (9, 2, 1), (9, 3, 1)]),
+            &Intent::Add {
+                system: crate::ids::HostId::new(11).expect("non-zero"),
+                node: NodeId::new(4),
+            },
+        );
+        let mut out = [0u8; 1024];
+        let (status, len) = call(uvr_plan, &request, &mut out);
+        assert_eq!(status, UVR_SOLVE_OK);
+        let plan = operations_from(&out[..len]);
+        assert!(plan.len() >= 2, "a join and its nomination, at least");
+        let fold = fold_request(
+            3,
+            1,
+            10,
+            &configuration(3, &[(9, 1, 1), (9, 2, 1), (9, 3, 1)]),
+            &plan,
+        );
+        let mut steps = [0u8; 4096];
+        assert_eq!(
+            call(uvr_fold, &fold, &mut steps).0,
+            UVR_SOLVE_OK,
+            "the plan folds"
+        );
+    }
+
+    #[test]
+    fn the_planner_protocol_moves_the_leadership_by_one_nomination() {
+        let request = plan_request(
+            1,
+            1,
+            &configuration(1, &[(9, 1, 1), (9, 2, 1), (9, 3, 1), (9, 4, 1), (9, 5, 1)]),
+            &Intent::MoveLeadership {
+                from: NodeId::new(2),
+                to: NodeId::new(4),
+            },
+        );
+        let mut out = [0u8; 256];
+        let (status, len) = call(uvr_plan, &request, &mut out);
+        assert_eq!(status, UVR_SOLVE_OK);
+        let plan = operations_from(&out[..len]);
+        assert_eq!(plan.len(), 1, "one nomination, no membership change");
+        assert!(matches!(plan[0], SystemOperation::Nominate { .. }));
+    }
+
+    #[test]
+    fn the_planner_protocol_refuses_a_fifth_kind_and_a_short_intent() {
+        let current = configuration(3, &[(9, 1, 1), (9, 2, 1), (9, 3, 1)]);
+        let mut fifth = Vec::new();
+        pack(&mut fifth, &Era::new(3));
+        pack(&mut fifth, &View::new(1));
+        fifth.extend_from_slice(&current);
+        fifth.extend_from_slice(&[5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        let mut out = [0u8; 256];
+        assert_eq!(call(uvr_plan, &fifth, &mut out).0, UVR_SOLVE_MALFORMED);
+        let mut short = Vec::new();
+        pack(&mut short, &Era::new(3));
+        pack(&mut short, &View::new(1));
+        short.extend_from_slice(&current);
+        short.push(1);
+        assert_eq!(call(uvr_plan, &short, &mut out).0, UVR_SOLVE_MALFORMED);
     }
 
     #[test]
