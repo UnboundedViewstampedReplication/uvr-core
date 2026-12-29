@@ -29,4 +29,3 @@ import UVR.CommitTelescoping
 import UVR.Core
 import UVR.Adapter
 import UVR.PlannedEvidence
-import UVR.OwnLogInstall
