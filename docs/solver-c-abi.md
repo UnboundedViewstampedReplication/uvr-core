@@ -161,8 +161,13 @@ Three parties are involved and only two of them move anything.
   each step of the fold establishes, as information; no function in the
   solver retains or mutates a frontier.
 
-This division is to be checked against the protocols document before any
-runtime wiring is built on it.
+This division is standing. The replica core advances the protocol frontiers
+as effects of its own transition, the host bumps its durable application
+state only on a successful fold, and the solver advances nothing: its slot,
+era and view report is information. The demo host (`src/maelstrom-host/`)
+drives exactly these calls and is the checked instance of this rule; the
+host's side of the boundary is described in `docs/runtime-overlap-c-abi.md`
+§ "The demo's host".
 
 ## Who names the view
 

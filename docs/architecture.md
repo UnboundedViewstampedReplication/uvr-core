@@ -82,6 +82,13 @@ the recommendation is documented on `ViewChangeKnobs`.
 | `replica::reconfiguration` | commits the plan's operations and nominations at their slots; computes no view (Q3) | §8.7.1–§8.7.8, Q3 |
 | `effects` | the output half of the transition, as inert data | §6, §7 |
 | `backoff` | the recommended randomised-timeout schedule, as pure arithmetic for the host | S4 |
+| `solve` | the Planner: an intent to the legal path of operations, the fold placing the path at slots and reporting the era and view each slot establishes; pure, stateless, selects no view | §8.7.2, Q3, Q4, `docs/solver-c-abi.md` |
+| `plan` | the plan artefact: one operation batch per era, in commit order, validated once on the way in | §8.7.2, `docs/uvr-protocols.md` (the solver chapter) |
+| `solve_adapter` | the production fold mapped onto the Verus-proved reducer and back; the append-only identity table; compiled under `c-abi` | P3 |
+| `c_abi` | the replica's C ownership seam: the plan/publish/confirm handshake over flat C buffers, borrowed pointers, no Rust callback | §7, §12, S2 |
+| `c_abi_solve` | the solver's C API: `uvr_solve` (the Planner) and `uvr_fold` (the Reducer); every value crosses as `wire` bytes, nothing retained between calls | Q3, `docs/solver-c-abi.md` |
+| `c_abi_overlap` | the overlap kernel's C API shim: decode, refuse what the kernel's contracts presuppose, call, encode; `uvr_overlap_open` checks the era boundary's target view | Q3, `docs/runtime-overlap-c-abi.md` |
+| `maelstrom_host` | the demo host: the §12 plan/publish/confirm loop, driving the replica natively and the C ABI seam; feature `maelstrom` implies `c-abi` | §12, W3, P3, `docs/uvr-io-obligations.md` |
 
 ## Module dependency graph
 
@@ -108,6 +115,40 @@ graph TD
     replica --> effects
     progress --> observe
 
+    solve --> solve_adapter
+    solve --> configuration
+    solve --> ids
+
+    plan --> configuration
+    plan --> ids
+
+    solve_adapter --> configuration
+    solve_adapter --> ids
+
+    c_abi_solve --> solve
+    c_abi_solve --> configuration
+    c_abi_solve --> ids
+    c_abi_solve --> wire
+
+    c_abi --> replica
+    c_abi --> effects
+    c_abi --> journal
+    c_abi --> configuration
+    c_abi --> ids
+    c_abi --> wire
+
+    c_abi_overlap --> c_abi_solve
+    c_abi_overlap --> wire
+
+    maelstrom_host --> c_abi
+    maelstrom_host --> c_abi_overlap
+    maelstrom_host --> replica
+    maelstrom_host --> solve
+    maelstrom_host --> wire
+    maelstrom_host --> effects
+    maelstrom_host --> journal
+    maelstrom_host --> progress
+
     classDef closed fill:#eee,stroke:#333,stroke-width:2px;
     class invariant closed;
 ```
@@ -124,6 +165,35 @@ returned to the host, never performed. `observe` reads `progress` and is read by
 inside the core; it exists for the host and the C ABI. `backoff` has no edges at all:
 it depends on nothing inside the core and nothing inside the core depends on it, pure
 arithmetic published for the host (the randomised-timeout recommendation, S4).
+
+The solver subsystem is a leaf cluster: nothing inside the core depends on `solve`
+or `plan`. `plan` is a pure artefact type over `configuration` and `ids`. `solve` is
+the Planner, pure and stateless: it searches the legal path of operations and folds
+that path into slots, reporting the era and view each slot establishes (Q3). Where
+the shared subset reaches, the fold runs twice, once through `solve_adapter`, the
+bridge onto the Verus-proved reducer (`solver_verus`, the `c-abi` feature's optional
+path dependency, P3), and the two folds are checked against each other; a
+disagreement is a fault, never an outcome. The adapter is compiled under `c-abi`
+alone.
+
+The three C ABI shards are consumers, compiled only under `c-abi`, and the graph
+keeps its direction: edges point from the shards into the core they serve, never
+the reverse. `c_abi` is the replica's ownership seam, the plan/publish/confirm
+handshake over flat C buffers with no Rust callback and nothing retained (S2).
+`c_abi_solve` exposes the Planner and the Reducer as `uvr_solve` and `uvr_fold`,
+every value crossing as `wire` bytes. `c_abi_overlap` is the overlap kernel's shim;
+it holds no decision of its own, and `uvr_overlap_open` refuses a boundary whose
+target view does not select its leader under the voters rule.
+
+`maelstrom_host` is the demo host, the C ABI's driver: the §12 plan/publish/confirm
+loop under Maelstrom's simulated network, driving the replica natively and, through
+the seam, the same core as a foreign caller reaches it. The `maelstrom` feature
+implies `c-abi` (P3), so the demo always carries the seam, the shards and the kernel
+it drives; a kernel-less demo build is unrepresentable. The graph draws edges only
+to modules it tracks: `c_abi` also imports `message`, and the demo host also carries
+`lifecycle`, `message` and its own store behind the same `Journal` trait. Those
+modules sit outside this graph's perimeter as drawn; their absence from the edges is
+an exclusion of the drawing, not of the dependency.
 
 The graph above is acyclic, and stays so by ruling. A proposed edge that would create a
 cycle is a signal that a responsibility is in the wrong module.
@@ -657,8 +727,11 @@ request to the Planner and takes the fold's slot, era and view as the answer.
 current configuration to the host's target, and the nomination each boundary of that path
 carries. The path's nomination keeps the serving leader: a membership change never moves the
 leader. A change of leader is an intent in its own right, planned by the Planner on the
-host's request, never a side effect of a membership change. The host states intents, a target
-configuration or a change of leader, and never requests a view, a ballot or a nomination.
+host's request, never a side effect of a membership change. The host states one intent of the four (add a node, remove a node, replace a
+node, move the leadership) and the current configuration (`docs/planner-protocol.md`);
+the target configuration is the Planner's construction from that intent, never part of the
+request, and a host that names a target configuration rather than an intent has taken the
+Planner's work (Q4). The host never requests a view, a ballot or a nomination.
 The replica core reads the nomination the plan carries, commits it at its slot, and computes
 no view of its own: no function of the core selects a view, a primary or a transition
 ballot. The arithmetic is written once, in `src/solve.rs` and the fold it shares with
@@ -673,8 +746,6 @@ leader under the voters rule, and `uvr_overlap_open` refuses a boundary whose ta
 does not. The refusal names a disagreement between the plan and the boundary, never a
 licence for the host or the core to compute a view itself. A host that needs the leader
 elsewhere asks for that change and waits for the plan that makes it.
-
-waits for the plan that makes it.
 
 #### Q4, The Planner's contract is four intents; every other plan keeps the leader
 

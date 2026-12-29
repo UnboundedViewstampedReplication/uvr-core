@@ -2,8 +2,8 @@
 
 UVR is constructed over era-and-view where other treatments of Viewstamped
 Replication use epoch-and-view. The reconfiguration solver is the component
-that turns a membership change into a sequence of reconfiguration operations
-that keeps the crash-safe quorum invariants at every step. It exists in Java
+that turns a reconfiguration intent into the plan of reconfiguration
+operations that keeps the crash-safe quorum invariants at every step. It exists in Java
 and in Rust. Both are written to be the algorithm: the types and the iteration
 admit no plan that violates the invariants.
 
@@ -31,8 +31,9 @@ Trusted, outside the proof:
 ## The operation alphabet
 
 A membership is an ordered set of members, each a node with its voting weight.
-A plan is an ordered sequence of steps, each step applied atomically by the
-fuse construct as one era step and built from these operations:
+A plan is an ordered sequence of steps, each applied atomically at one slot
+of the plan by the fuse construct: an establishing step establishes one era,
+a nomination step none. The steps are built from these operations:
 
 - `Void`: the genesis step.
 - `Init`: install the founding membership.
@@ -40,8 +41,12 @@ fuse construct as one era step and built from these operations:
 - `Increment` / `Decrement`: adjust one member's voting weight.
 - `Double` / `Halve`: scale every weight, to keep the quorum arithmetic safe
   while membership changes.
-- `Nominate`: move the primary by a forward view offset, failing the current
-  leader over.
+- `Nominate`: the leader-assignment operation. It advances the running view
+  by its offset and establishes no era. It is no rider of an establishing
+  step and never rides inside a batch: the Planner places each nomination
+  at its own slot, beside the establishing steps, and the offset it carries
+  is the least positive offset whose view selects the leader the plan is
+  for.
 - `Batch`: an ordered group of operations applied as one atomic step.
 
 Every application advances the counters that record where the cluster is: the
@@ -63,16 +68,31 @@ that the operations before it have licensed, and a replay through the same fold
 reaches the same tail ballot. The refusal rules live in the fold alone: one
 rule, one home.
 
-**Construct.** Given the current membership and a goal, search the operation
-space for a sequence whose application reaches the goal while every
-intermediate step stays legal. Three goals cover all reconfigurations: add a
-node, remove a node, move the leader. Replacement decomposes into add and
-remove: whether it is a reincarnation or an operator swapping one identity for
-another is decided outside the solver, which is asked only for the two
-membership edits. The current leader is moved last, because
-replacing the leader means failing it over first. Replacing the entire
-membership is one-in-one-out, repeated, so the quorum arithmetic never has to
-span both populations at full size.
+**Construct.** The host states an intent, never a target configuration, a
+view, a ballot or a nomination, and the Planner turns the intent into the
+target itself. Four intents cover the intent contract, and there is no fifth
+(`docs/planner-protocol.md`): add a node, remove a node, replace a node, and
+move the leadership. A membership intent's plan is the sequence of
+establishing operations whose application reaches the intent's target while
+every intermediate step stays legal, the Planner places the nomination that
+re-elects the serving leader after every establishing operation that is not
+a scaling operation, and the serving leader therefore holds through every
+boundary of the path: a membership change never moves the leader. A
+move-the-leadership intent's plan is the single nomination whose offset
+selects the identity the intent names, on unchanged membership. Whether an
+add is a fresh seat or a replacement of a known identity is decided before
+the intent is stated, by the host's identity-table lookup, not by the
+solver. Replacing the entire membership is one-in-one-out, repeated, so the
+quorum arithmetic never has to span both populations at full size.
+
+The expressions do not yet speak this contract with one voice. The Rust
+expression and the Verus-proved expression carry the four-intent Planner
+contract: the `Intent` type, the `uvr_plan` entry, the Verus `Goal` of the
+same four kinds. The Java/OpenJML expression still speaks the two-configuration path:
+it is handed the current membership and the goal membership and asked for
+the establishing path alone. The divergence is deliberate and unresolved;
+the reconciliation belongs to the operators of the repository, not to this
+document, and no claim of alignment is made here.
 
 A plan is not required to be minimal, only not pathological. The fuse
 construct applies a step atomically, so extra steps cost only extra era and
@@ -114,18 +134,37 @@ has seven parts:
   retreat along the slab; acceptance is downward closed, which is what makes
   the commit of the tail advance the whole range.
 - **View movement, the leader hold.** The ballot of era and view strictly
-  increases lexicographically at every succession. A boundary that changes the
-  voter sequence carries a standalone `Nominate` operation with the least positive offset that
-  re-elects the serving leader, and a step that evicts the serving leader
-  names the era-entering increment alone. A scaling boundary preserves the
-  voter sequence, so its era crossing performs the leader-preserving view
-  change of the full voter cycle and carries no nomination.
+  increases lexicographically at every succession. The fold emits no
+  nominations of its own. It folds the operations a plan carries, one step
+  per operation: an establishing step for each establishing operation, and
+  for a `Nominate` the plan already carries a step at its own slot, era
+  unchanged, the running view advanced by the checked strictly positive
+  offset. A batch-borne `Nominate` and a zero offset are refused by name.
+  Every nomination a plan carries is one the Planner placed at its own
+  slot, beside the establishing steps, never inside one. On a membership
+  path each nomination carries the least positive offset whose view
+  re-elects the serving leader under the configuration the path has
+  reached. A scaling boundary preserves the positive-weight sequence
+  elementwise, so it admits no re-election and carries no nomination: the
+  host drives its era boundary through the leader-preserving view change
+  the protocol already names. A step that evicts the serving leader from
+  the voter sequence admits no offset that re-elects the evicted: it
+  carries no nomination, and the leadership passes to the arithmetic's
+  choice; the operator moves the leadership before removing the member
+  that serves it.
 - **Identity discipline.** Identity minting, nonreuse and the host association
   are host obligations, not solver concerns. The solver never looks at a host
-  ID: it is asked to add this member and remove that member, and the decision
-  to replace is taken by the leader on what it heard, not by the solver.
-- **Available majority.** Each intermediate era keeps a live strict majority,
-  not only the endpoints. Safety does not need it; an executable plan does.
+  ID: it is asked one intent, add this identity or remove that identity or
+  replace one identity with another or move the leadership, and which
+  intent is stated is decided by the leader's identity-table lookup on what
+  it heard, not by the solver.
+- **Available majority.** Each intermediate era keeps a strict majority of
+  its positive weights inside the arithmetic the fold keeps, not only the
+  endpoints: the total never falls below one, so a majority set exists at
+  every era and a single-voter era is legal, its sole voter its own
+  majority. Arithmetic is the fold's whole holding on availability: whether
+  the members a plan needs are reachable on the day is the operator's
+  judgement, stated with the intent, and no plan makes a dead member vote.
 
 ## The proof composition
 
@@ -155,9 +194,9 @@ allow.
   and the run, it validates and constructs in place, so the leader can decide
   a reconfiguration, for example on a reincarnation request, without an
   operator.
-- **Offline.** The same code as operator tooling. The Rust build compiles to
-  WebAssembly and drives a page where the operator enters the membership
-  change and is given the series of era steps and operations to run.
+- **Offline.** The same code as operator tooling: the `uvr-solve` binary and
+  the C ABI surface a driver script exercises. Nothing in this repository
+  packages a page or a front end on top of them, and none is promised here.
 
 ## What the code is for
 

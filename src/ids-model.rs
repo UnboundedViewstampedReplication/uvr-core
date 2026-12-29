@@ -308,9 +308,12 @@ impl View {
 
     /// The immediately following view, or `None` if the view space is exhausted.
     ///
-    /// Only the *immediate* successor. View gaps are legal (§8.7.3) and a planned view
-    /// change chooses its target with [`next_view_selecting`] instead, so this is the
-    /// ordinary timeout-driven step and not the general succession rule.
+    /// Only the *immediate* successor, and not the general succession rule: view gaps
+    /// are legal (§8.7.3). Who advances past a view depends on the path. In a planned
+    /// transition the plan's nomination names the view outright and the replica core
+    /// computes no view (`docs/architecture.md` Q3); [`next_view_selecting`] remains the
+    /// public helper through which the ordinary fence/recovery path and test drives
+    /// select a successor view when one must be selected at all.
     #[must_use]
     pub fn next(self) -> Option<View> {
         self.0.checked_add(1).map(View)

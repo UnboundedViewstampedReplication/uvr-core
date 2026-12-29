@@ -909,13 +909,23 @@ The current code contains:
 - the host-supplied `u64` event tick on every input, serving the classic recovery-nonce role (§6.1, S4);
 - the higher-view normal-message state-transfer behaviour specified by VRR-2012.
 
-### 14.2 Missing contracts
+### 14.2 The C ABI surface and what remains open
 
-The current code does not provide:
+The C ABI is no longer planned work. The tree carries the three C ABI boundaries, and each shard has a checked driver:
 
-- a normative C ABI transition-ownership contract, no FFI module exists at present; the C ABI is planned work.
+- the replica ownership seam (`src/c-abi-seam.rs`, declared in `include/uvr.h`): the replica core and the normative wire codec behind the §12 transition-ownership contract, with §7's volatile state exposed as the seam names it;
+- the solver's C ABI (`src/c-abi-solve.rs`, `docs/solver-c-abi.md`): a reconfiguration is one Planner intent, and the plan's nominations are carried through its reconfiguration;
+- the runtime-overlap kernel's C ABI (`src/c-abi-overlap.rs`, `docs/runtime-overlap-c-abi.md`): the §8.7.7 kernel under the same one-owner rule.
+
+The drivers run over ctypes: `make solver-driver`, `make overlap-driver`, and `make replica-self-check` each build their shard and drive one verified exchange, and the Python line pump (`make maelstrom-python`) drives the Maelstrom checkers through the seam and the solver ABI. Exposure is not enforcement. §12's invariant — no second state-changing transition may read the node state between the first transition's initial state read and its persistence/publication decision — is an obligation the embedding host carries, and one the ABI cannot make unrepresentable; the boundary names it, the host discharges it.
 
 The pre-rewrite `Replica::new` created an empty normal replica in view zero; used after loss of volatile state and fed normal input before recovery, it admitted an amnesiac voter and violated the failure model. That constructor no longer exists. `provision`, `join`, `resume`, and `reincarnate` all fence into `Rejoining`/`Joining` and become normal only after local restoration establishes adequate state, and the later-life constructors require the boot gate's proof tokens, the same-identity resume a vouched clean record, the reincarnation constructor a crashed classification together with the identity the boot minted, so the amnesiac-voter path and the blank same-identity boot are both unrepresentable.
+
+What remains open is recorded as it stands, and the record makes no claim those corners are answered:
+
+- the one-voter era's own commit question (§4, R4) does not yet fire for the leader's own fused acceptance: in a one-voter era the envelope sits accepted but uncommitted until another event asks the standing question, so the verb cannot release (`src/replica/normal.rs`, the standing question; the parked test in `tests/overlap_demo_assembly.rs`);
+- the volatile mode's commit walk after a fused advance with its nomination rider awaits pinning: the persisted lane commits the planner's fused schedule and verifies it in its park-and-confirm flow, and the volatile mode's walk after the same advance is not yet pinned (the parked tests in `tests/maelstrom_adapter.rs`);
+- the full Maelstrom battery is not part of the present record: the lanes are standing entry points of the tree (`make test-clean`, `make test-partition`, `make test-kill`, `make test-resurrect`, `make test-all` over the pure-Rust host, `make maelstrom-python` over the C ABI), and a battery over every lane and both hosts, with its outcomes recorded, remains to be driven.
 
 ## 15. Minimal proposal
 

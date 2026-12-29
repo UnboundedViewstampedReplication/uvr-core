@@ -30,7 +30,8 @@ is one of four kinds, and the Planner does nothing else:
 
 | Intent | The host states | The plan reaches |
 | --- | --- | --- |
-| Add a node | the identity to add | the identity joined at weight zero; a later intent of the same kind naming a weight makes it a voter || Remove a node | the identity to remove | the identity's weight drained to zero, then the identity left |
+| Add a node | the identity to add | the identity joined at weight zero; a later intent of the same kind naming a weight makes it a voter |
+| Remove a node | the identity to remove | the identity's weight drained to zero, then the identity left; a remove of an absent identity plans empty and answers ok |
 | Replace a node | the identity to replace and its replacement | the replacement seated in the replaced identity's place and weight, the replaced identity left |
 | Move the leadership | the identity the leadership leaves and the identity it moves to | the serving view advanced, by one nomination, to the view that selects the identity named |
 

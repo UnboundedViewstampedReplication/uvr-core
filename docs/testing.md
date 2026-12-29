@@ -10,7 +10,11 @@ The crate publishes a proof ladder (Lean), TLA+ models, a Maelstrom
 fault-injection harness and this test corpus. No layer claims the code is
 bug-free. The claim is narrower and honest: a reasonable implementation of an
 algorithm that has a proof, demonstrated by executable evidence a reader can
-check against the artefacts.
+check against the artefacts. The Lean proofs are driven by the Leanstral
+harness ([RUNPOD.md](../RUNPOD.md)) against an OpenAI-compatible pod
+endpoint; it is the dedicated lane for the proof obligations the general
+agents are forbidden from. The runbook is [RUNPOD-SMOKE.md](../RUNPOD-SMOKE.md),
+entry `just runpod-smoke`.
 
 ## The three styles
 

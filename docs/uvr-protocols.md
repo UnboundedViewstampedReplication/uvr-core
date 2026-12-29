@@ -733,10 +733,11 @@ target's exact membership order and weights are honoured; its era is
 ignored. The candidate movers are ordered towards the target: joins and
 weight raises first, drains and departures after.
 
-The fold advances the era at every establishing slot and mints the
-`Nominate` operation that keeps the leader stable across the reconfiguration
-(the NOMINATE chapter): the serving view is an argument, a snapshot supplied
-by the operator. The wire shape of a multi-operation step is the fuse
+The fold advances the era at every establishing slot and reports the slot,
+era and view each step establishes; the nominations that keep the leader
+stable arrive in the plans the Planner produces from the host's intents
+(the NOMINATE chapter). The serving view is an argument, a snapshot
+supplied by the operator. The wire shape of a multi-operation step is the fuse
 envelope's (`docs/uvr-fuse.md`): the step's operations pack one per
 consecutive slot, the per-slot eras the fold computed.
 
@@ -753,9 +754,11 @@ establishes, and the operations the slot carries, nominations included.
 `unreachable` is a proof, not an error.
 
 Acquire state before promoting a learner.
-Select a live, positive-weight leader using a quorum-backed view change when
-needed; `next_view_selecting` can select a later view directly without polling
-through each skipped view. A returned plan does not itself send or acknowledge
+If a specific leader is required, the host states a move-the-leadership
+intent and the plan's nomination moves the leadership. Only the replica
+core's ordinary fence and recovery path may select a view, and only outside
+the planned transition. AdminForceView keeps its cold-start and fence role
+alone. A returned plan does not itself send or acknowledge
 messages, commit configurations, or establish leadership. Availability is a
 judgement the operator makes in naming the target: the solver's paths are
 legal under every quorum interpretation of the membership, and the runtime's
@@ -931,39 +934,45 @@ from 0, or a `Decrement` to 0.
 
 ### The solver's emission
 
-`uvr::solve::solve` computes the legal path and `uvr::solve::fold` emits
-it one step per establishing slot, taking the serving view, the view
-number the leader holds when the plan begins, and naming it in the first
-emitted nomination. The fold walks the running view `v` — the view the
-parameter names plus the advances of the steps already walked — and every
-establishing slot whose operation is not a scaling operation gains a
-`Nominate { from: v, offset: u }` at its own slot beside it, `u` the least positive offset
-with `primary(next, v + u) == primary(previous, v)`, the slot's era the one
-its own fold establishes. The nomination's bump is the era entry the §8.7.8
-gate demands: the re-electing offset across a wrap that would move the
-leader, and the count, the least offset that preserves the index, at a
-step that keeps it, which is the same view the machinery's own §13.4
-selector names.
+A plan is a pure establishing schedule. `uvr::solve::solve` computes the
+legal path between two configurations and the path carries no `Nominate`
+operation at all; the establishing alphabet the search walks holds none
+(`src/solve.rs`), and a batch that carries a nomination is refused by name
+(R15, `ConfigError::NominateNotPlannable`), so each emitted step of the
+path is one establishing slot and nothing beside it. The Nominate
+operation is the Planner's: the plan an intent produces places a
+standalone `Nominate` at its own slot after each non-scaling establishing
+step, `from` the running view and `u` the least positive offset
+re-electing the serving leader, `primary(next, v + u) ==
+primary(previous, v)` at `v` the running view, `next` the configuration
+the step leaves and `previous` the one it entered. A
+move-the-leadership intent's plan is the one nomination whose view
+selects the identity the intent names. A step across which no positive
+offset re-elects the serving leader, a step that evicts the serving
+leader foremost, carries no nomination; the leadership passes at the
+ordinary view change.
 
-A scaling step carries no nomination: R13 keeps `Double` and `Halve`
-solitary, and the scaling preserves the positive-weight sequence
-elementwise, so the leader never moves at one. That step's era boundary
-is crossed by the leader-preserving view change the host drives (§14.2),
-the least view past the running one selecting the constant leader, the
-same number `u` the nomination would have named, so the chained views agree
-whichever carries the boundary. The running view advances by `u` at
-every step; the chained `from` values are the views the cluster actually
-holds, each nomination's bump landing at its step's commit. A step that
-evicts the serving leader from the voter sequence cannot keep it: no
-offset re-elects the evicted, the step carries no nomination, and the
-leadership passes to the arithmetic's choice; the next step's emission
-continues from the leader the new arithmetic names.
+The fold folds what it is given, emits no nominations, and reports the
+slot, era and view each step establishes. The fold's era advances at
+every establishing slot; a standalone `Nominate` occupies its own slot
+without establishing an era, the fold's view counter moving by the offset
+that step names (§8.7.3 keeps named views without wraparound). The era
+boundaries the plan establishes, every scaling boundary among them, are
+crossed by the leader-preserving view change the host drives (§14.2). A
+scaling boundary carries no nomination on its own account: `Double` and
+`Halve` preserve the positive-weight sequence elementwise, a positive
+weight stays positive and a zero stays zero (R13), so the modulo rule
+names the same primary on both sides and no leader move is owed there.
+The bump's authority stays the compare-and-swap of the NOMINATE rules,
+the node serving `from` publishing the ballot the §8.7.8 gate demands,
+and a step's nomination rides its own slot's commit as any other seat
+above does.
 
 The forced-reincarnation machine's own runtime recomputation
-(`replica::forced_steps`) emits no nominations: its §6 schedule is
-crash-restart idempotent and its leadership is the fence machinery's
-business. The solver's plans carry the nominations and the machine's
-ticks do not.
+(`replica::forced_steps`) emits no nominations and places none: its §6
+schedule is crash-restart idempotent and its leadership is the fence
+machinery's business. The Planner's plans carry the nominations and the
+machine's ticks do not.
 
 The standing question (§4, R4): a weight-zero member's acknowledgement
 counts against no quorum and is not recorded, but its arrival still asks
@@ -1009,59 +1018,85 @@ where the recorded votes hold no quorum the question changes nothing.
 
 ### The force-feed test ladder
 
-`tests/nominate_leader_assignment.rs` is the proof carrier. The driver,
-per scenario: provision and bootstrap; force the cluster to the scenario's
-serving view with the host-forced view change (§14.2), whose primary is
-the scenario's constant leader; then for each step of the solver's plan,
-the leader proposes the step as ONE establishing operation,
-`SystemOperation::Batch(step.ops)`, through the ordinary §8.7.4 pipeline,
-one entry at one slot, never a `Fuse` envelope, and the script feeds every
-released message to its addressee until the network is empty; after each
-step's quiesce the ladder asserts the constant leader at every live voter
-(the node's own committed configuration, evaluated at its current view
-number) and the cluster safety checker runs; and when the view lags the
-established era after a step whose batch carried a scaling operation, the
-script drives the era-boundary view change (§14.2) to the
-leader-preserving view, the least view past the current one selecting the
-constant leader under the era's voters, the same number the nomination the
-step would have carried names, and the plan continues.
+`tests/nominate_leader_assignment.rs` is the proof carrier: the solver's
+pure establishing plans driven through the ordinary pipeline, membership
+steps only. The ladder places no nomination and none is owed it: a
+membership change never moves the leader, the leader-preserving crossing
+re-elects the leader the plan started under the change's own arithmetic,
+and a nomination's place, where a plan wants one, is the Planner's
+own-slot placement after a non-scaling establishing step (the solver's
+emission above), never a step the ladder carries.
+
+The driver, per scenario: provision and bootstrap; force the cluster to
+the scenario's serving view with the host-forced view change (§14.2),
+whose primary is the scenario's constant leader; then, for each step of
+the solver's schedule (the path folded into one plain establishing step
+per path operation at the committed configuration and the serving view,
+the fold emitting no nominations), the leader proposes the step as ONE
+establishing `SystemOperation::Batch` entry at one slot through the
+ordinary §8.7.4 pipeline, the batch's payload the step's operations,
+never a `Fuse` envelope, and the script feeds every released message to
+its addressee until the network is empty. Every step of the ladder is a
+membership batch that establishes a successor era, so a boundary
+crossing follows each step's commit: the node's view lags the
+established era and the gate would refuse the next establishing
+operation, so the script drives the leader-preserving forced view
+change (§14.2, §8.7.8) to the least view past the current one selecting
+the constant leader under the established era's positive-weight voters,
+every living positive-weight voter installing the crossed view; a
+standby outside the configuration does not cross, the §10 acquisition's
+business, not the boundary's. The safety checker runs at every step and
+every crossing. At the slot that just committed, and again after each
+crossing, the ladder asserts the constant leader: every live voter
+whose own committed configuration gives it positive weight names the
+leader the plan started under, the leader a node computes being the
+configuration its own committed history established, evaluated at its
+current view number. The view moves at the forced crossings alone; no
+placed nomination moves it.
 
 The scenarios, in order:
 
 1. **Expansion 3 to 5** at serving view 3, leader `n(0)`: the solver from
    the genesis `(1, 1, 1)` to `(1, 1, 1, 1, 1)`. The route keeps the
    genesis membership as the target's prefix and appends: join at
-   weight zero, increment, second join, second increment, the promotions
-   the wraps that carry the re-electing nominations; four steps, four nominations,
-   the plan ends at view 15 with the unit-weight five.
+   weight zero, increment, second join, second increment, four steps, a
+   crossing after each step's commit, the test asserting the route
+   joins both appended members and promotes both at their joins. The
+   final committed configuration is the unit-weight five, the leader
+   constant through every step and every crossing.
 2. **The three-node replacement** at serving view 3, leader `n(0)`:
    the solver from `(n0, n1, n2)` to `(n0, n1, n3)`. The route joins
-   the fresh identity at the old one's position, promotes it, drains the
-   old identity, and evicts it, the promotion and the drain the moving
-   wraps; four steps, four nominations, the plan ends at view 12 with the old
-   identity evicted and the fresh one seated at unit weight.
+   the fresh identity at the old one's position, promotes it, drains
+   the old identity, and evicts it, four steps, a crossing after each
+   step's commit. The final committed configuration has the old
+   identity evicted and the fresh one seated in its system at unit
+   weight, the box the same box, only its identity fresh, the leader
+   constant through every step and every crossing.
 3. **The five-node crash-reincarnation replace** at serving view 5,
-   leader `n(0)`: crash `n(4)`, reopen its reincarnated life, and the solver
-   from the unit five to the reincarnated identity in the old one's seat: join
-   the reincarnated identity at weight zero, promote it, drain the old
-   identity, evict it. The four steps carry their nominations, the moving
-   wraps (the reincarnated identity's promotion, voters 5 to 6, and the old
-   identity's drain, voters 6 to 5) re-electing; the plan ends at view
-   20 with the unit-weight five, the reincarnated identity in the old seat.
+   leader `n(0)`: crash `n(4)`, reopen its bumped life fenced, and the
+   solver from the unit five to the reincarnated identity in the old
+   one's seat: join the reincarnated identity at weight zero, promote
+   it, drain the old identity, evict it, the test asserting the
+   schedule is those four steps, a crossing after each step's commit.
+   The final committed configuration seats the bumped identity in the
+   old identity's seat, the leader constant after each forced
+   crossing. The bumped life's own seating is the §10 acquisition, the
+   reincarnation path's business, and is not the ladder's assertion:
+   the scenario asserts the plan's commits and the leader's constancy
+   at the serving voters.
 
-The Red rung is the ladder run against the un-nominated solver, and it
-fails twice over: the assertion fails at the first wrap's committed slot,
-the modulo rule names a different node at the unchanged view number (the
-expansion and the replacement both name the drained member's successor at
-view 3), and the plan cannot even cross its era boundaries, the §8.7.8
-gate refuses the second establishing operation while the view lags the
-established era (`EraTransitionOutstanding`, the face the
-crash-reincarnation scenario reaches first, at its second step). The
-fold's nominations and the commit-time bump make the same ladder green, the
-constant leader at every committed slot of all three scenarios. The
-bumped life's own seating is the §10 acquisition, the reincarnation path's
-business, and is not the ladder's assertion: the scenario asserts the
-plan's commits and the leader's constancy at the serving voters.
+The Red rung is the ladder run with the forced §14.2 crossings removed.
+The boundary the crossing exists to carry is uncovered on both faces:
+the view stays behind the established era, so the §8.7.8 gate refuses
+the next establishing operation outright (`EraTransitionOutstanding`)
+and the plan cannot proceed; and a step whose commit changes the
+positive-weight sequence does not preserve the assignment by itself,
+the modulo rule at the unchanged view number naming a node that is not
+the plan's leader, the failure the constant-leader assertion exists to
+catch. The ladder is green with the crossings alone, the constant
+leader at every committed slot of all three scenarios, no nomination
+ever placed; the standing question above (§4, R4) keeps its own name
+and the ladder claims none of its ground.
 
 ## The ingress-guard drop ratchet
 

@@ -25,11 +25,19 @@ and Maelstrom fault-injection harness.
 
 `uvr-core` is a **sans-io** core library  written in Rust that implements parts of [Viewstamped Replication Revisited (VRR)](https://dspace.mit.edu/server/api/core/bitstreams/9f8c52b3-ea46-4fde-9dc9-354ed6d9c7d9/content), 
 while adding in the techniques of [Unbounded pipelining in dynamically reconfigurable Paxos clusters (UPaxos)](http://tessanddave.com/paxos-reconf-latest.pdf).
-UVR replaces VRR's Crash-Recover with Crash-Stop-Reincarnation. On Turner's
+UVR replaces VRR's Crash-Recovery with Crash-Stop-Reincarnation. On Turner's
 chained eras it adds the fused commit: a whole reconfiguration schedule,
 accepted atomically at every replica in one round trip, with the view
-advanced at each era boundary so the leader stays stable. It has a C ABI
-for LuaJIT FFI (or Java, or Python, pick your poison) and a demo Maelstrom toy node to kick the tyres.
+advanced at each era boundary so the leader stays stable. The core exposes
+one C ABI over the wire codec, so an embedding host takes whole states as
+wire bytes through one header, `include/uvr.h`. Four families carry it: the
+solver calls `uvr_solve`, `uvr_fold` and `uvr_plan`; the replica step
+surface `uvr_replica_*`; the runtime-overlap kernel `uvr_overlap_*`; and the
+Maelstrom host launcher `uvr_host_line`, `uvr_host_tick` and `uvr_host_eof`.
+Python drives the surface through `ctypes` in `scripts/solver_driver.py` and
+`scripts/maelstrom_driver.py`; the host launcher builds under the
+`maelstrom` feature, which implies `c-abi`. LuaJIT and Java bindings are
+possible but no decision carries them.
 
 Sans-io means the whole protocol is a state machine: you hand a replica an input and drain the outputs it produced. 
 No sockets, no threads, no async runtime, no callbacks. 
@@ -92,17 +100,33 @@ The testing regime of three test styles, the role matrix, and the
 exhaustive guard-proofs licence are stated
 in [docs/testing.md](docs/testing.md).
 
-The Maelstrom demo binary in this repo implements a trivial key-value store protocol. 
-This allows the Maelstrom test harness to simulate network partitions and crashes. 
+The Lean proofs are driven by the Leanstral harness (`src/leanstral_harness/`,
+[RUNPOD.md](RUNPOD.md)), which runs the committed Lean proof tasks against an
+OpenAI-compatible pod endpoint. It is the dedicated lane for the proof
+obligations the general agents are forbidden from. The runbook is
+[RUNPOD-SMOKE.md](RUNPOD-SMOKE.md); the entry point is `just runpod-smoke`.
+
+The `maelstrom-lin-kv` demo host is the worked example of the planner protocol
+(`docs/planner-protocol.md`) and the runtime-overlap C ABI
+(`docs/runtime-overlap-c-abi.md`), exercised under Maelstrom partitions, crashes and pauses.
 
 ## Artefacts
 
 Each claim in the paper has its code in this repository, or in a sibling
-repository of the [organisation](https://github.com/orgs/UnboundedViewstampedReplication/repositories):
+repository of the [organisation](https://github.com/orgs/UnboundedViewstampedReplication/repositories).
+One mathematics, several expressions: the paper, the Rust core, the Java/OpenJML
+and Rust/Verus sources, the Lean proofs, the TLA+ models and the demo are
+deliberately slightly diverged expressions. Vocabulary-level differences between
+them are legitimate; the invariants are the same, and
+[docs/glossary_terms.md](docs/glossary_terms.md) is the cross-walk.
 
 - **Rust core and solver.** `src/` and `src/solve.rs`; tests under `tests/`.
 - **Lean formalisation.** `formal/uvr-lean/`.
 - **TLA+ models.** `formal/uvr-tla/`.
+- **Documentation.** `docs/`; [docs/architecture.md](docs/architecture.md) is the map.
+- **Glossary.** [docs/glossary_terms.md](docs/glossary_terms.md) with the fragments and the readme (`docs/glossary_fragments.md`, `docs/glossary_readme.md`); the paper's sentences frozen into searchable records, append-only with sources.
+- **Planner protocol.** [docs/planner-protocol.md](docs/planner-protocol.md); the protocol between a host and the solver, behind `uvr_solve` and `uvr_fold`.
+- **C API specifications.** [docs/solver-c-abi.md](docs/solver-c-abi.md) for the solver and [docs/runtime-overlap-c-abi.md](docs/runtime-overlap-c-abi.md) for the runtime-overlap kernel.
 - **Maelstrom harness.** `maelstrom/`; the `lin-kv` node checked for
   linearisability under partitions, crashes and pauses.
 - **UPaxos.** [upaxos-membership](https://github.com/UnboundedViewstampedReplication/upaxos-membership),

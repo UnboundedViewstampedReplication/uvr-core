@@ -2089,6 +2089,7 @@ records are added with `uv run scripts/glossary.py add <import.md> --source
 - deps-e: E72, E52
 - also: F0386
 - also-raw: Paragraph 071/Body
+- status: EXTINCT
 
 ## E174
 - term: Remaining-operation loop guard
@@ -2353,6 +2354,7 @@ records are added with `uv run scripts/glossary.py add <import.md> --source
 - deps: configuration reducer; era–view ballot; establishing batch; current view.
 - deps-e: E53, E31
 - also: F0388
+- status: EXTINCT
 
 ## E200
 - term: Stale nomination no-op
@@ -3063,6 +3065,7 @@ records are added with `uv run scripts/glossary.py add <import.md> --source
 - deps-e: E23, E81
 - also: F0341
 - also: F0386
+- status: EXTINCT
 
 ## E272
 - term: Solve-to-plan capability (abstract)
@@ -3732,3 +3735,21 @@ the shape of one example, not a specification of UVR.
 - relation: succeeds the extinct T09 sense; governed by Q4 in the decision record
 - deps: Planner protocol (T24)
 - source: docs/planner-protocol.md
+
+## T78
+- term: Own-slot nomination placement
+- first: paragraph 082 / Section E "The View Advance", as rendered at docs/site/paper.html:347, `237147f`
+- class: correctness; reconfiguration
+- meaning: The command `Nominate{from,u}` occupies its own slot in the schedule, separate from every establishing batch, and no establishing batch carries a nomination (a zero offset is refused). A node applies it as a compare-and-swap: serving the view `from`, it publishes `Ballot{era', from + u}`, the era component being the era in force, and the emission names the least positive offset re-electing the serving leader. The nomination operation occupies its own slot, so there is no era in which the modulo rule names the wrong leader and none in which the advance has not yet landed.
+- relation: succeeds the extinct shared-carrier placement senses of E06, E173, E199 and E271; the paper clause of the own-slot law, whose fold clause the fold's nomination seat (T79) carries
+- deps: era–view ballot (E31); least leader-preserving view offset (E81)
+- source: docs/site/paper.html:347 (Paragraph 082 / Section E as rendered); landing commits 237147f, 8d59586, 3de730e, 87fc5f3, 2ed169f
+
+## T79
+- term: The fold's nomination seat
+- first: "The fold's seats" and "The solver's emission"
+- class: invariant
+- meaning: A plan is a pure establishing schedule: the establishing alphabet the search walks holds no `Nominate` operation, a `SystemOperation::Batch` carries no nomination (`R15`, refused `ConfigError::NominateNotPlannable`, with `ConfigError::ZeroNominationOffset` refusing a zero offset), and the fold folds what it is given, emits no nominations, and reports the slot, era and view each step establishes. A standalone `Nominate` entry occupies its own slot, folds in the current era, establishes no era of its own, and its bump lands at that slot's commit. The `Nominate` operation is the Planner's: a plan's intent places the standalone `Nominate` at its own slot after each non-scaling establishing step.
+- relation: the fold clause of the own-slot law, succeeding the extinct shared-carrier treatment the E06, E173, E199 and E271 senses describe; carries the same law at the fold as the paper clause (T78)
+- deps: fold (T02)
+- source: docs/uvr-protocols.md:912–921, :932–965, `8d59586`; fold implementation, commit 87fc5f3
