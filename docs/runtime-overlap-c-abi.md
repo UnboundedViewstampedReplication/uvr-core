@@ -24,6 +24,7 @@ unchanged, so the header names them rather than inventing a parallel set.
 | Decide which evidence to offer, and whether to cast or abort | host |
 | Name the transition's view | the Planner's plan (`docs/architecture.md` Q3); neither the host nor the kernel |
 | Persist anything, keep timers, or talk to the network | host |
+| Keep the address book of host addresses current, by which a server outside the cluster finds it (`docs/architecture.md`) | host |
 | Admit, refuse, cast, abort and certify | kernel |
 
 The kernel is stateless. Each call takes the complete state it needs as bytes

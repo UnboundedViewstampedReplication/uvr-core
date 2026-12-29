@@ -3963,3 +3963,10 @@ the shape of one example, not a specification of UVR.
 - meaning: the one working example of the protocol in this repository: the Maelstrom linear-key-value application that stress-tests the consensus core, and serves as one demonstration of the paper among many — the minimal toy solution representing how to build a solution, in place of the retired advisory-lock service.
 - alias: maelstrom-lin-kv; the lin-kv host
 - source: User ruling, 29 December 2026 (the advisory-lock service retirement)
+
+## T100
+- term: Address book
+- first: glossary language ruling of 29 December 2026
+- class: pragmatics; scope
+- meaning: The operator-supplied, host-keyed set of addresses by which a newly booted or reincarnating server finds the cluster and the leader while outside the cluster protocol: it broadcasts to these; membership stays decided by the replicated log, and the address book is semi-static, maintained over time by the operator however the host chooses. A listed host that is not yet online drops a few packets, which is harmless and expected.
+- source: glossary language ruling of 29 December 2026

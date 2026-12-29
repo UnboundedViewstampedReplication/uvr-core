@@ -298,6 +298,15 @@ the host polls the admin ingress BEFORE the regular queue, so a plan never
 waits behind client traffic; the leader-side acceptance and execution rule
 the obligation serves is pinned in `docs/uvr-protocols.md` (the solver chapter).
 
+### The address book
+
+The host maintains an address book: the operator-supplied set of host addresses,
+keyed and sorted on the host, by which a newly booted or reincarnating server
+finds the cluster and the leader, broadcasting to it while outside the cluster
+protocol. The operator keeps it current when hosts change; it is not membership,
+which the replicated log decides, and a listed host that is not yet online
+drops a few packets, which is harmless and expected.
+
 ### Liveness: the resend, the heartbeat, and the retransmit
 
 The core performs no clock reads and opens no sockets: every message it approves
