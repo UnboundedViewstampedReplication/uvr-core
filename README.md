@@ -10,7 +10,7 @@ UVR rotates the leadership in a predictable ordering when a leader crashes. It a
 operator to promote any replica to be the leader.
 These characteristics make it simpler to operate in production than Raft or (multi-)Paxos.
 Alternative Crash-Recovery algorithms rely upon writes to stable storage on the critical path.
-UVR only requires a boot fence write to stable storage when a crashed replica resumes.
+UVR is "diskless": it writes a boot fence marker to stable storage upon start up and overwrites it upon clean shutdown.
 
 The contribution of Unbounded Viewstamped Replication (UVR) is the combination of existing
 Unbounded Paxos (UPaxos) reconfiguration techniques to solve for crash-consistent quorums, while
