@@ -3326,12 +3326,12 @@ the shape of one example, not a specification of UVR.
 
 ## T22
 - term: Boot fence
-- first: paper_exceeding.tex:260-267; fragments F0010 (000/S10)
+- first: docs/uvr-io-obligations.md, the UVR boot gate chapter; diagrams/uvr-boot-gate-states.svg
 - class: invariant
-- meaning: The boot-time verdict boundary. Like a memory fence, the replica must know which model it is in before it can cross it: the superblock's startup and clean-shutdown markers decide whether the replica crashed or stopped cleanly. A clean stop resumes under the persisted identity carried in the same superblock; a torn transition engages the two-of-four rule over the superblock's copies; a dirty crash starts reincarnation. The fence write is many writes and sits on the non-critical path, because the critical path is diskless.
-- relation: the did-we-crash-or-clean-stop verdict is the tbio-core superblock example, in Rust and Zig; the fence write follows TigerBeetle-style redundant superblock writes
+- meaning: The boot gate's marker law. Like a memory fence, the replica must know which model it is in before it can cross it, and exactly two mandatory marker writes keep that knowable. Startup writes `Resuming` or `Joining`, clearing the stopped markers so that a later crash cannot be mistaken for a clean stop: the trap is set. Clean shutdown writes `Stopped` after the host has flushed the state beneath it: the trap is cleared, and the marker vouches for the flushed state under it. A marker found set and not cleared is a crash, and the boot is dirty.
+- relation: the marker state machine is Figure 1 of docs/uvr-io-obligations.md; the marker is four spaced, checksummed copies read resiliently (T23); tbio-core's Rust and Zig superblock is the worked example
 - deps: host identity lifecycle (E09)
-- source: paper_exceeding.tex:260-267; docs/uvr-durability-model.md; decision ruling, the tbio-core superblock is the paper defence
+- source: docs/uvr-io-obligations.md:12, :78–81, :322–325
 
 ## T23
 - term: Superblock write-failure tolerance
@@ -3341,15 +3341,6 @@ the shape of one example, not a specification of UVR.
 - relation: the tbio-core superblock example, in Rust and Zig, doing TigerBeetle-style superblock persistence
 - deps: Boot fence (T22)
 - source: paper_exceeding.tex:261-267; fragments 023/S1-SUPPL1; decision ruling, the tbio-core superblock is the paper defence
-
-## T24
-- term: Joining-path durability waiver
-- first: 036/S4-SUPPL1 (Joining-path durability waiver)
-- class: recovery; scope
-- meaning: A boot with no completed record writes only the joining marker: no durability is asked of a process with nothing to resume. A normative scope condition on host duties — the protocol demands durable writes only where identity state is resumed, so the joining path owes no durability beyond its marker.
-- relation: the complement of the Boot fence (T22): resuming owes the fence writes with 2-of-4 tolerance (T23), joining cold owes one marker and the duty is scoped away
-- deps: Boot fence (T22)
-- source: fragments 036/S4-SUPPL1; all_sentences_and_concepts.md
 
 ## T25
 - term: trilemma resolution
