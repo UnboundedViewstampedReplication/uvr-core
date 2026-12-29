@@ -5,10 +5,10 @@
 # were last certified as rendered by review of the built site, and a
 # source that changed since must be re-verified and re-stamped.
 
-root = "63de231d655c1c6c9cedb046c1bae983d8a5ac9c8776c8674879fc40c12d0fed"
+root = "97cb5b8ca26e3d9a1a8674e2a6726a49c4f1fc8c5a8757671c5aa6889b6da520"
 
 [pages]
-"architecture.md" = { source = "architecture.md", sha256 = "fdadb8c4a4d32a95ee758b979dcdfd77c511852815ee7b937c7e1bc392fc2147" }
+"architecture.md" = { source = "architecture.md", sha256 = "4a471660304fbc600dddc26528e33dfdb5d875e943f5d4d869382a5e248786a0" }
 "clients.md" = { source = "clients.md", sha256 = "9896d4391c1135ca22223d69349d4bd9bf5cff407b7ddc187ee79b12d33b4154" }
 "index.md" = { source = "../README.md", sha256 = "487a6dc871ec02becabadc2d5cbb9baa2c99f3c727bd87baef432fdf2034d81f" }
 "phase-two-forever.md" = { source = "phase-two-forever.md", sha256 = "611ab4a88bd0a2c4727735a377fb65b79cdfe3b14a7622c0413f6403790096de" }

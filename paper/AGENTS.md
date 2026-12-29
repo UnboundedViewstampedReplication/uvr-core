@@ -1,15 +1,17 @@
 # paper/ — working rules
 
-The directory carries the sources and the three papers they publish: the short
-edition, the extended edition, and *Exceeding Virtual Stable Storage on
-Commodity Hardware*. `make paper` at the repository root typesets all three,
-runs the gates, and writes the PDFs and their reading copies into `docs/site`.
+The directory carries the sources and the published papers: the main paper,
+*Exceeding Virtual Stable Storage on Commodity Hardware* and the UPaxos
+quorum-overlaps article, with the proof-ladder and reproduction-notes addenda
+(`paper_ladder.tex`, `paper_results.tex`) held as standalone working sources.
+`make paper` at the repository root typesets the published set, runs the
+gates, and writes the PDFs and their reading copies into `docs/site`.
 
 ## Where things live
 
-- `README.md` — the editions, what composes into what, and how they are
-  generated. The extended edition's composed source (`paper_extended.tex`) is a
-  build artefact of `compose_extended.py`, never an independently edited paper.
+- `README.md` — the published set and how it is generated; the addendum
+  sources (`paper_ladder.tex`, `paper_results.tex`) are standalone documents,
+  never composed into a second edition.
 - `msgtrace.py` — the message-trace diagram renderer. Its docstring is the
   documentation: the trace language and the layout grammar (David C. Turner's
   space-time charts) live there, not here. `make diagram NAME=<trace name>`

@@ -4,19 +4,16 @@ The paper is **Unbounded Viewstamped Replication Revisited for Diskless Strong
 Consistency**, centred on leader overlap and the five-voter replacement
 schedule. Applications are discussed separately from the introduction.
 
-It has two editions from one set of sources:
-
-- **Short edition:** `paper.tex` is the only copy of the main text.
-- **Extended edition:** `compose_extended.py` deterministically composes that
-  same main text with the proof-ladder and solver supplement (`paper_ladder.tex`,
-  `fuse_ladder.tex`, `witness_ladder.tex`) and the reproduction and validation
-  notes (`paper_results.tex`), then deduplicates the bibliography. The composed
-  source is a build artefact, never an independently edited second paper.
+It is published from one set of sources: `paper.tex` is the only copy of the
+main text. Two addendum supplements stand alongside it, `paper_ladder.tex`
+and `paper_results.tex`: standalone documents with their own abstracts and
+bibliographies, kept in the directory as working sources rather than composed
+into a second edition, and not typeset by `build.sh`.
 
 The directory also carries *Exceeding Virtual Stable Storage on Commodity
 Hardware*, a self-contained manuscript: its own hand-written bibliography, so
 it takes no `references.bib`, and its own footer revision stamp. It is typeset
-while no generated `version.tex` exists, so the revision the two editions are
+while no generated `version.tex` exists, so the revision the main paper is
 stamped with cannot reach its footer.
 
 ## Generating
@@ -27,15 +24,15 @@ From the repository root:
 make paper
 ```
 
-That typesets the directory's three papers and writes six files into `docs/site`,
+That typesets the three published papers and writes six files into `docs/site`,
 the directory the documentation site deploys:
 
-- `paper.pdf` — the short edition
-- `uvr-extended.pdf` — the extended edition
+- `paper.pdf` — the main paper
 - `exceeding.pdf` — *Exceeding Virtual Stable Storage on Commodity Hardware*
-- `paper.html` — the short edition's reading copy
-- `uvr-extended.html` — the extended edition's reading copy
+- `upaxos-quorum-overlaps.pdf` — the UPaxos quorum-overlaps article
+- `paper.html` — the main paper's reading copy
 - `exceeding.html` — the exceeding paper's reading copy
+- `upaxos-quorum-overlaps.html` — the UPaxos article's reading copy
 
 `make paper OUTDIR=<dir>` writes them anywhere else. The generator underneath
 is `paper/build.sh [OUTDIR]`, which runs on its own and overwrites whatever the
@@ -46,10 +43,8 @@ and judged, and the commit is the author's decision. The sources are the record,
 and their history is the git history: each run writes the six files into the
 output directory, overwriting what was there.
 
-The site serves the current papers at `/paper.pdf`, `/uvr-extended.pdf` and
-`/exceeding.pdf`,
-and the extended-version citation in the bibliography resolves to
-`https://unboundedviewstampedreplication.github.io/uvr-core/uvr-extended.pdf`.
+The site serves the current papers at `/paper.pdf`, `/exceeding.pdf` and
+`/upaxos-quorum-overlaps.pdf`.
 
 ## Gates
 

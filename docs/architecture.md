@@ -1006,3 +1006,27 @@ scheduled patching, rolling restarts and clean leadership transfers; only an act
 leader crash ever invokes the start view change. The demonstration's commissioning
 and the paper's quorum statements carry this reading, and no expression may describe
 the prospective quorum as drawn from an uncommitted era.
+
+**Context.** The publication ships three editions: the main paper, an extended
+edition (`paper_extended.tex`, composed by `compose_extended.py` into
+`uvr-extended.pdf` and `uvr-extended.html`), and the exceeding edition, plus the
+UPaxos appendix. The main paper defers to the extended edition five times in
+prose ("the extended version gives/published/states…"), so a reader of the
+published artefacts meets claims whose backing is not in the artefacts they are
+reading.
+
+**Decision.** The extended edition ceases to exist. The main paper is the whole
+paper: every prose sentence that defers to the extended version is rewritten to
+stand on its own, and where the deferred content is load-bearing (a stated proof
+or construction the argument relies on), the sentence's substance is carried into
+the main paper at the point it was cited. The build stops producing
+`uvr-extended.pdf` and `uvr-extended.html`; the composition lane
+(`compose_extended.py`, `paper_extended.tex` and anything existing solely to feed
+that composition) is deleted; the site regeneration and its published set reflect
+the removal, and nothing in the product tree references an extended edition. The
+exceeding edition and the UPaxos appendix are outside this decision.
+
+**Consequence.** One edition carries one argument: every claim a reader finds is
+backed in the artefact they are reading. The paper build and the site publish
+shrink by two artefacts and their generation lane, and the deferred-content
+references disappear from all expressions.

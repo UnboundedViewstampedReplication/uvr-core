@@ -6,11 +6,9 @@
 # OUTDIR=), which is the directory the documentation site deploys:
 #
 #   paper.pdf                      the short edition
-#   uvr-extended.pdf               the extended edition
 #   exceeding.pdf                  the exceeding paper
 #   upaxos-quorum-overlaps.pdf     the UPaxos quorum-overlaps article
 #   paper.html                     the short edition's reading copy
-#   uvr-extended.html              the extended edition's reading copy
 #   exceeding.html                 the exceeding paper's reading copy
 #   upaxos-quorum-overlaps.html    its reading copy
 #
@@ -21,10 +19,10 @@
 # Usage: build.sh [PAPER]
 #
 # With no argument every paper is built, in the order the version stamp
-# requires: the exceeding paper first, then the short, extended and UPaxos
-# editions. With an argument only that paper is built; the argument is the
-# source file name (paper.tex) or its short key (paper, extended, exceeding,
-# upaxos). Note that building paper.tex or paper_extended.tex still writes
+# requires: the exceeding paper first, then the short edition and the UPaxos
+# article. With an argument only that paper is built; the argument is the
+# source file name (paper.tex) or its short key (paper, exceeding,
+# upaxos). Note that building paper.tex still writes
 # version.tex, which colours any later exceeding build's footer until it is
 # removed; the no-argument build handles the ordering itself.
 #
@@ -54,14 +52,9 @@ mkdir -p "$OUTDIR"
 export SOURCE_DATE_EPOCH
 
 # Typeset one paper and write its PDF and reading copy into OUTDIR.
-# build_one TEX-SOURCE PDF-NAME HTML-NAME [COMPOSE]
+# build_one TEX-SOURCE PDF-NAME HTML-NAME
 build_one() {
     source="$1"; pdf_name="$2"; html_name="$3"
-    if [ "${4:-}" = compose ]; then
-        # The extended edition composes the supplements into one
-        # deterministic source.
-        python3 compose_extended.py "$source"
-    fi
     # shellcheck disable=SC2086
     tectonic --keep-logs ${TECTONIC_ARGS:-} "$source"
     base="${source%.tex}"
@@ -94,16 +87,11 @@ case "$SELECT" in
         printf '\\renewcommand{\\paperversion}{%s}\n' "$(git rev-parse --short HEAD)" > version.tex
 
         build_one paper.tex paper.pdf paper.html
-        build_one paper_extended.tex uvr-extended.pdf uvr-extended.html compose
         build_one upaxos_quorum_overlaps.tex upaxos-quorum-overlaps.pdf upaxos-quorum-overlaps.html
         ;;
     paper|paper.tex)
         printf '\\renewcommand{\\paperversion}{%s}\n' "$(git rev-parse --short HEAD)" > version.tex
         build_one paper.tex paper.pdf paper.html
-        ;;
-    extended|paper_extended.tex)
-        printf '\\renewcommand{\\paperversion}{%s}\n' "$(git rev-parse --short HEAD)" > version.tex
-        build_one paper_extended.tex uvr-extended.pdf uvr-extended.html compose
         ;;
     exceeding|paper_exceeding.tex)
         rm -f version.tex
@@ -114,7 +102,7 @@ case "$SELECT" in
         ;;
     *)
         printf 'unknown paper: %s\n' "$SELECT" >&2
-        printf 'usage: build.sh [all|paper|extended|exceeding|upaxos]\n' >&2
+        printf 'usage: build.sh [all|paper|exceeding|upaxos]\n' >&2
         exit 2
         ;;
 esac

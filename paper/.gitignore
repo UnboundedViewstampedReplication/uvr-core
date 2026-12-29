@@ -7,8 +7,6 @@
 /paper_ladder.pdf
 /paper_results.pdf
 /paper_exceeding.pdf
-/paper_extended.tex
-/paper_extended.pdf
 
 # Figures: only track rasters that are included in LaTeX
 *.png

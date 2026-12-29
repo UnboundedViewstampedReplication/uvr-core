@@ -48,7 +48,7 @@ reading copies into `docs/site`.
 ## Verified research checkpoint, 6 September 2026
 
 The current [LaTeX manuscript](../../paper/paper.tex) and the published PDFs
-`docs/site/paper.pdf`, `docs/site/uvr-extended.pdf` and `docs/site/exceeding.pdf`
+`docs/site/paper.pdf` and `docs/site/exceeding.pdf`
 state the proved results and the remaining end-to-end proof obligations.
 The [laboratory book](../../docs/labbook/) records commands, failures, bounded ideation
 experiments with Mistral Leanstral 1.5

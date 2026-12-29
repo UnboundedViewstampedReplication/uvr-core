@@ -43,8 +43,6 @@ docs/src/
 docs/site/*
 !docs/site/paper.pdf
 !docs/site/paper.html
-!docs/site/uvr-extended.pdf
-!docs/site/uvr-extended.html
 !docs/site/exceeding.pdf
 !docs/site/exceeding.html
 !docs/site/upaxos-quorum-overlaps.pdf

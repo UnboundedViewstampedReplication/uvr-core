@@ -443,8 +443,7 @@ Turner's agreement theorem uses ballots drawn from a well-founded strict total
 order, with the associated era nondecreasing in that order. UVR's era--view
 pairs satisfy these requirements. For a UVR history satisfying the quorum and
 history conditions below, Turner's theorem therefore gives agreement at each
-slot. The extended version gives the corresponding Lean proof specialised to
-these ballots.
+slot.
 
 The formal core is the per-slot agreement theorem. Suppose ballots form a
 well-founded strict total order and every decision quorum is nonempty. The history
@@ -559,14 +558,14 @@ exercised on this path.
   \uwrweightrow{era 2: \code{INCREMENT(D)}~+~\code{LEAVE(C)}}{1}{1}{-}{1}{4 (+1)}}
 \end{table}
 
-The extended version published with the code~\cite{artifact} provides a Lean theorem that composes an era-based agreement theorem with replacement weights and an abstract identity lifecycle. The work builds upon Turner's P2--P7: promises preserve their fences, reports identify prior acceptances, proposals preserve the selected history, and chosen values have quorum evidence. A well-founded total ballot order and the ballot/slot era conditions complete the contract. The extended version states each hypothesis and the exercise that connects operational executions to it.
+The repository's Lean development~\cite{uvr-core} proves a kernel-checked theorem that composes an era-based agreement theorem with replacement weights and an abstract identity lifecycle. The work builds upon Turner's P2--P7: promises preserve their fences, reports identify prior acceptances, proposals preserve the selected history, and chosen values have quorum evidence. A well-founded total ballot order and the ballot/slot era conditions complete the contract.
 
 \begin{theorem}[Three-voter Crash-Stop-Reincarnation]
 For a history using Table~\ref{tab:reincarnationweights}, under the stated order, era and history conditions, any two values chosen for the same slot are equal. The first batch reduces the failed identity to zero voting weight and admits the fresh identity at zero; the second grants the fresh identity unit weight. The retired identity remains without voting authority when subsequent configurations preserve its exclusion. Along the stipulated identity lifecycle, a superseded identity never becomes current again. In a unit-weight three-voter configuration, any leader has a casting vote; at the promotion boundary, the surviving leader is the singleton overlap shown in Figure~\ref{fig:overlap}.
 \end{theorem}
 
 \begin{proof}
-The totals in Table~\ref{tab:reincarnationweights} are $3,2,3$, so the majority thresholds are $2,2,2$. Each boundary changes one weight by one; the integral weighted-overlap argument gives the within-era and adjacent-era intersections. Turner's agreement theorem applies to those intersections and P2--P7. The two commands establish the stated weights, and identity fencing supplies nonreuse. At the promotion boundary, $\{n_1,n_2\}$ and $\{n_1,n_3\}$ are strict majorities of their eras' totals, and their intersection is exactly the leader $n_1$. The leader can collect the replacement's promise while withholding its own. The extended version gives the complete three-node working, including the abstract witness at the first boundary and the state-acquisition obligation.
+The totals in Table~\ref{tab:reincarnationweights} are $3,2,3$, so the majority thresholds are $2,2,2$. Each boundary changes one weight by one; the integral weighted-overlap argument gives the within-era and adjacent-era intersections. Turner's agreement theorem applies to those intersections and P2--P7. The two commands establish the stated weights, and identity fencing supplies nonreuse. At the promotion boundary, $\{n_1,n_2\}$ and $\{n_1,n_3\}$ are strict majorities of their eras' totals, and their intersection is exactly the leader $n_1$. The leader can collect the replacement's promise while withholding its own. The abstract witness at the first boundary is that singleton intersection itself: the leader completes the next era's phase one with its own local promise, and the replacement's state acquisition is discharged before the promotion grants it the vote.
 \end{proof}
 
 \section{Five-Node Crash-Stop-Reincarnation}\label{sec:five-node-reincarnation}
@@ -592,9 +591,9 @@ Halve & \textendash&1&1&1&1&1 & 25 (+5)\\
 \end{tabular}
 \end{table}
 
-Both schedules are exercised by the Rust tests, and the extended version~\cite{artifact} gives the arithmetic for both schedules and the general construction of available paths and abstract leader overlaps.
+Both schedules are exercised by the Rust tests, and one arithmetic carries both: every boundary is a one-unit change or an exact scaling. The solver's construction (Section~\ref{sec:solver}) reaches any two weight profiles that share an available set, hold available strict majorities at both endpoints and retain a leader of positive weight; where no real member pair supplies the overlap, fresh identities make the preparing quorum and its complement with the leader strict majorities intersecting in exactly the leader.
 
-With all five unit voters responding, a leader has the casting pair $\{\ell,a,b\}$ and $\{\ell,c,d\}$. After one voter fails, obtaining the corresponding responding split requires more care. The mechanical transformations in Table~\ref{tab:weights} organise the weighted replacement while preserving the agreement invariant; the extended version supplies their safety argument and the distinction between abstract witnesses and protocol receipts.
+With all five unit voters responding, a leader has the casting pair $\{\ell,a,b\}$ and $\{\ell,c,d\}$. After one voter fails, obtaining the corresponding responding split requires more care. The mechanical transformations in Table~\ref{tab:weights} organise the weighted replacement while preserving the agreement invariant; their safety argument is the scaled-overlap rule, for a one-unit change or an exact scaling keeps every strict-majority pair intersecting across the boundary. An abstract witness is a counting construction, not a protocol receipt: fresh identities supply the intersection as arithmetic, while a real prepare still requires promises genuinely received from its quorum.
 
 \begin{theorem}[Five-voter Crash-Stop-Reincarnation]
 For a history using Table~\ref{tab:weights}, under the same order, era and P2--P7 conditions, any two values chosen for the same slot are equal. After the fourth batch the old identity is no longer a member; after the sixth the replacement and all four survivors have unit weight. Preserving exclusion in subsequent configurations and enforcing the identity lifecycle retain the old identity's retirement.
@@ -666,7 +665,7 @@ lower ballot~\cite{pms}.
 \subsection{Telescoping to the Head and the Tail}
 The head fixes the entry assertion, the body performs the per-slot fold, and
 the tail fixes the exit assertion. Two evidence-composition results make the
-network consequence explicit~\cite{artifact}.
+network consequence explicit~\cite{uvr-core}.
 
 In the accept direction, suppose a fixed response set is a quorum at the first
 era and remains eligible across each boundary. If every member acknowledges
@@ -742,10 +741,10 @@ Companion OpenJML and Verus proofs cover reducer, loop-bound and
 quorum-arithmetic contracts, while Lean~4 establishes the weighted-overlap
 arithmetic and the explicitly hypothesised reincarnation, agreement and Fuse
 results. Bounded TLA+ models provide supporting finite-state evidence for
-ordinary operation, era transition and reincarnation~\cite{artifact}.
+ordinary operation, era transition and reincarnation~\cite{uvr-core}.
 
 \subsection{Holding the Leader: The View Advance}
-A ballot is the pair $b = (\mathit{era}, \mathit{view})$ under the lexicographic order; a host may carry it as one scalar wherever the encoding is strictly monotone into a well-founded strict total order, and the agreement proof does not know which representation the wire carried~\cite{artifact}. Under the view's era configuration the leader is a ballot outcome, not a function of membership:
+A ballot is the pair $b = (\mathit{era}, \mathit{view})$ under the lexicographic order; a host may carry it as one scalar wherever the encoding is strictly monotone into a well-founded strict total order, and the agreement proof does not know which representation the wire carried~\cite{uvr-core}. Under the view's era configuration the leader is a ballot outcome, not a function of membership:
 \begin{equation*}
 \ell(v) = \mathit{voters}[\,v \bmod |\mathit{voters}|\,],
 \end{equation*}
@@ -753,7 +752,7 @@ the positive-weight sequence in membership order. A boundary that changes that s
 \begin{equation*}
 u = \min\{\,u' > 0 : \ell_{\mathit{next}}(v + u') = \ell_{\mathit{prev}}(v)\,\}.
 \end{equation*}
-The nomination operation occupies its own slot, so there is no era in which the modulo rule names the wrong leader and none in which the advance has not yet landed. A new leader committing an old leader's nomination finds the compare-and-swap stale and commits it as a no-op. A step that evicts the serving leader cannot re-elect it, and names the era-entering advance alone. Agreement does not require consecutive view numbers, because the abstract agreement theorem quantifies over no intermediate ballots. The executable nomination operation supplies the operational leader assignment, and the era map supplies the adjacency discipline~\cite{artifact}. Scaling boundaries are the remaining case: doubling and halving preserve every entry of the positive-weight sequence, so the leader never moves at one; the view advances to the least view past the running one that selects the same leader. Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} record the view advance at each boundary of the two replacement schedules, the leader held stable throughout: $B$ for the three-voter schedule, $n_1$ for the five-voter one, each counted from serving view 1, the least view electing the leader under the opening arithmetic. At each boundary the parenthesised figure is the view's advance.
+The nomination operation occupies its own slot, so there is no era in which the modulo rule names the wrong leader and none in which the advance has not yet landed. A new leader committing an old leader's nomination finds the compare-and-swap stale and commits it as a no-op. A step that evicts the serving leader cannot re-elect it, and names the era-entering advance alone. Agreement does not require consecutive view numbers, because the abstract agreement theorem quantifies over no intermediate ballots. The executable nomination operation supplies the operational leader assignment, and the era map supplies the adjacency discipline~\cite{uvr-core}. Scaling boundaries are the remaining case: doubling and halving preserve every entry of the positive-weight sequence, so the leader never moves at one; the view advances to the least view past the running one that selects the same leader. Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} record the view advance at each boundary of the two replacement schedules, the leader held stable throughout: $B$ for the three-voter schedule, $n_1$ for the five-voter one, each counted from serving view 1, the least view electing the leader under the opening arithmetic. At each boundary the parenthesised figure is the view's advance.
 
 \subsection{The Reincarnation Budget}
 The solver computes the schedule before emission and the leader packs one
@@ -784,8 +783,10 @@ fence: it must know an era the cluster has committed before its engine sees
 a message. With Crash-Stop-Reincarnation the replica resumes without any
 state. It requires a static configuration of how to broadcast to replicas
 to locate the current leader. The join path closes this with startup announcements outside the
-voting protocol; the extended version~\cite{artifact} gives its full construction, its
-worked scenarios and the kernel-checked safety conditions. Three properties
+voting protocol: the witness's replay from the advertised frontier
+reconstructs the leader's prefix exactly, the promoted witness's committed
+prefix equals the leader's, and no quorum ever contains the witness, all
+kernel-checked by the Lean modules. Three properties
 carry the design, none of which touches a quorum rule.
 
 \paragraph{The Join Announcement}
@@ -872,8 +873,9 @@ obligations over the encoded finite configurations.
 Maelstrom supplies integrated fault-injection experiments for the replicated
 key-value node, including linearisability checking under partitions, process
 kills and pauses. Every reported run carries its checker verdict, successful
-operation count and exact fault profile. The extended version~\cite{artifact} states
-the theorem and test hypotheses and gives reproduction commands. Source,
+operation count and exact fault profile. The reproduction commands are
+recorded beside the sources: the Rust test suites, the Maelstrom lanes, the
+Lean build and the TLA+ model checks. Source,
 tests, models and harnesses are published together so that the claims can be
 checked directly against executable behaviour.
 
@@ -957,14 +959,15 @@ The host obligations are implicit to the construction of the accompanying Lean a
 
 \subsection{Scope}
 \paragraph{Implementation Correspondence}
-The theorems state their protocol-history invariants explicitly. The
-extended version~\cite{artifact} maps those invariants onto the era-changing
-operational model, with base-case and preservation obligations for clean-stop
-classification, identity fencing and state transfer before voting. The
+The theorems state their protocol-history invariants explicitly. Their
+composition with the era-changing operational model is left as a stated
+exercise: the mapping must establish base-case and preservation obligations
+for clean-stop classification, identity fencing and state transfer before
+voting. The
 executable tests exercise the corresponding public transitions.
 
 \paragraph{Scope and Availability}
-Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} replace one voter among three and five respectively. The extended version constructs paths between arbitrary weighted-majority endpoints with available majorities. Agreement follows from the history contract; progress additionally uses available recipients and a stable leader. Fresh identities permit repeated replacement while each committed boundary preserves the invariant.
+Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} replace one voter among three and five respectively. The solver constructs paths between arbitrary weighted-majority endpoints with available majorities (Section~\ref{sec:solver}). Agreement follows from the history contract; progress additionally uses available recipients and a stable leader. Fresh identities permit repeated replacement while each committed boundary preserves the invariant.
 
 \paragraph{Meaning of Strong Consistency}
 The mechanised result is per-slot agreement. Service-level linearisability
@@ -1034,7 +1037,6 @@ accessed 7 September 2026.
 \url{https://simbo1905.wordpress.com/2017/03/16/paxos-voting-weights/}
 \bibitem{reconfig-sm} L. Lamport, D. Malkhi, and L. Zhou, ``Reconfiguring a state machine,'' \emph{ACM SIGACT News}, vol. 41, no. 1, pp. 63--73, 2010, doi: \href{https://doi.org/10.1145/1753171.1753191}{10.1145/1753171.1753191}.
 \bibitem{vertical-paxos} L. Lamport, D. Malkhi, and L. Zhou, ``Vertical Paxos and primary-backup replication,'' in \emph{Proc. 28th ACM Symp. Principles of Distributed Computing (PODC)}, 2009, pp. 312--313, doi: \href{https://doi.org/10.1145/1582716.1582783}{10.1145/1582716.1582783}.
-\bibitem{artifact} S. Massey, ``Unbounded Viewstamped Replication for Diskless Crash Recovery --- Extended Version,'' 2026. [Online]. Available: \url{https://unboundedviewstampedreplication.github.io/uvr-core/uvr-extended.pdf}
 \bibitem{uvr-core} S. Massey, ``UnboundedViewstampedReplication/uvr-core: the Unbounded Viewstamped Replication core repository,'' 2026. [Online]. Available: \url{https://github.com/UnboundedViewstampedReplication/uvr-core}
 \bibitem{lean4} L. de Moura and S. Ullrich, ``The Lean 4 theorem prover and programming language,'' in \emph{Automated Deduction -- CADE 28}, 2021, pp. 625--635, doi: \href{https://doi.org/10.1007/978-3-030-79876-5_37}{10.1007/978-3-030-79876-5\_37}.
 \bibitem{ewd720} E. W. Dijkstra, ``Why correctness must be a mathematical concern,'' inaugural lecture, Nov. 18, 1979. [Online]. Available: \url{https://www.cs.utexas.edu/~EWD/transcriptions/EWD07xx/EWD720.html}
