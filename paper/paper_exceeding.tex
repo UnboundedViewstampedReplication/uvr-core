@@ -4,7 +4,7 @@
 \usepackage[hidelinks]{hyperref}
 \usepackage{fancyhdr,tikz,graphicx}
 \usetikzlibrary{arrows.meta}
-\hypersetup{pdftitle={Exceeding Virtual Stable Storage on Commodity Hardware},pdfauthor={Simon J. Massey}}
+\hypersetup{pdftitle={UVR: Exceeding Virtual Stable Storage on Commodity Hardware},pdfauthor={Simon J. Massey}}
 \newcommand{\paperrevision}{RESEARCH CHECKPOINT, 29 DECEMBER 2026}
 \newcommand{\paperversion}{}
 \IfFileExists{version.tex}{\input{version.tex}}{}
@@ -19,14 +19,14 @@
 \newtheorem{lemma}{Lemma}
 \newtheorem{proposition}{Proposition}
 \newcommand{\code}[1]{\texttt{#1}}
-\title{Exceeding Virtual Stable Storage\\on Commodity Hardware}
+\title{UVR: Exceeding Virtual Stable Storage\\on Commodity Hardware}
 \author{Simon J. Massey\thanks{Correspondence: simon.massey@stenographer.cloud}}
 \begin{document}
 \maketitle
 \thispagestyle{fancy}
 
 \begin{abstract}
-Michael \emph{et al.}'s virtual stable storage (2016) repairs the diskless crash
+Michael \emph{et al.}'s 2016 virtual stable storage (VSS) repairs the diskless crash
 recovery of Viewstamped Replication Revisited by replacing each write to stable
 storage with a write to a quorum of processes~\cite{diskless}: the cost moves
 to the network, paid at every fence and again at every recovery.
@@ -35,7 +35,7 @@ reading of the diskless problem.
 Read as a repair of Viewstamped
 Replication it looks like the heavier construction; read as a design point
 for agreement over small metadata on commodity hardware it exceeds the
-virtual-stable-storage construction it is measured against. UVR makes a
+VSS construction it is measured against. UVR makes a
 crash final for the protocol identity: the fence and the voter share a
 lifetime, so no quorum round is spent carrying a fence across a crash, and no
 disk flush sits on the replication path. Local durable writes survive only at
@@ -48,11 +48,13 @@ between disk and network since 1988 without removing it.
 \end{abstract}
 
 \begin{IEEEkeywords}
-Crash-stop, diskless recovery, stable storage, strong consistency, Viewstamped Replication.
+crash-stop reincarnation, diskless recovery, stable storage, strong consistency,
+consensus, reconfiguration, state machine replication, fault tolerance,
+Viewstamped Replication, formal verification, TLA+, Lean 4
 \end{IEEEkeywords}
 
 \section{Introduction}\label{sec:intro}
-The fencing of a replicated view has been paid for three times over, in three
+The fencing of a Viewstamped Replication (VR) view~\cite{vr} has been paid for three times over, in three
 currencies, and the literature records each payment as progress.
 The 1988 Viewstamped Replication of Oki and Liskov paid it in disk: a replica
 records its view fence on local stable storage before its report is
@@ -62,18 +64,22 @@ pay, keeping the fence volatile; Michael \emph{et al.}\ showed in 2016 that
 the corresponding recovery is unsafe, because a replica can forget a
 view-change commitment it has already sent and vote again in a stale
 view~\cite{diskless}.
-Their repair, virtual stable storage, pays the fence in network: every write
+Their repair, virtual stable storage (VSS), pays the fence in network: every write
 to stable storage becomes an acquisition of a quorum, with crash vectors
 riding the transformed protocol's existing messages, and the fencing path
 carries a synchronous quorum round~\cite{diskless}.
-The TigerBeetle production design pays it in disk again, with rigour: four
-spaced superblock copies, a latest-wins sequence, and a double journal
-write, flushed on the request path of a financial ledger~\cite{tigerbeetle}.
+Production databases pay the cost in disk, usually amortising the writes
+by batching.
+TigerBeetle is a rigorous exemplar: it amortises the disk on the request
+path of a financial ledger, and it engineers redundant writes against disk
+malfunctions~\cite{par}: four spaced superblock copies, a latest-wins
+sequence, and a double journal write~\cite{tigerbeetle}.
 Each design moves the cost. None removes it.
 
-Unbounded Viewstamped Replication (UVR) removes it, and the
-removal is easy to miss because the construction is usually described as a
-repair of VRR~\cite{uvr}.
+Unbounded Viewstamped Replication (UVR) breaks this trilemma by replacing
+Crash-Recovery (CR) with Crash-Stop-Reincarnation (CSR) in all crash
+scenarios~\cite{uvr}, and the break is easy to miss because the construction
+is usually described as a repair of VRR~\cite{uvr}.
 A crash is final for the protocol identity: the crashed identity never
 resumes, the process joins under a fresh identity as a non-voting standby,
 and voting authority arrives through committed membership changes.
@@ -86,7 +92,7 @@ write, a quorum round-trip or a hot-path flush, is retired with the voter.
 
 This paper states the design point in storage terms and prices it against the
 construction it exceeds.
-Section~\ref{sec:cost} prices virtual stable storage honestly: its cost is
+Section~\ref{sec:cost} prices VSS honestly: its cost is
 not disk traffic but a synchronous quorum round on the fencing path.
 Sections~\ref{sec:reincarnation} and~\ref{sec:storage} describe UVR's
 identity finality and the local storage discipline that distinguishes a clean
@@ -95,28 +101,9 @@ Section~\ref{sec:ledger} sets the ledger; Section~\ref{sec:soundness} states
 the soundness conditions; Section~\ref{sec:scope} states where the claim does
 not hold.
 
-\begin{figure*}[t]
-\centering
-\begin{tikzpicture}[x=1cm,y=1cm,>=Stealth,font=\small]
-\draw[->,gray] (0,0)--(16.6,0);
-\foreach \x/\yr/\name/\paid in {
-  0.6/1988/{VR}/{fence on local disk},
-  4.2/2012/{VRR}/{fence removed; recovery unsafe},
-  7.8/2016/{virtual stable storage}/{fence as a quorum round},
-  11.6/2020s/{TigerBeetle}/{fence on disk, flushed on the request path},
-  15.2/2026/{UVR}/{fence retired with the voter}%
-}{
-  \fill (\x,0) circle (2pt);
-  \node[anchor=south] at (\x,0.12) {\yr};
-  \node[anchor=north,align=left,text width=3.05cm] at (\x,-0.18) {\textit{\name}\\[-2pt]\footnotesize \paid};
-}
-\end{tikzpicture}
-\caption{The fencing cost moved, never removed. Time is not to scale.}
-\label{fig:arc}
-\end{figure*}
 
 \section{The cost model of virtual stable storage}\label{sec:cost}
-Virtual stable storage is a general transformation (Section 5.2 of the
+VSS is a general transformation (Section 5.2 of the
 technical report~\cite{diskless}): any protocol correct in
 the crash-stop or crash-recovery-with-stable-storage model is transformed
 into one correct in the diskless crash-recovery model by replacing each write
@@ -131,7 +118,28 @@ Recovery is the same acquisition with an empty value, and a recovering
 process is not operational (may not resume its protocol) until its
 quorum round completes.
 
-Three properties of this construction fix its price.
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,>=Stealth,font=\small]
+\draw[->,gray] (0,0)--(16.6,0);
+\foreach \x/\yr/\name/\paid in {
+  0.6/1988/{VR}/{fence on local disk},
+  4.2/2012/{VRR}/{fence removed; recovery unsafe},
+  7.8/2016/{VSS}/{fence as a quorum round},
+  11.6/2020s/{typical databases}/{amortised disk flush on the request path},
+  15.2/2026/{UVR}/{fence retired with the voter}%
+}{
+  \fill (\x,0) circle (2pt);
+  \node[anchor=south] at (\x,0.12) {\yr};
+  \node[anchor=north,align=left,text width=3.05cm] at (\x,-0.18) {\textit{\name}\\[-2pt]\footnotesize \paid};
+}
+\end{tikzpicture}
+\caption{The fencing cost moved, never removed. Time is not to scale.}
+\label{fig:arc}
+\end{figure*}
+
+Three properties of Michael \emph{et al.}'s VSS
+construction~\cite{diskless} fix its price.
 
 \emph{The fence costs a synchronous quorum round, per fence, forever.}
 Whatever a protocol would persist, the transformed protocol persists by
@@ -165,7 +173,7 @@ domain into quorum liveness, and the commodity intra-datacentre network is
 what makes the round affordable at all~\cite{netdisk}.
 
 None of this is a criticism: as a general transformation with proofs of
-persistence and termination, virtual stable storage is the reference design
+persistence and termination, VSS is the reference design
 for diskless crash recovery, and its counterexample is what states VRR's
 fault precisely enough for a design to be judged against it.
 The claim here is narrower and stronger: for agreement over small metadata on
@@ -184,12 +192,13 @@ is itself a committed membership change, organised across the configuration
 boundary by leader overlap~\cite{turner,uvr}.
 Messages sent before the crash remain messages of the old identity; the
 mechanised development proves that a superseded identity casts no vote in any
-later configuration~\cite{uvr,artifact}.
+later configuration (the \texttt{EvictedNeverVoter} invariant of the TLA+ model,
+kernel-checked in the Lean development)~\cite{uvr,uvr-tla,uvr-lean}.
 
 The consequence for the fencing question is direct.
 VRR's recovery had to restore two things at once: the replica's data and the
 commitments of its identity, the view fences it had already sent.
-Virtual stable storage restores both by repairing the voter's memory.
+VSS restores both by repairing the voter's memory.
 UVR restores the data and declines to restore the identity: the commitments
 of the crashed identity die with it, and the replacement has no commitments
 to honour because it has sent nothing.
@@ -216,8 +225,15 @@ Misdirected writes across copies are outside the model, as in the design this
 one derives from~\cite{tigerbeetle}.
 
 \subsection{The superblock}
-The superblock discipline derives from TigerBeetle, slimmed to the metadata
-problem~\cite{tigerbeetle,artifact}.
+UVR's crash-stop reincarnation boot fence marker, written at startup and
+overwritten on clean shutdown, distinguishes a clean restart from a crash
+restart~\cite{uvr}.
+These writes sit off any time-critical consensus path, so they may use
+redundant writes with a resilient two-of-four read to survive disk faults.
+The example in the accompanying code builds on TigerBeetle's redundant
+superblock writes, adapted for the UVR lifecycle state: the superblock is
+extended with the current membership, era, view and the boot fence
+marker~\cite{tigerbeetle-superblock,artifact}.
 Four superblock copies of one header block sit at spaced offsets, each written
 independently through the direct path.
 A 128-bit checksum covers that block; the copy field and the lifecycle marker
@@ -234,7 +250,8 @@ open, three of four to verify, with the sequence ordering candidates
 before markers are consulted~\cite{tigerbeetle-quorums}.
 
 \subsection{The marker machine}
-Only two writes are required to detect a dirty stop, and the pair they
+Under UVR's crash-stop reincarnation, only two writes are required to
+detect a dirty stop, and the pair they
 prize is \emph{stopped} and \emph{resuming}: \emph{stopped} is written to
 all four copies after the host's drain has completed, and \emph{resuming}
 is written at a boot that finds the drain proven, clearing the stopped
@@ -256,7 +273,7 @@ The marker order is the drain's proof: a \emph{stopped} copy vouches for the
 log beneath it, and \emph{stopping} vouches for nothing.
 
 \subsection{The boot verdict}
-The boot never consults the network.
+UVR's boot never consults the network.
 It reads local copies, resolves the working set by sequence, and reads the
 verdict off the markers of the winning set: two of four \emph{stopped}
 continues the identity; anything else bumps it.
@@ -276,7 +293,8 @@ It is never asked \emph{what was committed?}: that answer lives in quorum
 memory, as VRR intended, and it costs nothing local.
 
 \section{The ledger}\label{sec:ledger}
-Table~\ref{tab:ledger} prices the five designs on the same rows.
+Table~\ref{tab:ledger} prices the five designs on the same rows. Three rows
+of the table carry the argument.
 
 \begin{table*}[t]
 \centering
@@ -289,36 +307,34 @@ Design & The fence is paid in & Crash recovery & Disk on the request path & The 
 \midrule
 VR 1988~\cite{vr} & one local disk write per view & local disk, then state transfer & no & its own disk & state survives \\
 VRR 2012~\cite{vrr} & nothing; fence is volatile & unsafe: commitments are lost~\cite{diskless} & no & a recovery quorum & quorum memory forfeits \\
-Virtual stable storage~\cite{diskless} & a synchronous quorum write per fence & one quorum round; same identity & no & a quorum round & store lost with a majority \\
-TigerBeetle~\cite{tigerbeetle} & disk: four copies, double journal & quorum read of local copies & yes: flush per batch & its own disk & state survives \\
+VSS~\cite{diskless} & a synchronous quorum write per fence & one quorum round; same identity & no & a quorum round & store lost with a majority \\
+Typical databases & disk: flushes amortised by batching & replay the flushed log & yes: amortised flush per batch & its own disk & state survives \\
 UVR & unpaid: retired with the voter & transfer plus committed promotion; new identity & no & local sectors only & quorum memory forfeits \\
 \bottomrule
 \end{tabular}
 \end{table*}
 
-Three rows of the table carry the argument.
-
 \emph{The fence.}
 UVR is the only design whose fence is unpaid rather than moved: 1988 pays a
 disk write, 2016 pays for protocol patching with crash-vector bookkeeping
-repeated on every message and continual merging of those vectors, TigerBeetle
-pays a flush on the request path, and UVR pays nothing because the identity
+repeated on every message and continual merging of those vectors, typical
+databases pay an amortised flush on the request path, and UVR pays nothing because the identity
 that would forget the fence is retired by the crash that would lose it.
 
 \emph{Recovery.}
-Virtual stable storage and UVR both return through the network, and both
+VSS and UVR both return through the network, and both
 withhold the vote until the return completes; the costs differ in kind: a
 quorum round against a state transfer plus committed promotion batches.
 The difference that persists is not the recovery cost but the tax that
-survives recovery: virtual stable storage keeps paying its fencing round at
+survives recovery: VSS keeps paying its fencing round at
 every subsequent view change, and UVR has nothing left to pay.
 
 \emph{Durability.}
-UVR shares the quorum-memory envelope of VRR and virtual stable storage: a
+UVR shares the quorum-memory envelope of VRR and VSS: a
 simultaneous full-cluster loss forfeits what the quorum held.
-It does not claim the TigerBeetle envelope, in which the log survives on disk;
-metadata agreement and a financial ledger are different problems, and the
-ledger pays for its envelope on every batch.
+It does not claim to flush the full application state to disk, as
+disk-amortising databases do; that durability is a different problem, paid
+for on every batch.
 What UVR borrows from TigerBeetle is not the envelope but the rigour
 (spaced copies, the shared checksum, the latest-wins sequence, the
 data-then-headers ordering)
@@ -336,6 +352,10 @@ second stop write is issued only after the host's drain has completed, so the
 drain happened strictly between the two stop writes.
 A surviving \emph{stopped} copy is evidence that the drain completed; the
 boot acts on it only when a two-of-four cohort of the identity carries it.
+The construction is the mandatory post-flush \texttt{Stopped} write of
+\texttt{lifecycle-seam.rs} (Appendix~\ref{app:artefacts}); the drain itself
+is the one premise no proof artefact can discharge, and the Lean development
+states the disk classifier as exactly this host contract.
 \end{proposition}
 
 \begin{proposition}[Torn-marker safety]\label{prop:torn}
@@ -344,6 +364,9 @@ leaves copies of one sequence in different marker states under one checksum
 and cannot fork the set of copies~\cite{tigerbeetle-superblock}.
 A marker byte that is not a written state decodes under a valid checksum but
 never counts as \emph{stopped}.
+The property is carried by the marker encoding and its checksum mask in
+\texttt{lifecycle-seam.rs} (Appendix~\ref{app:artefacts}), over the
+superblock discipline cited above.
 \end{proposition}
 
 \begin{proposition}[Boot verdict]\label{prop:verdict}
@@ -353,6 +376,8 @@ at least two \emph{stopped} markers; otherwise the identity is bumped once
 per boot, the replacement checked to be fresh (non-zero and not the
 superseded identity), and the process joins.
 The verdict never consults the network.
+The verdict rule is the resilient-read construction of
+\texttt{lifecycle-seam.rs} (Appendix~\ref{app:artefacts}).
 \end{proposition}
 
 \begin{proposition}[Resilient boot reads]\label{prop:single}
@@ -363,12 +388,19 @@ Disagreement engages Proposition~\ref{prop:verdict}.
 A verdict drawn from a superseded sequence cannot produce an unsafe
 continuation: the identity it would continue is excluded from every later
 quorum, so the worst outcome is a refused join and a fresh reincarnation.
+The read rule is the same \texttt{lifecycle-seam.rs} construction
+(Appendix~\ref{app:artefacts}); the
+superseded-sequence consequence is Proposition~\ref{prop:exclusion} applied
+to the identity the verdict would continue.
 \end{proposition}
 
 \begin{proposition}[Identity exclusion]\label{prop:exclusion}
 Promotion to voting weight is a committed membership change, and a superseded
 identity casts no vote in any later configuration; the property is
-mechanised in the companion development~\cite{uvr,artifact}.
+mechanised as the \texttt{EvictedNeverVoter} invariant of the TLA+
+reincarnation model and kernel-checked in the Lean
+\texttt{ReincarnationSafety} and \texttt{ReincarnationAgreement} modules
+(Appendix~\ref{app:artefacts})~\cite{uvr,uvr-tla,uvr-lean}.
 \end{proposition}
 
 Exactly one condition is a host contract: Proposition~\ref{prop:drain}'s
@@ -380,7 +412,7 @@ protocol; not by the operator.
 \section{Scope and limits}\label{sec:scope}
 The claim of exceeding is scoped, and the boundaries are part of the result.
 
-\emph{Generality belongs to virtual stable storage.}
+\emph{Generality belongs to VSS.}
 It transforms any crash-stop or crash-recovery protocol; UVR is one
 protocol, redesigned so that the problem the transformation solves does not
 arise.
@@ -390,16 +422,17 @@ systems the 2016 construction remains the reference.
 
 \emph{The degraded window is parity, not advantage.}
 With three voters and one crash, two votes remain until the standby is
-promoted; the recovering process of virtual stable storage equally cannot
+promoted; the recovering process of VSS equally cannot
 vote until its quorum round completes.
 Neither design restores fault tolerance faster by construction; they
 differ in what they charge afterwards.
 
 \emph{The machinery moved into reconfiguration.}
 Identity finality is bought with forced weight sequences, committed
-promotion, and leader overlap (machinery that virtual stable storage, an
+promotion, and leader overlap (machinery that VSS, an
 orthogonal layer, does not need).
-The companion development mechanises that machinery's agreement argument;
+The companion development mechanises that machinery's agreement
+argument~\cite{uvr-tla,uvr-lean};
 this paper's claim is that the machinery is paid for once, at reincarnation,
 rather than per fence, forever.
 
@@ -414,7 +447,7 @@ stable storage as the general repair~\cite{diskless}.
 Protocol-aware recovery catalogues the wider class of recovery faults in
 deployed consensus systems and repairs them per protocol against
 storage-level fault models~\cite{par}; the present work differs from VRR's
-repair and from virtual stable storage by removing the recovering identity
+repair and from VSS by removing the recovering identity
 rather than repairing its memory.
 Turner's reconfiguration proof supplies the quorum geometry and the leader
 overlap that organise the replacement schedule~\cite{turner}.
@@ -422,11 +455,12 @@ TigerBeetle supplies the storage discipline: spaced copies, flexible read
 and write quorums, latest-wins sequences, and the data-then-headers journal,
 here applied to lifecycle state only~\cite{tigerbeetle}.
 The companion paper presents the protocol, the replacement schedules and the
-mechanised development; the artefact carries the code and the
-proofs~\cite{uvr,artifact}.
+mechanised development; the artefact carries the code~\cite{uvr,artifact};
+the TLA+ models carry the model-checked properties and the Lean development
+the kernel-checked proofs~\cite{uvr-tla,uvr-lean}.
 
 \section{Conclusion}\label{sec:conclusion}
-Since 1988 the fencing of a replicated view has been paid in disk, left
+Since 1988 the fencing of a Viewstamped Replication view~\cite{vr} has been paid in disk, left
 unpaid and found unsafe, paid in network round-trips, and paid in disk again
 with rigour.
 Each design moved the cost; the literature records each move as an advance,
@@ -437,9 +471,46 @@ and the fence need never be written down at all.
 The local disk, demoted to two questions, \emph{who am I?} and \emph{did
 I drain?}, answers them at lifecycle boundaries with spaced direct writes
 and four local reads that never consult the network.
-That is the sense in which this is not a repair of Viewstamped Replication:
-for agreement over small metadata on commodity hardware, it exceeds the
-virtual-stable-storage design point that repaired it first.
+The construction is a reusable abstraction: local stable storage determines
+whether a clean stop or a crash-stop reincarnation has occurred, and the
+formalism that expresses its safety may serve other cases.
+
+The net result is a division of labour. Stable storage is flushed off the
+critical path, only at a clean shutdown and the following clean startup,
+where redundant writes are affordable in production code, as TigerBeetle's
+superblock exemplifies~\cite{tigerbeetle-superblock}.
+The boot fence that makes this safe has a formalism: the marker machine and
+the soundness conditions of Section~\ref{sec:soundness}, with the
+identity-exclusion property mechanised in TLA+ and kernel-checked in Lean
+(Appendix~\ref{app:artefacts})~\cite{uvr-tla,uvr-lean}, and the same
+formalism can serve other crash-stop reincarnation designs.
+This paper has presented UVR's specific crash-stop
+reincarnation~\cite{uvr}, built on the recovery analysis of Michael
+\emph{et al.}~\cite{diskless}: a recovering voter needs at least a boot
+fence, and an identity made final by its crash needs nothing more.
+
+
+\appendix
+\section{Published artefacts}\label{app:artefacts}
+The UVR artefacts are published online: the companion paper~\cite{uvr} and
+the repository~\cite{artifact}. Every artefact this paper names is a file in
+that repository at the commit shown in this draft's footer.
+The core is a sans-I/O Rust library: the crash-stop lifecycle example is
+\texttt{lifecycle-seam.rs} over the disk seam of \texttt{src/lifecycle/},
+and the \texttt{Stopped} marker, the resilient read and the boot verdict are
+its types.
+The constructive solver carries Java/OpenJML definitions in \texttt{solver/}
+and Rust/Verus proofs in \texttt{solver-verus/}.
+The model-checked properties are the TLA+ models in \texttt{formal/uvr-tla/}:
+\texttt{VrrCoreEras} for one reconfiguration boundary and
+\texttt{VrrCoreReincarnation} for the reincarnation sequence, whose
+invariant \texttt{EvictedNeverVoter} states that an evicted identity holds
+zero weight in every later era.
+The kernel-checked proofs are the Lean development in
+\texttt{formal/uvr-lean/}: \texttt{ReincarnationAgreement} composes the
+era-indexed agreement theorem across the reincarnation sequence, and
+\texttt{ReincarnationSafety} states the disk classifier as the host
+contract it is.
 
 \begin{thebibliography}{10}
 \bibitem{vr} B. M. Oki and B. H. Liskov, ``Viewstamped replication: A new primary copy method to support highly-available distributed systems,'' in \emph{ACM PODC}, 1988, pp. 8--17.
@@ -452,7 +523,9 @@ virtual-stable-storage design point that repaired it first.
 \bibitem{tigerbeetle-quorums} TigerBeetle, ``Flexible quorums for superblock writes and reads: three of four to verify, two of four to open,'' source code, accessed Dec. 10, 2026. [Online]. Available: \url{https://github.com/tigerbeetle/tigerbeetle/blob/main/src/vsr/superblock_quorums.zig}
 \bibitem{tigerbeetle-architecture} TigerBeetle, ``Architecture,'' design documentation, accessed Dec. 10, 2026. [Online]. Available: \url{https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/ARCHITECTURE.md}
 \bibitem{netdisk} S. Massey, ``The network is faster than the disk,'' Apr. 12, 2024, accessed Sep. 7, 2026. [Online]. Available: \url{https://simbo1905.wordpress.com/2024/04/12/the-network-is-faster-than-the-disk/}
-\bibitem{uvr} S. Massey, ``Unbounded Viewstamped Replication for Diskless Crash Recovery,'' companion paper, 2026.
+\bibitem{uvr} S. Massey, ``Unbounded Viewstamped Replication for Diskless Crash Recovery,'' companion paper, 2026. [Online]. Available: \url{https://unboundedviewstampedreplication.github.io/uvr-core/paper.html} (retrieved 29 December 2026; the living draft moves, the date fixes the version read).
 \bibitem{artifact} S. Massey, ``UVR code and proof addendum,'' 2026. [Online]. Available: \url{https://github.com/UnboundedViewstampedReplication/uvr-core}
+\bibitem{uvr-tla} S. Massey, ``UVR TLA+ models: \texttt{VrrCoreEras} and \texttt{VrrCoreReincarnation} (the \texttt{EvictedNeverVoter} invariant),'' 2026. [Online]. Available: \url{https://github.com/UnboundedViewstampedReplication/uvr-core/tree/main/formal/uvr-tla}
+\bibitem{uvr-lean} S. Massey, ``UVR Lean development: kernel-checked proofs (\texttt{ReincarnationAgreement} and \texttt{Reincarnation} modules),'' 2026. [Online]. Available: \url{https://github.com/UnboundedViewstampedReplication/uvr-core/tree/main/formal/uvr-lean}
 \end{thebibliography}
 \end{document}

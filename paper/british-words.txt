@@ -345,3 +345,5 @@ Zhou
 zig
 Zig
 ZooKeeper
+verus
+VSS

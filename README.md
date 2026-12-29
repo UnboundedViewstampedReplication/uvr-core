@@ -138,7 +138,7 @@ them are legitimate; the invariants are the same, and
 
 ## Draft preprints
 
-The draft research papers and their reading copies: [paper.html](paper.html), [paper.pdf](paper.pdf), [exceeding.html](exceeding.html), [exceeding.pdf](exceeding.pdf).
+The lead preprint, with its reading copy: [Exceeding Virtual Stable Storage](exceeding.html), [Exceeding Virtual Stable Storage (PDF)](exceeding.pdf). The companion paper, not yet ready, is linked for completeness: [paper.html](paper.html), [paper.pdf](paper.pdf).
 
 ## Why this exists
 
