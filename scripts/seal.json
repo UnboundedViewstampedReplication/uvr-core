@@ -1,7 +1,7 @@
 {
   "_type": "seal",
   "folder": "scripts",
-  "seal": "ecc25fb642939853da766a0223d86980117fa846c399068135d74c9a8b560765",
+  "seal": "666a40d16f5833f52e54ceadcb01777794c589f64c0dcd8eef092a25f5d0c7ef",
   "files": [
     {
       "path": "__pycache__/export_video.cpython-314.pyc",
@@ -10,10 +10,6 @@
     {
       "path": "__pycache__/generate_podcast.cpython-314.pyc",
       "sha256": "8b6c34a860d54ad586dc9db6f9e66179190df76d1a7c7a5109015d4e41b2c562"
-    },
-    {
-      "path": "__pycache__/glossary.cpython-314.pyc",
-      "sha256": "4ee2246238012b42b6f85f1d3067e5364ddf45f37fa9d3ca4fb89353144c4cde"
     },
     {
       "path": "__pycache__/maelstrom_driver.cpython-314.pyc",
@@ -45,7 +41,7 @@
     },
     {
       "path": "glossary.py",
-      "sha256": "a4e27c6df249eb708da0cdd7b32a8b87699fbf022039a30b6d024e69d34369df"
+      "sha256": "6b4a0337c2d0b4db96aa0a2556bbe4f629d9d2132a59fb78c8794ea291c4620e"
     },
     {
       "path": "leanstral-smoke.sh",

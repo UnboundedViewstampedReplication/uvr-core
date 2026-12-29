@@ -44,9 +44,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.96.0
         with:
           components: rustfmt, clippy
-      - name: Install Lean toolchain manager
-        if: github.ref_type == 'tag'
-        run: sudo apt-get update && sudo apt-get install --yes elan
       - name: Verify the pushed ref
         run: printf '%s %s %s %s\n' "$GITHUB_REF" "$GITHUB_SHA" "$GITHUB_REF" "$GITHUB_SHA" | .githooks/pre-push
 
@@ -99,6 +96,18 @@ jobs:
           set -euo pipefail
           cargo test --features serde --test compliance -- --ignored export_corpus
           git diff --exit-code -- tests/compliance/corpus
+      # The seal records: a record is evidence only for the exact bytes it
+      # names, so every committed record is checked against its folder here,
+      # exactly as the local lanes check it. A stale record fails the pull
+      # request; the remedy is a fresh record behind a passing run of the
+      # lane, never an edit to the record itself.
+      - name: The seal records hold
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in scripts solver solver-verus/src formal/uvr-lean/UVR formal/uvr-tla; do
+            python3 scripts/seal.py "$f" --check "$f/seal.json"
+          done
       # The repository verification gate, run exactly as it is run locally.
       - name: Verification gate
         shell: bash

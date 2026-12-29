@@ -137,6 +137,10 @@ and gates drift on every push.
 A run record is evidence only for the exact bytes it names. The seal
 covers the proof inputs a check consumes, in one folder; nothing else;
 the toolchain (TLC jar, OpenJML, Lean) is outside the seal by ruling.
+Every pull request to main checks each committed record against its
+folder (`scripts/seal.py <folder> --check <record>`); a stale record
+fails the pull request, and the remedy is a fresh record behind a
+passing run of the lane, never an edit to the record.
 `scripts/seal.py` computes a folder's seal: every regular file included
 by default, exclusion by naming only (the folder's committed `.seal`
 file, plus the record itself when it lives inside the folder — both
