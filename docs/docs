@@ -160,6 +160,9 @@ def source_rewrites(pages: dict) -> dict:
         rewrites[f"](docs/{name})"] = f"]({route})"
     rewrites["](RUNPOD.md)"] = f"]({REPO}/blob/main/RUNPOD.md)"
     rewrites["](RUNPOD-SMOKE.md)"] = f"]({REPO}/blob/main/RUNPOD-SMOKE.md)"
+    # A chapter below docs/ reaches the same runbooks by the parent-relative form.
+    rewrites["](../RUNPOD.md)"] = f"]({REPO}/blob/main/RUNPOD.md)"
+    rewrites["](../RUNPOD-SMOKE.md)"] = f"]({REPO}/blob/main/RUNPOD-SMOKE.md)"
     rewrites["](../tests/README.md)"] = f"]({REPO}/blob/main/tests/README.md)"
     rewrites["](formal/README.md)"] = f"]({REPO}/blob/main/formal/uvr-tla/README.md)"
     return rewrites
