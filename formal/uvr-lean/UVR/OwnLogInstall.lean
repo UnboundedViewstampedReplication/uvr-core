@@ -40,11 +40,13 @@ What is then proved:
   VIOLATES P5 at the added proposal. The family clause is therefore not an
   invention: without it the own-log install has no phase-one backing, which
   is precisely the disagreement this module reconciles;
-* `install_agreement` — the certification: the composed record carries the
-  invariant, so the Core agreement bridge applies verbatim and any choice at
-  the crossing instance agrees with the installed value. §8.7.6's
-  intersection argument is this family membership plus the bridge; the
-  answers certify the install exactly by entering it at the cast;
+* `install_agreement` — agreement among chosen values: the composed record
+  carries the invariant, so the Core agreement bridge applies verbatim. This
+  is NOT the durability model's certification claim. Nothing here identifies a
+  chosen value with the installed `own`, and under `hstar` no choice at the
+  crossing instance exists. The claim that the pivot's own log contains every
+  committed entry of the era needs a history model this module does not have;
+  it remains open;
 * the standing five-node instance exercises the reconciliation:
   `ReincarnationFive.e1_e2_pivot`'s vote set is a member of the crossing
   ballot's own phase-one family — and provably NOT of the old era's family,
@@ -55,6 +57,13 @@ What is deliberately not claimed: liveness (that a pivot exists, that
 messages arrive); the non-virgin crossing slot (the bridgehead's machine
 arms on a fresh target, so no promisedV record enters at the cast); and any
 change to the era-indexed agreement or selection statements — none is made.
+
+A cross-notation disagreement is recorded, not resolved: `hfam` requires the
+prospective vote set in the CROSSING ballot's phase-one family, which is what
+P5 needs (the negative control shows the requirement is real), while the
+durability model's step-5 guard and the TLA+ `PivotExists` ask for an OLD-era
+view quorum. The five-node instance is provably not an old-era majority. The
+two readings are not reconciled here.
 -/
 
 namespace OwnLogInstall
@@ -81,6 +90,9 @@ def install (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     v := fun i b =>
       if i = istar ∧ b.1 = target.1 ∧ b.2 = target.2 then own else P.v i b }
 
+/-- The cast's promise space: the underlying history's, plus the pivot's
+cast entry plus the collected answers, all at the crossing instance and
+ballot and nowhere else. -/
 theorem install_promised (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V) (i : Nat) (a : A) (b : UVR.Ballot) :
     (install P m istar target own).promised i a b ↔
@@ -88,12 +100,15 @@ theorem install_promised (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine
         (i = istar ∧ b = target ∧ m.collected a) :=
   ⟨fun h => h, fun h => h⟩
 
+/-- The cast's proposal space: the underlying history's plus the own-log
+proposal at the crossing instance and ballot. -/
 theorem install_proposed (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V) (i : Nat) (b : UVR.Ballot) :
     (install P m istar target own).proposed i b ↔
       P.proposed i b ∨ (i = istar ∧ b = target) :=
   ⟨fun h => h, fun h => h⟩
 
+/-- The installed value sits at the crossing slot. -/
 theorem install_v_self (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V) :
     (install P m istar target own).v istar target = own := by
@@ -104,6 +119,8 @@ theorem install_v_self (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q
   · rename_i h
     exact (h ⟨rfl, rfl, rfl⟩).elim
 
+/-- Any other slot keeps the underlying history's value: the installation
+moves no committed decision. -/
 theorem install_v_other (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V) (i : Nat) (b : UVR.Ballot)
     (hne : i ≠ istar ∨ b ≠ target) :
@@ -128,6 +145,10 @@ theorem install_frames_live (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Mach
     (install P m istar target own).promised i a b = P.promised i a b := by
   simp [install, hne]
 
+/-- The cast adds the exchange's promises and nothing else: a cast promise
+at a slot or ballot other than the crossing is already an underlying
+promise, and at the crossing the added promises are the pivot's own entry
+and the collected answers — never the served quorum's outer members. -/
 theorem install_promised_exactly (P : Paxos A UVR.Ballot V)
     (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V) (i : Nat) (a : A) (b : UVR.Ballot)
@@ -154,6 +175,10 @@ theorem install_promised_q' (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Mach
 
 /-! ### The composed record satisfies the era-indexed invariant -/
 
+/-- P5's discharge for the own-log proposal: the prospective quorum's
+coverage by the cast's promises, with the value rule's promisedV branch
+witness-free because any promisedV at the crossing ballot would carry an
+acceptance at the virgin crossing slot. -/
 theorem install_p5_self (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V)
     (hI : P.Inv) (hstar : ∀ a c, ¬ P.accepted istar a c)
@@ -173,6 +198,7 @@ theorem install_p5_self (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine 
   obtain ⟨a, b', _, hv⟩ := hex
   exact absurd (hI.p4 istar a target b' hv).2.1 (hstar a b')
 
+/-- P1 (quorum intersection) frames: the install changes no quorum field. -/
 theorem install_p1 (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V)
     (hI : P.Inv) (_heraP : EraLe' P)
@@ -241,8 +267,8 @@ theorem install_p4 (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' 
   simpa [install] using h
 /-- P5 at a proposal of the underlying history: the same quorum and promises
 carry over, and the value rule is untouched away from the crossing instance.
-At the crossing instance itself the maximal-promise clause is again vacuous
-for the same virginity reason. -/
+At the crossing instance itself the maximal-promise clause is vacuous for the
+same virginity reason. -/
 theorem install_p5_other (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V)
     (hI : P.Inv) (_heraP : EraLe' P)
@@ -278,8 +304,8 @@ theorem install_p5_other (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine
       · rw [install_v_other P m istar target own i b (Or.inl hi),
             install_v_other P m istar target own i bm (Or.inl hi)]
         exact hval
-/-- P5 for the installed record: the proposal space splits into the two
-cases proved above, the own-log proposal and the underlying proposals. -/
+/-- P5 for the installed record: the proposal space splits into the two cases
+proved above, the own-log proposal and the underlying proposals. -/
 theorem install_p5 (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V)
     (hI : P.Inv) (heraP : EraLe' P)
@@ -294,8 +320,8 @@ theorem install_p5 (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' 
     subst i
     subst b
     exact install_p5_self P m istar target own hI hstar hfam hcomp
-/-- P6 (accepted implies proposed) frames: the acceptances are the
-underlying history's, and every underlying proposal survives the cast. -/
+/-- P6 (accepted implies proposed) frames: the acceptances are the underlying
+history's, and every underlying proposal survives the cast. -/
 theorem install_p6 (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V)
     (hI : P.Inv) (_heraP : EraLe' P)
@@ -321,6 +347,12 @@ theorem install_p7 (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' 
     (install P m istar target own).P7 := by
   exact hI.p7
 
+/-- The era-indexed invariant of the composed record. Premises: the
+underlying invariant and promised-ballot era bound; the crossing slot's
+virginity (the bridgehead's arm discipline); the crossing ballot's era
+bound; P5's own family clause `P.QI (P.era target) q'` — the pivot-selection
+duty the negative control below proves load-bearing; and the machine's
+completeness. No selection statement is weakened. -/
 theorem install_inv (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V)
     (hI : P.Inv) (heraP : EraLe' P)
@@ -328,7 +360,14 @@ theorem install_inv (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q'
     (hble : P.era target ≤ P.eInst istar)
     (hfam : P.QI (P.era target) q') (hcomp : m.Complete) :
     (install P m istar target own).Inv := by
-  exact ⟨install_p1 P m istar target own hI heraP hstar hble hfam hcomp, install_mono P m istar target own hI heraP hstar hble hfam hcomp, install_eraLe P m istar target own hI heraP hstar hble hfam hcomp, install_p23 P m istar target own hI heraP hstar hble hfam hcomp, install_p4 P m istar target own hI heraP hstar hble hfam hcomp, install_p5 P m istar target own hI heraP hstar hble hfam hcomp, install_p6 P m istar target own hI heraP hstar hble hfam hcomp, install_p7 P m istar target own hI heraP hstar hble hfam hcomp⟩
+  refine ⟨install_p1 P m istar target own hI heraP hstar hble hfam hcomp,
+    install_mono P m istar target own hI heraP hstar hble hfam hcomp,
+    install_eraLe P m istar target own hI heraP hstar hble hfam hcomp,
+    install_p23 P m istar target own hI heraP hstar hble hfam hcomp,
+    install_p4 P m istar target own hI heraP hstar hble hfam hcomp,
+    install_p5 P m istar target own hI heraP hstar hble hfam hcomp,
+    install_p6 P m istar target own hI heraP hstar hble hfam hcomp,
+    install_p7 P m istar target own hI heraP hstar hble hfam hcomp⟩
 /-- The promised-ballot era bound for the composed record: the fresh
 promises sit at the crossing ballot, whose era is at most the crossing
 instance's era; everywhere else the underlying bound frames. -/
@@ -350,12 +389,18 @@ theorem install_eraLe' (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q
 
 /-! ### The certification: agreement at the crossing slot -/
 
-/-- The certification (§8.7.6's intersection argument, per slot): the
-composed record carries the invariant, so the Core agreement bridge applies
-verbatim — any choice at the crossing instance agrees with any other, in
-particular with the installed own-log value. The premises are the bridge's
-own: the underlying invariant set, the two quorum nonemptinesses, the
-promised-ballot era bound, plus the cast's premises. -/
+/-- Agreement among chosen values under the installed record: the composed
+record carries the invariant, so the Core agreement bridge applies verbatim
+and any two choices at one instance carry equal values. The premises are the
+bridge's own: the underlying invariant set, the two quorum nonemptinesses, the
+promised-ballot era bound, plus the cast's premises.
+
+What this does NOT say: nothing here specialises the instance to `istar` or a
+ballot to `target`, and nothing concludes equality with `own`. Under `hstar`
+no choice at `istar` exists at all, since a choice there would need an
+acceptance there. The certification claim of the durability model — that the
+pivot's own log contains every committed entry of the era — is a different,
+stronger statement about histories and is not made by this module. -/
 theorem install_agreement (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V)
     (hstar : ∀ a c, ¬ P.accepted istar a c)
