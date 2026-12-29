@@ -12,14 +12,17 @@ it; `scripts/glossary.py` adds record rendering and the joins.
 | file | contents | codes |
 |------|----------|-------|
 | glossary_readme.md | this introduction, the manifest and the index | — |
-| glossary_terms.md | one record per concept: term, first appearance, meaning, aliases, dependencies, fragment pointers | E |
+| glossary_terms.md | one record per concept: term, first appearance, source, meaning, aliases, relations, dependencies, fragment pointers | E, T |
 | glossary_fragments.md | one row per sentence: coordinate, concepts, verbatim claim, classification | F |
-| glossary_supplementary.md | concepts named by the design documentation and decision rulings that the sentence extraction did not promote: the abstract/concrete split recorded as relations | T |
 
 Codes: `E<NN>` names a concept and never moves to a different sense;
 `F<NNNN>` names one sentence at one paragraph coordinate, in dataset
 order. A concept's `also:` lines point at fragment codes; a
 fragment's `concepts:` column names concept codes.
+`T<NN>` names a concept from the design documentation or a decision
+ruling; every `T` record's `- source:` names where it was found, and `E`
+records take the paper's sentence extraction as their source unless a
+record says otherwise.
 A retired concept keeps its record in the terms file with
 `- status: EXTINCT`, and the fragments file cites it as `name [EXTINCT]`
 rather than mapping it to a living code.

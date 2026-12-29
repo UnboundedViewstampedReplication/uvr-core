@@ -336,7 +336,6 @@ def build(links: dict):
         "| glossary_readme.md | this introduction, the manifest and the index | — |",
         "| glossary_terms.md | one record per concept: term, first appearance, meaning, aliases, dependencies, fragment pointers | E |",
         "| glossary_fragments.md | one row per sentence: coordinate, concepts, verbatim claim, classification | F |",
-        "| glossary_supplementary.md | concepts named by the design documentation and decision rulings that the sentence extraction did not promote: the abstract/concrete split recorded as relations | T |",
         "",
         "Codes: `E<NN>` names a concept and never moves to a different sense;",
         "`F<NNNN>` names one sentence at one paragraph coordinate, in dataset",
