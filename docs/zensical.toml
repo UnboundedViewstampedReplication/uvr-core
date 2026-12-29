@@ -17,6 +17,8 @@ nav = [
   { "Application Protocol" = "uvr-application-protocol.md" },
   { "Clients" = "clients.md" },
   { "Testing" = "testing.md" },
+  { "Planner Protocol" = "planner-protocol.md" },
+  { "Glossary of Terms" = "glossary_terms.md" },
   { "Phase Two Forever" = "phase-two-forever.md" },
 ]
 

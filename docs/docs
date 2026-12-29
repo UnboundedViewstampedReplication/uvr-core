@@ -152,12 +152,14 @@ def apply_directives(text: str, directives: dict) -> str:
 
 
 def source_rewrites(pages: dict) -> dict:
-    """Chapter links in markdown source: the published set plus the two
+    """Chapter links in markdown source: the published set plus the
     relocations that leave it."""
     rewrites = {}
     for name in pages:
         route = "" if name == "index.md" else Path(name).with_suffix("").as_posix() + "/"
         rewrites[f"](docs/{name})"] = f"]({route})"
+    rewrites["](RUNPOD.md)"] = f"]({REPO}/blob/main/RUNPOD.md)"
+    rewrites["](RUNPOD-SMOKE.md)"] = f"]({REPO}/blob/main/RUNPOD-SMOKE.md)"
     rewrites["](../tests/README.md)"] = f"]({REPO}/blob/main/tests/README.md)"
     rewrites["](formal/README.md)"] = f"]({REPO}/blob/main/formal/uvr-tla/README.md)"
     return rewrites
