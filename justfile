@@ -133,9 +133,15 @@ runpod-clean-state:
 runpod-stock:
     {{ ctl }} gpu list | jq '.[] | select(.gpuId == "{{ gpu }}")'
 
-# Full smoke cycle: stop, start, harness loop, stop (scripts/leanstral-smoke.sh).
+# Against a pod meant to stay up, the cycle releases the GPU and the next
+# start pays the model reload; runpod-smoke prints this notice before
+# anything runs.
+# Full smoke cycle: stop, start, harness loop, stop (scripts/leanstral-smoke.sh). It ends with the tracked pod STOPPED; to keep the pod serving, use just runpod-up then just runpod-wait.
 [no-cd]
 runpod-smoke *ARGS:
     #!/bin/zsh
     set -euo pipefail
+    echo "WARNING: just runpod-smoke is the full stop, start, harness loop, stop cycle." >&2
+    echo "WARNING: it stops the tracked pod at the end and leaves it STOPPED; the next just runpod-up pays the model reload." >&2
+    echo "WARNING: the non-destructive path is just runpod-up then just runpod-wait, which leaves the pod RUNNING." >&2
     exec {{ justfile_directory() }}/scripts/leanstral-smoke.sh {{ ARGS }}

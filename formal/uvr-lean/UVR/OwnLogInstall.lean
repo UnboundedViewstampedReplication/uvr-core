@@ -45,8 +45,9 @@ What is then proved:
   is NOT the durability model's certification claim. Nothing here identifies a
   chosen value with the installed `own`, and under `hstar` no choice at the
   crossing instance exists. The claim that the pivot's own log contains every
-  committed entry of the era needs a history model this module does not have;
-  it remains open;
+  committed entry of the era is a different statement about histories; it is
+  proved in `UVR/OwnLogContainment.lean`, where the pivot's own membership of
+  the committing quorum plus retention does the work;
 * the standing five-node instance exercises the reconciliation:
   `ReincarnationFive.e1_e2_pivot`'s vote set is a member of the crossing
   ballot's own phase-one family — and provably NOT of the old era's family,
@@ -401,8 +402,9 @@ What this does NOT say: nothing here specialises the instance to `istar` or a
 ballot to `target`, and nothing concludes equality with `own`. Under `hstar`
 no choice at `istar` exists at all, since a choice there would need an
 acceptance there. The certification claim of the durability model — that the
-pivot's own log contains every committed entry of the era — is a different,
-stronger statement about histories and is not made by this module. -/
+pivot's own log contains every committed entry of the era — is a different
+statement about histories, proved in `UVR/OwnLogContainment.lean` rather than
+here. -/
 theorem install_agreement (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V)
     (hstar : ∀ a c, ¬ P.accepted istar a c)

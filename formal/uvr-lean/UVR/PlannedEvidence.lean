@@ -33,14 +33,15 @@ era-indexed promise language of `UVR/Eras.lean` and rung 6
   — no axiom, no added assumption, no weakened statement.
 
 What is deliberately NOT claimed here: the certification role of the
-collected answers (that the pivot's own log contains every committed entry
-of the era, §8.7.6's intersection argument). That claim needs a history model
-this module does not have; `UVR/OwnLogInstall.lean`'s agreement theorem does
-not state it either. The other own-log composition obligation, the install's
-P4/P5 backing, is discharged in `UVR/OwnLogInstall.lean` for a virgin
-crossing instance, with the era bound and the crossing ballot's family
-membership as its premises. Both concern the install, not the
-planned-evidence promise mapping.
+COLLECTED ANSWERS. The containment claim itself — that the pivot's own log
+contains every committed entry of the era — is discharged in
+`UVR/OwnLogContainment.lean`, and the argument is the pivot's own membership
+of the committing quorum plus step 5's retention, not the answers. The
+answers' role is the phase-one completeness proved here. The other own-log
+composition obligation, the install's P4/P5 backing, is discharged in
+`UVR/OwnLogInstall.lean` for a virgin crossing instance, with the era bound
+and the crossing ballot's family membership as its premises. Both concern
+the install, not the planned-evidence promise mapping.
 -/
 
 namespace PlannedEvidence
