@@ -167,10 +167,29 @@ jobs:
           set -euo pipefail
           make zig
 
+  # The Maelstrom battery, on the tag push: the full feature set drives the
+  # real maelstrom-lin-kv binary end to end, the slow lane a release must
+  # have passed. The publish job waits for it, so a release never publishes
+  # over a red battery.
+  release-maelstrom:
+    name: release-maelstrom
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    # One test lane and no artefacts: the bound is the slow lane's own
+    # weight, generous and still finite.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # The pinned toolchain, as every other lane. No rustfmt and no clippy
+      # component: this job runs the tests and nothing else.
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - name: Run the Maelstrom battery
+        run: cargo test --all-features --lib --bins --tests
+
   publish-release:
     name: Publish release
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
-    needs: push-gate
+    needs: [push-gate, release-maelstrom]
     permissions:
       contents: write
     runs-on: ubuntu-24.04
