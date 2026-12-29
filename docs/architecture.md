@@ -88,7 +88,7 @@ the recommendation is documented on `ViewChangeKnobs`.
 | `c_abi` | the replica's C ownership seam: the plan/publish/confirm handshake over flat C buffers, borrowed pointers, no Rust callback | §7, §12, S2 |
 | `c_abi_solve` | the solver's C API: `uvr_solve` (the Planner) and `uvr_fold` (the Reducer); every value crosses as `wire` bytes, nothing retained between calls | Q3, `docs/solver-c-abi.md` |
 | `c_abi_overlap` | the overlap kernel's C API shim: decode, refuse what the kernel's contracts presuppose, call, encode; `uvr_overlap_open` checks the era boundary's target view | Q3, `docs/runtime-overlap-c-abi.md` |
-| `maelstrom_host` | the demo host: the §12 plan/publish/confirm loop, driving the replica natively and the C ABI seam; feature `maelstrom` implies `c-abi` | §12, W3, P3, `docs/uvr-io-obligations.md` |
+| `maelstrom_host` | the `maelstrom-lin-kv` host: the §12 plan/publish/confirm loop, driving the replica natively and the C ABI seam; feature `maelstrom` implies `c-abi` | §12, W3, P3, `docs/uvr-io-obligations.md` |
 
 ## Module dependency graph
 
@@ -185,13 +185,14 @@ every value crossing as `wire` bytes. `c_abi_overlap` is the overlap kernel's sh
 it holds no decision of its own, and `uvr_overlap_open` refuses a boundary whose
 target view does not select its leader under the voters rule.
 
-`maelstrom_host` is the demo host, the C ABI's driver: the §12 plan/publish/confirm
-loop under Maelstrom's simulated network, driving the replica natively and, through
-the seam, the same core as a foreign caller reaches it. The `maelstrom` feature
-implies `c-abi` (P3), so the demo always carries the seam, the shards and the kernel
-it drives; a kernel-less demo build is unrepresentable. The graph draws edges only
-to modules it tracks: `c_abi` also imports `message`, and the demo host also carries
-`lifecycle`, `message` and its own store behind the same `Journal` trait. Those
+`maelstrom_host` is the `maelstrom-lin-kv` host, the C ABI's driver: the §12
+plan/publish/confirm loop under Maelstrom's simulated network, driving the replica
+natively and, through the seam, the same core as a foreign caller reaches it. The
+`maelstrom` feature implies `c-abi` (P3), so the `maelstrom-lin-kv` host always
+carries the seam, the shards and the kernel it drives; a kernel-less
+`maelstrom-lin-kv` build is unrepresentable. The graph draws edges only to modules
+it tracks: `c_abi` also imports `message`, and the `maelstrom-lin-kv` host also
+carries `lifecycle`, `message` and its own store behind the same `Journal` trait. Those
 modules sit outside this graph's perimeter as drawn; their absence from the edges is
 an exclusion of the drawing, not of the dependency.
 
@@ -968,17 +969,18 @@ moving registry version, and a `default-features = false` consumer never builds 
 **Consequence.** `serde`, `serde_json` and `solver-verus` remain `optional = true`
 under `[dependencies]`, `[dependencies]` names exactly that allowlist, asserted by
 `tests/manifest_contract.rs`, and `cargo tree -e normal --no-default-features` still
-prints the crate alone. The `maelstrom` feature implies `c-abi`, so the Maelstrom
-demonstration always carries the kernel it drives and a kernel-less demo build is
-unrepresentable; `c-abi` remains the only feature that declares the dependency, and
+prints the crate alone. The `maelstrom` feature implies `c-abi`, so the
+`maelstrom-lin-kv` host always carries the kernel it drives and a kernel-less
+`maelstrom-lin-kv` build is unrepresentable; `c-abi` remains the only feature that
+declares the dependency, and
 the `default` feature set is unchanged.
 
 **Publication consequence.** The path dependency names a first-party crate with
 `publish = false`. Cargo therefore refuses to package or publish `uvr-core` while that
 declaration is present, even though the dependency is optional. This is the accepted
-trade for one verified kernel shared by the C ABI and the demo. A registry release
-requires a separate packaging decision; the dependency must not be removed or
-replaced silently to obtain a publishable package.
+trade for one verified kernel shared by the C ABI and the `maelstrom-lin-kv` host.
+A registry release requires a separate packaging decision; the dependency must not
+be removed or replaced silently to obtain a publishable package.
 
 **Context.** The casting-vote construction's choice of the prospective phase-one
 quorum was audited as an old-era/new-era ambiguity: the three-node

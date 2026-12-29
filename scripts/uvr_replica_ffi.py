@@ -255,7 +255,7 @@ class Api:
             signature[name] = (solver, ctypes.c_int32)
         # The runtime-overlap kernel's C API (`docs/runtime-overlap-c-abi.md`):
         # eight stateless calls over caller-owned buffers, the surface the
-        # demo's host keeps the boundary and runtime bytes against.
+        # `maelstrom-lin-kv` host keeps the boundary and runtime bytes against.
         overlap = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
                    ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
         for name in (
@@ -464,7 +464,7 @@ class OverlapHost:
     """The host's side of the runtime-overlap C API
     (`docs/runtime-overlap-c-abi.md`): the eight `uvr_overlap_*` calls over
     caller-owned buffers, with the boundary and runtime bytes held between
-    calls exactly as the demo's vanilla-Rust host holds them. The bytes are
+    calls exactly as the `maelstrom-lin-kv` vanilla-Rust host holds them. The bytes are
     the documented layouts; this class decides nothing."""
 
     def __init__(self, api):

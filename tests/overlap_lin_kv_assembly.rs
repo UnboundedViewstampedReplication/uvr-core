@@ -1,9 +1,9 @@
-//! The assembled demo's overlap path as a black box: the real
+//! The assembled `maelstrom-lin-kv` overlap path as a black box: the real
 //! `maelstrom-lin-kv` binary over its stdin/stdout JSON transport, with the
-//! host's `overlap:` diagnostics (`docs/runtime-overlap-c-abi.md`, the demo's
-//! host section) as the test-visible verdicts.
+//! host's `overlap:` diagnostics (`docs/runtime-overlap-c-abi.md`, the
+//! `maelstrom-lin-kv` host section) as the test-visible verdicts.
 //!
-//! The ticket's failure list, at the demo's public path: evidence skipped,
+//! The ticket's failure list, at the `maelstrom-lin-kv` public path: evidence skipped,
 //! the promise advanced early, duplicate/stale/out-of-set evidence counted,
 //! and an uncertified install announced. The harness replays captured peer
 //! lines verbatim for the duplicate control and interleaves client traffic
@@ -358,7 +358,7 @@ struct Bench {
 impl Bench {
     fn start(name: &str) -> Bench {
         let dir =
-            std::env::temp_dir().join(format!("uvr-overlap-demo-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("uvr-overlap-lin-kv-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("the state dir creates");
         let state = dir.to_string_lossy().to_string();
@@ -406,7 +406,7 @@ impl Bench {
 mod tests {
     use super::*;
 
-    /// The planned path, end to end, at the demo's public surface: the
+    /// The planned path, end to end, at the `maelstrom-lin-kv` public surface: the
     /// pivotal `remove` runs the overlap sequence on the leader — a boundary
     /// opens, planned evidence is admitted before the cast, the cast runs
     /// once, the announcement installs by certificate — client traffic

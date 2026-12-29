@@ -18,11 +18,11 @@ entry `just runpod-smoke`.
 
 ## The three styles
 
-**Manual demonstrations.** Hand-scripted message choreographies
+**Manual choreographies.** Hand-scripted message choreographies
 (`tests/nonstop_overlap_protocol.rs`, `tests/view_change.rs`,
 `tests/reincarnation.rs`). Their job is to show the principle: the reader
 follows one walk of the protocol and sees it work. A manual test is a
-demonstration, never the only coverage of the behaviour it walks.
+choreography, never the only coverage of the behaviour it walks.
 
 **Exhaustive over a closed domain — the shield check.** For-loops over every
 case a domain admits, run against the public transition function as a black
@@ -105,7 +105,7 @@ acknowledged gap, tracked in the ticket database and not yet written — the
 suite carries no deliberately failing test, so a gap is a ticket, never a red
 test in `tests/`.
 
-| Role / status | Manual demonstration | Exhaustive domain | Property (pruned) |
+| Role / status | Manual choreography | Exhaustive domain | Property (pruned) |
 |---|---|---|---|
 | Primary (Normal, leading) | `normal_operation.rs`, `nominate_leader_assignment.rs` | tag matrices + `replica_contract.rs`; **backing-down proof: `tests/exhaustive_backdown.rs`, the 324-case lattice (PR #230)** | **pivot-latch property: `tests/pivot_latch_lattice.rs`, 10,208 cases at sizes 3/4/5/6** (axes: sender ∈ {A,B,C(,D)}, ballot = current or higher, slot = current or gapped; the latch fires exactly when the quorum completes) |
 | Backup (Normal, following) | `normal_operation.rs` | tag matrices (`exhaustive_prepare.rs`, `exhaustive_commit.rs`, …) | covered by the model-layer properties transitively |

@@ -224,9 +224,9 @@ no implicit discovery of the library.
 make overlap-driver
 ```
 
-## The demo's host
+## The `maelstrom-lin-kv` host
 
-The Maelstrom demonstration — the vanilla-Rust host
+The `maelstrom-lin-kv` application — the vanilla-Rust host
 (`src/maelstrom-host/`) and the Python Maelstrom driver that pumps the same
 host launcher over this API — is the kernel's host in the sense of the table
 above. It keeps the boundary and the runtime bytes between calls, derives the
@@ -250,13 +250,14 @@ whole sequence through these calls; it holds no overlap decision of its own.
 
 Each verdict is named on the host's diagnostics stream (`overlap: ...`), so a
 refusal shows an operator why. The integration reproductions
-(`tests/overlap_demo_assembly.rs`) drive the assembled demo over its public
+(`tests/overlap_lin_kv_assembly.rs`) drive the assembled `maelstrom-lin-kv` over its public
 paths and fail if it skips evidence collection, advances the promise early,
 counts duplicate, out-of-set or stale evidence, or installs without the proved
 selection certificate.
 
 The Python driver declares the same eight calls beside the replica seam in
-`scripts/uvr_replica_ffi.py`, so a foreign host drives the demo and the kernel
+`scripts/uvr_replica_ffi.py`, so a foreign host drives the `maelstrom-lin-kv`
+application and the kernel
 through one loaded library.
 
 ## Implementation surface

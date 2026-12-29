@@ -92,7 +92,7 @@ OpenAI-compatible pod endpoint. It is the dedicated lane for the proof
 obligations the general agents are forbidden from. The runbook is
 [RUNPOD-SMOKE.md](RUNPOD-SMOKE.md); the entry point is `just runpod-smoke`.
 
-The `maelstrom-lin-kv` demo host is the worked example of the planner protocol
+The `maelstrom-lin-kv` host is the worked example of the planner protocol
 (`docs/planner-protocol.md`) and the runtime-overlap C ABI
 (`docs/runtime-overlap-c-abi.md`), exercised under Maelstrom partitions, crashes and pauses.
 
@@ -101,7 +101,8 @@ The `maelstrom-lin-kv` demo host is the worked example of the planner protocol
 Each claim in the paper has its code in this repository, or in a sibling
 repository of the [organisation](https://github.com/orgs/UnboundedViewstampedReplication/repositories).
 One mathematics, several expressions: the paper, the Rust core, the Java/OpenJML
-and Rust/Verus sources, the Lean proofs, the TLA+ models and the demo are
+and Rust/Verus sources, the Lean proofs, the TLA+ models and the
+`maelstrom-lin-kv` application are
 deliberately slightly diverged expressions. Vocabulary-level differences between
 them are legitimate; the invariants are the same, and
 [docs/glossary_terms.md](docs/glossary_terms.md) is the cross-walk.

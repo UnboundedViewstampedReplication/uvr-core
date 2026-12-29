@@ -48,7 +48,7 @@ const TOO_SMALL: i32 = -3;
 const REFUSED: i32 = -1;
 
 /// The kernel's named outcome for a status, for the operator's diagnostics.
-/// Every refusal the demo can meet is named in `include/uvr.h`.
+/// Every refusal the `maelstrom-lin-kv` host can meet is named in `include/uvr.h`.
 pub(super) fn status_name(status: i32) -> &'static str {
     match status {
         0 => "UVR_OVERLAP_OK",

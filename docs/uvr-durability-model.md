@@ -922,7 +922,7 @@ The pre-rewrite `Replica::new` created an empty normal replica in view zero; use
 
 What remains open is recorded as it stands, and the record makes no claim those corners are answered:
 
-- the one-voter era's own commit question (§4, R4) does not yet fire for the leader's own fused acceptance: in a one-voter era the envelope sits accepted but uncommitted until another event asks the standing question, so the verb cannot release (`src/replica/normal.rs`, the standing question; the parked test in `tests/overlap_demo_assembly.rs`);
+- the one-voter era's own commit question (§4, R4) does not yet fire for the leader's own fused acceptance: in a one-voter era the envelope sits accepted but uncommitted until another event asks the standing question, so the verb cannot release (`src/replica/normal.rs`, the standing question; the parked test in `tests/overlap_lin_kv_assembly.rs`);
 - the volatile mode's commit walk after a fused advance with its nomination rider awaits pinning: the persisted lane commits the planner's fused schedule and verifies it in its park-and-confirm flow, and the volatile mode's walk after the same advance is not yet pinned (the parked tests in `tests/maelstrom_adapter.rs`);
 - the full Maelstrom battery is not part of the present record: the lanes are standing entry points of the tree (`make test-clean`, `make test-partition`, `make test-kill`, `make test-resurrect`, `make test-all` over the pure-Rust host, `make maelstrom-python` over the C ABI), and a battery over every lane and both hosts, with its outcomes recorded, remains to be driven.
 
