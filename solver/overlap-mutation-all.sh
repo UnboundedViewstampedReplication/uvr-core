@@ -37,5 +37,5 @@ controls=(
 
 for control in "${controls[@]}"; do
     read -r step name <<< "$control"
-    bash overlap-red-control.sh "$step" "$name"
+    bash overlap-mutation-control.sh "$step" "$name"
 done

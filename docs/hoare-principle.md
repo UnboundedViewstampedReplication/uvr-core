@@ -113,9 +113,9 @@ them, which is Dijkstra's `{P ∧ B} S {P}` carried as a hypothesis instead of
 discharged. `Fuse.Telescope.telescope_pass` has the same shape: the
 preservation step sits in its hypotheses.
 
-## The negative control
+## The mutation
 
-Dijkstra's notation has no negative control. This repository's idiom has one,
+Dijkstra's notation has no mutation. This repository's idiom has one,
 and it is load-bearing: a step shown to fail when its premise is removed is
 what distinguishes a proved induction step from an assumed one.
 
@@ -126,7 +126,7 @@ what distinguishes a proved induction step from an assumed one.
   with the last slot unanimous. The guard is `m.slot = log.length + 1`, the
   condition the preservation step's conclusion rests on.
 
-A preservation step with a negative control beside it is the finite form of
+A preservation step with a mutation beside it is the finite form of
 `{P ∧ B} S {P}` with the counterexample to dropping `B` attached.
 
 ## What the step delivers

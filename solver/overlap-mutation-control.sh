@@ -4,15 +4,15 @@ set -u
 set -o pipefail
 
 if [ "$#" -ne 2 ]; then
-    echo 'usage: overlap-red-control.sh STEP CONTROL' >&2
+    echo 'usage: overlap-mutation-control.sh STEP CONTROL' >&2
     exit 2
 fi
 
 step=$1
 control=$2
 root=..
-work="$root/.tmp/overlap-red/$step-$control"
-record="runs/overlap-red-$step-$control.log"
+work="$root/.tmp/overlap-mutation/$step-$control"
+record="runs/overlap-mutation-$step-$control.log"
 mkdir -p "$work"
 
 python3 - "$control" "UvrOverlap.java" "$work/UvrOverlap.java" <<'PY'
@@ -136,8 +136,8 @@ command="/Users/Shared/openjml/openjml --esc --counterexample --prover=z3 $work/
 } 2>&1 | tee "$record"
 status=${PIPESTATUS[0]}
 if [ "$status" -eq 0 ]; then
-    printf 'unexpected green control: %s/%s\n' "$step" "$control" | tee -a "$record"
+    printf 'surviving mutation: %s/%s\n' "$step" "$control" | tee -a "$record"
     exit 1
 fi
-printf 'expected red control: %s/%s (OpenJML exit %s)\n' "$step" "$control" "$status" | tee -a "$record"
+printf 'mutation caught: %s/%s (OpenJML exit %s)\n' "$step" "$control" "$status" | tee -a "$record"
 exit 0

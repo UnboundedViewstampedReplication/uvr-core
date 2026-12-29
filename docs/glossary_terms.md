@@ -2165,7 +2165,7 @@ merely repeats or surveys an existing record is not added.
 - first: Paragraph 074 / S3.
 - class: correctness; safety.
 - meaning: Preservation is necessary because a response set can be a majority before an equal-total swap and a minority afterwards: initial quorum status alone cannot establish later eligibility.
-- alias: equal-total swap negative control (Paragraph 074 / S3 heading).
+- alias: equal-total swap mutation; equal-total swap negative control (the paper's phrase, Paragraph 074 / S3 heading).
 - deps: strict weighted majority; weighted configuration change.
 - deps-e: E122
 
@@ -2203,7 +2203,7 @@ merely repeats or surveys an existing record is not added.
 - term: Gap breaks atomic acceptance
 - first: Paragraph 075 / S3.
 - class: correctness; safety.
-- meaning: A responder with a gap is the negative control: it shows why next-slot/in-order acceptance is necessary for tail-based range evidence.
+- meaning: A responder with a gap is the mutation: it shows why next-slot/in-order acceptance is necessary for tail-based range evidence.
 - alias: None recorded.
 - deps: downward-closed acceptance; contiguous range.
 

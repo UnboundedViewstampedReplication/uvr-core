@@ -23,7 +23,7 @@
 //! * **F**, the reincarnated weight-0 standby: the memo stream keeps it
 //!   current without a fetch; the §10 self-fetch route pinned separately;
 //!   never votes, cannot influence.
-//! * **G**, mutation negative controls: mutated variants are rejected.
+//! * **G**, mutations: mutated variants are rejected.
 //!
 //! The old amnesia-era corpus (the classic [VR-2012] §4.3 recovery tests,
 //! `docs/references.md`) was
@@ -1290,7 +1290,7 @@ fn b_ack_pushes_missed_range_and_proposes_first_step_in_one_transition() {
 }
 
 // ---------------------------------------------------------------------------
-// G. Mutation negative controls
+// G. Mutations
 // ---------------------------------------------------------------------------
 
 /// Mutated variants of the reincarnation surface are rejected:
