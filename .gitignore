@@ -55,3 +55,4 @@ paper/upaxos_quorum_overlaps.pdf
 # Local planner proof and test output.
 /solver/runs/planner-*.log
 .zig/
+.leanstral/
