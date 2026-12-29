@@ -8,73 +8,277 @@
 
 Every page is the repository file it publishes: the site never forks a
 document, and docs/src is cleaned and generated here on every build, so a
-page removed from the set cannot survive as a stale file. Only links that
-leave the published page set are rewritten, so the tree stays the single
-source of the words.
+page removed from the set cannot survive as a stale file. The published set
+is read from the `nav` table in zensical.toml — the one place a page is
+named — and nothing else: index.md remains the repository README, every
+other chapter lives in this directory, and a nav entry whose source is
+missing fails the build by name.
 
-Zensical renders the site, and the paper's three PDFs and three reading copies
-are then generated into the same directory by the one generator that makes
-them, so a site build cannot wipe them.
+Site-only presentation never enters the markdown source. A page states such
+intent to the publisher in an HTML comment, which GitHub's renderer hides
+and every other markdown tool ignores:
+
+    <!-- site: banner="Text shown under the title"; nolinks=true -->
+
+Directives, parsed per page: `banner` (a short notice rendered as a
+blockquote beneath the first heading, site only) and `nolinks` (leave the
+page's code spans unwrapped). An unknown directive fails the build by name.
+
+Code spans that name a repository file are enlivened into links on the
+rendered page only: the chapter's own route for a pageset document, a
+`blob/main` anchor with line range for everything else. The target set is
+read from the working tree (`git ls-files`) at build time, so a path is
+linked exactly when the file exists; nothing here is a hand-kept list.
+
+docs/publish.toml is the merkle manifest over the published set. The default
+run verifies it against the sources before anything is built and stops the
+publish on a mismatch: a source that changed under a rendered-and-checked
+configuration must be re-checked — each affected page verified as it
+renders — before `--stamp` commits the new hashes. The stamp side never
+renders differently; it only certifies.
 """
+
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+from urllib.parse import urljoin
+
+from bs4 import BeautifulSoup
 
 from discovery import publish_reading_formats
 
-import os
-import shutil
-import subprocess
-from pathlib import Path
-
 REPO = "https://github.com/UnboundedViewstampedReplication/uvr-core"
+MANIFEST = "publish.toml"
+DIRECTIVE = re.compile(r"<!--\s*site:\s*(?P<body>[^>]*?)\s*-->")
+KNOWN_DIRECTIVES = frozenset({"banner", "nolinks"})
+ENLIVEN_SUFFIX = re.compile(
+    r"^(?P<path>[A-Za-z0-9_./-]+\.(?:md|rs|lean|tla|py|toml|sh|yml|zig|txt))"
+    r"(?::(?P<lo>\d+)(?:-(?P<hi>\d+))?)?$"
+)
 
 doc_dir = Path(__file__).resolve().parent
 src_dir = doc_dir / "src"
+repo_root = doc_dir.parent
+manifest_path = doc_dir / MANIFEST
+stamp_mode = "--stamp" in sys.argv
+
+
+def fail(message: str) -> None:
+    print(f"docs: {message}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def sha256_of(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def published_pages(nav: list) -> dict:
+    """The published set, derived from the nav: the one list a page is named in."""
+    pages = {}
+    for chapter in nav:
+        (label, source), = chapter.items()
+        actual = "../README.md" if source == "index.md" else source
+        if not (doc_dir / actual).is_file():
+            fail(f"nav entry '{label}' names '{actual}', which is not in the tree")
+        pages[source] = actual
+    return pages
+
+
+def load_manifest() -> dict:
+    if not manifest_path.is_file():
+        fail("docs/publish.toml is missing; run the site build with --stamp "
+             "after the pages have been verified as rendered")
+    return tomllib.loads(manifest_path.read_text())
+
+
+def manifest_root(hashes: dict) -> str:
+    material = "\n".join(sorted(f"{digest} {name}" for name, digest in hashes.items()))
+    return hashlib.sha256(material.encode()).hexdigest()
+
+
+def current_hashes(pages: dict) -> dict:
+    return {name: sha256_of(doc_dir / source) for name, source in pages.items()}
+
+
+def verify_manifest(pages: dict) -> None:
+    """The gate: stop the publish when a source changed under checked hashes."""
+    manifest = load_manifest()
+    recorded = manifest.get("pages", {})
+    current = current_hashes(pages)
+    if manifest_root(current) != manifest.get("root"):
+        stale = sorted(name for name, digest in current.items()
+                       if recorded.get(name, {}).get("sha256") != digest)
+        dropped = sorted(set(recorded) - set(current))
+        print("docs: the publish manifest is stale; the publish stops here.",
+              file=sys.stderr)
+        for name in stale:
+            print(f"docs: changed under checked rendering: {name}", file=sys.stderr)
+        for name in dropped:
+            print(f"docs: no longer published: {name}", file=sys.stderr)
+        print("docs: verify the affected pages render as published, then "
+              "re-run with --stamp and commit docs/publish.toml.", file=sys.stderr)
+        raise SystemExit(2)
+
+
+def read_directives(text: str, page: str) -> dict:
+    """Parse the page's site-directive comments; unknown names fail."""
+    directives = {}
+    for match in DIRECTIVE.finditer(text):
+        for chunk in match.group("body").split(";"):
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            key, _, value = chunk.partition("=")
+            key = key.strip()
+            if key not in KNOWN_DIRECTIVES:
+                fail(f"{page}: unknown site directive '{key}'")
+            directives[key] = value.strip().strip('"')
+    return directives
+
+
+def apply_directives(text: str, directives: dict) -> str:
+    """Render the directives into the staged copy only; the source is untouched."""
+    banner = directives.get("banner")
+    if banner:
+        heading = re.search(r"^#{1,6}\s+.*$", text, re.MULTILINE)
+        line = heading.end() if heading else 0
+        text = text[:line] + f"\n\n> {banner}\n" + text[line:]
+    return text
+
+
+def source_rewrites(pages: dict) -> dict:
+    """Chapter links in markdown source: the published set plus the two
+    relocations that leave it."""
+    rewrites = {}
+    for name in pages:
+        route = "" if name == "index.md" else Path(name).with_suffix("").as_posix() + "/"
+        rewrites[f"](docs/{name})"] = f"]({route})"
+    rewrites["](../tests/README.md)"] = f"]({REPO}/blob/main/tests/README.md)"
+    rewrites["](formal/README.md)"] = f"]({REPO}/blob/main/formal/uvr-tla/README.md)"
+    return rewrites
+
+
+def enliven_references(site: Path, pages: dict, directives: dict, tracked: set,
+                       base: str) -> None:
+    """Wrap code spans that name a tracked file as links, on the rendered page.
+    Published pages are rewritten from absolute site addresses; everything
+    else points at the repository blob, with a line range when the span
+    carries one."""
+    published_sources = {}
+    for name, source in pages.items():
+        route = urljoin(base, "index.html") if name == "index.md" \
+            else urljoin(base, Path(name).with_suffix("").as_posix() + "/")
+        published_sources[name] = route
+        if source != "../README.md":
+            published_sources[f"docs/{name}"] = route
+    rendered_pages = {}
+    for name, source in pages.items():
+        rendered = (site / "index.html") if name == "index.md" \
+            else site / Path(name).stem / "index.html"
+        rendered_pages[rendered] = name
+    for page_path, name in sorted(rendered_pages.items()):
+        if not page_path.is_file():
+            continue
+        skip = directives.get(name, {}).get("nolinks")
+        soup = BeautifulSoup(page_path.read_text(), "html.parser")
+        for article in soup.select("article.md-content__inner"):
+            if not skip:
+                for code in article.select("code"):
+                    if code.find_parent("pre") or code.find_parent("a"):
+                        continue
+                    match = ENLIVEN_SUFFIX.match(code.get_text().strip())
+                    if not match:
+                        continue
+                    path = match.group("path")
+                    if path not in tracked:
+                        continue
+                    lines = (match.group("lo"), match.group("hi"))
+                    if path in published_sources:
+                        href = published_sources[path]
+                    else:
+                        href = f"{REPO}/blob/main/{path}"
+                        if lines[0]:
+                            href += f"#L{lines[0]}"
+                            if lines[1]:
+                                href += f"-L{lines[1]}"
+                    wrapper = soup.new_tag("a", attrs={"class": "site-ref", "href": href})
+                    code.wrap(wrapper)
+        page_path.write_text(str(soup))
+
+
+def write_manifest(pages: dict) -> None:
+    current = current_hashes(pages)
+    lines = [
+        "# The publish manifest: merkle hashes over the published set.",
+        "#",
+        "# The publisher (docs/docs) verifies this against the sources before",
+        "# building and stops the publish on a mismatch: the pages named below",
+        "# were last certified as rendered by review of the built site, and a",
+        "# source that changed since must be re-verified and re-stamped.",
+        "",
+        f'root = "{manifest_root(current)}"',
+        "",
+        "[pages]",
+    ]
+    for name, source in sorted(pages.items()):
+        lines.append(f'"{name}" = {{ source = "{source}", '
+                     f'sha256 = "{current[name]}" }}')
+    manifest_path.write_text("\n".join(lines) + "\n")
+
+
+project = tomllib.loads((doc_dir / "zensical.toml").read_text())["project"]
+pages = published_pages(project["nav"])
+tracked = set(subprocess.run(["git", "ls-files"], cwd=repo_root, check=True,
+                             capture_output=True, text=True).stdout.splitlines())
+
+if not stamp_mode:
+    for name, source in pages.items():
+        read_directives((doc_dir / source).read_text(), name)
+    verify_manifest(pages)
+
+directives = {}
+for name, source in pages.items():
+    directives[name] = read_directives((doc_dir / source).read_text(), name)
+
 # A clean start: the generated tree is removed before regeneration, so a
-# page dropped from `pages` cannot survive as a stale file and render.
+# page dropped from the nav cannot survive as a stale file and render.
 if src_dir.exists():
     shutil.rmtree(src_dir)
 src_dir.mkdir()
 
-pages = {
-    "index.md": "../README.md",
-    "architecture.md": "architecture.md",
-    "uvr-protocols.md": "uvr-protocols.md",
-    "uvr-fuse.md": "uvr-fuse.md",
-    "uvr-durability-model.md": "uvr-durability-model.md",
-    "uvr-io-obligations.md": "uvr-io-obligations.md",
-    "uvr-host-compliance.md": "uvr-host-compliance.md",
-    "uvr-application-protocol.md": "uvr-application-protocol.md",
-    "clients.md": "clients.md",
-    "testing.md": "testing.md",
-}
-
-rewrites = {
-    # A chapter that lives on the site keeps a relative link into the book.
-    "](docs/uvr-protocols.md)": "](uvr-protocols/)",
-    "](docs/testing.md)": "](testing/)",
-    "](../tests/README.md)": f"]({REPO}/blob/main/tests/README.md)",
-    # Repository material outside the published set links to GitHub.
-    "](formal/README.md)": f"]({REPO}/blob/main/formal/uvr-tla/README.md)",
-}
-
-for page, source in pages.items():
+for name, source in pages.items():
     text = (doc_dir / source).read_text()
-    for old, new in rewrites.items():
+    for old, new in source_rewrites(pages).items():
         text = text.replace(old, new)
-    if page == "index.md":
-        text += "\n\n## Reading formats\n\n[Plain text](plain.txt) · [Print edition](print.html) · [Documentation index](llms.txt)\n"
-    (src_dir / page).write_text(text)
+    if name == "index.md":
+        text += ("\n\n## Reading formats\n\n[Plain text](plain.txt) · "
+                 "[Print edition](print.html) · [Documentation index](llms.txt)\n")
+    (src_dir / name).write_text(apply_directives(text, directives[name]))
 
 figures = src_dir / "diagrams"
 figures.mkdir(parents=True, exist_ok=True)
-for name in ("uvr-boot-gate-states.svg", "uvr-boot-gate-sequence.svg"):
-    shutil.copy2(doc_dir / "diagrams" / name, figures / name)
+for diagram in sorted((doc_dir / "diagrams").glob("*.svg")):
+    shutil.copy2(diagram, figures / diagram.name)
 
 subprocess.run(["zensical", "build"], cwd=doc_dir, check=True)
 
 # Zensical has just written docs/site, so the paper is generated into it
 # afterwards: one code path makes the six artefacts, and the site build
 # cannot wipe what an earlier step produced.
-env = dict(os.environ, OUTDIR=str(doc_dir.parent / "docs" / "site"))
+env = dict(os.environ, OUTDIR=str(repo_root / "docs" / "site"))
 subprocess.run([str(doc_dir.parent / "paper" / "build.sh")], env=env, check=True)
 
 publish_reading_formats(doc_dir)
+enliven_references(doc_dir / "site", pages, directives, tracked,
+                   project["site_url"])
+
+if stamp_mode:
+    write_manifest(pages)
+    print(f"docs: manifest written to {MANIFEST}; commit it with the change.")
+else:
+    print("docs: manifest verified current; site and paper published.")
