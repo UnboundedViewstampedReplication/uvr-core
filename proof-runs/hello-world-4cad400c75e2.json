@@ -1,0 +1,88 @@
+{
+  "attempt_id": "4cad400c75e2-000",
+  "parent_id": null,
+  "task_id": "hello-world-leanstral",
+  "intended_theorem": "hello_world",
+  "prompt_messages": [
+    {
+      "role": "user",
+      "content": "Prove exactly the theorem `hello_world` below. Return one Lean source file in a single fenced `lean` block. Do not change the definitions, theorem name, binders, premises, or conclusion. Do not modify existing repository files. Do not use `sorry`, `admit`, `native_decide`, new axioms, or additional assumptions.\n\nThe intended theorem is fixed:\nhello_world\n\nFixed Lean source and context:\n```lean\ntheorem hello_world : 1 = 1 := rfl\n```\n\nDo not add axioms, premises, or placeholders. Return exactly one complete Lean fenced block."
+    }
+  ],
+  "raw_response": "```lean\ntheorem hello_world : 1 = 1 := rfl\n```",
+  "extracted_lean_blocks": [
+    {
+      "index": 0,
+      "language": "lean",
+      "text": "theorem hello_world : 1 = 1 := rfl",
+      "start": 8,
+      "end": 42
+    }
+  ],
+  "extraction_issues": [],
+  "model": "mistralai/Leanstral-1.5-119B-A6B",
+  "usage": {
+    "prompt_tokens": 261,
+    "total_tokens": 280,
+    "completion_tokens": 19,
+    "prompt_tokens_details": null,
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "candidate_file_path": "/Users/Shared/UnboundedViewstampedReplication/uvr-core/formal/uvr-lean/.tmp/leanstral-candidate-t4ghtpsr/Candidate.lean",
+  "compiler": {
+    "candidate_path": "/Users/Shared/UnboundedViewstampedReplication/uvr-core/formal/uvr-lean/.tmp/leanstral-candidate-t4ghtpsr/Candidate.lean",
+    "command": [
+      "lake",
+      "env",
+      "lean",
+      "/Users/Shared/UnboundedViewstampedReplication/uvr-core/formal/uvr-lean/.tmp/leanstral-candidate-t4ghtpsr/Candidate.lean"
+    ],
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": "warning: mathlib: repository '/Users/Shared/UnboundedViewstampedReplication/uvr-core/formal/uvr-lean/.lake/packages/mathlib' has local changes\n",
+    "duration_seconds": 0.741221,
+    "diagnostics": []
+  },
+  "router": {
+    "classification": "compilation_success",
+    "action": "accept_semantic_review_pending",
+    "confidence": 1.0,
+    "reason": "compilation succeeded; mathematical correctness remains unverified",
+    "retry_budget_remaining": 3,
+    "evidence": [
+      "deterministic_rule"
+    ],
+    "diagnostic_fingerprints": []
+  },
+  "router_classification": "compilation_success",
+  "router_action": "accept_semantic_review_pending",
+  "retry_number": 0,
+  "repeated_diagnostic_count": 0,
+  "semantic_review": {
+    "status": "required",
+    "statement_fidelity": {
+      "status": "verified",
+      "reason": "theorem name, binders, and result type match the fixed declaration",
+      "added_premises": false
+    },
+    "reason": "local compilation does not establish mathematical correctness"
+  },
+  "final_disposition": "semantic_review_pending",
+  "structural_checks": {
+    "accepted": true,
+    "findings": []
+  },
+  "finish_reason": "stop",
+  "model_latency_seconds": 2.4000715000147466,
+  "candidate_index": 0,
+  "statement_fidelity": {
+    "status": "verified",
+    "reason": "theorem name, binders, and result type match the fixed declaration",
+    "added_premises": false
+  },
+  "request_max_tokens": 8192,
+  "tool_calls": [],
+  "tool_rounds": 0
+}

@@ -1,0 +1,28 @@
+{
+  "run_id": "4cad400c75e2",
+  "state": "semantic_review_pending",
+  "readiness": {
+    "ready": true,
+    "probes": 1,
+    "waits": 0,
+    "elapsed_seconds": 0.24003633399843238,
+    "state": "ready"
+  },
+  "attempt_ids": [
+    "4cad400c75e2-000"
+  ],
+  "decisions": [
+    {
+      "classification": "compilation_success",
+      "action": "accept_semantic_review_pending",
+      "confidence": 1.0,
+      "reason": "compilation succeeded; mathematical correctness remains unverified",
+      "retry_budget_remaining": 3,
+      "evidence": [
+        "deterministic_rule"
+      ],
+      "diagnostic_fingerprints": []
+    }
+  ],
+  "output_dir": "/Users/Shared/UnboundedViewstampedReplication/uvr-core/.tmp/leanstral-live"
+}
