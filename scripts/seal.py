@@ -27,9 +27,9 @@ the folder: a record is not an input of the seal it records.
 `--check` holds (exit 0) while the listing and the seal are unchanged, and
 mismatches (exit 1) with `+` added, `-` removed and `~` changed per path
 and both seals. Misuse fails closed (exit 2): a folder that is not a
-directory, an unreadable file, a broken record. The record format is
-`schemas/record.jtd.json`; a changed digest means a new record, never an
-edited one.
+directory, an unreadable file, a broken record. The record this tool
+writes follows `schemas/seal.jtd.json` (_type "seal"); a changed digest
+means a new record, never an edited one.
 
 `--suggest` is design-time only: it lists, as `.seal` lines, every file on
 disk that `git ls-files --cached --others --exclude-standard` does not
@@ -205,7 +205,7 @@ def main() -> int:
     if args.record is not None:
         args.record.parent.mkdir(parents=True, exist_ok=True)
         args.record.write_text(json.dumps({
-            "kind": "seal",
+            "_type": "seal",
             "folder": str(args.folder),
             "seal": seal,
             "files": [

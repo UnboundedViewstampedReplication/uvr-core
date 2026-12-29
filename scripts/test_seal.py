@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Tests for scripts/seal.py and generated/record.py.
+"""Tests for scripts/seal.py and the generated record validators
+(generated/seal.py, generated/run.py via the generated/__init__.py
+barrel).
 
 Standard library only. Scratch directories come from tempfile (macOS
 system temp), never /tmp and never inside the sealed folders.
@@ -16,6 +18,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 
 def load_module(name: str, relative: str):
@@ -26,7 +29,11 @@ def load_module(name: str, relative: str):
 
 
 seal = load_module("seal_tool", "scripts/seal.py")
-record = load_module("record_schema", "generated/record.py")
+
+import generated
+
+validate_seal = generated.validate_seal
+validate_run = generated.validate_run
 
 
 def run_seal(*args, cwd=ROOT, env=None):
@@ -80,7 +87,7 @@ def seal_record(folder: Path, seal_value: str, nested: bool = False) -> dict:
         ],
     }
     if not nested:
-        record_value["kind"] = "seal"
+        record_value["_type"] = "seal"
     return record_value
 
 
@@ -163,7 +170,7 @@ class TestSealChanges(unittest.TestCase):
         unsorted_digest = hashlib.sha256("".join(
             f"{hashlib.sha256(CONTENTS[rel].encode()).hexdigest()}"
             f"  {rel}\n" for rel in order).encode()).hexdigest()
-        self.assertEqual(record.validate(good), [])
+        self.assertEqual(validate_seal(good), [])
         self.assertNotEqual(unsorted_digest, before)
 
 
@@ -216,66 +223,86 @@ class TestRecords(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         with open(self.base / "r.json") as handle:
             value = json.load(handle)
-        self.assertEqual(value["kind"], "seal")
-        self.assertEqual(record.validate(value),
-                         [], f"bad: {record.validate(value)}")
+        self.assertEqual(value["_type"], "seal")
+        self.assertEqual(validate_seal(value),
+                         [], f"bad: {validate_seal(value)}")
 
     def test_run_record_validates_against_the_schema(self):
         good = {
-            "kind": "run",
+            "_type": "run",
             "command": "make check",
             "exit_code": 0,
             "seconds": 12.5,
             "seal": seal_record(self.folder, seal_of(self.folder),
                                 nested=True),
         }
-        self.assertEqual(record.validate(good), [])
+        self.assertEqual(validate_run(good), [])
 
-    def test_embedded_seal_of_a_run_record_may_not_carry_kind(self):
-        # The nested seal is a plain properties form in the schema: kind
-        # belongs to the record document, not to its seal embed.
+    def test_validators_cross_check_each_other_on_the_type(self):
+        seal_value = seal_record(self.folder, seal_of(self.folder))
+        self.assertEqual(validate_seal(seal_value), [])
+        # A run validator refuses a seal record on _type: a seal record is
+        # not a run.
+        self.assertNotEqual(validate_run(seal_value), [])
+        self.assertIn("/_type", validate_run(seal_value)[0]["instancePath"])
         run_value = {
-            "kind": "run", "command": "x", "exit_code": 0,
-            "seal": seal_record(self.folder, seal_of(self.folder)),
-        }
-        self.assertNotEqual(record.validate(run_value), [])
-
-    def test_repr_string_in_a_numbered_field_is_rejected(self):
-        run_value = {
-            "kind": "run", "command": "x", "exit_code": "[0]",
+            "_type": "run", "command": "x", "exit_code": 0,
             "seal": seal_record(self.folder, seal_of(self.folder),
                                 nested=True),
         }
-        self.assertNotEqual(record.validate(run_value), [])
+        self.assertEqual(validate_run(run_value), [])
+        # And a seal validator refuses a run record on _type.
+        self.assertNotEqual(validate_seal(run_value), [])
+        self.assertIn("/_type", validate_seal(run_value)[0]["instancePath"])
+
+    def test_embedded_seal_of_a_run_record_may_not_carry_type(self):
+        # The nested seal is a plain properties form in the schema: _type
+        # belongs to the record document, not to its seal embed.
+        run_value = {
+            "_type": "run", "command": "x", "exit_code": 0,
+            "seal": seal_record(self.folder, seal_of(self.folder)),
+        }
+        self.assertNotEqual(validate_run(run_value), [])
+
+    def test_repr_string_in_a_numbered_field_is_rejected(self):
+        run_value = {
+            "_type": "run", "command": "x", "exit_code": "[0]",
+            "seal": seal_record(self.folder, seal_of(self.folder),
+                                nested=True),
+        }
+        self.assertNotEqual(validate_run(run_value), [])
         run_value["exit_code"] = 0
-        self.assertEqual(record.validate(run_value), [])
+        self.assertEqual(validate_run(run_value), [])
 
     def test_unknown_key_is_rejected(self):
         tainted = seal_record(self.folder, seal_of(self.folder))
         tainted["notes"] = "extra"
-        self.assertNotEqual(record.validate(tainted), [])
+        self.assertNotEqual(validate_seal(tainted), [])
         run_value = {
-            "kind": "run", "command": "x", "exit_code": 0,
+            "_type": "run", "command": "x", "exit_code": 0,
             "seal": seal_record(self.folder, seal_of(self.folder),
                                 nested=True),
             "notes": "extra",
         }
-        self.assertNotEqual(record.validate(run_value), [])
+        self.assertNotEqual(validate_run(run_value), [])
 
-    def test_unknown_kind_and_missing_kind_are_rejected(self):
-        self.assertNotEqual(record.validate({"kind": "mystery"}), [])
-        self.assertNotEqual(record.validate({}), [])
-        self.assertNotEqual(record.validate(["seal"]), [])
+    def test_unknown_and_missing_type_are_rejected(self):
+        self.assertNotEqual(validate_seal({"_type": "mystery"}), [])
+        self.assertNotEqual(validate_run({"_type": "mystery"}), [])
+        self.assertNotEqual(validate_seal({}), [])
+        self.assertNotEqual(validate_run({}), [])
+        self.assertNotEqual(validate_seal(["seal"]), [])
+        self.assertNotEqual(validate_run(["seal"]), [])
 
     def test_float_seconds_and_int_exit_code_are_typed(self):
         run_value = {
-            "kind": "run", "command": "x", "exit_code": 0.5,
+            "_type": "run", "command": "x", "exit_code": 0.5,
             "seal": seal_record(self.folder, seal_of(self.folder),
                                 nested=True),
         }
-        self.assertNotEqual(record.validate(run_value), [])
+        self.assertNotEqual(validate_run(run_value), [])
         run_value["exit_code"] = "0"
-        self.assertNotEqual(record.validate(run_value), [])
+        self.assertNotEqual(validate_run(run_value), [])
 
     def test_broken_record_json_fails_closed(self):
         broken = self.base / "broken.json"
@@ -285,7 +312,7 @@ class TestRecords(unittest.TestCase):
 
     def test_check_refuses_a_record_without_seal_and_files(self):
         empty = self.base / "empty.json"
-        empty.write_text('{"kind": "seal"}\n')
+        empty.write_text('{"_type": "seal"}\n')
         checked = run_seal(str(self.folder), "--check", str(empty))
         self.assertEqual(checked.returncode, 2, checked.stdout + checked.stderr)
 
@@ -387,11 +414,12 @@ class TestSuggest(unittest.TestCase):
 
 
 class TestEvidence(unittest.TestCase):
-    """The validator over every committed record in evidence/.
+    """The validators over every committed record in evidence/.
 
-    The invariant: any committed record that carries `kind`, or that a
-    value-preserving `kind` insertion alone can make valid, must validate.
-    The pass/fail list is printed for the report.
+    The invariant: any committed record that carries `_type`, or that a
+    value-preserving `_type` insertion alone can make valid under its
+    matching schema, must validate. The pass/fail list is printed for the
+    report.
     """
 
     EVIDENCE = ROOT / "formal/uvr-lean/evidence"
@@ -409,25 +437,28 @@ class TestEvidence(unittest.TestCase):
                     self.fail(f"unreadable JSON: {rel}")
             if not isinstance(value, dict):
                 historic.append(rel)
-                print(f"validator: FAIL  {rel} (historic, no kind makes it "
+                print(f"validator: FAIL  {rel} (historic, no _type makes it "
                       "valid)", file=sys.stderr)
                 continue
-            errors = record.validate(value)
-            if value.get("kind") in ("seal", "run"):
-                self.assertEqual(errors, [], f"{rel} carries kind but fails")
+            expected = {"seal": validate_seal, "run": validate_run}.get(
+                value.get("_type"))
+            if expected is not None:
+                self.assertEqual(expected(value), [], f"{rel} carries _type "
+                                                  "but fails")
                 passing.append(rel)
                 continue
             taker = False
-            for kind in ("seal", "run"):
+            for record_type, validator in (("seal", validate_seal),
+                                           ("run", validate_run)):
                 candidate = dict(value)
-                candidate["kind"] = kind
-                if not record.validate(candidate):
+                candidate["_type"] = record_type
+                if not validator(candidate):
                     taker = True
             if taker:
                 print(f"validator: PASS  {rel}", file=sys.stderr)
                 passing.append(rel)
             else:
-                print(f"validator: FAIL  {rel} (historic, no kind makes it "
+                print(f"validator: FAIL  {rel} (historic, no _type makes it "
                       "valid)", file=sys.stderr)
                 historic.append(rel)
         print(f"validator: {len(passing)} pass, {len(historic)} historic "
