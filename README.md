@@ -17,9 +17,6 @@ Unbounded Paxos (UPaxos) reconfiguration techniques to solve for crash-consisten
 advancing the VR view, to maintain a stable leadership.
 An accompanying runtime solver written in Rust generates reconfiguration solutions to
 step through chains of crash-consistent quorums under a stable VR leader.
-The accompanying artefacts include a UVR implementation written in Rust, with an embeddable
-reconfiguration solver, exhaustive property test, Lean formal specification, TLA+ models
-and Maelstrom fault-injection harness.
 
 ## Why this exists
 
