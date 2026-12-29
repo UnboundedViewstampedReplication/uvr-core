@@ -12,10 +12,36 @@
 //! standalone `Nominate` remains a manual rotation instrument; the solver
 //! emits none, and the host crosses each era boundary by a leader-preserving
 //! view change (`docs/uvr-protocols.md`, the NOMINATE chapter).
+//!
+//! # Delegation through the adapter
+//!
+//! Where the shared subset of [`crate::solve_adapter`] reaches — the
+//! operations whose shape and legality both folds carry: the weight edits,
+//! the scalings, the leaves and the appending joins — the computation
+//! delegates to the Verus-proved reducer. The search's candidate steps and
+//! the fold's slots compute through [`crate::solve_adapter::fold`], which
+//! folds the same operations through the proved reducer and checks the two
+//! folds against each other at every step; what remains here is the search's
+//! own move heuristics, the visited-set shape keying, and the per-slot glue
+//! the adapter does not carry. A disagreement between the two folds is a
+//! fault, never an outcome: the search and the fold stop loudly rather than
+//! guess.
+//!
+//! Operations outside the shared subset keep production handling, with their
+//! existing named refusals: genesis, batches, interior joins, standalone
+//! nominations, the total-weight floor, the membership cap and the era
+//! space. The delegation holds where the adapter is compiled (`c-abi`);
+//! without the feature the two public functions are the production folds
+//! alone.
 
 use crate::configuration::{Configuration, MAX_WEIGHT, SystemOperation};
 use crate::ids::{Era, NodeId, Slot, View};
 use std::collections::HashSet;
+
+#[cfg(feature = "c-abi")]
+use crate::ids::HostId;
+#[cfg(feature = "c-abi")]
+use crate::solve_adapter::{self, Fault, IdentityTable, Stop};
 
 /// The membership shape: the ordered (node, weight) pairs; the visited set
 /// keys on this, so an era bump can never disguise an exhausted shape.
@@ -68,6 +94,69 @@ fn candidates(current: &Configuration, target: &Configuration) -> Vec<SystemOper
     ops
 }
 
+/// The configuration the candidate operation reaches, or nothing when the
+/// candidate is refused.
+#[cfg(feature = "c-abi")]
+struct Oracle {
+    /// The seat table, carried across the search's branches: a seat is
+    /// interned once and reused wherever a branch returns to it.
+    seats: IdentityTable,
+}
+
+/// The configuration the candidate operation reaches, or nothing when the
+/// candidate is refused.
+#[cfg(not(feature = "c-abi"))]
+struct Oracle;
+
+#[cfg(feature = "c-abi")]
+impl Oracle {
+    fn new() -> Oracle {
+        Oracle {
+            seats: IdentityTable::new(),
+        }
+    }
+
+    /// The candidate's next configuration, computed through the adapter and
+    /// the proved reducer where the shared subset reaches, and through
+    /// production where the operation's shape or floor is production's own.
+    fn step(&mut self, current: &Configuration, op: &SystemOperation) -> Option<Configuration> {
+        match solve_adapter::fold(
+            &mut self.seats,
+            std::slice::from_ref(op),
+            current,
+            (View::new(0), Slot(0)),
+        ) {
+            Ok(folded) => match folded.stop {
+                // Both folds consumed the operation; the reached configuration
+                // is the one mapped back from the proved arrays.
+                None => Some(folded.config),
+                // The proved alphabet cannot carry the operation's shape:
+                // production's legality decides it, and production reaches it.
+                Some(Stop::Outside { .. }) => current.apply(op, Slot(0)).ok(),
+                // Both folds refuse, or production refuses by a name of its own.
+                Some(_) => None,
+            },
+            // The oracle's own counters start at zero, so only a disagreement
+            // between the two folds reaches here. A disagreement is a defect
+            // in the mirror or in this delegation, never an outcome of the
+            // search.
+            Err(fault) => panic!("the candidate {op:?} disagreed between the folds: {fault:?}"),
+        }
+    }
+}
+
+#[cfg(not(feature = "c-abi"))]
+impl Oracle {
+    fn new() -> Oracle {
+        Oracle
+    }
+
+    /// The candidate's next configuration under the production fold.
+    fn step(&mut self, current: &Configuration, op: &SystemOperation) -> Option<Configuration> {
+        current.apply(op, Slot(0)).ok()
+    }
+}
+
 /// The legal operation path from `current` to `target`, or `None` when none
 /// exists: the search is exhaustive, so `None` is a proof of unreachability
 /// under the rules, not a timeout. The path carries no `Nominate` operations:
@@ -76,6 +165,7 @@ pub fn solve(current: &Configuration, target: &Configuration) -> Option<Vec<Syst
     fn go(
         current: &Configuration,
         target: &Configuration,
+        oracle: &mut Oracle,
         visited: &mut HashSet<Vec<(u128, u32)>>,
         path: &mut Vec<SystemOperation>,
     ) -> bool {
@@ -86,8 +176,8 @@ pub fn solve(current: &Configuration, target: &Configuration) -> Option<Vec<Syst
             return false;
         }
         for op in candidates(current, target) {
-            if let Ok(next) = current.apply(&op, Slot(0))
-                && go(&next, target, visited, path)
+            if let Some(next) = oracle.step(current, &op)
+                && go(&next, target, oracle, visited, path)
             {
                 path.push(op);
                 return true;
@@ -96,7 +186,8 @@ pub fn solve(current: &Configuration, target: &Configuration) -> Option<Vec<Syst
         false
     }
     let mut path = Vec::new();
-    if go(current, target, &mut HashSet::new(), &mut path) {
+    let mut oracle = Oracle::new();
+    if go(current, target, &mut oracle, &mut HashSet::new(), &mut path) {
         path.reverse();
         Some(path)
     } else {
@@ -129,6 +220,172 @@ impl Step {
     }
 }
 
+/// The fold's running state: the configuration reached, the counters, and the
+/// steps emitted so far.
+struct Running {
+    /// The configuration the folded operations have reached.
+    base: Configuration,
+    /// The era the fold's start carried, one successor per establishing slot.
+    era: Era,
+    /// The view the fold's start carried, moved by nominations alone.
+    view: View,
+    /// The slot the fold's start carried, one successor per slot.
+    slot: Slot,
+    /// The steps emitted so far, one per folded operation.
+    steps: Vec<Step>,
+}
+
+impl Running {
+    /// The production fold of one operation: the next slot, the establishment
+    /// of the successor era, or the nomination's view move in its own slot.
+    fn step(&mut self, op: &SystemOperation) -> Option<()> {
+        self.slot = self.slot.next()?;
+        self.base = self.base.apply(op, self.slot).ok()?;
+        if let SystemOperation::Nominate { offset, .. } = op {
+            self.view = View::new(self.view.get().checked_add(*offset)?);
+        } else {
+            self.era = self.era.next()?;
+        }
+        self.steps.push(Step {
+            slot: self.slot,
+            era: self.era,
+            view: self.view,
+            ops: vec![op.clone()],
+        });
+        Some(())
+    }
+}
+
+/// Whether the adapter can seat the operation's identity binding: a join of
+/// a seated node names the host its row holds, and the adapter seats every
+/// member of the base configuration before a run's first operation, so the
+/// same holds for a member the rows do not carry yet.
+#[cfg(feature = "c-abi")]
+fn seatable(rows: &[(HostId, NodeId)], base: &Configuration, op: &SystemOperation) -> bool {
+    match op {
+        SystemOperation::Join { system, node, .. } => {
+            let seated = rows
+                .iter()
+                .find(|(_, seated)| *seated == *node)
+                .map(|(host, _)| host)
+                .or_else(|| {
+                    base.order()
+                        .iter()
+                        .find(|member| member.node == *node)
+                        .map(|member| &member.system)
+                });
+            seated.is_none_or(|host| *host == *system)
+        }
+        _ => true,
+    }
+}
+
+/// Whether every member the base configuration holds is seated under the
+/// host binding its row records: the adapter seats the whole base before a
+/// run, so a member the table can seat only by rebinding it — the work of a
+/// joining pair under production handling — puts the whole run under
+/// production.
+#[cfg(feature = "c-abi")]
+fn table_seats(rows: &[(HostId, NodeId)], base: &Configuration) -> bool {
+    base.order().iter().all(|member| {
+        rows.iter()
+            .find(|(_, seated)| *seated == member.node)
+            .is_none_or(|(host, _)| *host == member.system)
+    })
+}
+
+/// What a proved run of the path leaves the fold to do next.
+#[cfg(feature = "c-abi")]
+enum Turn {
+    /// The operation after the run opens another proved run.
+    Proved,
+    /// The fold refuses the path: both folds refused the operation, or
+    /// production refused by a name of its own.
+    Refused,
+    /// The operation after the run is production's again.
+    Production,
+}
+
+/// Fold one run of the path through the adapter and the proved reducer: the
+/// leading operations the adapter can carry, up to where the shared subset
+/// ends. The steps the run consumed are pushed onto the fold's running
+/// state; the fold stops where both folds refuse.
+#[cfg(feature = "c-abi")]
+fn proved_run(
+    seats: &mut IdentityTable,
+    path: &[SystemOperation],
+    at: &mut usize,
+    running: &mut Running,
+) -> Option<Turn> {
+    let handable = if table_seats(seats.rows(), &running.base) {
+        path[*at..]
+            .iter()
+            .take_while(|op| seatable(seats.rows(), &running.base, op))
+            .count()
+    } else {
+        // The base holds a member whose host binding the table can seat only
+        // by rebinding it: production folds the rest of the path alone.
+        0
+    };
+    if handable == 0 {
+        // The head operation binds an identity the table can seat only by
+        // rebinding it: production folds it alone.
+        return Some(Turn::Production);
+    }
+    // The adapters count the era from the base configuration's own; the
+    // cross-check of that counter holds only when the fold's start era is
+    // the same. The slot and the view always start where the fold hands them
+    // over, so their cross-check holds unconditionally.
+    let era_aligned = running.era == running.base.era();
+    let folded = match solve_adapter::fold(
+        seats,
+        &path[*at..*at + handable],
+        &running.base,
+        (running.view, running.slot),
+    ) {
+        Ok(folded) => folded,
+        // The era or the slot space ran out: the fold refuses the path.
+        Err(Fault::CounterExhausted) => return None,
+        // A disagreement between the two folds is a defect in the mirror or
+        // in this delegation, never an outcome of a lawful path.
+        Err(fault) => panic!("the fold met a disagreement between the folds: {fault:?}"),
+    };
+    for op in &path[*at..*at + folded.consumed] {
+        // Every operation of the shared subset is establishing: the era
+        // advances at every slot of a proved run.
+        running.slot = running.slot.next()?;
+        running.era = running.era.next()?;
+        running.steps.push(Step {
+            slot: running.slot,
+            era: running.era,
+            view: running.view,
+            ops: vec![op.clone()],
+        });
+    }
+    assert_eq!(
+        folded.view, running.view,
+        "the proved reducer's view counter disagreed with the fold's"
+    );
+    assert_eq!(
+        folded.slot, running.slot,
+        "the proved reducer's slot counter disagreed with the fold's"
+    );
+    if era_aligned {
+        assert_eq!(
+            folded.era, running.era,
+            "the proved reducer's era counter disagreed with the fold's"
+        );
+    }
+    running.base = folded.config;
+    *at += folded.consumed;
+    Some(match folded.stop {
+        Some(Stop::Shared { .. } | Stop::ProductionOwned { .. }) => Turn::Refused,
+        Some(Stop::Outside { .. }) => Turn::Production,
+        None if *at < path.len() => Turn::Production,
+        None => Turn::Proved,
+    })
+}
+
 /// The reduce-left fold: one establishing step per path operation. The era
 /// advances at every establishing slot. A standalone [`SystemOperation::Nominate`]
 /// occupies its own slot without establishing an era: the step's era is
@@ -137,28 +394,44 @@ impl Step {
 /// [`Configuration::apply`]'s, so a zero offset and a batch-borne nomination
 /// are refused by name. The host drives the leader-preserving view change
 /// across each resulting era boundary; the fold emits no nominations.
+///
+/// Where the shared subset of [`crate::solve_adapter`] reaches, the
+/// computation delegates to the proved reducer through the adapter, and the
+/// two folds are checked against each other; where it does not — genesis,
+/// batches, interior joins, nominations, the total-weight floor, the
+/// membership cap, the era space — the operation folds under production
+/// alone, with its named refusals.
 pub fn fold(
     path: &[SystemOperation],
     current: &Configuration,
     start: (Era, View, Slot),
 ) -> Option<Vec<Step>> {
-    let (mut era, mut view, mut slot) = start;
-    let mut base = current.clone();
-    let mut steps = Vec::with_capacity(path.len());
-    for op in path {
-        slot = slot.next()?;
-        base = base.apply(op, slot).ok()?;
-        if let SystemOperation::Nominate { offset, .. } = op {
-            view = View::new(view.get().checked_add(*offset)?);
-        } else {
-            era = era.next()?;
+    let (era, view, slot) = start;
+    let mut running = Running {
+        base: current.clone(),
+        era,
+        view,
+        slot,
+        steps: Vec::with_capacity(path.len()),
+    };
+    let mut at = 0;
+    #[cfg(feature = "c-abi")]
+    let mut seats = IdentityTable::new();
+
+    while at < path.len() {
+        // Where the shared subset reaches, the run computes through the
+        // adapter and the proved reducer; the fold stops where both refuse.
+        #[cfg(feature = "c-abi")]
+        match proved_run(&mut seats, path, &mut at, &mut running)? {
+            Turn::Proved => continue,
+            Turn::Refused => return None,
+            Turn::Production => {}
         }
-        steps.push(Step {
-            slot,
-            era,
-            view,
-            ops: vec![op.clone()],
-        });
+
+        // Genesis, batches, interior joins, nominations and every other
+        // operation outside the shared subset fold under production alone.
+        running.step(&path[at])?;
+        at += 1;
     }
-    Some(steps)
+    Some(running.steps)
 }

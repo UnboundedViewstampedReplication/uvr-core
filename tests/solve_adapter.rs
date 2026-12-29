@@ -454,6 +454,62 @@ fn a_standalone_nomination_is_outside_and_left_to_production() {
     assert_eq!(folded.slot, Slot(11));
 }
 
+/// A departed member returning under a fresh host binds production alone:
+/// the seat the table holds is never rebound, and the operations after the
+/// rejoin keep folding. The run before the rejoin, the rejoin's own slot,
+/// and the run after it stay under production where the table cannot seat
+/// the binding, so the fold accepts what production accepts.
+#[test]
+fn a_rebinding_rejoin_folds_under_production_in_its_own_slot() {
+    let current = configuration(&[(1, 1), (2, 1)]);
+    let path = vec![
+        SystemOperation::Decrement(node(2)),
+        SystemOperation::Leave(node(2)),
+        SystemOperation::Join {
+            system: HostId::new(22).expect("non-zero"),
+            node: node(2),
+            position: 1,
+        },
+        SystemOperation::Increment(node(2)),
+    ];
+    let reached = production(&path, &current).expect("production applies the rejoin");
+    let steps = uvr::solve::fold(&path, &current, (Era::new(1), View::new(0), Slot(10)))
+        .expect("the fold accepts a member returning under a fresh host");
+    assert_eq!(
+        steps.len(),
+        path.len(),
+        "every operation occupies its own slot"
+    );
+    assert_eq!(
+        steps[2].ops,
+        vec![path[2].clone()],
+        "the rejoin is the fold's third slot"
+    );
+    assert_eq!(steps[2].slot, Slot(13));
+    assert!(
+        steps[3].era > steps[2].era,
+        "the rejoin's promotion establishes"
+    );
+    assert_eq!(steps[3].slot, Slot(14));
+    assert_eq!(steps[3].view, View::new(0), "the fold emits no view jump");
+    assert_eq!(
+        members(&reached),
+        vec![
+            Member {
+                system: HostId::new(1).expect("non-zero"),
+                node: node(1),
+                weight: Weight(1),
+            },
+            Member {
+                system: HostId::new(22).expect("non-zero"),
+                node: node(2),
+                weight: Weight(1),
+            },
+        ],
+        "the returning member holds the fresh host the rejoin named"
+    );
+}
+
 #[test]
 fn the_total_floor_refusal_is_production_owned_by_name() {
     let singleton = configuration(&[(1, 1)]);
