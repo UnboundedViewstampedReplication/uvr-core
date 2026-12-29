@@ -153,6 +153,7 @@ Where silos of responsibility sit across the critical path, outages must surely 
 A hyperscale system can afford to run five dedicated servers for strong consistency to service dozens of servers running the main workloads. 
 Yet three is a magic number: three cloud resilience zones and so three servers. 
 This `uvr-core` library is designed so you can embed a strongly consistent metadata core into your main application servers.
+The motivation reads at greater length, in plainer words, in [Phase Two Forever](phase-two-forever/).
 
 ## Status
 

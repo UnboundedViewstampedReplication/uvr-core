@@ -17,6 +17,7 @@ nav = [
   { "Application Protocol" = "uvr-application-protocol.md" },
   { "Clients" = "clients.md" },
   { "Testing" = "testing.md" },
+  { "Phase Two Forever" = "phase-two-forever.md" },
 ]
 
 site_url = "https://unboundedviewstampedreplication.github.io/uvr-core/"
