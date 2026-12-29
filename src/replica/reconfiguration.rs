@@ -52,7 +52,7 @@ use std::sync::Arc;
 
 use crate::configuration::{ConfigError, OverlapTable};
 use crate::effects::Effect;
-use crate::ids::{Ballot, Era, NodeId, Slot, Tick, View, next_view_selecting};
+use crate::ids::{Ballot, Era, NodeId, Slot, Tick, View};
 use crate::journal::{JournalView, LogEntry, Payload};
 use crate::message::{Body, EraProof, EvidenceKind, Message};
 use crate::observe::Diagnostic;
@@ -420,6 +420,7 @@ impl<J: Journal> Replica<J> {
         journal: &J::View,
         op: &SystemOperation,
         pivot: &Option<Pivot>,
+        nomination: &Option<(View, u32)>,
     ) -> Result<PlannedTransition, PlanRefusal> {
         let current = self.progress.current();
         let record = self
@@ -488,19 +489,39 @@ impl<J: Journal> Replica<J> {
         }
         let mut planned = PlannedOverlapUpdate::Unchanged;
         if let Some(pivot) = pivot {
+            // Who names the view (`docs/planner-protocol.md`; `docs/architecture.md`
+            // Q3, Q4): the transition's target view is the nomination the
+            // Planner's plan carries, in the CAS pair the NOMINATE chapter
+            // states. The core reads and validates it, and computes none:
+            // no `next_view_selecting` runs here, and an armed pivot whose
+            // request carries no nomination is unplanned work, refused by
+            // name.
             let next_record = next_table.current();
-            let members = u32::try_from(next_record.config.order().len())
-                .expect("the membership order fits the view arithmetic");
-            let index = next_record
-                .config
-                .order()
-                .iter()
-                .position(|member| member.node == self.own)
-                .expect("the pivot validation puts the leader in both configurations");
-            let index =
-                u32::try_from(index).expect("the membership order fits the view arithmetic");
-            let view = next_view_selecting(current.view(), index, members)
+            let Some((from, offset)) = nomination else {
+                return Err(PlanRefusal::TransitionViewUnplanned { current });
+            };
+            if *from != current.view() {
+                return Err(PlanRefusal::TransitionNominationCas {
+                    from: *from,
+                    current,
+                });
+            }
+            let view = from
+                .get()
+                .checked_add(*offset)
                 .ok_or(PlanRefusal::ReconfigureViewExhausted { current })?;
+            let view = View::new(view);
+            let primary = next_record.config.primary(view);
+            if primary != Some(self.own) {
+                // The kernel's own ruling at `uvr_overlap_open`: a target
+                // view whose primary is not the transition's leader does not
+                // select it under the voters, and the boundary it would name
+                // is refused, never repaired.
+                return Err(PlanRefusal::TransitionViewNotPrimary {
+                    view,
+                    primary: primary.expect("the successor has a positive total"),
+                });
+            }
             let target = Ballot::from_parts(next_record.era, view);
             recipients = pivot
                 .q_ii
@@ -585,7 +606,7 @@ impl<J: Journal> Replica<J> {
             SystemOperation::Batch(ops) if ops.len() >= 2 && ops.len() <= FUSE_MAX_OPS => {
                 self.plan_fuse_batch(journal, ops)
             }
-            _ => self.plan_reconfigure(journal, batch, &None),
+            _ => self.plan_reconfigure(journal, batch, &None, &None),
         }
     }
 

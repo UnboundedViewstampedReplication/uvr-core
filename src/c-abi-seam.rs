@@ -252,6 +252,7 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
             Some(operation) => Input::Reconfigure {
                 op: operation,
                 pivot: None,
+                nomination: None,
             },
             None => return 2,
         },

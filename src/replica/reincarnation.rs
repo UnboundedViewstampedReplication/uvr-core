@@ -183,7 +183,7 @@ impl<J: Journal> Replica<J> {
             }
             Some(first) => {
                 if self.forced_step_plannable(journal, &first) {
-                    let mut plan = self.plan_reconfigure(journal, &first, &None)?;
+                    let mut plan = self.plan_reconfigure(journal, &first, &None, &None)?;
                     if let Some(effect) = ack {
                         // The ack precedes the forced step (§7's order).
                         plan.effects.insert(0, effect);
@@ -429,7 +429,7 @@ impl<J: Journal> Replica<J> {
             Some(first) => {
                 if self.forced_step_plannable(journal, &first) {
                     Some(
-                        self.plan_reconfigure(journal, &first, &None)
+                        self.plan_reconfigure(journal, &first, &None, &None)
                             .map(|plan| plan.with_reincarnation(ReincarnationUpdate::Set(machine))),
                     )
                 } else {

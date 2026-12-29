@@ -1387,11 +1387,80 @@ impl Harness {
         op: SystemOperation,
         pivot: Option<Pivot>,
     ) -> StepOutcome {
+        // The test-side stand-in for the Planner (`docs/planner-protocol.md`):
+        // a pivot-armed proposal carries the nomination the plan produces,
+        // the least positive offset whose view re-elects the serving leader.
+        // The core reads and validates it and computes none (`docs/architecture.md` Q3).
+        let nomination = if pivot.is_some() {
+            Some(self.planned_nomination(id, &op))
+        } else {
+            None
+        };
+        self.reconfigure_planned(id, op, pivot, nomination)
+    }
+
+    /// A reconfiguration proposal carrying the plan's nomination
+    /// (`docs/planner-protocol.md`; `docs/architecture.md` Q3): the caller
+    /// stages the nomination the Planner's plan produces, the core reads
+    /// and validates it and computes no view.
+    pub fn reconfigure_planned(
+        &mut self,
+        id: NodeId,
+        op: SystemOperation,
+        pivot: Option<Pivot>,
+        nomination: Option<(View, u32)>,
+    ) -> StepOutcome {
         self.drive(
             id,
             format!("n={} reconfigure {op:?}", id.0),
-            Input::Reconfigure { op, pivot },
+            Input::Reconfigure {
+                op,
+                pivot,
+                nomination,
+            },
         )
+    }
+
+    /// The test-side stand-in for the Planner (`docs/planner-protocol.md`):
+    /// the nomination the plan carries for `op` at the node's committed
+    /// configuration and serving view, the least positive offset whose view
+    /// re-elects the serving leader under the configuration the operation
+    /// reaches. The replica core computes none of it (`docs/architecture.md`
+    /// Q3); the tests stage what the Planner produces.
+    #[must_use]
+    pub fn planned_nomination(&self, id: NodeId, op: &SystemOperation) -> (View, u32) {
+        let node = self
+            .slot_of(id)
+            .and_then(|index| self.nodes.get(index))
+            .and_then(Option::as_ref)
+            .expect("the node is live");
+        let progress = node.replica.progress();
+        let table = Arc::clone(progress.config());
+        let current = table.current().config.clone();
+        let serving = progress.current().view();
+        let next = table
+            .extend(op, Slot(progress.accepted().0 + 1))
+            .expect("the operation folds")
+            .current()
+            .config
+            .clone();
+        let leader = current.primary(serving).expect("a voter serves");
+        let voters = u32::try_from(
+            next.order()
+                .iter()
+                .filter(|member| member.weight.0 != 0)
+                .count(),
+        )
+        .expect("the voter count fits a u32");
+        // The stand-in searches the electing view modulo the voters; whether
+        // the plan's view fits the view space is the core's named refusal,
+        // never the stand-in's guess (`docs/architecture.md` Q3).
+        let offset = (1..=voters)
+            .find(|offset| {
+                next.primary(View::new(serving.get().wrapping_add(*offset))) == Some(leader)
+            })
+            .expect("a voter re-appears within one cycle of itself");
+        (serving, offset)
     }
 
     /// Feeds an [`crate::replica::Input::Applied`] the harness's own apply execution did not

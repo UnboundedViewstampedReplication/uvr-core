@@ -147,7 +147,7 @@ fn binary() -> PathBuf {
 fn overlap_lines(node: &Node) -> Vec<String> {
     node.stderr
         .lock()
-        .expect("the stderr store is not poisoned")
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .iter()
         .filter(|line| line.contains("overlap:"))
         .cloned()
@@ -158,9 +158,11 @@ fn overlap_lines(node: &Node) -> Vec<String> {
 static STDERR: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn mirror(line: &str) {
+    // Poison-tolerant: a panicking test thread may hold the mirror, and the
+    // failure messages still want the lines it holds.
     STDERR
         .lock()
-        .expect("the stderr mirror is not poisoned")
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .push(line.to_string());
 }
 

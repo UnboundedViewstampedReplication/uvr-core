@@ -321,7 +321,11 @@ mod core_abi {
                     0,
                 )
             }
-            Input::Reconfigure { op, pivot: _ } => {
+            Input::Reconfigure {
+                op,
+                pivot: _,
+                nomination: _,
+            } => {
                 input_bytes = match op {
                     SystemOperation::Increment(node) => {
                         format!("increment;{}", node.0).into_bytes()
@@ -1795,6 +1799,7 @@ impl NodeRunner {
         let stepped = self.step(Input::Reconfigure {
             op: operation.clone(),
             pivot: pivot.clone(),
+            nomination: None,
         });
         let stepped = match (&pivot, stepped) {
             (Some(_), Err(PlanRefusal::ReconfigureViewExhausted { .. })) => {
@@ -1804,6 +1809,7 @@ impl NodeRunner {
                 self.step(Input::Reconfigure {
                     op: operation,
                     pivot: None,
+                    nomination: None,
                 })
             }
             (_, stepped) => stepped,

@@ -885,6 +885,7 @@ fn a_faulted_replica_refuses_every_input_variant() {
         Input::Reconfigure {
             op: SystemOperation::Double,
             pivot: None,
+            nomination: None,
         },
         Input::AdminForceView {
             target: Ballot::from_parts(Era::new(1), View::new(9)),

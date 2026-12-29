@@ -210,6 +210,12 @@ pub enum Input {
         /// stop-the-world view change, which is a latency outcome, not an
         /// error.
         pivot: Option<Pivot>,
+        /// The transition's target view, in the nomination the Planner's
+        /// plan carries for this operation (`docs/planner-protocol.md`;
+        /// `docs/architecture.md` Q3). The core reads and validates it: the
+        /// view is the plan's, never the core's computation, and a request
+        /// without one falls back to the stop-the-world view change.
+        nomination: Option<(View, u32)>,
     },
     /// The host forced entry into `target` (§14.2): an ordinary view
     /// change driven from the host's say-so, whose new primary is the
@@ -429,16 +435,45 @@ pub enum PlanRefusal {
         /// The refused target.
         target: Ballot,
     },
-    /// An [`Input::Reconfigure`] with a pivot whose transition view `v'`
-    /// is not representable (§8.7.7 step 5 names `v'` as the least view
-    /// past the current one selecting the leader under the new order, and
-    /// §8.7.3 forbids wraparound): the non-stop transition cannot be
-    /// planned. The refusal runs BEFORE the proposal; the operation never
-    /// entered the log. The host may retry without a pivot, the
-    /// stop-the-world path names no `v'`.
+    /// An [`Input::Reconfigure`] whose transition view is not representable:
+    /// the plan's nomination names a view past the view space's end, and
+    /// §8.7.3 forbids wraparound. The refusal runs BEFORE the proposal; the
+    /// operation never entered the log. The host may retry without a pivot,
+    /// the stop-the-world path names no view.
     ReconfigureViewExhausted {
         /// The current view, at the exhausted end of the view space.
         current: Ballot,
+    },
+    /// An [`Input::Reconfigure`] with a pivot whose request carries no
+    /// nomination: the non-stop transition's view is the plan's, never the
+    /// core's computation (`docs/architecture.md` Q3), so an armed pivot
+    /// without one is unplanned work. The refusal runs before the proposal;
+    /// the operation never entered the log.
+    TransitionViewUnplanned {
+        /// The current view, at the unplanned attempt.
+        current: Ballot,
+    },
+    /// An [`Input::Reconfigure`] whose nomination's CAS names a view other
+    /// than the one the node is serving: the nomination is not for this
+    /// running view, the cluster has moved on. The refusal runs before the
+    /// proposal; the operation never entered the log.
+    TransitionNominationCas {
+        /// The view the nomination names.
+        from: View,
+        /// The serving view.
+        current: Ballot,
+    },
+    /// An [`Input::Reconfigure`] whose nomination's view does not select the
+    /// proposing node under the new configuration's positive-weight voters:
+    /// the plan and the boundary disagree (`docs/architecture.md` Q3), the
+    /// same ruling the runtime-overlap kernel applies at
+    /// `uvr_overlap_open`. The refusal runs before the proposal; the
+    /// operation never entered the log.
+    TransitionViewNotPrimary {
+        /// The view the nomination named.
+        view: View,
+        /// The primary the view selects under the new configuration.
+        primary: NodeId,
     },
 }
 
@@ -1657,9 +1692,13 @@ impl<J: Journal> Replica<J> {
                 self.refuse_if_parked()?;
                 self.plan_checkpointed(*through)
             }
-            Input::Reconfigure { op, pivot } => {
+            Input::Reconfigure {
+                op,
+                pivot,
+                nomination,
+            } => {
                 self.refuse_if_parked()?;
-                self.plan_reconfigure(journal, op, pivot)
+                self.plan_reconfigure(journal, op, pivot, nomination)
             }
             Input::Reincarnate { system, old } => {
                 self.refuse_if_parked()?;

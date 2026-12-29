@@ -624,8 +624,44 @@ fn exhaustive_backdown_and_ingress_ratchet() {
 /// a commit quorum under both configurations (weight 3 of 4 in era 2), and
 /// the two sets intersect in exactly the leader `n(1)`.
 #[rustfmt::skip]
+
+/// The test-side stand-in for the Planner (`docs/planner-protocol.md`): the
+/// nomination the plan carries for `op` at the replica's committed
+/// configuration and serving view, the least positive offset whose view
+/// re-elects the serving leader under the configuration the operation
+/// reaches. The replica core computes none of it (`docs/architecture.md` Q3).
+fn planned_nomination(r: &TestReplica, op: &SystemOperation) -> (View, u32) {
+    let progress = r.progress();
+    let table = r.progress().config().clone();
+    let current = table.current().config.clone();
+    let serving = progress.current().view();
+    let next = table
+        .extend(op, progress.accepted().next().expect("the slot space"))
+        .expect("the operation folds")
+        .current()
+        .config
+        .clone();
+    let leader = current.primary(serving).expect("a voter serves");
+    let voters =
+        u32::try_from(next.order().iter().filter(|member| member.weight.0 != 0).count())
+            .expect("the voter count fits a u32");
+    let offset = (1..=voters)
+        .find(|offset| {
+            serving
+                .get()
+                .checked_add(*offset)
+                .and_then(|view| next.primary(View::new(view)))
+                == Some(leader)
+        })
+        .expect("a voter is re-elected within one cycle of itself");
+    (serving, offset)
+}
+
 fn pivot() -> Pivot {
-    Pivot { q_i: vec![n(1), n(2)], q_ii: vec![n(1), n(0)] }
+    Pivot {
+        q_i: vec![n(1), n(2)],
+        q_ii: vec![n(1), n(0)],
+    }
 }
 
 /// The leader with the §8.7.7 machine SOLICITED, armed through the public
@@ -636,9 +672,11 @@ fn pivot() -> Pivot {
 #[rustfmt::skip]
 fn solicited_leader() -> (TestReplica, Ballot) {
     let mut r = primary();
+    let nomination = planned_nomination(&r, &SystemOperation::Increment(n(0)));
     step(&mut r, 20, Input::Reconfigure {
         op: SystemOperation::Increment(n(0)),
         pivot: Some(pivot()),
+        nomination: Some(nomination),
     });
     assert_eq!(r.progress().accepted(), Slot(COMMITTED + 1), "the establishing proposal appends");
     let effects = peer_step(&mut r, 21, n(0), prepare_ok(view(1), Slot(COMMITTED + 1)));

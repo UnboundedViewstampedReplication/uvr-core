@@ -166,6 +166,43 @@ fn qi_minus_leader(size: u32) -> Vec<NodeId> {
 /// The pivot of the size's arming proposal: the intersection is exactly
 /// the leader `n0`, `qI` a view-change quorum under config(e), `qII` a
 /// commit quorum under both configurations (§8.7.6).
+
+/// The test-side stand-in for the Planner (`docs/planner-protocol.md`): the
+/// nomination the plan carries for `op` at the replica's committed
+/// configuration and serving view, the least positive offset whose view
+/// re-elects the serving leader under the configuration the operation
+/// reaches. The replica core computes none of it (`docs/architecture.md` Q3).
+fn nomination_for(r: &TestReplica, op: &SystemOperation) -> (uvr::ids::View, u32) {
+    let progress = r.progress();
+    let table = uvr::configuration::OverlapTable::clone(progress.config());
+    let current = table.current().config.clone();
+    let serving = progress.current().view();
+    let next = table
+        .extend(op, progress.accepted().next().expect("the slot space"))
+        .expect("the operation folds")
+        .current()
+        .config
+        .clone();
+    let leader = current.primary(serving).expect("a voter serves");
+    let voters = u32::try_from(
+        next.order()
+            .iter()
+            .filter(|member| member.weight.0 != 0)
+            .count(),
+    )
+    .expect("the voter count fits a u32");
+    let offset = (1..=voters)
+        .find(|offset| {
+            serving
+                .get()
+                .checked_add(*offset)
+                .and_then(|view| next.primary(uvr::ids::View::new(view)))
+                == Some(leader)
+        })
+        .expect("a voter is re-elected within one cycle of itself");
+    (serving, offset)
+}
+
 fn pivot_of(size: u32) -> Pivot {
     let mut q_i = vec![n(0)];
     q_i.extend(qi_minus_leader(size));
@@ -397,12 +434,14 @@ fn solicited(size: u32) -> (TestReplica, Ballot) {
         "the fixture leads the view it runs"
     );
 
+    let nomination = nomination_for(&r, &SystemOperation::Increment(n(1)));
     let effects = step(
         &mut r,
         2,
         Input::Reconfigure {
             op: SystemOperation::Increment(n(1)),
             pivot: Some(pivot_of(size)),
+            nomination: Some(nomination),
         },
     );
     // The pivot routes the establishing Prepare to `qII − {L}` and nowhere
