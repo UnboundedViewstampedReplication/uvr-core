@@ -35,7 +35,7 @@ of the implementation. The likely role transitions the shield guards:
 - primary → follower: **backing down** (a higher ballot from any member at a
   legal slot), or the fence/evidence quorum of a later view;
 - backup → primary: the view-change win (`StartView` installs the new
-  history), or the era-boundary nomination rider re-electing the same leader;
+  history), or the era-boundary nomination operation re-electing the same leader;
 - Normal → ViewChange: a higher-view `StartViewChange` fence, or the election
   timeout tick;
 - ViewChange → Normal: a new history installed, or a later committed view

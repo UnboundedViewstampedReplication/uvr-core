@@ -123,7 +123,7 @@ into one correct in the diskless crash-recovery model by replacing each write
 to stable storage with a write to a crash-consistent quorum.
 The write terminates when replies arrive from a strict majority; the
 receiving processes add the written value to their volatile sets; crash
-vectors, gossiped, merged, and carried as riders on the protocol's existing
+vectors, gossiped, merged, and carried on the protocol's existing
 messages (Section 4 of the report), detect when a replying process has
 crashed and recovered, and stale replies are discarded and the request
 repeated.
@@ -261,7 +261,7 @@ continues the identity; anything else bumps it.
 The example boot fence code uses the TigerBeetle two-of-four resilient
 superblock reads.
 When the verdict is that the replica stopped under a clean shutdown, it
-resumes under a persisted identity that is a rider within the same
+resumes under a persisted identity that is carried within the same
 superblock.
 A torn transition engages the two-of-four rule; a verdict drawn from a
 superseded sequence cannot produce an unsafe continuation, because the

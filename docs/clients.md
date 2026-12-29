@@ -73,7 +73,7 @@ core's opaque 128-bit `OperationId`, so one client command is one
 3. **Phase two.** The leader runs the accept phase against the cohort: one
    round trip, a quorum of acceptances.
 4. **Commit.** The commit fact propagates, carried either as its own
-   message or as a rider on the front of the next phase-two.
+   message or attached to the front of the next phase-two.
 5. **Upcall and resolve.** On commit each node applies the slot to its
    application state. The node holding the client connection reads the
    command's identifier, checks its command-to-socket map, and if a

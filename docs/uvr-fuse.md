@@ -30,10 +30,11 @@ header's era authorises the head slot's op, and the header's guards discipline t
 head slot alone. Every later packed slot is authorised by the era the fold of the
 preceding slots established: the era advances once per establishing slot, so slot
 `first_slot + i` carries the era `era(head_ballot) + j`, where `j` counts the
-establishing operations among the first `i` packed ops. A `Nominate` rider
-establishes no era of its own: it shares the era of the slot it rides, so the
-rider's slot carries its carrier's era and the rider's commit-time bump enters the
-era the carrier's fold established (the NOMINATE chapter of
+establishing operations among the first `i` packed ops. A `Nominate` operation
+establishes no era of its own: it occupies its own packed slot and folds in the
+current era, so the nomination's slot carries the era the fold of the preceding
+slots established and its commit-time bump enters the
+era that fold established (the NOMINATE chapter of
 `docs/uvr-protocols.md`). The slab's `tail_ballot` is the ballot of its final
 packed slot, `first_slot + count - 1`, and the header does not carry it: the tail
 ballot is computed by the reconfiguration solver as it folds the schedule slot by
@@ -41,7 +42,7 @@ slot, one ballot per packed slot, and the acceptor's fold arrives at those ballo
 in the same order as it folds the slab. `tail_ballot` strictly exceeds
 `head_ballot` exactly when the slab spans an era boundary — when it packs more
 than one establishing operation; a slab whose packed ops share one era (one
-establishing op and the riders it carries) is an in-era slab and lands
+establishing op and any nominations beside it) is an in-era slab and lands
 `tail_ballot == head_ballot`. The slab's slots are
 `[first_slot, first_slot + count)`.
 
@@ -95,11 +96,11 @@ On receiving a `Fuse` from the primary:
    op folds through the ordinary system-op perimeter (the same `Configuration`
    refusals R1–R15 that an individual `Prepare` would meet) at that slot's own
    ballot, the ballot the solver computed for it. Each op is judged in-era at
-   its point in the sequence — a `Nominate` rider folds to the identical
-   configuration, never a solitary refusal, because the rider is judged inside
-   the slab's fold, never alone — and the journal stamps each packed slot with
-   the era the fold of the preceding slots established (§1), the rider's slot
-   sharing its carrier's era. The accept frontier advances per op and the
+   its point in the sequence — a `Nominate` operation folds to the identical
+   configuration at its own slot and establishes no era of its own — and the
+   journal stamps each packed slot with
+   the era the fold of the preceding slots established (§1), the nomination's slot
+   carrying that era. The accept frontier advances per op and the
    journal records the batch as one contiguous accept.
 4. Any op refusing mid-batch is unrepresentable when the header passed and the
    schedule is legal: the planner already certified the sequence, and slots are
@@ -119,7 +120,7 @@ head ballot the envelope started from: a promise at the head would leave every
 later packed slot's accept unpromised. The obligation is discharged as per-slot
 facts: the journal stamps each packed slot with the ballot's era the slot's accept
 promised, and the node's serving view lands at the tail's era when the slab
-commits — the nomination rider's bump carries it there in the same advance — or
+commits — the nomination's bump carries it there in the same advance — or
 paces the slab's eras one established era at a time (§4 step 4).
 
 **The slab assert.** The acceptor asserts the slab before it folds it, and the
@@ -165,13 +166,13 @@ batch travels as an ordinary `Prepare` and needs no envelope):
    batch whole: the packed schedule's maximal run of consecutive system
    entries segments into one era per establishing slot, the per-slot era
    stamps of §1 marking the boundaries — a maximal run of entries sharing
-   one era is one era's establishing fold, the establishing op and the
-   riders it carries — and the fold establishes the slab's eras in slot
+   one era is one era's establishing fold, the establishing op and any
+   nominations beside it — and the fold establishes the slab's eras in slot
    order (§8.7.1). The fold advances only as far as the serving view can
    carry: a run establishes at most one era past the view's era, except
-   that a run whose rider's nomination matches the serving view redeems
+   that a run whose nomination matches the serving view redeems
    its own advance, the bump landing the view at the run's era in the
-   same advance, so the solver's ridered schedules commit the whole slab
+   same advance, so the nomination-carrying schedules commit the whole slab
    in one advance and the leader stays stable across the slab's eras.
    What the view cannot carry defers: the fold stops before the run, the
    committed frontier stops at the last folded slot, and the deferred
@@ -259,7 +260,7 @@ runs back to back.
 - On quorum, every packed slot commits in order; one `CommitBatch` is
   broadcast per establishing run; the overlap table advances through the whole
   schedule, one era per establishing slot, the serving view landing at the
-  slab's final era on the rider's bump; subsequent client proposals land
+  slab's final era on the nomination's bump; subsequent client proposals land
   above the fused range.
 - The oversized schedule falls back to ordinary `Prepare`s.
 - The existing reconfiguration, reincarnation, and cold-start corpora pass

@@ -115,11 +115,11 @@ has seven parts:
   the commit of the tail advance the whole range.
 - **View movement, the leader hold.** The ballot of era and view strictly
   increases lexicographically at every succession. A boundary that changes the
-  voter sequence carries a `Nominate` rider with the least positive offset that
+  voter sequence carries a standalone `Nominate` operation with the least positive offset that
   re-elects the serving leader, and a step that evicts the serving leader
   names the era-entering increment alone. A scaling boundary preserves the
   voter sequence, so its era crossing performs the leader-preserving view
-  change of the full voter cycle and carries no rider.
+  change of the full voter cycle and carries no nomination.
 - **Identity discipline.** Identity minting, nonreuse and the host association
   are host obligations, not solver concerns. The solver never looks at a host
   ID: it is asked to add this member and remove that member, and the decision

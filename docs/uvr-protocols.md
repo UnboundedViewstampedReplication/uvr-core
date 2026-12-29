@@ -734,7 +734,7 @@ ignored. The candidate movers are ordered towards the target: joins and
 weight raises first, drains and departures after.
 
 The fold advances the era at every establishing slot and mints the
-`Nominate` rider that keeps the leader stable across the reconfiguration
+`Nominate` operation that keeps the leader stable across the reconfiguration
 (the NOMINATE chapter): the serving view is an argument, a snapshot supplied
 by the operator. The wire shape of a multi-operation step is the fuse
 envelope's (`docs/uvr-fuse.md`): the step's operations pack one per
@@ -749,7 +749,7 @@ cargo run --bin uvr-solve -- current.txt target.txt 3
 It reads the two configurations (one `node <id> <weight>` record per line,
 the deployment's running `era` and `view` named in the current file) and
 prints the plan one slot per line: the slot, the era and the view the slot
-establishes, and the operations the slot carries, riders included.
+establishes, and the operations the slot carries, nominations included.
 `unreachable` is a proof, not an error.
 
 Acquire state before promoting a learner.
@@ -780,7 +780,7 @@ step line per era.
 
 `target` is the membership the steps reach. The operation vocabulary is exactly
 the existing `SystemOperation` alphabet, `increment`, `decrement`, `double`,
-`halve`, `join` (with `position`), `leave`, and the `nominate` rider (with
+`halve`, `join` (with `position`), `leave`, and the `nominate` operation (with
 `from` and `offset`, the NOMINATE chapter), each naming `node` where the
 operation has one. JSON is parsed once at the tool perimeter into the
 serde-free `Plan`; the core never sees JSON. The codec refuses, on the way in,
@@ -874,7 +874,7 @@ configuration is `record(era).primary(from + offset)`, the same node the
 old arithmetic elected. The era component is never a claim the message
 carries: it is the fold's own answer. Under the per-slot era law
 (`docs/uvr-fuse.md` §1) a fused slab spans one era per establishing
-slot, so the run a rider sits in can establish an era several past the
+slot, so the run a nomination sits in can establish an era several past the
 view the committing advance started from, and a committed nomination
 lands the serving view there in the one published transition — the walk
 is grounded, every spanned era established by a slot the same advance
@@ -912,20 +912,18 @@ the prior bumps of the same advance produced.
 ### The fold's seats
 
 The nomination moves no mass and no membership. Folded in era it yields
-the identical configuration, so inside a `SystemOperation::Batch` it is
-a zero-mass rider under R14, and the seat it takes is the last
-sub-operation of every establishing batch that carries no scaling
-operation: the rider shares the step's own slot, so the bump lands
-exactly when the step's era is established. A standalone `Nominate` entry
-is legal: it folds in the current era and establishes no era of its own.
-A zero offset is refused with `ConfigError::ZeroNominationOffset`, the jump
-strictly increases (ViewJump's rule). A batch of one nomination is a legal
-zero-mass batch, a rotation instrument the solver does not use.
+the identical configuration, and it has only its standalone seat: a
+`SystemOperation::Batch` carries no nomination (R15,
+`ConfigError::NominateNotPlannable`), so a `Nominate` entry occupies its
+own slot, folds in the current era and establishes no era of its own, and
+its bump lands at that slot's commit. A zero offset is refused with
+`ConfigError::ZeroNominationOffset`, the jump
+strictly increases (ViewJump's rule).
 
 R13's solitude reserves the scaling eras: `Double` and `Halve` preserve
 the positive-weight sequence elementwise, a positive weight stays
 positive and a zero stays zero, and they touch no order, so the wrap
-never coincides with a scaling operation and the rider never needs a
+never coincides with a scaling operation and the nomination never needs a
 scaling seat. `Join` and `Leave` at weight zero insert and remove
 learners only, the voter subsequence is unchanged. The wrap is exactly a
 sub-operation that moves a member across weight zero: an `Increment`
@@ -939,25 +937,25 @@ number the leader holds when the plan begins, and naming it in the first
 emitted nomination. The fold walks the running view `v` — the view the
 parameter names plus the advances of the steps already walked — and every
 establishing slot whose operation is not a scaling operation gains a
-`Nominate { from: v, offset: u }` riding it, `u` the least positive offset
+`Nominate { from: v, offset: u }` at its own slot beside it, `u` the least positive offset
 with `primary(next, v + u) == primary(previous, v)`, the slot's era the one
-its own fold establishes. The rider's bump is the era entry the §8.7.8
+its own fold establishes. The nomination's bump is the era entry the §8.7.8
 gate demands: the re-electing offset across a wrap that would move the
 leader, and the count, the least offset that preserves the index, at a
 step that keeps it, which is the same view the machinery's own §13.4
 selector names.
 
-A scaling step carries no rider: R13 keeps `Double` and `Halve`
+A scaling step carries no nomination: R13 keeps `Double` and `Halve`
 solitary, and the scaling preserves the positive-weight sequence
 elementwise, so the leader never moves at one. That step's era boundary
 is crossed by the leader-preserving view change the host drives (§14.2),
 the least view past the running one selecting the constant leader, the
-same number `u` the rider would have named, so the chained views agree
+same number `u` the nomination would have named, so the chained views agree
 whichever carries the boundary. The running view advances by `u` at
 every step; the chained `from` values are the views the cluster actually
-holds, each rider's bump landing at its step's commit. A step that
+holds, each nomination's bump landing at its step's commit. A step that
 evicts the serving leader from the voter sequence cannot keep it: no
-offset re-elects the evicted, the step rides no rider, and the
+offset re-elects the evicted, the step carries no nomination, and the
 leadership passes to the arithmetic's choice; the next step's emission
 continues from the leader the new arithmetic names.
 
@@ -994,7 +992,7 @@ where the recorded votes hold no quorum the question changes nothing.
 
 ### The failure modes ruled out
 
-* **Leader bounce.** The rider shares the wrap's establishing slot: there
+* **Leader bounce.** The nomination occupies its own slot: there
   is no era between the old arithmetic and the bump in which the modulo
   rule would name the wrong leader, and no era after it in which the bump
   has not yet landed.
@@ -1025,7 +1023,7 @@ number) and the cluster safety checker runs; and when the view lags the
 established era after a step whose batch carried a scaling operation, the
 script drives the era-boundary view change (§14.2) to the
 leader-preserving view, the least view past the current one selecting the
-constant leader under the era's voters, the same number the rider the
+constant leader under the era's voters, the same number the nomination the
 step would have carried names, and the plan continues.
 
 The scenarios, in order:
@@ -1034,19 +1032,19 @@ The scenarios, in order:
    the genesis `(1, 1, 1)` to `(1, 1, 1, 1, 1)`. The route keeps the
    genesis membership as the target's prefix and appends: join at
    weight zero, increment, second join, second increment, the promotions
-   the wraps that carry the re-electing riders; four steps, four riders,
+   the wraps that carry the re-electing nominations; four steps, four nominations,
    the plan ends at view 15 with the unit-weight five.
 2. **The three-node replacement** at serving view 3, leader `n(0)`:
    the solver from `(n0, n1, n2)` to `(n0, n1, n3)`. The route joins
    the fresh identity at the old one's position, promotes it, drains the
    old identity, and evicts it, the promotion and the drain the moving
-   wraps; four steps, four riders, the plan ends at view 12 with the old
+   wraps; four steps, four nominations, the plan ends at view 12 with the old
    identity evicted and the fresh one seated at unit weight.
 3. **The five-node crash-reincarnation replace** at serving view 5,
    leader `n(0)`: crash `n(4)`, reopen its reincarnated life, and the solver
    from the unit five to the reincarnated identity in the old one's seat: join
    the reincarnated identity at weight zero, promote it, drain the old
-   identity, evict it. The four steps carry their riders, the moving
+   identity, evict it. The four steps carry their nominations, the moving
    wraps (the reincarnated identity's promotion, voters 5 to 6, and the old
    identity's drain, voters 6 to 5) re-electing; the plan ends at view
    20 with the unit-weight five, the reincarnated identity in the old seat.
@@ -1059,7 +1057,7 @@ view 3), and the plan cannot even cross its era boundaries, the §8.7.8
 gate refuses the second establishing operation while the view lags the
 established era (`EraTransitionOutstanding`, the face the
 crash-reincarnation scenario reaches first, at its second step). The
-fold's riders and the commit-time bump make the same ladder green, the
+fold's nominations and the commit-time bump make the same ladder green, the
 constant leader at every committed slot of all three scenarios. The
 bumped life's own seating is the §10 acquisition, the reincarnation path's
 business, and is not the ladder's assertion: the scenario asserts the

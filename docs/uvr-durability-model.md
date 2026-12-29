@@ -96,7 +96,7 @@ and equations follow `paper/paper.tex`.
 | G6 | View | A view identifies a leadership term. It may advance by more than one. | System Model; Holding the Leader |
 | G7 | Ballot order | A ballot is `b = (era, view)`. Ballots are ordered lexicographically with era first. | System Model; Conditional Agreement Theorem |
 | G8 | Primary selection | `ℓ(v) = voters[v mod \|voters\|]` over the ordered positive-weight membership. | System Model; Holding the Leader |
-| G9 | Nomination rider | A committed rider selects the least positive view offset that retains the serving leader across an era boundary. | Holding the Leader: The View Increment |
+| G9 | Nomination operation | A committed nomination selects the least positive view offset that retains the serving leader across an era boundary. | Holding the Leader: The View Increment |
 | G10 | Phase-two acceptance | The ordinary `Prepare` path accepts an operation under the leader's ballot and the replica's promise. | The UVR Protocol; One Message Step per Iteration |
 | G11 | Phase-one view change | `StartViewChange`, `DoViewChange` and `StartView` fence an old view and select a new primary's history. | The UVR Protocol |
 | G12 | Retained-view selection | Candidate histories rank by retained view and then by length. The selected history contains every committed entry. | The UVR Protocol; §1.3 above |
