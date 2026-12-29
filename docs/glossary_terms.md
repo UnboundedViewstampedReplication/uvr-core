@@ -3753,3 +3753,167 @@ the shape of one example, not a specification of UVR.
 - relation: the fold clause of the own-slot law, succeeding the extinct shared-carrier treatment the E06, E173, E199 and E271 senses describe; carries the same law at the fold as the paper clause (T78)
 - deps: fold (T02)
 - source: docs/uvr-protocols.md:912–921, :932–965, `8d59586`; fold implementation, commit 87fc5f3
+
+## T80
+- term: Instance
+- first: Paxos Made Simple, section 2.1 ("a sequence of separate instances of the Paxos consensus algorithm, the value chosen by the ith instance being the ith state machine command"); language ruling of 29 December 2026
+- class: terminology; mathematical structure
+- meaning: One run of the single-round Synod consensus algorithm at one position of the log. Many values may be proposed there, but once a quorum of acceptors has accepted one value the choice is fixed and is never undone: it is a ratchet. The fixing is a fact about quorums, not about what one node's log shows; a node may hold a value at that position which is never fixed, because its proposer fails before a quorum accepts it. The instance is the mathematical object; the slot is the log position it decides.
+- relation: Lamport's and Turner's term; Turner's instance era e(i) names the era in which the instance is fixed. The position is a Slot (T81) and the fixed value is the Entry (T82) in that slot.
+- deps: Slot (T81)
+- source: glossary language ruling of 29 December 2026
+
+## T81
+- term: Slot
+- first: language ruling of 29 December 2026
+- class: terminology
+- meaning: A logical position in the replicated log. A slot is a position that may still be empty, and an empty slot is a gap; what fills it is an entry. Operations occupy slots, and a slot is accepted, chosen or committed. The word replaces "instance" wherever this work speaks in its own voice; "instance" is kept only for the mathematical object and when reporting Lamport or Turner.
+- relation: the log position an Instance (T80) decides; this work's word for Turner's "instance"
+- deps: Replicated log (E11)
+- source: glossary language ruling of 29 December 2026
+
+## T82
+- term: Entry
+- first: language ruling of 29 December 2026
+- class: terminology
+- meaning: What a slot holds: the thing put in the slot. An entry is a host command, a reconfiguration operation or a batch of such operations; which kind it is depends on the application. An entry is not a slot: a slot is a position and may be empty, an entry is content. An entry is committed when the slot holding it is committed. Not the loop-invariant sense of "entry" (the entry assertion of the Fuse head guard).
+- relation: the content at a Slot (T81); the fixed value of an Instance (T80)
+- deps: Slot (T81)
+- source: glossary language ruling of 29 December 2026
+
+## T83
+- term: Instance era
+- first: Turner, "Unbounded Pipelining in Dynamically Reconfigurable Paxos Clusters", section IV ("an era e(i) to each instance i"); language ruling of 29 December 2026
+- class: terminology; mathematical structure
+- meaning: The era in which an instance is fixed: the era whose phase-two quorums may choose the instance's value. It is not read off the slot in isolation; the era progresses with the contiguous committed prefix of the log, so a slot beyond a gap has no determined era until the gap is filled. A ballot's era e(b) is a separate function belonging to the leader's message.
+- relation: Turner's function e(i); the era of an Instance (T80)
+- deps: Instance (T80); Era follows the log (E92)
+- source: glossary language ruling of 29 December 2026
+
+## T84
+- term: Establishing slot
+- first: formal/uvr-tla/README.md and `EstablishingSlot` in VrrCoreEras.tla; language ruling of 29 December 2026
+- class: correctness; reconfiguration
+- meaning: The slot occupied by the reconfiguration entry that establishes an era. An era advances once per establishing slot, and a slot's era is the number of establishing slots before it in the contiguous prefix. Only a reconfiguration entry establishes anything; a host command does not. The entry establishes the era when it occupies the slot, and a primary may install the new era's view only once its selected reports show that slot committed.
+- alias: establishing entry (the entry at that slot)
+- relation: succeeds the extinct E173 sense; the slot at which the paper's establishing operation lands
+- deps: Slot (T81); Entry (T82); Era follows the log (E92)
+- source: glossary language ruling of 29 December 2026
+
+## T85
+- term: Planned evidence
+- first: paper.tex §8.7.7 (the planned vote); docs/runtime-overlap-c-abi.md; language ruling of 29 December 2026
+- class: correctness; reconfiguration
+- meaning: The evidence the crossing ballot's prospective vote set solicits beside client operations. A recipient keeps its view, stays `Normal`, keeps accepting valid era-e prepares, and its answer is a vote in the planned quorum and nothing else: never counted toward a fence or an ordinary view-change quorum. The collection is machine-local and enters no promise space of any instance.
+- relation: the collected set at the runtime pivot (T89); carried by `PlannedEvidence.Machine` in Lean and the admission calls of the runtime overlap kernel
+- deps: casting vote (E08); adjacent-era quorum intersection
+- source: glossary language ruling of 29 December 2026
+
+## T86
+- term: Fresh slot
+- first: formal/uvr-lean/UVR/OwnLogInstall.lean (the premise `hstar`); language ruling of 29 December 2026
+- class: correctness; reconfiguration
+- meaning: A crossing instance that holds no acceptance under any ballot: for every node and every value, the instance has no acceptance. The machine arms on a fresh target; the premise is necessary, because a promise at the crossing ballot bans acceptances below it, and any choice there is vacuous for the same reason.
+- alias: fresh-slot premise; fresh crossing instance
+- relation: the premise of the install and of the publication in Lean; the earlier name for the premise retired on the word
+- deps: crossing slot (T86)
+- source: glossary language ruling of 29 December 2026
+- status: EXTINCT
+
+## T87
+- term: Crossing ballot
+- first: docs/uvr-durability-model.md; formal/uvr-lean/UVR/OwnLogInstall.lean; language ruling of 29 December 2026
+- class: correctness; reconfiguration
+- meaning: The ballot at which the planned vote is cast and the new era's view is armed. Its era selects the phase-one family that the prospective vote set must belong to: the pivot guard is membership of the vote set in the crossing ballot's phase-one family, not the old era's.
+- relation: the `target` ballot of the Lean install; its phase-one family is the prospective vote set's family
+- deps: era–view ballot; establishing slot (T84)
+- source: glossary language ruling of 29 December 2026
+
+## T88
+- term: Crossing slot
+- first: formal/uvr-lean/UVR/OwnLogInstall.lean; language ruling of 29 December 2026
+- class: correctness; reconfiguration
+- meaning: The instance the crossing ballot arms: the slot the planned operation occupies and the fresh slot whose premise the install carries. On a fresh crossing slot no choice exists, because a chosen ballot would need acceptances the premise forbids.
+- relation: the `istar` of the Lean install; the slot a crossing ballot establishes is an establishing slot (T84)
+- deps: crossing ballot (T87)
+- source: glossary language ruling of 29 December 2026
+
+## T89
+- term: Runtime pivot
+- first: docs/runtime-overlap-c-abi.md (the leader's collector); language ruling of 29 December 2026
+- class: correctness; reconfiguration
+- meaning: The leader's actual performance of the pivot: it solicits planned evidence, itself chooses which ballot of which era to place the entry under, forms the concrete vote set while collecting, and casts once. The choice of era is a run-time choice within the guard, not a theorem; what the guard demands of the concrete set is what the proofs state.
+- relation: the concrete instance of the singleton leader casting-vote pivot (E135); described in the model as the cast and in Lean as the install
+- deps: casting vote (E08); planned evidence (T85); leader overlap (T90)
+- source: glossary language ruling of 29 December 2026
+
+## T90
+- term: Leader overlap
+- first: paper.tex, the view-change overlap paragraph; language ruling of 29 December 2026
+- class: safety; reconfiguration
+- meaning: The overlap that keeps committed entries: the quorum reporting to the new primary must overlap every quorum that has committed an entry, so the selected history contains every committed one. In the runtime pivot the concrete sets realising the overlap are chosen for availability — which witnesses to wait for is the host's choice inside the guard.
+- relation: abstract form proved at the singleton leader casting-vote pivot (E135); the runtime choice is the runtime pivot (T89)
+- deps: adjacent-era quorum intersection; committed-history preservation
+- source: glossary language ruling of 29 December 2026
+
+## T91
+- term: Little q
+- first: language ruling of 29 December 2026
+- class: terminology
+- meaning: The concrete set of nodes actually answering at a run-time boundary: the collected evidence itself, not the family it was drawn from. The runtime chooses it within the guard; safety follows from the guard, not from overlap being automatic at the boundary.
+- alias: concrete quorum; the collected set
+- relation: the member of the big Q (T96) collected at the runtime pivot (T94)
+- deps: planned evidence (T91)
+- source: glossary language ruling of 29 December 2026
+- status: EXTINCT
+
+## T92
+- term: Witness
+- first: docs/runtime-overlap-c-abi.md (the boundary's fixed sets); language ruling of 29 December 2026
+- class: correctness; reconfiguration
+- meaning: The fixed set of identities whose evidence a collector accepts for one boundary: `active_q`, the active witness, and `prospective_q_prime`, the prospective witness. Evidence from outside the witness is refused. The witness is chosen when the host derives the boundary from the committed configuration, not at the moment of casting.
+- alias: active_q; prospective_q_prime; the fixed witness
+- relation: the little q (T97) frozen at the boundary; in the Lean install the machine's collected set plays this part
+- deps: planned evidence (T91)
+- source: glossary language ruling of 29 December 2026
+- status: EXTINCT
+
+## T93
+- term: Contiguous log prefix
+- first: language ruling of 29 December 2026
+- class: correctness
+- meaning: The committed prefix of the log with no gaps. Era determination needs contiguity: the era progresses with the contiguous committed prefix, so a slot beyond a gap has no determined era until the gap is filled. The loose phrase "the era goes with the slot" names the same fact wrongly; it is the prefix that carries the era.
+- relation: sharpens era follows the log (E92); the instance era (T83) is known from it
+- deps: era follows the log (E92); slot (T81)
+- source: glossary language ruling of 29 December 2026
+
+## T94
+- term: Two-configuration path
+- first: docs/uvr-reconfiguration-solver.md; language ruling of 29 December 2026
+- class: seam
+- meaning: The Java/OpenJML planner's interface: handed the current membership and the goal membership, it returns the establishing path alone. The Rust and Verus planners instead carry the four-intent contract. The divergence is deliberate and unresolved and is stated, not hidden.
+- relation: the Java counterpart of the Planner intent (T77)
+- deps: Planner intent (T77)
+- source: glossary language ruling of 29 December 2026
+- status: EXTINCT
+
+## T95
+- term: Four-intent contract
+- first: docs/planner-protocol.md; docs/architecture.md Q4; language ruling of 29 December 2026
+- class: protocol between host and solver
+- meaning: The Planner's whole request surface: add a node, remove a node, replace a node, or move the leadership. One intent with the serving configuration; the response is the plan. The host never names a target configuration, a view, a ballot or a nomination.
+- relation: the contract `uvr_plan` serves; the Rust and Verus planners carry it; succession of the same surfaces
+- deps: Planner intent (T77); Planner protocol (T24)
+- source: glossary language ruling of 29 December 2026
+- status: EXTINCT
+
+## T96
+- term: Install
+- first: formal/uvr-lean/UVR/OwnLogInstall.lean; docs/uvr-durability-model.md; language ruling of 29 December 2026
+- class: correctness; reconfiguration
+- meaning: The transition in which a primary installs its own retained log and takes the crossing ballot's view: it frames the new era's promises around the collected evidence, keeps acceptances unchanged, and carries the fresh-slot premise. The installing primary may not install until its selected reports show the establishing slot committed.
+- alias: installing primary (the replica performing it)
+- relation: Lean's `install_inv` and the model's `InstallView`; the runtime pivot (T94) gathers what it consumes
+- deps: crossing ballot (T85); fresh slot (T86); establishing slot (T84)
+- source: glossary language ruling of 29 December 2026
+- status: EXTINCT
