@@ -12,6 +12,13 @@ Aliases cross-reference their concept; fragments live in
 records are added with `uv run scripts/glossary.py add <import.md> --source
 <doc>`, and nothing already written is ever rebuilt, rewritten or dropped.
 
+This is the project's own minimal vocabulary, not a dictionary of the
+field's usage. One record names one sense of one term; a term already
+named is never re-entered under another sense, and near-synonyms are not
+recorded because another work uses them. Duplicated terms make the
+glossary worthless: every record must disambiguate, and anything that
+merely repeats or surveys an existing record is not added.
+
 ## E01
 - term: Non-stop reconfiguration
 - first: Paragraph 000 / S1.
@@ -3917,3 +3924,21 @@ the shape of one example, not a specification of UVR.
 - deps: crossing ballot (T85); fresh slot (T86); establishing slot (T84)
 - source: glossary language ruling of 29 December 2026
 - status: EXTINCT
+
+## T97
+- term: Mutation
+- first: language ruling of 29 December 2026
+- class: testing; evidence
+- meaning: A deliberate defect placed in one proof input and paired with exactly one named clause that the checker must report as violated at that clause. The pair is the evidence that the clause fires: a defect the checker cannot catch leaves the clause decorative. It is a controlled experiment — the clean run and the broken run, same machinery — and is not the red step of Red/Green TDD (T98): red and green name the process, and a mutation names the defect.
+- alias: None recorded.
+- relation: the solver's controls are mutations paired with their named postconditions; one that verifies cleanly is named in the report and never deleted
+- source: glossary language ruling of 29 December 2026
+
+## T98
+- term: Red/Green TDD
+- first: language ruling of 29 December 2026
+- class: testing; process
+- meaning: Build a failing test and check that it runs and fails — the red step — then fix the code until the test passes — the green step — so tested, testable code is the natural outcome rather than an afterthought. The cycle extends to red/green/refactor: because the tests always exist, code can be refactored under a confidently green suite. A strong type system reduces the need; with complex data and states, small data-driven unit tests still help.
+- alias: red/green/refactor (the full cycle)
+- relation: red and green name this process; a mutation (T97) is a defect, not a red step. The terminology sweep allows Red/red hits that mean this process and hunts the other thing: mutation testing dressed as "red testing".
+- source: glossary language ruling of 29 December 2026
