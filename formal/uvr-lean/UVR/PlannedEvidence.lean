@@ -6,9 +6,9 @@ import UVR.Adapter
 # Planned evidence is not a promise (the G2 reconciliation)
 
 The non-stop overlap transition solicits PLANNED evidence from the pivot's
-vote set `q'` under the CURRENT era (§8.7.7; the established ruling keeps the
-prospective phase-one quorum drawn under the old era, `paper.tex`'s
-`q ∈ QII_e`, `q' ∈ QI_e`, `q ∩ q' = {ℓ}`): a recipient retains its view, stays
+vote set `q'`, the crossing ballot's prospective phase-one quorum (§8.7.7;
+`paper.tex`'s governing equation `q ∈ QII_e`, `q' ∈ QI_{e+1}`, `q ∩ q' = {ℓ}`,
+under the membership committed at the leader): a recipient retains its view, stays
 `Normal`, keeps accepting valid era-e prepares, and its answer is a vote in
 the planned quorum and nothing else — never counted toward a fence or an
 ordinary view-change quorum. This module maps that mechanism onto the
@@ -39,7 +39,7 @@ contains every committed entry of the era — is discharged in
 of the committing quorum plus step 5's retention, not the answers. The
 answers' role is the phase-one completeness proved here. The other own-log
 composition obligation, the install's P4/P5 backing, is discharged in
-`UVR/OwnLogInstall.lean` for a virgin crossing instance, with the era bound
+`UVR/OwnLogInstall.lean` for a fresh crossing slot, with the era bound
 and the crossing ballot's family membership as its premises. Both concern
 the install, not the planned-evidence promise mapping.
 -/
@@ -51,8 +51,8 @@ variable {A V : Type} {q q' : UVR.NSet A} {ℓ : A}
 /-! ### The solicitation machine -/
 
 /-- The §8.7.7 machine over a pivot's quorum pair: `q` the era-e phase-two
-quorum the stream keeps serving, `q'` the era-e vote set the pivot fixed
-(drawn under the CURRENT era), `ℓ` the pivot.
+quorum the stream keeps serving, `q'` the prospective phase-one quorum of the
+crossing ballot's own era that the pivot fixed, `ℓ` the pivot.
 
 `collected a` says the pivot holds acceptor `a`'s PLANNED answer for the
 target ballot. `admit` is the runtime's admission discipline: an answer
@@ -108,8 +108,9 @@ theorem evidence_not_collected (m : Machine q q' ℓ) {a : A} (h : ¬ (q' a ∧ 
 
 /-- Completion: with every `q' \ {ℓ}` member answered and the pivot's own
 promise in, the record's eligibility predicate covers all of `q'` — the
-phase-one quorum obligation for the target ballot is met, and the quorum is
-drawn under the era the vote set was fixed in. -/
+phase-one quorum obligation for the target ballot is met at the vote set the
+pivot fixed. The vote set's membership of the target ballot's own phase-one
+family is the install's premise (`UVR/OwnLogInstall.lean`'s `hfam`). -/
 theorem completes_q' (m : Machine q q' ℓ) (hcomp : m.Complete) :
     ∀ a, q' a → castEligible m a :=
   CastingVote.completes_phase1 (castEligible m)
@@ -178,9 +179,9 @@ theorem planned_promise_exactly_self (P : Paxos A UVR.Ballot V) (self : A) (ista
 
 /-- The era-indexed invariants are preserved by the publication: every
 clause is framed, except P23 at the crossing instance, where the fresh
-target's fence is supplied by the crossing slot's virginity (the machine
-arms on a fresh target: the establishing commit of the era used the old-era
-ballot, so no acceptance lies at the crossing slot). -/
+target's fence is supplied by the fresh-slot premise (the machine arms on a
+fresh target: the establishing commit of the era used the old-era ballot, so
+no acceptance lies at the crossing slot). -/
 theorem publish_inv (P : Paxos A UVR.Ballot V) (self : A) (istar : Nat) (target : UVR.Ballot)
     (hstar : ∀ a c, ¬ P.accepted istar a c) (hI : P.Inv) :
     (publish P self istar target).Inv := by
@@ -244,7 +245,7 @@ theorem published_agreement (P : Paxos A UVR.Ballot V) (self : A) (istar : Nat)
 /-! ### The concrete three-node machine -/
 
 /-- The kernel-checked three-node machine on rung 6's `example3` pair: era-e
-phase-two quorum `{0, 1}`, era-e vote set `{0, 2}`, pivot `0`. Node `2` has
+phase-two quorum `{0, 1}`, crossing-era vote set `{0, 2}`, pivot `0`. Node `2` has
 answered; node `0`'s own answer is its casting vote and is not collected
 (the leader is never counted twice). -/
 def three : Machine (fun a : Nat => a = 0 ∨ a = 1) (fun a => a = 0 ∨ a = 2) 0 where

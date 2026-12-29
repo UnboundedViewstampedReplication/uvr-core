@@ -18,7 +18,7 @@ stay outside it. Completing the phase-one quorum was never in doubt
 
 * the collected answers enter the promise space as the crossing ballot's
   promises — they never fence the live era slots, because every fresh promise
-  sits at the crossing instance alone and the crossing slot is virgin
+  sits at the crossing instance alone and the crossing slot is fresh
   (`PlannedEvidence.publish_inv`'s arm discipline), so the era-e pipeline's
   guards frame across the cast (`install_frames_live`);
 * the pivot's own-log proposal is admitted at the crossing instance and
@@ -28,15 +28,16 @@ What is then proved:
 
 * `install_inv` — the composed record satisfies the era-indexed invariant
   `Paxos.Inv`. P4 frames: no `promisedV` enters, because P4 itself plus the
-  crossing slot's virginity makes any promisedV at the crossing ballot
+  crossing slot's freshness makes any promisedV at the crossing ballot
   impossible. P5's promiser clause discharges from the machine's
   completeness over the prospective quorum, and P5's own family clause — the
   crossing ballot's phase-one quorum family must admit the vote set the
   pivot fixed — is the one load-bearing premise, taken exactly as P5 states
   it, never weakened;
 * `install_demands_family` — the kernel-checked negative control: with
-  concrete two-era phase-one families in which the era-e vote set is legal
-  but the crossing ballot's own family refuses it, the composed record
+  concrete two-era phase-one families in which the vote set is legal in the
+  old era's family but the crossing ballot's own family refuses it, the
+  composed record
   VIOLATES P5 at the added proposal. The family clause is therefore not an
   invention: without it the own-log install has no phase-one backing, which
   is precisely the disagreement this module reconciles;
@@ -55,7 +56,7 @@ What is then proved:
   the negative control demands.
 
 What is deliberately not claimed: liveness (that a pivot exists, that
-messages arrive); the non-virgin crossing slot (the bridgehead's machine
+messages arrive); the non-fresh crossing slot (the bridgehead's machine
 arms on a fresh target, so no promisedV record enters at the cast); and any
 change to the era-indexed agreement or selection statements — none is made.
 
@@ -181,7 +182,7 @@ theorem install_promised_q' (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Mach
 /-- P5's discharge for the own-log proposal: the prospective quorum's
 coverage by the cast's promises, with the value rule's promisedV branch
 witness-free because any promisedV at the crossing ballot would carry an
-acceptance at the virgin crossing slot. -/
+acceptance at the fresh crossing slot. -/
 theorem install_p5_self (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V)
     (hI : P.Inv) (hstar : ∀ a c, ¬ P.accepted istar a c)
@@ -237,7 +238,7 @@ theorem install_eraLe (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q 
     subst hb
     simpa [install] using hble
 /-- P23: a fresh promise at the crossing slot forbids nothing, because that
-slot is virgin — `hstar` — so only underlying promises reach the rule. -/
+slot is fresh — `hstar` — so only underlying promises reach the rule. -/
 theorem install_p23 (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V)
     (hI : P.Inv) (_heraP : EraLe' P)
@@ -271,7 +272,7 @@ theorem install_p4 (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' 
 /-- P5 at a proposal of the underlying history: the same quorum and promises
 carry over, and the value rule is untouched away from the crossing instance.
 At the crossing instance itself the maximal-promise clause is vacuous for the
-same virginity reason. -/
+same fresh-slot reason. -/
 theorem install_p5_other (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' ℓ)
     (istar : Nat) (target : UVR.Ballot) (own : V)
     (hI : P.Inv) (_heraP : EraLe' P)
@@ -352,7 +353,7 @@ theorem install_p7 (P : Paxos A UVR.Ballot V) (m : PlannedEvidence.Machine q q' 
 
 /-- The era-indexed invariant of the composed record. Premises: the
 underlying invariant and promised-ballot era bound; the crossing slot's
-virginity (the bridgehead's arm discipline); the crossing ballot's era
+fresh-slot premise (the bridgehead's arm discipline); the crossing ballot's era
 bound; P5's own family clause `P.QI (P.era target) q'` — the pivot-selection
 duty the negative control below proves load-bearing; and the machine's
 completeness. No selection statement is weakened. -/
@@ -515,9 +516,8 @@ theorem base3_install_frames_live (own : Unit) (i : Nat) (hne : i ≠ 9) (a : Na
 
 /-! ### The family clause is load bearing: the exposing model check -/
 
-/-- A concrete two-era phase-one family pair: the era-e vote set is legal in
-the era the vote set was fixed in, and the crossing ballot's own era-3
-family refuses it. -/
+/-- A concrete two-era phase-one family pair: the vote set is legal in the
+old era's family, and the crossing ballot's own era-3 family refuses it. -/
 def gapQI : Nat → UVR.QSys Nat :=
   fun e q => if e = 2 then q 0 ∧ (q 1 ∨ q 2) else q 1 ∧ q 2
 
@@ -536,8 +536,8 @@ def gap : Paxos Nat UVR.Ballot Unit where
   v := fun _ _ => ()
 
 /-- The casting-vote premises hold: the pivot pair is era-legal under the
-era the vote set was fixed in, the machine is complete, and the crossing
-slot is virgin with the ballot's era bound met. -/
+old era's family alone, the machine is complete, and the crossing slot is
+fresh with the ballot's era bound met. -/
 theorem gap_fixed_under_current_era : gap.QI 2 (fun a => a = 0 ∨ a = 2) := by
   simp [gap, gapQI]
 
@@ -595,7 +595,7 @@ theorem five_install_family :
   ⟨ReincarnationFive.e1_e2_pivot.2.2, ReincarnationFive.e1_e2_pivot.2.1,
     five_pivot_not_old_family⟩
 
-/-- The fresh-slot premise is necessary, not incidental (ticket 1530): the
+/-- The fresh-slot premise is necessary, not incidental: the
 cast adds fresh promises at the crossing ballot for the pivot and every
 collected node, and P23 turns such a promise into a ban on acceptances below
 the crossing ballot. So if the crossing slot already holds an acceptance at a

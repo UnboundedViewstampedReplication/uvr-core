@@ -26,8 +26,8 @@ collected answers:
 Hence the collected answers certify nothing here: the certification is the
 pivot's casting-vote position, and the answers' role remains the phase-one
 completeness proved in `UVR/PlannedEvidence.lean`. Containment does NOT
-depend on the install's virginity premise — it is a statement about the
-underlying history, and it covers non-virgin instances equally.
+depend on the install's fresh-slot premise — it is a statement about the
+underlying history, and it covers fresh and non-fresh instances equally.
 
 Binder names carry a `_` prefix where a premise is not used by the proof
 (`_hch`, `_hq'`, `_hI`, `_hq`): the choice itself and the quorum's family

@@ -1,5 +1,8 @@
 import UVR.Core
 import UVR.Adapter
+import UVR.PlannedEvidence
+import UVR.OwnLogInstall
+import UVR.OwnLogContainment
 #print axioms UVR.Synod.theorem8
 #print axioms UVR.Topology.overlap
 #print axioms UVR.Paxos.agreement
@@ -76,3 +79,65 @@ import UVR.Adapter
 #print axioms toCorePaxos
 #print axioms old_inv_core
 #print axioms theorem10_bridge
+#print axioms PlannedEvidence.routing_direct
+#print axioms PlannedEvidence.guard_preserved_by_record
+#print axioms PlannedEvidence.evidence_not_collected
+#print axioms PlannedEvidence.completes_q'
+#print axioms PlannedEvidence.publish_promised
+#print axioms PlannedEvidence.publish_promisedV
+#print axioms PlannedEvidence.publish_accepted
+#print axioms PlannedEvidence.planned_promise_exactly_self
+#print axioms PlannedEvidence.publish_inv
+#print axioms PlannedEvidence.publish_eraLe'
+#print axioms PlannedEvidence.publish_frames_outcome
+#print axioms PlannedEvidence.published_agreement
+#print axioms PlannedEvidence.three_refuses_outer
+#print axioms PlannedEvidence.three_refuses_self
+#print axioms PlannedEvidence.three_completes
+#print axioms PlannedEvidence.three_publish_excludes_answer
+#print axioms PlannedEvidence.three_publish_self_promise
+#print axioms PlannedEvidence.three_cast_era_bound
+#print axioms PlannedEvidence.relabelled_fences
+#print axioms OwnLogInstall.install_promised
+#print axioms OwnLogInstall.install_proposed
+#print axioms OwnLogInstall.install_v_self
+#print axioms OwnLogInstall.install_v_other
+#print axioms OwnLogInstall.install_frames_live
+#print axioms OwnLogInstall.install_promised_exactly
+#print axioms OwnLogInstall.install_promised_q'
+#print axioms OwnLogInstall.install_p5_self
+#print axioms OwnLogInstall.install_p1
+#print axioms OwnLogInstall.install_mono
+#print axioms OwnLogInstall.install_eraLe
+#print axioms OwnLogInstall.install_p23
+#print axioms OwnLogInstall.install_p4
+#print axioms OwnLogInstall.install_p5_other
+#print axioms OwnLogInstall.install_p5
+#print axioms OwnLogInstall.install_p6
+#print axioms OwnLogInstall.install_p7
+#print axioms OwnLogInstall.install_inv
+#print axioms OwnLogInstall.install_eraLe'
+#print axioms OwnLogInstall.install_agreement
+#print axioms OwnLogInstall.base3_inv
+#print axioms OwnLogInstall.base3_virgin
+#print axioms OwnLogInstall.base3_complete
+#print axioms OwnLogInstall.base3_family
+#print axioms OwnLogInstall.base3_era_bound
+#print axioms OwnLogInstall.base3_eraLe
+#print axioms OwnLogInstall.base3_install_inv
+#print axioms OwnLogInstall.base3_install_promises_self
+#print axioms OwnLogInstall.base3_install_promises_answer
+#print axioms OwnLogInstall.base3_install_excludes_outer
+#print axioms OwnLogInstall.base3_install_frames_live
+#print axioms OwnLogInstall.gap_fixed_under_current_era
+#print axioms OwnLogInstall.gap_complete
+#print axioms OwnLogInstall.gap_virgin
+#print axioms OwnLogInstall.gap_era_bound
+#print axioms OwnLogInstall.install_demands_family
+#print axioms OwnLogInstall.five_pivot_not_old_family
+#print axioms OwnLogInstall.five_install_family
+#print axioms OwnLogInstall.install_requires_fresh_slot
+#print axioms OwnLogInstall.no_choice_at_fresh_slot
+#print axioms OwnLogContainment.committed_entry_in_own_log
+#print axioms OwnLogContainment.chosen_entry_in_own_log
+#print axioms OwnLogContainment.own_log_covers_sent
