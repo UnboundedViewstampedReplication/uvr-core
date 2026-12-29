@@ -119,6 +119,13 @@ pub mod quorum;
 pub mod reconfiguration;
 pub mod replica;
 pub mod solve;
+// The adapter between the production reconfiguration fold and the Verus-proved
+// reducer (`-adapter`: a pure two-direction mapping over an identity table).
+// Same feature and dependency as the overlap seam above: nothing follows
+// from the feature beyond the `solver-verus` path crate.
+#[cfg(feature = "c-abi")]
+#[path = "solve-adapter.rs"]
+pub mod solve_adapter;
 #[path = "timeout-policy.rs"]
 pub mod timeout;
 #[path = "wire-codec.rs"]
