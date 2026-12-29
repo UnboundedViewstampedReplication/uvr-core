@@ -125,6 +125,65 @@ int32_t uvr_solve(const uint8_t *req, size_t req_len,
 int32_t uvr_fold(const uint8_t *req, size_t req_len,
                  uint8_t *out, size_t out_cap, size_t *out_len);
 
+/* The runtime-overlap kernel: the leader's collector across one era
+ * boundary (`docs/runtime-overlap-c-abi.md`). Same call shape and same buffer
+ * law as uvr_solve: each call takes the whole state it needs as wire bytes
+ * and returns the whole state it produced; nothing is retained.
+ *
+ * A status of 0 or more is the kernel's own outcome: 0 is success (for the
+ * admission calls, admitted), 1 to 9 a named unchanged refusal. A negative
+ * status is the call's own: refused, malformed, short buffer or panicked.
+ * On a status other than 0, *out_len is 0, except TOO_SMALL, where it is the
+ * size needed.
+ */
+enum {
+    UVR_OVERLAP_OK = 0,
+    UVR_OVERLAP_UNCHANGED_UNKNOWN_SENDER = 1,
+    UVR_OVERLAP_UNCHANGED_STALE_TARGET = 2,
+    UVR_OVERLAP_UNCHANGED_DUPLICATE = 3,
+    UVR_OVERLAP_UNCHANGED_NONMEMBER = 4,
+    UVR_OVERLAP_UNCHANGED_LEADER = 5,
+    UVR_OVERLAP_UNCHANGED_KIND = 6,
+    UVR_OVERLAP_UNCHANGED_STATE = 7,
+    UVR_OVERLAP_UNCHANGED_REPORT = 8,
+    UVR_OVERLAP_UNCHANGED_SLOT = 9,
+    UVR_OVERLAP_REFUSED = -1,
+    UVR_OVERLAP_MALFORMED = -2,
+    UVR_OVERLAP_TOO_SMALL = -3,
+    UVR_OVERLAP_PANICKED = -4
+};
+
+/* The kernel's runtime states and evidence kinds, as they appear in a
+ * runtime's state byte and an evidence's kind byte. */
+enum {
+    UVR_OVERLAP_COLLECTING = 0,
+    UVR_OVERLAP_CAST = 1,
+    UVR_OVERLAP_ABORTED = 2,
+    UVR_OVERLAP_KIND_PROMISE = 1,
+    UVR_OVERLAP_KIND_ACCEPTANCE = 2
+};
+
+#define UVR_OVERLAP_CALL(name) \
+    int32_t name(const uint8_t *req, size_t req_len, \
+                 uint8_t *out, size_t out_cap, size_t *out_len)
+
+/* Open a boundary: a runtime collecting with no evidence. */
+UVR_OVERLAP_CALL(uvr_overlap_open);
+/* Admit one promise into the runtime's evidence; the status is the outcome. */
+UVR_OVERLAP_CALL(uvr_overlap_promise);
+/* Admit one acceptance into a slot's acceptor set; the status is the outcome. */
+UVR_OVERLAP_CALL(uvr_overlap_acceptance);
+/* Whether the runtime is ready to cast: a boolean. */
+UVR_OVERLAP_CALL(uvr_overlap_ready);
+/* The one casting vote, advancing the leader's own promise with it. */
+UVR_OVERLAP_CALL(uvr_overlap_cast);
+/* Abort a collection: the evidence is cleared, the promise is not advanced. */
+UVR_OVERLAP_CALL(uvr_overlap_abort);
+/* The runtime's three live guards at a ballot: three booleans. */
+UVR_OVERLAP_CALL(uvr_overlap_guards);
+/* Whether a value may be installed or proposed at a slot: a boolean. */
+UVR_OVERLAP_CALL(uvr_overlap_install);
+
 #ifdef __cplusplus
 }
 #endif

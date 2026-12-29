@@ -88,6 +88,11 @@ pub mod c_abi;
 #[cfg(feature = "c-abi")]
 #[path = "c-abi-solve.rs"]
 pub mod c_abi_solve;
+// The runtime-overlap kernel's C API (`docs/runtime-overlap-c-abi.md`): the
+// same shape and ownership law again, over the state the caller carries.
+#[cfg(feature = "c-abi")]
+#[path = "c-abi-overlap.rs"]
+pub mod c_abi_overlap;
 #[path = "ingress-policy.rs"]
 pub mod ingress;
 #[path = "invariant-check.rs"]

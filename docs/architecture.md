@@ -826,6 +826,24 @@ way. The concession is bounded by an explicit allowlist rather than left open:
 `tests/manifest_contract.rs`, so a third entry requires an amendment here rather than a
 quiet commit.
 
-**Consequence.** `serde` and `serde_json` remain `optional = true` under
-`[dependencies]`, and `cargo tree -e normal --no-default-features` still prints the crate
-alone.
+**Amendment (runtime-overlap kernel).** The runtime-overlap kernel is verified in
+`solver-verus/`, a sibling crate in this repository with an empty default dependency
+set: its only dependency, `vstd`, is optional proof tooling. The C API that drives the
+kernel (`docs/runtime-overlap-c-abi.md`) lives in this crate's `c-abi` feature, so the
+crate reaches the kernel as an optional path dependency, `solver-verus`, behind that
+feature and behind no other. The alternative, a second copy of the kernel's source in
+this crate, would be a second expression maintained by hand and verified by neither
+lane. The path is a first-party crate pinned by the repository's own commit, not a
+moving registry version, and a `default-features = false` consumer never builds it.
+
+**Consequence.** `serde`, `serde_json` and `solver-verus` remain `optional = true`
+under `[dependencies]`, `[dependencies]` names exactly that allowlist, asserted by
+`tests/manifest_contract.rs`, and `cargo tree -e normal --no-default-features` still
+prints the crate alone.
+
+**Publication consequence.** The path dependency names a first-party crate with
+`publish = false`. Cargo therefore refuses to package or publish `uvr-core` while that
+declaration is present, even though the dependency is optional. This is the accepted
+trade for one verified kernel shared by the C ABI and the demo. A registry release
+requires a separate packaging decision; the dependency must not be removed or
+replaced silently to obtain a publishable package.

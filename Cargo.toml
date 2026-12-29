@@ -76,6 +76,11 @@ required-features = ["uvr"]
 [dependencies]
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
+# The runtime-overlap kernel, verified in the Verus lane and reached by the
+# `c-abi` feature only (`docs/architecture.md`, P3 amendment). A first-party
+# path crate with an empty default dependency set: `vstd` is its optional
+# proof tooling and is never enabled here.
+solver-verus = { path = "solver-verus", optional = true }
 
 # `serde` buys derives on the wire types only. It never becomes the wire format:
 # the binary codec in `wire` is normative so the spec §13.1 suffix budget stays
@@ -98,7 +103,10 @@ trace = []
 default = []
 serde = ["dep:serde", "dep:serde_json"]
 maelstrom = ["serde", "dep:serde_json"]
-c-abi = []
+# The C ABI seams: the replica seam, the solver API and the runtime-overlap
+# kernel (`docs/runtime-overlap-c-abi.md`). The kernel is the `solver-verus`
+# path crate; nothing else follows from the feature.
+c-abi = ["dep:solver-verus"]
 
 # Build-time tooling for `cargo test`, not a consumer's supply chain: nothing here
 # reaches a crate that depends on `uvr-core`, and the [dependencies] gate above is

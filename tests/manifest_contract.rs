@@ -171,11 +171,13 @@ fn feature_table_declares_the_gated_lanes() {
 /// The complete set of permitted optional `[dependencies]`, in sorted order.
 ///
 /// Every entry is feature-gated and never reaches a `default-features = false`
-/// consumer; the non-optional gate above is what protects the consumer. Both
-/// are crates.io entries. A git entry — such as the demo transport's codec,
-/// which this crate once carried pinned by revision — is a decision, not a
-/// convenience, and has to be made again here.
-const OPTIONAL_DEPENDENCY_ALLOWLIST: [&str; 2] = ["serde", "serde_json"];
+/// consumer; the non-optional gate above is what protects the consumer. The
+/// first two are crates.io entries. The third is the repository's own
+/// Verus-mirrored crate, reached only by the `c-abi` feature for the
+/// runtime-overlap kernel (P3, the amendment). A git entry — such as the demo
+/// transport's codec, which this crate once carried pinned by revision — is a
+/// decision, not a convenience, and has to be made again here.
+const OPTIONAL_DEPENDENCY_ALLOWLIST: [&str; 3] = ["serde", "serde_json", "solver-verus"];
 
 #[test]
 fn optional_dependency_set_is_exactly_the_allowlist() {

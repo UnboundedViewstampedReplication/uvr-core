@@ -57,7 +57,7 @@ pub unsafe extern "C" fn uvr_solve(
     out_len: *mut usize,
 ) -> i32 {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let mut cursor = UnpackCursor::new(request(req, req_len)?);
+        let mut cursor = UnpackCursor::new(request(req, req_len, UVR_SOLVE_MALFORMED)?);
         let current = configuration(&mut cursor)?;
         let target = configuration(&mut cursor)?;
         finished(&cursor)?;
@@ -67,7 +67,15 @@ pub unsafe extern "C" fn uvr_solve(
             bytes
         }))
     }));
-    deliver(result, out, out_cap, out_len, NO_PLAN)
+    deliver(
+        result,
+        out,
+        out_cap,
+        out_len,
+        NO_PLAN,
+        UVR_SOLVE_TOO_SMALL,
+        UVR_SOLVE_PANICKED,
+    )
 }
 
 /// The Reducer: the fold of a path into slots from a starting ballot and slot,
@@ -85,7 +93,7 @@ pub unsafe extern "C" fn uvr_fold(
     out_len: *mut usize,
 ) -> i32 {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let mut cursor = UnpackCursor::new(request(req, req_len)?);
+        let mut cursor = UnpackCursor::new(request(req, req_len, UVR_SOLVE_MALFORMED)?);
         let era = unpack(&mut cursor)?;
         let view = unpack(&mut cursor)?;
         let slot: Slot = unpack(&mut cursor)?;
@@ -105,29 +113,42 @@ pub unsafe extern "C" fn uvr_fold(
             bytes
         }))
     }));
-    deliver(result, out, out_cap, out_len, REFUSED)
+    deliver(
+        result,
+        out,
+        out_cap,
+        out_len,
+        REFUSED,
+        UVR_SOLVE_TOO_SMALL,
+        UVR_SOLVE_PANICKED,
+    )
 }
 
 /// The work of one call: `Ok(None)` is the call's own negative answer, which
 /// every entry point reports with its own status.
-type Work = Result<Option<Vec<u8>>, i32>;
+pub(crate) type Work = Result<Option<Vec<u8>>, i32>;
 
 const NO_PLAN: i32 = UVR_SOLVE_NO_PLAN;
 const REFUSED: i32 = UVR_SOLVE_REFUSED;
 
-/// Reports the work in the caller's buffer and status.
-fn deliver(
+/// Reports the work in the caller's buffer and status. A success is 0 and
+/// `negative` is the call's own answer; `too_small` and `panicked` are the
+/// call's ABI-level statuses, so the runtime-overlap shim shares this path with
+/// its own numbering.
+pub(crate) fn deliver(
     result: std::thread::Result<Work>,
     out: *mut u8,
     out_cap: usize,
     out_len: *mut usize,
     negative: i32,
+    too_small: i32,
+    panicked: i32,
 ) -> i32 {
     let (status, bytes) = match result {
-        Ok(Ok(Some(bytes))) => (UVR_SOLVE_OK, bytes),
+        Ok(Ok(Some(bytes))) => (0, bytes),
         Ok(Ok(None)) => (negative, Vec::new()),
         Ok(Err(status)) => (status, Vec::new()),
-        Err(_) => (UVR_SOLVE_PANICKED, Vec::new()),
+        Err(_) => (panicked, Vec::new()),
     };
     // SAFETY: the caller guarantees `out_len` is a valid pointer or null, and
     // `out` holds `out_cap` writable bytes.
@@ -135,32 +156,37 @@ fn deliver(
         if !out_len.is_null() {
             *out_len = bytes.len();
         }
-        if status != UVR_SOLVE_OK {
+        if status != 0 {
             return status;
         }
         if bytes.is_empty() {
-            return UVR_SOLVE_OK;
+            return 0;
         }
         if out.is_null() || out_cap < bytes.len() {
             if !out_len.is_null() {
                 *out_len = bytes.len();
             }
-            return UVR_SOLVE_TOO_SMALL;
+            return too_small;
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len());
     }
-    UVR_SOLVE_OK
+    0
 }
 
 /// The request bytes, or the status that says the caller's pointers are wrong.
-fn request(req: *const u8, req_len: usize) -> Result<&'static [u8], i32> {
+/// `malformed` is the call's own encoding status.
+pub(crate) fn request(
+    req: *const u8,
+    req_len: usize,
+    malformed: i32,
+) -> Result<&'static [u8], i32> {
     if req_len == 0 {
         // A zero-length request is a well-formed empty slice, though no entry
         // point accepts one as a whole request.
         return Ok(&[]);
     }
     if req.is_null() {
-        return Err(UVR_SOLVE_MALFORMED);
+        return Err(malformed);
     }
     // SAFETY: the caller guarantees `req_len` readable bytes at `req`.
     Ok(unsafe { std::slice::from_raw_parts(req, req_len) })
