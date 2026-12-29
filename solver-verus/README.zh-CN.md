@@ -29,7 +29,7 @@ cargo test --locked
 ```
 
 验证通道运行 `cargo verus verify --features verus -- --expand-errors`。
-绿色运行报告 `verification results:: 72 verified, 0 errors`。同样的结果必须
+绿色运行报告 `verification results:: 153 verified, 0 errors`。同样的结果必须
 在无假设闸门下成立——该闸门拒绝 `assume`、`admit` 与 `external_body`，
 而不是仅仅没有发现它们：
 
@@ -40,8 +40,9 @@ cargo test --locked
 `--no-cheating` 无法经由 `cargo verus` 传递，因为 cargo 会以 `--is-vstd`
 自行编译 `vstd`；上面的独立运行验证的是同一份 crate 源码。
 
-测试通道报告十三个通过的场景：reducer 的替换、精确缩放往返、独立提名与拒绝测试，
-以及 planner 的添加、移除、替换、移动 leader、无解与坏候选测试。
+测试通道报告二十个通过的场景：reducer 的替换、精确缩放往返、独立提名与拒绝测试；
+planner 的添加、移除、替换、移动 leader、无解与坏候选测试；以及七个 overlap 场景，
+覆盖 Java 示例、每个具名拒绝、原子 cast/abort、own-log 选择、活动卫兵与封闭域穷尽检查。
 
 ## Reducer 表面
 
@@ -77,6 +78,33 @@ planner 构造有界重构计划；只有当 reducer 完整消耗候选、且目
 意味着在该有限空间中没有被接受的计划；归约结果仍暴露最后一次尝试，包括
 剩余后缀与独立的 era、slot、视图增量。reducer 是唯一的合法性 oracle：
 不存在第二套合法性实现。
+
+## Runtime-overlap 内核
+
+`overlap` 是经检查的 `solver/UvrOverlap.java` 内核的 Rust/Verus 直接移植。普通
+Rust 构建擦除 Verus 契约后执行完全相同的函数体。标量数组、固定 witness、具名不变
+结果、`Runtime` 字段和转换卫兵保持 Java 语义；仅增加 Rust 全函数下标与显式数值界。
+
+几何 witness 是 `valid_paper_pivot`：`active_q` 与 `prospective_q_prime` 都在
+**旧 era** 权重下构成严格多数，其交集恰为 leader，era 前进一次，且新权重选择目标主节点。
+`valid_surface` 还将畸形形状作为普通的 false 结果。
+
+`admit_promise` 与 `admit_acceptance` 用分离的布尔数组保存 phase-one 与 phase-two
+证据。具名结果覆盖 state、kind、未知发送者、stale target、重复、leader、非成员、无效
+report 与错误 slot。每次拒绝都保持不变；接受的身份只设置一次。不变式
+`seen_promise[i] ==> prospective_q_prime[i] && i != leader` 与单例几何共同证明
+`noninterference`。
+
+`ready_cast` 要求完整的非 leader prospective 证据、有效 pivot、尚未推进的自身 promise、
+已提交 successor、有效后缀报告、pipeline frontier 位于后缀边界且没有 superseding fence。
+随后 `Runtime::cast` 执行唯一一次 cast：推进当前 ballot 与暂缓的自身 promise、关闭旧
+提案并进入 `CAST`，否则保持每个 runtime 字段不变。`abort` 清除易失证据而不完成 phase one。
+
+`valid_suffix_reports`、`greatest_report_for_slot` 与 `report_permits_value` 直接实现
+P4/P5。`may_propose_at_new_ballot` 仅在 cast 之后、且 own-log 值等于该 slot 的最大报告值时
+才允许该值；free report 允许所提供的值。不存在未经证明的 own-log 捷径。
+`may_choose_at_slot`、`may_choose_tail` 与 `response_set_preserved` 保留独立的逐 slot P7
+和固定响应集义务。不增加传输、C ABI、host wiring 或 liveness 机制。
 
 ## JML 到 Verus 的映射
 

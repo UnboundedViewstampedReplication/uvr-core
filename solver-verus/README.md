@@ -31,7 +31,7 @@ cargo test --locked
 ```
 
 The verify lane runs `cargo verus verify --features verus -- --expand-errors`.
-A green run reports `verification results:: 72 verified, 0 errors`. The same
+A green run reports `verification results:: 153 verified, 0 errors`. The same
 result must hold under the no-assumptions gate, which rejects `assume`,
 `admit` and `external_body` rather than merely finding none:
 
@@ -43,10 +43,12 @@ result must hold under the no-assumptions gate, which rejects `assume`,
 `vstd` itself with `--is-vstd`; the standalone run above verifies the same
 crate sources.
 
-The test lane reports thirteen passing scenarios: the reducer's replacement,
-exact scaling round trip, standalone-nomination and refusal tests, and the
+The test lane reports twenty passing scenarios: the reducer's replacement,
+exact scaling round trip, standalone-nomination and refusal tests; the
 planner's add, remove, replacement, move leader, no plan and bad candidate
-tests.
+tests; and seven overlap scenarios covering the Java examples, every named
+refusal, atomic cast/abort, own-log selection, live guards and exhaustive
+closed-domain checks.
 
 ## Reducer surface
 
@@ -91,6 +93,42 @@ mean no accepted plan in that finite space; the reduction still exposes the
 last attempt, with its remaining suffix and the independent era, slot and view
 deltas. The reducer is the only legality oracle: no second legality
 implementation exists.
+
+## Runtime-overlap kernel
+
+`overlap` is the direct Rust/Verus port of the checked `solver/UvrOverlap.java`
+kernel. The ordinary Rust build executes the same function bodies with the
+Verus contracts erased. The scalar arrays, fixed witnesses, named unchanged
+outcomes, `Runtime` fields and transition guards retain their Java meanings;
+only Rust's total indexing and explicit numeric bounds are added.
+
+The geometric witness is `valid_paper_pivot`: both `active_q` and
+`prospective_q_prime` are strict majorities under the **old-era** weights, their
+intersection is exactly the leader, the era advances once, and the new weights
+select the target primary. `valid_surface` additionally makes malformed shapes
+ordinary false outcomes.
+
+`admit_promise` and `admit_acceptance` keep phase-one and phase-two evidence in
+separate boolean arrays. Their named outcomes cover state, kind, unknown sender,
+stale target, duplicate, leader, nonmember, invalid report and wrong slot.
+Every refusal is unchanged; an admitted identity is set exactly once. The
+invariant `seen_promise[i] ==> prospective_q_prime[i] && i != leader`, together
+with singleton geometry, proves `noninterference`.
+
+`ready_cast` requires complete nonleader prospective evidence, a valid pivot,
+an unreached self-promise, committed successor, valid suffix report, pipeline
+frontier at the suffix boundary and no superseding fence. `Runtime::cast` then
+performs the only cast: it advances the current ballot and deferred own promise,
+closes old proposals and enters `CAST`, or leaves every runtime field unchanged.
+`abort` clears volatile evidence without completing phase one.
+
+`valid_suffix_reports`, `greatest_report_for_slot` and `report_permits_value`
+implement P4/P5 directly. `may_propose_at_new_ballot` permits an own-log value
+only after the cast and only when it equals the greatest reported value for
+that slot; a free report permits the supplied value. There is no unproved
+own-log shortcut. `may_choose_at_slot`, `may_choose_tail` and
+`response_set_preserved` retain the separate per-slot P7 and fixed-response-set
+obligations. No transport, C ABI, host wiring or liveness machinery is added.
 
 ## JML to Verus mapping
 

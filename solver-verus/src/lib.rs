@@ -57,6 +57,7 @@
 #[cfg(verus_only)]
 use vstd::prelude::*;
 
+pub mod overlap;
 pub mod planner;
 
 // The mathematical functions the three pure methods denote. JML lets a pure
