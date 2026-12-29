@@ -31,10 +31,14 @@ Search and join, reading the files as they stand:
 
     scripts/glossary.py show E44            one concept record
     scripts/glossary.py show F0017          one fragment row
-    scripts/glossary.py find 'nomination rider' [--fragments|--terms]
-    scripts/glossary.py lookup 'nomination rider'   name or alias -> code
+    scripts/glossary.py find 'nomination rider' [--fragments|--terms] [--case-sensitive]
+    scripts/glossary.py lookup 'nomination rider' [--case-sensitive]   name or alias -> code
     scripts/glossary.py join E44            fragments a concept points at
     scripts/glossary.py join F0017          concepts a fragment belongs to
+
+Searches and `add`'s duplicate guard fold case on both strings with a plain
+`upper()`. `--case-sensitive` on `find` or `lookup` takes case as the signal
+for that one call.
 
 Everything is flat-file: the docs/glossary_*.md files answer to grep, rg or
 awk on their own. This tool adds the joins, the record renderer and the pen.
@@ -59,8 +63,13 @@ RECORD_FIELDS = (
 def normalise(text: str) -> str:
     text = text.replace("’", "'").replace("“", '"').replace("”", '"')
     text = text.replace("—", " ").replace("–", " ").replace("‑", "-")
-    text = text.strip().rstrip(".").lower()
+    text = text.strip().rstrip(".")
     return re.sub(r"\s+", " ", text)
+
+
+def fold(text: str, case_sensitive: bool = False) -> str:
+    """Matching key: a plain upper() on each side, unless case is the signal."""
+    return text if case_sensitive else text.upper()
 
 
 def split_list(value: str):
@@ -69,8 +78,8 @@ def split_list(value: str):
 
 
 def index_terms(text: str):
-    """term and alias (normalised) -> code, over the file as it stands.
-    An alias bullet may name several wordings separated by ';'."""
+    """term and alias (normalised and case-folded) -> code, over the file as it
+    stands. An alias bullet may name several wordings separated by ';'."""
     by_key = {}
     current = None
     for line in text.splitlines():
@@ -78,10 +87,10 @@ def index_terms(text: str):
         if m:
             current = m.group(1)
         elif current and line.startswith("- term: "):
-            by_key.setdefault(normalise(line[len("- term: "):]), current)
+            by_key.setdefault(fold(normalise(line[len("- term: "):])), current)
         elif current and line.startswith("- alias: "):
             for part in split_list(line[len("- alias: "):]):
-                alias = normalise(part.split("(")[0])
+                alias = fold(normalise(part.split("(")[0]))
                 if alias:
                     by_key.setdefault(alias, current)
     return by_key
@@ -141,19 +150,19 @@ def add(import_path: Path, source: str) -> int:
                 skipped.append(f"(untitled record)")
                 continue
             title = terms[0]
-            clash = existing.get(normalise(title))
+            clash = existing.get(fold(normalise(title)))
             if clash:
                 skipped.append(f"{title!r} already indexed as {clash}")
                 continue
             for alias in rec.get("alias", []):
-                hit = existing.get(normalise(alias.split("(")[0]))
+                hit = existing.get(fold(normalise(alias.split("(")[0])))
                 if hit:
                     skipped.append(f"{title!r} alias {alias!r} already indexed as {hit}")
                     break
             else:
                 code = next_code(used)
                 used.add(code)
-                existing.setdefault(normalise(title), code)
+                existing.setdefault(fold(normalise(title)), code)
                 out.write(f"\n## {code}\n")
                 out.write(f"- term: {title}\n")
                 for key in ("first", "class", "meaning", "alias", "relation",
@@ -193,13 +202,13 @@ def show(code: str) -> int:
     raise SystemExit(f"no record with code {code}")
 
 
-def find(pattern: str, which: str = "both") -> int:
+def find(pattern: str, which: str = "both", case_sensitive: bool = False) -> int:
     files = {"both": [TERMS, FRAGS], "terms": [TERMS], "fragments": [FRAGS]}[which]
-    rx = re.compile(pattern, re.IGNORECASE)
+    rx = re.compile(fold(pattern, case_sensitive))
     hits = 0
     for path in files:
         for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            if rx.search(line):
+            if rx.search(fold(line, case_sensitive)):
                 print(f"{path.relative_to(ROOT)}:{i}: {line}")
                 hits += 1
     if hits == 0:
@@ -207,9 +216,9 @@ def find(pattern: str, which: str = "both") -> int:
     return 0
 
 
-def lookup(name: str) -> int:
+def lookup(name: str, case_sensitive: bool = False) -> int:
     """Name or alias -> code, by walking the terms file."""
-    want = normalise(name)
+    want = fold(normalise(name), case_sensitive)
     text = TERMS.read_text(encoding="utf-8").splitlines()
     extinct = set()
     for i, line in enumerate(text):
@@ -225,10 +234,10 @@ def lookup(name: str) -> int:
         if m:
             current = m.group(1)
         elif current and line.startswith("- term: "):
-            if normalise(line[len("- term: "):]) == want:
+            if fold(normalise(line[len("- term: "):]), case_sensitive) == want:
                 code = current
         elif current and code is None and line.startswith("- alias: "):
-            alias = normalise(line[len("- alias: "):].split("(")[0])
+            alias = fold(normalise(line[len("- alias: "):].split("(")[0]), case_sensitive)
             if alias == want:
                 code = current
             elif want in alias:
@@ -309,11 +318,13 @@ def main() -> int:
         which = {"--terms": "terms", "--fragments": "fragments", "--both": "both"}
         pattern = next((a for a in rest if not a.startswith("--")), None)
         if pattern is None:
-            raise SystemExit("usage: glossary.py find <pattern> [--terms|--fragments]")
+            raise SystemExit("usage: glossary.py find <pattern> [--terms|--fragments]"
+                             " [--case-sensitive]")
         flag = next((a for a in rest if a in which), "--both")
-        return find(pattern, which[flag])
+        return find(pattern, which[flag], "--case-sensitive" in rest)
     if cmd == "lookup":
-        return lookup(" ".join(rest))
+        case_sensitive = "--case-sensitive" in rest
+        return lookup(" ".join(a for a in rest if a != "--case-sensitive"), case_sensitive)
     if cmd == "join":
         return join(rest[0])
     raise SystemExit(f"unknown command {cmd!r}; see scripts/glossary.py --help")
