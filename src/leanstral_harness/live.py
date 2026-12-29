@@ -28,6 +28,37 @@ from .transport import DEFAULT_MODEL, LEAN_RUN_CODE_TOOL, ChatResult, Transport,
 MAX_TOOL_ROUNDS = 16
 TOOL_TIMEOUT_SECONDS = 300.0
 TOOL_RESULT_CHAR_LIMIT = 8000
+# Span-edit tool: the retry candidate is seeded on disk and the model edits it
+# with exact span replacements instead of resending the whole file.
+LEAN_EDIT_SPAN_TOOL: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "lean_edit_span",
+        "description": (
+            "Edit the seeded Candidate.lean on disk by replacing an exact span. "
+            "Applies only after the harness seeded the candidate during a retry; "
+            "refuses when no candidate is seeded."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "old_string": {
+                    "type": "string",
+                    "description": "Exact text in the candidate to replace, character for character.",
+                },
+                "new_string": {
+                    "type": "string",
+                    "description": "Replacement text; may be empty to delete the span.",
+                },
+                "expected_replacements": {
+                    "type": "integer",
+                    "description": "How many times old_string should appear. Default 1; the edit is refused if the count differs.",
+                },
+            },
+            "required": ["old_string", "new_string"],
+        },
+    },
+}
 # Proxy-safe tool-round generation: short rounds (card smoke-test style) so a
 # single generation cannot outlast the RunPod proxy origin timeout (HTTP 524).
 # The server only accepts reasoning_effort none|high for Mistral models, so
@@ -107,7 +138,19 @@ def console_session(parent: Attempt) -> str:
     return _console_block(parent.compiler)
 
 
-def build_retry_messages(task: Task, parent: Attempt, instruction: str) -> list[dict[str, Any]]:
+def _seeded_candidate_note(candidate_path: str | None) -> str:
+    """One-line pointer to the seeded candidate file, or empty text."""
+    if not candidate_path:
+        return ""
+    return (
+        f"The candidate is seeded on disk at {candidate_path}. Prefer lean_edit_span to fix "
+        "exact spans in that file, then compile it with lean_run_code using its file_path.\n"
+    )
+
+
+def build_retry_messages(
+    task: Task, parent: Attempt, instruction: str, *, candidate_path: str | None = None,
+) -> list[dict[str, Any]]:
     session = console_session(parent)
     candidate = _failing_candidate(parent)
     return [{
@@ -118,6 +161,7 @@ def build_retry_messages(task: Task, parent: Attempt, instruction: str) -> list[
             f"Intended theorem:\n{task.intended_theorem}\n"
             f"{_fixed_source_section(task)}\n"
             + (f"Candidate.lean:\n```lean\n{candidate}\n```\n\n" if candidate.strip() else "")
+            + _seeded_candidate_note(candidate_path)
             + session
             + (
                 f"Instruction: Make the command above exit with status 0. {instruction}\n"
@@ -253,6 +297,77 @@ def run_lean_code(
     if stderr.strip():
         body += ("" if not body or body.endswith("\n") else "\n") + stderr
     return _truncate_tool_text(f"command: {' '.join(command)}\n[exit status: {completed.returncode}]\n{body}")
+
+
+def seed_candidate(
+    project_root: str | Path,
+    source: str,
+    file_stem: str,
+) -> str | None:
+    """Seed the retry candidate once on disk under the harness scratch area.
+
+    The file lives at ``<project_root>/.tmp/leanstral-candidate/<file_stem>/Candidate.lean``
+    so the model edits a real file through ``lean_edit_span`` instead of
+    resending whole candidates.  The harness is the only writer: it seeds the
+    file and applies span edits on the model's behalf; the model never writes
+    directly.  Returns the path, or ``None`` when there is no candidate text.
+    """
+    if not isinstance(source, str) or not source.strip():
+        return None
+    root = Path(project_root).resolve()
+    candidate_dir = root / ".tmp" / "leanstral-candidate" / file_stem
+    candidate_dir.mkdir(parents=True, exist_ok=True)
+    candidate = candidate_dir / "Candidate.lean"
+    candidate.write_text(source, encoding="utf-8")
+    return str(candidate)
+
+
+def run_lean_edit_span(
+    arguments: Any,
+    candidate_path: str | None,
+) -> str:
+    """Execute ``lean_edit_span``: one exact span replacement in the seeded
+    candidate.
+
+    The edit is refused (as returned text, never raised) when no candidate is
+    seeded, when ``old_string`` is absent, or when it matches a different
+    number of times than ``expected_replacements`` (default 1).
+    """
+    if not isinstance(arguments, dict):
+        return "lean_edit_span error: arguments must be a JSON object"
+    old = arguments.get("old_string")
+    new = arguments.get("new_string")
+    expected = arguments.get("expected_replacements", 1)
+    if not isinstance(old, str) or not old:
+        return "lean_edit_span error: 'old_string' must be a non-empty string"
+    if not isinstance(new, str):
+        return "lean_edit_span error: 'new_string' must be a string"
+    if isinstance(expected, bool) or not isinstance(expected, int) or expected < 1:
+        return "lean_edit_span error: 'expected_replacements' must be a positive integer"
+    if not candidate_path:
+        return "lean_edit_span error: no candidate is seeded on disk for this attempt"
+    candidate = Path(candidate_path)
+    try:
+        source = candidate.read_text(encoding="utf-8")
+    except OSError as exc:
+        return f"lean_edit_span error: cannot read the seeded candidate: {exc}"
+    count = source.count(old)
+    if count == 0:
+        return "lean_edit_span error: old_string not found in the seeded candidate"
+    if count != expected:
+        return (
+            f"lean_edit_span error: old_string matches {count} time(s), "
+            f"expected {expected}; no change written"
+        )
+    try:
+        candidate.write_text(source.replace(old, new), encoding="utf-8")
+    except OSError as exc:
+        return f"lean_edit_span error: cannot write the seeded candidate: {exc}"
+    return (
+        f"lean_edit_span: replaced old_string {count} time(s) with new_string "
+        f"({len(source)} -> {len(source.replace(old, new))} characters). "
+        "Compile the candidate with lean_run_code using its file_path."
+    )
 
 
 def _chat_with_retry(
@@ -406,7 +521,9 @@ def run_live(
 
     attempts: list[Attempt] = []
     repeated_counts: Counter[str] = Counter()
-    selected_tools = [deepcopy(item) for item in tools] if tools is not None else [deepcopy(LEAN_RUN_CODE_TOOL)]
+    base_tools = [deepcopy(item) for item in tools] if tools is not None else [deepcopy(LEAN_RUN_CODE_TOOL)]
+    selected_tools = list(base_tools)
+    seeded_candidate_path: str | None = None
     messages = _initial_messages(task)
     state = "response_budget_exhausted"
     observed: tuple[int, int] | None = None
@@ -463,11 +580,15 @@ def run_live(
                     "tool_calls": sanitized_calls,
                 })
                 for call_index, (call, sanitized) in enumerate(zip(response.tool_calls, sanitized_calls), start=1):
-                    result_text = run_lean_code(
-                        _tool_arguments(call), task.project_root,
-                        f"{attempt_id}-{tool_round}-{call_index}",
-                        runner=tool_runner,
-                    )
+                    call_arguments = _tool_arguments(call)
+                    if sanitized["function"]["name"] == "lean_edit_span":
+                        result_text = run_lean_edit_span(call_arguments, seeded_candidate_path)
+                    else:
+                        result_text = run_lean_code(
+                            call_arguments, task.project_root,
+                            f"{attempt_id}-{tool_round}-{call_index}",
+                            runner=tool_runner,
+                        )
                     messages.append({
                         "role": "tool",
                         "tool_call_id": sanitized["id"],
@@ -478,7 +599,10 @@ def run_live(
                         "tool_call": deepcopy(call),
                         "result": result_text,
                     })
-                    _log(f"[{attempt_id}] TOOL ROUND {tool_round}: lean_run_code executed, result {len(result_text)} chars")
+                    _log(
+                        f"[{attempt_id}] TOOL ROUND {tool_round}: {sanitized['function']['name']} executed, "
+                        f"result {len(result_text)} chars"
+                    )
                 response = _chat_with_retry(
                     transport, messages, model=selected_model, max_tokens=round_max_tokens,
                     temperature=selected_temperature, reasoning_effort=round_effort,
@@ -492,7 +616,7 @@ def run_live(
                 messages.append({
                     "role": "user",
                     "content": (
-                        "Tool round limit reached. Stop calling lean_run_code and reply now with "
+                        "Tool round limit reached. Stop calling lean_run_code or lean_edit_span and reply now with "
                         "your final answer: the complete Lean fenced block and a short summary. "
                         "State clearly if the proof did not compile."
                     ),
@@ -631,7 +755,17 @@ def run_live(
         if decision.action != "targeted_leanstral_retry":
             state = _stop_state(decision.classification)
             break
-        messages = build_retry_messages(task, attempt, retry_instruction(decision.classification))
+        seeded_candidate_path = seed_candidate(
+            task.project_root, _failing_candidate(attempt), attempt_id,
+        )
+        messages = build_retry_messages(
+            task, attempt, retry_instruction(decision.classification),
+            candidate_path=seeded_candidate_path,
+        )
+        if seeded_candidate_path and all(
+            tool.get("function", {}).get("name") != "lean_edit_span" for tool in selected_tools
+        ):
+            selected_tools = list(base_tools) + [deepcopy(LEAN_EDIT_SPAN_TOOL)]
         if decision.classification in {"response_truncated", "malformed_extraction"}:
             token_limit = max(256, token_limit // 2)
 
