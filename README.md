@@ -1,6 +1,6 @@
 # Unbounded Viewstamped Replication Revisited (UVR)
 
-## Abstract
+## Let It Crash-Stop-Reincarnate
 
 Unbounded Viewstamped Replication (UVR) is a replicated-log algorithm where normal client
 operations run uninterrupted during cluster membership changes.
@@ -20,6 +20,12 @@ step through chains of crash-consistent quorums under a stable VR leader.
 The accompanying artefacts include a UVR implementation written in Rust, with an embeddable
 reconfiguration solver, exhaustive property test, Lean formal specification, TLA+ models
 and Maelstrom fault-injection harness.
+
+## Why this exists
+
+Viewstamped Replication's quiet advantages — stable leadership and an orderly, provable progression of views — make it an excellent foundation for production systems, as TigerBeetleDB has shown. The final challenge has been dynamic cluster reconfiguration. Other strong consistency protocols trade off between synchronous disk flushes, protocol complexity, and reconfiguration availability. UVR breaks this trilemma. This project's lede[^lede] preprint gives the history of VR and disk, and how, with the addition of Turner's UPaxos casting vote, you can now pick all three. [Read the paper](exceeding.html) or [its PDF](exceeding.pdf). The tyranny of security patches and how UVR is for the engineers out there is in the note [Phase Two Forever](phase-two-forever/).
+
+[^lede]: **lede**, media jargon for the opening paragraph that gives the main point of the story — [Cambridge Dictionary](https://dictionary.cambridge.org/dictionary/english/lede).
 
 ## This Repo
 
@@ -139,12 +145,6 @@ them are legitimate; the invariants are the same, and
 ## Draft preprints
 
 The lead preprint, with its reading copy: [Exceeding Virtual Stable Storage](exceeding.html), [Exceeding Virtual Stable Storage (PDF)](exceeding.pdf). The companion paper, not yet ready, is linked for completeness: [paper.html](paper.html), [paper.pdf](paper.pdf).
-
-## Why this exists
-
-Viewstamped Replication's quiet advantages — stable leadership and an orderly, provable progression of views — make it an excellent foundation for production systems, as TigerBeetleDB has shown. The final challenge has been dynamic cluster reconfiguration. Other strong consistency protocols trade off between synchronous disk flushes, protocol complexity, and reconfiguration availability. UVR breaks this trilemma. This project's lede[^lede] preprint gives the history of VR and disk, and how, with the addition of Turner's UPaxos casting vote, you can now pick all three. [Read the paper](exceeding.html) or [its PDF](exceeding.pdf). The tyranny of security patches and how UVR is for the engineers out there is in the note [Phase Two Forever](phase-two-forever/).
-
-[^lede]: **lede**, media jargon for the opening paragraph that gives the main point of the story — [Cambridge Dictionary](https://dictionary.cambridge.org/dictionary/english/lede).
 
 ## Status
 
