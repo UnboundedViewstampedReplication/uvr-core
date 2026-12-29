@@ -8,9 +8,9 @@ source unless a record says otherwise; `T` records come from the design
 documentation and the decision rulings and each names its own `- source:`.
 Every record's `- first:` names its first appearance inside that source.
 Aliases cross-reference their concept; fragments live in
-`glossary_fragments.md` under their `F` codes. The generated base can be
-rebuilt with `uv run scripts/glossary.py build docs`; records below the
-generated base are maintained by hand.
+`glossary_fragments.md` under their `F` codes. The file is append-only:
+records are added with `uv run scripts/glossary.py add <import.md> --source
+<doc>`, and nothing already written is ever rebuilt, rewritten or dropped.
 
 ## E01
 - term: Non-stop reconfiguration
@@ -3314,3 +3314,375 @@ the shape of one example, not a specification of UVR.
 - class: host obligation
 - meaning: The party that owns everything durable: it chooses the intent, resolves identities into it, persists anything at all, and tracks the identity table, frontiers and durable state. The solver subsystem computes and reports only.
 - deps: Intent (T09)
+
+## T21
+- term: Embeddable solver
+- first: 000/S11-SUPPL1
+- class: concrete component
+- meaning: The reconfiguration solver is embeddable, delivered as a component of the Rust implementation rather than a standalone service: the Solver making the solution, the fold consuming it, and their concrete Planner and Reducer — the whole solver assembly as built.
+- relation: the whole solver subsystem (T06); Solver (T01) and fold (T02) in their concrete Planner (T03) and Reducer (T04)
+- deps: Solver subsystem (T06)
+- source: paper sentence extraction, 000/S11-SUPPL1
+
+## T22
+- term: Boot fence
+- first: paper_exceeding.tex:260-267; fragments F0010 (000/S10)
+- class: invariant
+- meaning: The boot-time verdict boundary. Like a memory fence, the replica must know which model it is in before it can cross it: the superblock's startup and clean-shutdown markers decide whether the replica crashed or stopped cleanly. A clean stop resumes under the persisted identity carried in the same superblock; a torn transition engages the two-of-four rule over the superblock's copies; a dirty crash starts reincarnation. The fence write is many writes and sits on the non-critical path, because the critical path is diskless.
+- relation: the did-we-crash-or-clean-stop verdict is the tbio-core superblock example, in Rust and Zig; the fence write follows TigerBeetle-style redundant superblock writes
+- deps: host identity lifecycle (E09)
+- source: paper_exceeding.tex:260-267; docs/uvr-durability-model.md; decision ruling, the tbio-core superblock is the paper defence
+
+## T23
+- term: Superblock write-failure tolerance
+- first: fragments 023/S1-SUPPL1; paper_exceeding.tex:261-267
+- class: invariant
+- meaning: The tbio-core superblock persistence writes four copies and can lose two of the four writes: a two-of-four read recovers the record, and a torn transition engages the same two-of-four rule. Four writes, tolerate two failures out of four.
+- relation: the tbio-core superblock example, in Rust and Zig, doing TigerBeetle-style superblock persistence
+- deps: Boot fence (T22)
+- source: paper_exceeding.tex:261-267; fragments 023/S1-SUPPL1; decision ruling, the tbio-core superblock is the paper defence
+
+## T24
+- term: Joining-path durability waiver
+- first: 036/S4-SUPPL1 (Joining-path durability waiver)
+- class: recovery; scope
+- meaning: A boot with no completed record writes only the joining marker: no durability is asked of a process with nothing to resume. A normative scope condition on host duties — the protocol demands durable writes only where identity state is resumed, so the joining path owes no durability beyond its marker.
+- relation: the complement of the Boot fence (T22): resuming owes the fence writes with 2-of-4 tolerance (T23), joining cold owes one marker and the duty is scoped away
+- deps: Boot fence (T22)
+- source: fragments 036/S4-SUPPL1; all_sentences_and_concepts.md
+
+## T25
+- term: trilemma resolution
+- first: 000/S4-SUPPL1 (Trilemma resolution)
+- class: historical explanation (excluded background).
+- meaning: UVR breaks the synchronous disk flushes / protocol complexity / reconfiguration availability trilemma by replacing crash recovery with crash-stop-reincarnation.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T26
+- term: production groundwork
+- first: 000/S11-SUPPL2 (Production groundwork)
+- class: scope (excluded roadmap status).
+- meaning: the Rust implementation with its reconfiguration solver forms the basis for future production work.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T27
+- term: Safety-forced flush-or-recovery necessity
+- first: 002/S3-SUPPL1 (Safety-forced flush-or-recovery necessity)
+- class: historical explanation; excluded background (general consensus). Not a solver dependency.
+- meaning: to ensure safety, a consensus protocol must bear one of two burdens, forced synchronous disk flushes or complex recovery mechanisms; the dichotomy is exhaustive and mandatory, not a design preference.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T28
+- term: Per-operation critical-path flush cost
+- first: 002/S3-SUPPL2 (Per-operation critical-path flush burden)
+- class: historical explanation; excluded background (general consensus). Not a solver dependency.
+- meaning: the synchronous-flush option is forced on the critical path of every operation, so each operation pays a synchronous disk flush before it completes.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T30
+- term: stop-the-world coarseness
+- first: 005/S12-SUPPL1 (Stop-the-world coarseness)
+- class: pragmatics.
+- meaning: stop-the-world VR reconfiguration is considered a blunt instrument.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T31
+- term: diskless reconfiguration
+- first: 006/S9-SUPPL1 (Diskless membership application)
+- class: optimization.
+- meaning: UVR is diskless because the operations are applied to a replicated in-memory copy of the cluster membership.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T32
+- term: fresh-identity cost trade-off
+- first: 010/S2-SUPPL1 (fresh-identity cost trade-off)
+- class: recovery; historical explanation.
+- meaning: VR previously ruled out generating a fresh identity upon diskless crash resumption as too costly, yet UVR applies that mechanism to make a safe diskless consensus algorithm.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T33
+- term: ordered membership example
+- first: 015/S6 (IP-address ordering example)
+- class: pragmatics; correctness.
+- meaning: ascending IP address can define replica 0, replica 1 and so on.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T34
+- term: prior-art reconfiguration handling
+- first: 019/S6-SUPPL1 (Prior-art reconfiguration handling)
+- class: excluded background; historical explanation.
+- meaning: Raft and Paxos each handle the reconfiguration step by a bounded pipeline or a stop-the-world change.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T35
+- term: Corruption-defended boot-fence durability
+- first: 023/S1-SUPPL1 (Corruption-defended boot-fence durability)
+- class: recovery/pragmatics; excluded storage implementation (out of scope).
+- meaning: the redundant boot-fence writes with a resilient 2-of-4 read exist to defend the boot-fence record against disk corruption.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T36
+- term: host identity lifecycle marker
+- first: 024/S2 (Joining marker)
+- class: recovery; assumption.
+- meaning: the replica writes a joining marker so a later crash cannot look like a clean stop.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T37
+- term: proposal-number nonreuse
+- first: 034/S2-SUPPL1 (Proposal-number nonreuse)
+- class: historical explanation; scope — excluded history (Paxos background).
+- meaning: Paxos places its nonreuse obligation on proposal numbers.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T38
+- term: resuming-path write footprint
+- first: 036/S3-SUPPL1 (Resuming-path write footprint)
+- class: recovery.
+- meaning: a clean boot's only durable write is the resuming marker.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T39
+- term: history model intersection requirement
+- first: 039/S3-SUPPL1 (History model intersection requirement)
+- class: correctness; safety.
+- meaning: the history model requires the within-era and adjacent-era intersections.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T40
+- term: within/adjacent-era intersection
+- first: 041/S5 (Era inequality and quorum intersection)
+- class: safety; correctness.
+- meaning: `e(b) ≤ e(i) ≤ e(b)+1`, so the ballot-era phase-one family intersects the slot-era phase-two family.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T41
+- term: quorum member notation
+- first: 042/S1 (Family and member notation)
+- class: correctness.
+- meaning: `QI_e` and `QII_e` are quorum families and `q∈QI_e` selects one quorum.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T42
+- term: agreement ballot/order premises
+- first: 044/S1 (Well-founded ballot order and monotone era)
+- class: correctness; assumption.
+- meaning: Turner's agreement theorem requires a well-founded strict total ballot order and nondecreasing associated era.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T43
+- term: concrete casting-vote quorum witnesses within figure narration
+- first: 049/S2 (Phase one completes without another leader exchange)
+- class: scope; correctness; historical explanation.
+- meaning: the figure names `a1`, `a2`, leader `ℓ`, their old/new QI/QII memberships, the responses needed for phases I/II and unlabelled successful responses.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T44
+- term: Turner message-diagram grammar
+- first: 055/S1-SUPPL1 (Turner message-diagram grammar)
+- class: scope; historical explanation; excluded figure discussion.
+- meaning: the space-time chart is drawn in the grammar of Turner's message diagrams.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T45
+- term: three-voter replacement batches
+- first: 059/S2 (Two batches reduce/admit then promote)
+- class: reconfiguration; recovery.
+- meaning: batch one reduces the old identity to zero and admits the fresh identity at zero; batch two grants the fresh identity unit weight.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T46
+- term: singleton pivot
+- first: 064/S1 (Five-voter casting pair)
+- class: liveness; safety.
+- meaning: with all five unit voters responding, `{ℓ,a,b}` and `{ℓ,c,d}` form two majorities sharing only the leader.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T47
+- term: fused-versus-sequential invariant equivalence
+- first: 067/S2-SUPPL1 (Invariant parity of fused and sequential execution)
+- class: correctness; reconfiguration.
+- meaning: the fused accept path preserves the same invariants as the sequence of individual operations, so fusion is invariant-equivalent to the unfused sequential composition.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T48
+- term: loop body
+- first: 068/S1 (Invariant, guard and body equations)
+- class: correctness.
+- meaning: the repetitive construct requires `P` on entry, `{P∧B} S {P}` after every body step and `P∧¬B` at exit.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T49
+- term: repetitive-construct authorship
+- first: 068/S1-SUPPL1 (Dijkstra authorship of the repetitive construct)
+- class: historical explanation; excluded background (historical attribution). Not a solver dependency.
+- meaning: the repetitive construct that states a loop by invariant, guard and body is Dijkstra's.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T50
+- term: response-set mass
+- first: 078/S1 (Response-set mass and total mass)
+- class: correctness.
+- meaning: for response set `R` strict-majority at both endpoints, `M_w(R)` sums selected weights and `T(w)` sums all weights.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T51
+- term: total voting mass
+- first: 078/S1 (Response-set mass and total mass)
+- class: correctness.
+- meaning: for response set `R` strict-majority at both endpoints, `M_w(R)` sums selected weights and `T(w)` sums all weights.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T52
+- term: bounded TLA+ solver-support models
+- first: 081/S2 (Bounded TLA+ evidence)
+- class: correctness; scope.
+- meaning: bounded TLA+ models support ordinary operation, era transition and reincarnation with finite-state evidence.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T53
+- term: full voter cycle
+- first: 082/S12 (Scaling boundaries preserve voter sequence and use a later matching view)
+- class: correctness; reconfiguration.
+- meaning: DOUBLE/HALVE leave the positive-weight sequence unchanged, so the leader does not move; the era crossing advances to the least later view selecting that same leader.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T54
+- term: diskless host characterisation
+- first: 085/S1-SUPPL1 (Diskless host characterisation)
+- class: recovery; scope.
+- meaning: UVR is characterised as ``diskless'': its disk persistence is the boot-fence marker writes.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T55
+- term: join-path proof evidence
+- first: 086/S6 (Extended construction, scenarios and safety conditions)
+- class: correctness; scope.
+- meaning: the extended version gives the full join construction, worked scenarios and kernel-checked safety conditions.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T56
+- term: fence-reachability presumption
+- first: 086/S2-SUPPL1 (Fence reachability is presumed by the schedules)
+- class: correctness; recovery; assumption.
+- meaning: the replacement schedules presume, rather than establish, that the replacement can reach a fence.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T57
+- term: bad-data return under crashes
+- first: 094/S3-SUPPL1 (Bad-data return under crashes)
+- class: historical explanation; pragmatics; scope — excluded background (storage motivation).
+- meaning: the cited production-grade persistent caching layer returns bad data to the user due to system crashes.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T58
+- term: silent write misdirection
+- first: 094/S4-SUPPL1 (Undetected write misdirection)
+- class: historical explanation; pragmatics; scope — excluded background (storage motivation).
+- meaning: a device can misdirect a write into the wrong block without ever detecting the misdirection.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T59
+- term: quorum-semantics read-back
+- first: 094/S7-SUPPL1 (Quorum-semantics read-back of stable writes)
+- class: historical explanation; scope — excluded background (host-lifecycle attribution).
+- meaning: TigerBeetleDB persists state through writes to stable storage that are read back under quorum semantics, the pattern this design's durable markers follow.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T60
+- term: replicated sequencer identity
+- first: 095/S6-SUPPL1 (Sequencer identity carried in the replicated projection)
+- class: reconfiguration; historical explanation; excluded background (related reconfiguration, outside the solver subset).
+- meaning: the CORFU token sequencer's identity is carried in the replicated projection, which is the placement that admits its replacement through reconfiguration.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T61
+- term: ZooKeeper consistency-semantics profile
+- first: 101/S2-SUPPL1 (ZooKeeper guarantee profile)
+- class: excluded application material — historical explanation; pragmatics; scope.
+- meaning: ZooKeeper offers linearisable state changes and per-client ordering, while its local reads have weaker semantics.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T62
+- term: etcd consistency-semantics profile
+- first: 101/S3-SUPPL1 (etcd guarantee profile)
+- class: excluded application material — historical explanation; pragmatics; scope.
+- meaning: etcd documents strict serialisability for its key-value operations and distinguishes default linearisable reads from optional serialisable reads.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T63
+- term: companion core ordering
+- first: 106/S5-SUPPL1 (Companion core ordering role)
+- class: pragmatics; scope; excluded application provenance.
+- meaning: the demonstration orders its lock requests with uvr-core, the sans-I/O Viewstamped Replication Revisited core that accompanies this formalisation.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T64
+- term: version pinning and hash verification
+- first: 106/S6-SUPPL1 (Version pinning and hash verification)
+- class: pragmatics; scope; excluded application/deployment detail.
+- meaning: the Lunet runtime (LuaJIT and libuv) is version-pinned and hash-verified.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T65
+- term: WAL pattern design derivation
+- first: 107/S4-SUPPL1 (WAL pattern design derivation)
+- class: pragmatics; scope; excluded application provenance.
+- meaning: the dual-ring WAL-with-headers write pattern used for the application-state flush is loosely based on the TigerBeetle IO subsystems.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T66
+- term: exactly-once reply correlation
+- first: 107/S5-SUPPL1 (Exactly-once reply correlation)
+- class: pragmatics; scope; excluded application detail.
+- meaning: reply correlation is exactly-once and keyed by the client's message identifier.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T67
+- term: journal error containment
+- first: 107/S7-SUPPL1 (Journal error containment)
+- class: pragmatics; scope; excluded application detail.
+- meaning: a journal error disables journaling.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T68
+- term: host boot fence
+- first: 108/S1 (Fenced startup writes boot marker)
+- class: recovery; assumption.
+- meaning: every boot enters fenced startup and writes only its boot marker.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T69
+- term: request identity and deduplication key
+- first: 111/S2-SUPPL1 (Request identity and deduplication key)
+- class: pragmatics; scope — excluded background (application/API semantics).
+- meaning: replication identifies a request by its (client, request number) pair, whose client identifier is stable and whose request number increases.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T70
+- term: lease liveness at execution time
+- first: 111/S4-SUPPL1 (Lease liveness at execution time)
+- class: pragmatics; scope — excluded background (application/API semantics).
+- meaning: a lease is live only when its expiry is later than the execution time, and set rejects a candidate lease that is already expired.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T71
+- term: lease holder exclusivity
+- first: 111/S4-SUPPL2 (Lease holder exclusivity)
+- class: pragmatics; scope — excluded background (application/API semantics).
+- meaning: an absent or expired incumbent leaves the lock free, and a live incumbent lease may be renewed or replaced only by the same holder.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T72
+- term: application/host boundaries
+- first: 112/S8 (Host fencing, validation, reply correlation and client API)
+- class: recovery; correctness; pragmatics; scope.
+- meaning: the demonstration supplies host identity fencing, application entry validation, exactly-once reply correlation and a real client API.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T73
+- term: diskless setting formalisation
+- first: 113/S2-SUPPL1 (Formalisation of the diskless setting)
+- class: historical explanation; scope — excluded background (history).
+- meaning: Michael et al. formalised the diskless setting.
+- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
