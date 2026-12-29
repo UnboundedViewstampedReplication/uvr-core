@@ -1748,7 +1748,7 @@ records are added with `uv run scripts/glossary.py add <import.md> --source
 - first: Paragraph 053 / S2.
 - class: safety; correctness.
 - meaning: At promotion, `{n1,n2}` remains a decision majority in both eras and `{n1,n3}` becomes a new-era phase-one quorum: concrete old and new quorum witnesses at the replacement's promotion boundary.
-- alias: promotion quorum witnesses (dependency wording, Paragraph 060 / S5); new-era phase-one quorum (Paragraph 053 / S2 claim wording).
+- alias: promotion quorum witnesses (dependency wording, Paragraph 060 / S5); new-era phase-one quorum (Paragraph 053 / S2 claim wording — the promotion witness at the boundary, not the era the preparation draws from: the prospective quorum is drawn under the committed era).
 - deps: weighted configuration; unit-mass change.
 - deps-e: E71, E142
 - also: F0308

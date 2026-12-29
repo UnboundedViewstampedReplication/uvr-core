@@ -978,3 +978,31 @@ declaration is present, even though the dependency is optional. This is the acce
 trade for one verified kernel shared by the C ABI and the demo. A registry release
 requires a separate packaging decision; the dependency must not be removed or
 replaced silently to obtain a publishable package.
+
+**Context.** The casting-vote construction's choice of the prospective phase-one
+quorum was audited as an old-era/new-era ambiguity: the three-node
+crash-stop-reincarnation chapter draws the quorum under the old era, while the
+glossary's record wording speaks of a new-era phase-one quorum at promotion. The
+ruling rejects the dichotomy outright: there is no old/new ambiguity, because the
+only era that exists is the committed one, and the committed era is the definition
+of the cluster's membership.
+
+**Decision.** VR's phases are named as the protocol runs them: the start view change
+is phase one and runs only on leader crash; normal operation's accept work is phase
+two; the commit is phase three. Steady state is phase two alone — nomination moves
+leadership without any failover, and reconfiguration advances the era without a view
+change. A cold-start cluster is commissioned at the zero ballot, era zero and view
+zero, with the membership given by the administrator and the leader already named by
+the configuration order: the genesis phase one is preordained rather than executed,
+so no initial start view change ever runs. Every phase-two decision's quorum family
+must overlap with that genesis phase one and with any future phase one that a leader
+crash would one day require. The paper's statement of the casting-vote construction
+is corrected to say the prospective phase-one quorum is drawn under the committed
+era, and the glossary record's "new-era phase-one quorum" wording is corrected as
+the conflation of a promotion witness with the era the preparation draws from.
+
+**Consequence.** A deployment can run its phase-two steady state indefinitely through
+scheduled patching, rolling restarts and clean leadership transfers; only an actual
+leader crash ever invokes the start view change. The demonstration's commissioning
+and the paper's quorum statements carry this reading, and no expression may describe
+the prospective quorum as drawn from an uncommitted era.

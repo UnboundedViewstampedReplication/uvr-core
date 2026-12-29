@@ -472,16 +472,19 @@ exact positive scaling. The distance-two example proves that the bound is
 sharp. The theorem applies where the Rust transition path preserves these
 history conditions and the host preserves the identity and crash boundaries.
 
+The observant reader will note three facts about a cold-start cluster. It is commissioned at the zero ballot. The zero ballot is era zero and view zero. The membership is given by the administrator. The configuration order already names the leader. No initial start view change runs. The start view change may never run until a leader crash. Until that day the phase-two quorums overlap with a genesis phase one that is preordained rather than executed.
+
 \section{Three-Node Crash-Stop-Reincarnation}\label{sec:csr}
 Suppose a leader $\ell$ serves at ballot $b=(\mathit{era},\mathit{view})$ with an active decision quorum $q$.
 To prepare ballot $b'=(\mathit{era}+1,\mathit{view}')$ for the next era, it chooses a prospective phase-one quorum $q'$ with
 \begin{equation}
 q\in\QII_e,\qquad q'\in\QI_e,\qquad q\cap q'=\{\ell\}.
 \end{equation}
-This is Turner's casting-vote construction, with the prospective phase-one quorum drawn under the old era: the next era's configuration is not committed until the transition's round trip completes, so no preparation can rely on it. The leader first sends prepare requests only 
+This is Turner's casting-vote construction. The prospective phase-one quorum is drawn under the membership of the committed era at the leader where the leader is at the intersection of two sets. To perform the pivot the leader first sends prepare requests only 
 to $q'\setminus\{\ell\}$. Their promises do not disable an acceptor in $q$. The leader 
-withholds its own promise and may continue proposing at $b$, provided no other event 
-invalidates the old ballot's guards.
+withholds its own promise and may continue proposing at $b$ until it is either interrupted or it has enough votes to complete the pivot.
+
+The observant reader will note that under steady running, with no crash of the leader, the quorums of the old and the new era are fixed in phase-two messages alone. The phase-one families are the unmodified VR start view change protocol that only runs if the leader crashes. The genesis phase one is the zero ballot where the leader is preordained by the sort order of the membership in the genesis era.
 
 After receiving those promises, the leader makes its own promise locally. Phase one is 
 then complete without another network exchange for the leader's response. Figure~\ref{fig:overlap} 
