@@ -134,33 +134,35 @@ and gates drift on every push.
 
 ## Run records and seals
 
-A run record is evidence only for the exact bytes it names. Each record
-kind has its own self-contained schema: a sealed folder is
-[schemas/seal.jtd.json](../schemas/seal.jtd.json), a run on a sealed
-folder is [schemas/run.jtd.json](../schemas/run.jtd.json); both carry
-`_type` as the discriminator, the run's embedded seal being an ordinary
-properties form with no `_type` inside it, because the nested object is a
-value, not a record. The committed validators
-[generated/seal.py](../generated/seal.py) and
-[generated/run.py](../generated/run.py) are generated from them by
-`jtd-codegen` and validate a parsed record through the barrel
-[generated/__init__.py](../generated/__init__.py) as `validate_seal`
-and `validate_run`, so an evidence check needs no codegen dependency, and
-`scripts/seal.py` computes a folder's seal: every regular file included by
-default, exclusion by naming only (the folder's committed `.seal` file, plus
-the record file itself when it is written inside the folder), files sorted
-by path bytes, each file hashed streamed, and the seal is one SHA-256 over
-the `sha256sum`-shaped lines `{file-sha256}  {path}` in that order. In a
-record, `files` is a JSON array in that same order: a `values` map is
-forbidden, because JSON objects give no key order. Every record carries
-`_type`; unknown keys are rejected everywhere; numbers are numbers and free
-text is a string, with no human-writable representations of containers
-inside string fields. The 64-hex digest content and the ISO timestamps are
-prose obligations rather than schema forms — RFC 8927 has no regex, no
-ordering and no patterned content, so the seal itself is what enforces them.
-A run record is evidence only while its seal still matches the folder its
-paths are relative to: a changed input means the record no longer applies,
-and the remedy is a new record, never an edited one. The records under
+A run record is evidence only for the exact bytes it names. The seal
+covers the proof inputs a check consumes, in one folder; nothing else;
+the toolchain (TLC jar, OpenJML, Lean) is outside the seal by ruling.
+`scripts/seal.py` computes a folder's seal: every regular file included
+by default, exclusion by naming only (the folder's committed `.seal`
+file, plus the record itself when it lives inside the folder — both
+configuration and record, never sealed inputs), files sorted by path
+bytes, each file hashed streamed, and the seal is one SHA-256 over the
+`sha256sum`-shaped lines `{file-sha256}  {path}` in that order. A check
+is run by its caller, and the record is written only when the caller
+chained it behind success — `complex-stuff && scripts/seal.py <folder>
+--record <record.json>` — so a record exists only for bytes whose check
+passed, and a failed check writes nothing. The record follows
+[schemas/seal.jtd.json](../schemas/seal.jtd.json) and is checked by the
+committed validator [generated/seal.py](../generated/seal.py) (generated
+from it by `jtd-codegen`, so an evidence check needs no codegen
+dependency), reached as `validate_seal` through the barrel
+[generated/__init__.py](../generated/__init__.py). In a record, `files`
+is a JSON array in the seal's order: a `values` map is forbidden, because
+JSON objects give no key order. The record carries `_type`; unknown keys
+are rejected; numbers are numbers and free text is a string, with no
+human-writable representations of containers inside string fields. The
+64-hex digest content and the ISO timestamps are prose obligations rather
+than schema forms — RFC 8927 has no regex, no ordering and no patterned
+content, so the seal itself is what enforces them. `scripts/seal.py
+<folder> --check <record.json>` holds (exit 0) while the folder's bytes
+match the record, and mismatches (exit 1) with `+` added, `-` removed and
+`~` changed per path and both seals; the remedy for a changed input is a
+new record, never an edited one. The records under
 `formal/uvr-lean/evidence/` that no value-preserving `_type` insertion alone
 can make valid — the five `validation.json` files (`checkpoint`,
 `normal-log`, `shared-model`, `view-fence`, `view-selection`), the baseline
