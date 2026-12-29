@@ -1,0 +1,27 @@
+{
+  "discriminator": "kind",
+  "mapping": {
+    "seal":  { "properties": {
+                 "folder": { "type": "string" },
+                 "seal":   { "type": "string" },
+                 "files":  { "ref": "Files" }
+               } },
+    "run":   { "properties": {
+                 "command":   { "type": "string" },
+                 "exit_code": { "type": "int32" },
+                 "seal":      { "ref": "Seal" }
+               },
+               "optionalProperties": { "seconds": { "type": "float64" } } }
+  },
+  "definitions": {
+    "File":  { "properties": { "path": { "type": "string" }, "sha256": { "type": "string" } } },
+    "Files": { "elements": { "ref": "File" } },
+    "Seal": {
+      "properties": {
+        "folder": { "type": "string" },
+        "seal":   { "type": "string" },
+        "files":  { "ref": "Files" }
+      }
+    }
+  }
+}

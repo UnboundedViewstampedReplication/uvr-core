@@ -131,3 +131,34 @@ files (`configuration_contract.rs`, `journal_contract.rs`, `wire_contract.rs`,
 `ids_contract.rs`) pin the folds, the blackboard and the codec. The compliance
 corpus (`docs/uvr-host-compliance.md`) replays committed reference behaviour
 and gates drift on every push.
+
+## Run records and seals
+
+A run record is evidence only for the exact bytes it names. The record
+format is [schemas/record.jtd.json](../schemas/record.jtd.json); the
+committed validator [generated/record.py](../generated/record.py) is
+generated from it by `jtd-codegen` and validates a parsed record through
+`validate(instance)`, so an evidence check needs no codegen dependency, and
+`scripts/seal.py` computes a folder's seal: every regular file included by
+default, exclusion by naming only (the folder's committed `.seal` file, plus
+the record file itself when it is written inside the folder), files sorted
+by path bytes, each file hashed streamed, and the seal is one SHA-256 over
+the `sha256sum`-shaped lines `{file-sha256}  {path}` in that order. In a
+record, `files` is a JSON array in that same order: a `values` map is
+forbidden, because JSON objects give no key order. Every record carries
+`kind`; unknown keys are rejected everywhere; numbers are numbers and free
+text is a string, with no human-writable representations of containers
+inside string fields. The 64-hex digest content and the ISO timestamps are
+prose obligations rather than schema forms — RFC 8927 has no regex, no
+ordering and no patterned content, so the seal itself is what enforces them.
+A run record is evidence only while its seal still matches the folder its
+paths are relative to: a changed input means the record no longer applies,
+and the remedy is a new record, never an edited one. The records under
+`formal/uvr-lean/evidence/` that no value-preserving `kind` insertion alone
+can make valid — the five `validation.json` files (`checkpoint`,
+`normal-log`, `shared-model`, `view-fence`, `view-selection`), the baseline
+manifests (`baseline/original-sha256.json`, `baseline/ladder-contract.json`)
+and the TLC run records and toolchain manifest (`evidence/tlc/*.cfg.json`,
+`evidence/tlc/toolchain.json`) — stay outside the format and are historic,
+not evidence for current files; nothing under `evidence/` is rewritten by
+the mechanic, and a record made valid by `kind` alone may gain it.
