@@ -3338,6 +3338,7 @@ the shape of one example, not a specification of UVR.
 - first: fragments 023/S1-SUPPL1; paper_exceeding.tex:261-267
 - class: invariant
 - meaning: The tbio-core superblock persistence writes four copies and can lose two of the four writes: a two-of-four read recovers the record, and a torn transition engages the same two-of-four rule. Four writes, tolerate two failures out of four.
+- alias: corruption-defended boot-fence durability (Paragraph 023 / S1-SUPPL1)
 - relation: the tbio-core superblock example, in Rust and Zig, doing TigerBeetle-style superblock persistence
 - deps: Boot fence (T22)
 - source: paper_exceeding.tex:261-267; fragments 023/S1-SUPPL1; decision ruling, the tbio-core superblock is the paper defence
@@ -3405,13 +3406,6 @@ the shape of one example, not a specification of UVR.
 - meaning: Raft and Paxos each handle the reconfiguration step by a bounded pipeline or a stop-the-world change.
 - source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
 
-## T35
-- term: Corruption-defended boot-fence durability
-- first: 023/S1-SUPPL1 (Corruption-defended boot-fence durability)
-- class: recovery/pragmatics; excluded storage implementation (out of scope).
-- meaning: the redundant boot-fence writes with a resilient 2-of-4 read exist to defend the boot-fence record against disk corruption.
-- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
-
 ## T36
 - term: host identity lifecycle marker
 - first: 024/S2 (Joining marker)
@@ -3427,11 +3421,14 @@ the shape of one example, not a specification of UVR.
 - source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
 
 ## T38
-- term: resuming-path write footprint
+- term: Resume path single write
 - first: 036/S3-SUPPL1 (Resuming-path write footprint)
 - class: recovery.
-- meaning: a clean boot's only durable write is the resuming marker.
-- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+- meaning: The resume path owes exactly one durable write: the startup write of `Resuming`, clearing the stopped markers so that a later crash cannot be mistaken for a clean stop. Nothing else on the resume path is durable before the replica crosses the boot fence.
+- alias: resuming-path write footprint (Paragraph 036 / S3-SUPPL1)
+- relation: the trap-set half of the boot-fence marker law (T22); the marker written is the four-copy record read back 2-of-4 (T23)
+- deps: Boot fence (T22)
+- source: docs/uvr-io-obligations.md:78-81; decision ruling, the resume path is one marker write
 
 ## T39
 - term: history model intersection requirement
@@ -3570,8 +3567,10 @@ the shape of one example, not a specification of UVR.
 - term: silent write misdirection
 - first: 094/S4-SUPPL1 (Undetected write misdirection)
 - class: historical explanation; pragmatics; scope — excluded background (storage motivation).
-- meaning: a device can misdirect a write into the wrong block without ever detecting the misdirection.
-- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+- meaning: A disk can silently misdirect a write to the wrong block and never detect the misdirection. This is the disk failure the superblock redundancy exists for: two of the four writes can simply be wrong, so the copies are spaced out across the disk and read back redundantly, and the redundant reads resolve which copy is right.
+- relation: the paper's disk-failure motivation for TigerBeetle-style four spaced writes — why the copies are spaced and read back redundantly (T23)
+- deps: Superblock write-failure tolerance (T23)
+- source: paper_exceeding.tex:261-267; decision ruling, the boot-fence cluster clarifications
 
 ## T59
 - term: quorum-semantics read-back
@@ -3633,8 +3632,10 @@ the shape of one example, not a specification of UVR.
 - term: journal error containment
 - first: 107/S7-SUPPL1 (Journal error containment)
 - class: pragmatics; scope; excluded application detail.
-- meaning: a journal error disables journaling.
-- source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+- meaning: What must survive corruption is written more than once. Transient status — who is the leader, the one datum strong consistency needs — fits in the superblock and needs no journal: so does the membership of a cluster of up to twelve, which is appended to the superblock's redundant spaced writes rather than journaled. An application that writes its full state out on a clean shutdown must journal that state, and then the journal owes the same containment — redundant writes of the log — the standard database discipline. Part of the state rides the superblock (mandatory), the rest rides the application journal.
+- relation: the superblock side is the boot fence (T22) and its four-copy record (T23); silent write misdirection is the failure the containment answers (T58)
+- deps: Boot fence (T22); Superblock write-failure tolerance (T23)
+- source: decision ruling, the boot-fence cluster clarifications
 
 ## T68
 - term: host boot fence
