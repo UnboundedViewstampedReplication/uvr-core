@@ -606,7 +606,7 @@ The notation distinguishes quorum families (`QI`, `QII`) from the concrete quoru
 The non-stop transition is:
 
 1. `L` sends `Prepare` for the reconfiguration operation to `qII` under view `v`.
-2. When acknowledgements from `qII` commit the operation, era `e+1` is established. `L` may continue streaming further operations to the same `qII` under `v`; these slots are authorised by `config(e+1)`.
+2. When acknowledgements from `qII` commit the operation, era `e+1` is established. `L` may continue streaming further operations to the same `qII` under `v`; these slots are authorised by `config(e)`, the configuration under which `qII` is legal.
 3. `v' > v` is the view the plan's nomination names, with `era(v') = e+1` and `primary(v') = L` under the new ordered membership. `L` reads it from the plan and computes none of it (`docs/architecture.md` Q3). View-number gaps are permitted.
 4. `L` sends `PlannedViewChange(v')` only to `qI - {L}`. This message solicits planned view-change evidence. It is never sent to `qII - {L}` and does not itself make a recipient stop accepting otherwise valid `Prepare` messages in view `v`.
 5. Each recipient records the planned target separately from `current_view` and returns its `DoViewChange` evidence for `v'`. After `L` has all responses from `qI - {L}`, it casts the final vote locally. Completion of `qI` and `L`'s switch to `v'` are one serialised node transition. `L` retains its own accepted history, which is at least as complete as every history it generated and sent during overlap mode.
