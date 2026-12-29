@@ -1,7 +1,7 @@
 {
   "_type": "seal",
   "folder": "formal/uvr-lean/UVR",
-  "seal": "5804f34b1bbd5245eb21030af4796130c129d39b860fbf1b699bfde92dd70a03",
+  "seal": "39ecfb92eec689bab093719a3c6a8a50e32839eeee58508f4a604cf5489e6c78",
   "files": [
     {
       "path": "Adapter.lean",
@@ -41,7 +41,7 @@
     },
     {
       "path": "Core/Audit.lean",
-      "sha256": "e59dac332cdcf9a92c9c4dc7fd7894b59a820c72d9d9f3546c99b5be0db638fe"
+      "sha256": "d5c486da3fdf9fdc44ac95e9246cd1414fd0fbc6faf710d56114b1caebd25660"
     },
     {
       "path": "Core/Ballot.lean",
@@ -153,7 +153,7 @@
     },
     {
       "path": "OwnLogInstall.lean",
-      "sha256": "ff8db9dcf677cd98053694e9c3d7675426dd180bf28f32a86adebe7397cb8a9e"
+      "sha256": "109786d0f3d1d41ea6b8567cbdfe54d3d1f5805689bb305728f5369b76752268"
     },
     {
       "path": "PlannedEvidence.lean",
