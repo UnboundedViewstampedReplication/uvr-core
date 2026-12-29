@@ -262,12 +262,22 @@ fn a_weight_above_the_domain_is_unrepresentable() {
 }
 
 #[test]
-fn a_singleton_target_is_unreachable() {
+fn a_singleton_target_reaches_one_voter_by_the_drain_schedule() {
+    // The solver's paths are legality only, availability the operator's
+    // judgement (`docs/planner-protocol.md`): a one-voter era is legal, and
+    // `the drained intermediate's sole voter is its own commit quorum`
+    // (`docs/uvr-protocols.md`, the NOMINATE chapter). The search plans the
+    // drain that reaches it, the drain's leaves at weight zero.
     let path = solve::solve(
         &configuration(&[(1, 1), (2, 1), (3, 1)]),
         &configuration(&[(1, 1)]),
-    );
-    assert_eq!(path, None, "the cluster never drops below two members");
+    )
+    .expect("the drain schedule reaches the one-voter era");
+    let leaves = path
+        .iter()
+        .filter(|op| matches!(op, SystemOperation::Leave(_)))
+        .count();
+    assert_eq!(leaves, 2, "the drained members leave at weight zero");
 }
 
 #[test]
@@ -386,6 +396,7 @@ fn an_add_intent_joins_at_weight_zero_and_keeps_the_leader() {
         &Intent::Add {
             system: HostId::new(104).expect("non-zero"),
             node: node(4),
+            weight: 0,
         },
         Some(primary_of(&current, View::new(3))),
     );
@@ -452,4 +463,20 @@ fn an_intent_whose_leader_is_not_serving_has_no_plan() {
         .is_none(),
         "the intent names a leadership that is not serving"
     );
+}
+#[test]
+fn probe_leave_of_a_standby() {
+    let current = configuration(&[(1, 1), (3, 0)]);
+    let next = current.apply(&SystemOperation::Leave(node(3)), Slot(20));
+    match next {
+        Ok(folded) => println!(
+            "fold ok: {:?}",
+            folded
+                .order()
+                .iter()
+                .map(|m| (m.node.0, m.weight.0))
+                .collect::<Vec<_>>()
+        ),
+        Err(refusal) => println!("PROBE REFUSED: {refusal:?}"),
+    }
 }

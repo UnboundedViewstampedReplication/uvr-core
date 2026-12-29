@@ -90,7 +90,7 @@ fn candidates(current: &Configuration, target: &Configuration) -> Vec<SystemOper
         }
     }
     for m in current.order() {
-        if at(target, m.node) == 0 && current.len() > 2 {
+        if at(target, m.node) == 0 && current.len() > 1 {
             let op = if m.weight.0 == 0 {
                 SystemOperation::Leave(m.node)
             } else {
@@ -242,12 +242,16 @@ impl Step {
 /// target configuration, a view, a ballot or a nomination.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Intent {
-    /// Add a node: it joins at weight zero.
+    /// Add a node or set its vote weight: a weight-0 add joins a new
+    /// identity at weight zero, and an add for a held identity raises its
+    /// weight to the intent's.
     Add {
-        /// The joining identity's durable host identifier.
+        /// The identity's durable host identifier.
         system: HostId,
-        /// The identity that joins.
+        /// The identity.
         node: NodeId,
+        /// The weight the member ends at, in the domain {0, 1, 2}.
+        weight: u32,
     },
     /// Remove a node: the identity whose weight drains to zero before it leaves.
     Remove(NodeId),
@@ -300,7 +304,7 @@ pub fn plan(current: &Configuration, view: View, intent: &Intent) -> Option<Vec<
         let offset = least_view_selecting(current, view, *to)?;
         return Some(vec![SystemOperation::Nominate { from: view, offset }]);
     }
-    let weight = |node: &NodeId| {
+    let weight_of = |node: &NodeId| {
         current
             .order()
             .iter()
@@ -315,32 +319,73 @@ pub fn plan(current: &Configuration, view: View, intent: &Intent) -> Option<Vec<
             .and_then(|position| u32::try_from(position).ok())
     };
     let target = match intent {
-        Intent::Add { system, node } => {
-            let end = u32::try_from(current.order().len()).ok()?;
-            current.apply(
-                &SystemOperation::Join {
-                    system: *system,
-                    node: *node,
-                    position: end,
-                },
-                Slot(0),
-            )
+        Intent::Add {
+            system,
+            node,
+            weight,
+        } => {
+            let held = current.order().iter().any(|member| member.node == *node);
+            if held {
+                // The weight raise is the add intent's second face: the
+                // increments the member needs, or an empty plan when it
+                // already ends at the intent's weight.
+                let have = weight_of(node).expect("the held member's weight");
+                if *weight == have {
+                    Some(current.clone())
+                } else if matches!(*weight, 1 | 2) && *weight > have {
+                    let mut reached = current.clone();
+                    for _ in have..*weight {
+                        reached = reached
+                            .apply(&SystemOperation::Increment(*node), Slot(0))
+                            .ok()?;
+                    }
+                    Some(reached)
+                } else {
+                    return None; // a raise needs an add intent; a drain, a removal
+                }
+            } else {
+                if *weight > 0 {
+                    return None; // a fresh identity joins at weight zero (R2)
+                }
+                let end = u32::try_from(current.order().len()).ok()?;
+                Some(
+                    current
+                        .apply(
+                            &SystemOperation::Join {
+                                system: *system,
+                                node: *node,
+                                position: end,
+                            },
+                            Slot(0),
+                        )
+                        .ok()?,
+                )
+            }
         }
         Intent::Remove(node) => {
+            if !current.order().iter().any(|member| member.node == *node) {
+                // The identity is already gone: an empty plan answers the
+                // intent, the idempotent removal.
+                return Some(Vec::new());
+            }
             let mut reached = current.clone();
-            for _ in 0..weight(node)? {
+            for _ in 0..weight_of(node)? {
                 reached = reached
                     .apply(&SystemOperation::Decrement(*node), Slot(0))
                     .ok()?;
             }
-            reached.apply(&SystemOperation::Leave(*node), Slot(0))
+            Some(
+                reached
+                    .apply(&SystemOperation::Leave(*node), Slot(0))
+                    .ok()?,
+            )
         }
         Intent::Replace {
             system,
             node,
             replaced,
         } => {
-            let steps = weight(replaced)?;
+            let steps = weight_of(replaced)?;
             let at = position(replaced)?;
             let mut reached = current
                 .apply(
@@ -362,12 +407,15 @@ pub fn plan(current: &Configuration, view: View, intent: &Intent) -> Option<Vec<
                     .apply(&SystemOperation::Decrement(*replaced), Slot(0))
                     .ok()?;
             }
-            reached.apply(&SystemOperation::Leave(*replaced), Slot(0))
+            Some(
+                reached
+                    .apply(&SystemOperation::Leave(*replaced), Slot(0))
+                    .ok()?,
+            )
         }
         Intent::MoveLeadership { .. } => unreachable!("a move of the leadership returned above"),
-    }
-    .ok()?;
-    let path = solve(current, &target)?;
+    };
+    let path = solve(current, &target?)?;
     let leader = current.primary(view)?;
     let mut running = current.clone();
     let mut serving = view;

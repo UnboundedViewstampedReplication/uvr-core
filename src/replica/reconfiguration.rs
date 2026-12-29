@@ -338,7 +338,7 @@ impl<J: Journal> Replica<J> {
     fn reconfigure_gates(
         &self,
         journal: &J::View,
-        op: &SystemOperation,
+        schedule: &[SystemOperation],
         slot: Slot,
     ) -> Result<OverlapTable, PlanRefusal> {
         // Gate 3: one era transition in flight at a time. The table's
@@ -367,14 +367,27 @@ impl<J: Journal> Replica<J> {
             }
             tail = next;
         }
-        // Gate 5: the fold's preconditions (§8.7.2), the operation is
-        // tried against the current configuration at the slot it would
-        // occupy.
-        let next_table = self
-            .progress
-            .config()
-            .extend(op, slot)
-            .map_err(PlanRefusal::Reconfigure)?;
+        // Gate 5: the fold's preconditions (§8.7.2). A schedule, the fuse
+        // slab's shape, folds its establishing operations per slot through
+        // the table while a nomination rides its own non-establishing slot
+        // (`docs/uvr-fuse.md` §1); a single batch entry folds as one slot,
+        // the batch applier's own rule (R15 refuses a batch that carries a
+        // nomination).
+        let mut next_table = self.progress.config().as_ref().clone();
+        let mut cursor = Some(slot);
+        for sub in schedule {
+            if matches!(sub, SystemOperation::Nominate { .. }) {
+                cursor = cursor.and_then(Slot::next);
+                continue;
+            }
+            let Some(at) = cursor else {
+                return Err(PlanRefusal::SlotSpaceExhausted);
+            };
+            next_table = next_table
+                .extend(sub, at)
+                .map_err(PlanRefusal::Reconfigure)?;
+            cursor = at.next();
+        }
         // Gate 6: the closed intersection obligations (§8.7.4, Q1). R2
         // across the boundary runs first so a cross-era refusal names the
         // cross-era witness; the within-era obligations follow. The pivot
@@ -422,6 +435,23 @@ impl<J: Journal> Replica<J> {
         pivot: &Option<Pivot>,
         nomination: &Option<(View, u32)>,
     ) -> Result<PlannedTransition, PlanRefusal> {
+        // A schedule rides the fuse builder (`docs/uvr-fuse.md` §1): a batch
+        // that carries a nomination is not a journal batch (R15), it is the
+        // slab's one entry per packed slot, the nomination its own slot.
+        // The caller's pivot and nomination do not reach a schedule: the
+        // pivot-armed transition is one establishing operation and one
+        // kernel crossing.
+        if let SystemOperation::Batch(ops) = op
+            && ops
+                .iter()
+                .any(|op| matches!(op, SystemOperation::Nominate { .. }))
+        {
+            if pivot.is_some() {
+                let current = self.progress.current();
+                return Err(PlanRefusal::TransitionViewUnplanned { current });
+            }
+            return self.plan_fuse_batch(journal, ops);
+        }
         let current = self.progress.current();
         let record = self
             .current_record()
@@ -442,7 +472,7 @@ impl<J: Journal> Replica<J> {
             .next()
             .ok_or(PlanRefusal::SlotSpaceExhausted)?;
         // Gates 3–6, shared with the fuse envelope's builder.
-        let next_table = self.reconfigure_gates(journal, op, slot)?;
+        let next_table = self.reconfigure_gates(journal, std::slice::from_ref(op), slot)?;
         // Gate 1 (deferred): the pivot, when `Some`, satisfies the
         // §8.7.6 pivot condition. The check runs after the fold so the
         // next configuration is available for the qII-under-both leg.
@@ -650,10 +680,9 @@ impl<J: Journal> Replica<J> {
             .accepted()
             .next()
             .ok_or(PlanRefusal::SlotSpaceExhausted)?;
-        // Gates 3–6, run on the whole batch: the batch fold validates the
-        // packed schedule at the slot its first op occupies.
-        let batch = SystemOperation::Batch(ops.to_vec());
-        self.reconfigure_gates(journal, &batch, first_slot)?;
+        // Gates 3–6, run on the whole schedule: the packed schedule is one
+        // entry per packed slot, a nomination its own non-establishing slot.
+        self.reconfigure_gates(journal, ops, first_slot)?;
         // One journaled entry per packed slot, each stamped with the era
         // of that slot's own ballot (§1): the per-slot fold stamps each
         // slot with the era the fold of the preceding slots established,

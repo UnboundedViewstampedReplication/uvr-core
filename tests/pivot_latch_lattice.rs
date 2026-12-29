@@ -163,11 +163,11 @@ fn qi_minus_leader(size: u32) -> Vec<NodeId> {
         .collect()
 }
 
-/// The pivot of the size's arming proposal: the intersection is exactly
-/// the leader `n0`, `qI` a view-change quorum under config(e), `qII` a
-/// commit quorum under both configurations (§8.7.6).
-
-/// The test-side stand-in for the Planner (`docs/planner-protocol.md`): the
+// The pivot of the size's arming proposal: the intersection is exactly
+// the leader `n0`, `qI` a view-change quorum under config(e), `qII` a
+// commit quorum under both configurations (§8.7.6).
+//
+// The test-side stand-in for the Planner (`docs/planner-protocol.md`): the
 /// nomination the plan carries for `op` at the replica's committed
 /// configuration and serving view, the least positive offset whose view
 /// re-elects the serving leader under the configuration the operation

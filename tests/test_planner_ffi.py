@@ -33,9 +33,10 @@ def intent(kind, *nodes):
     return bytes([kind]) + b"".join(identity(node) for node in nodes)
 
 
-def add(host, node):
-    """An add intent: the joining member's host identifier, then its identity."""
-    return bytes([ADD]) + identity(host) + identity(node)
+def add(host, node, weight=0):
+    """An add intent: the member's host identifier, its identity and the
+    weight it ends at."""
+    return bytes([ADD]) + identity(host) + identity(node) + bytes([weight])
 
 
 def replace(host, replacement, replaced):
@@ -176,7 +177,7 @@ class PlannerProtocol(unittest.TestCase):
 
     def test_add_joins_at_zero_and_keeps_the_leader(self):
         members = [(1, 1), (2, 1), (3, 1)]
-        status, plan = self.plan(3, 3, members, add(104, 4))
+        status, plan = self.plan(3, 3, members, add(104, 4, 0))
         self.assertEqual(status, driver.OK)
         self.assertIn((JOIN, [104, 4, 3]), plan)
         reached = self.assert_leader_holds(members, 1, 3, 3, plan)

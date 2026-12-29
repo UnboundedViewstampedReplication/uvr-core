@@ -34,7 +34,7 @@ use crate::configuration::Member;
 use crate::configuration::{SystemOperation, VOID_SLOT};
 use crate::effects::{Effect, Stability};
 use crate::ids::HostId;
-use crate::ids::{Era, NodeId, Operation, OperationId, Slot, Tick};
+use crate::ids::{Era, NodeId, Operation, OperationId, Slot, Tick, View};
 use crate::journal::{Journal, JournalView, LogEntry, Payload, SegmentedBlackboard};
 use crate::lifecycle::{
     BootError, BootOutcome, Clean, CopyState, Crashed, LifecycleStore, Marker, Session,
@@ -45,6 +45,7 @@ use crate::progress::Status;
 use crate::replica::{
     Input, PlanRefusal, PublishOutcome, Replica, TimedInput, ViewChangeKnobs, construct_pivot,
 };
+use crate::solve::{self, Intent};
 use crate::wire::{Pack, Unpack};
 use serde_json::Value;
 
@@ -561,8 +562,16 @@ impl Core {
                     },
                     &core.journal().view(),
                 )?;
+                // The §12 parked interval releases exactly one effect, the
+                // stability intent (`Effect::Persist`), and parks the rest
+                // until the host's confirmation. The wrapper persists first
+                // and routes second, and `route` confirms the intent's
+                // revision and releases the transition's own effects (S2, S3).
                 match core.publish(planned) {
                     Ok(PublishOutcome::Published { effects, .. }) => Ok(effects),
+                    Ok(PublishOutcome::Parked {
+                        effects: parked, ..
+                    }) => Ok(parked),
                     _ => Ok(Vec::new()),
                 }
             }
@@ -727,15 +736,19 @@ enum Waiter {
 /// A membership verb accepted by the primary and waiting for its era to
 /// fold (`docs/uvr-durability-model.md` §8.7.1).
 struct PendingMembership {
-    /// Era the establishing operation creates when it commits
+    /// Era the plan's last establishing operation creates when it commits
     /// (`docs/uvr-durability-model.md` §8.7.1).
     watch_era: Era,
-    /// Slot the proposal accepted (`docs/uvr-durability-model.md` §1.3).
+    /// Slot the proposal accepted (`docs/uvr-durability-model.md` §1.3);
+    /// the target membership governs the answer for a multi-operation plan.
     slot: Slot,
     /// Where the answer goes.
     waiter: Waiter,
     /// Reply type, for example `promote_ok`.
     reply_kind: String,
+    /// The membership the plan reaches: the answer releases when the
+    /// committed configuration's era and shape both match.
+    target: Vec<(NodeId, u32)>,
 }
 
 /// Per-node Maelstrom host state and message handlers.
@@ -772,6 +785,11 @@ struct NodeRunner {
     /// The era boundary's collector: the runtime-overlap kernel driven
     /// through its specified C API (`docs/runtime-overlap-c-abi.md`).
     overlap: Collector,
+    /// The Planner's plan in flight (`docs/planner-protocol.md`): the
+    /// operations still to propose, each with the nomination that rides it.
+    /// The host names no view; the core reads the plan's nomination and
+    /// commits what the plan carries (`docs/architecture.md` Q3).
+    plan_queue: VecDeque<(SystemOperation, Option<(View, u32)>)>,
 }
 
 // The C ABI replica is single-threaded and only used under the host lock.
@@ -788,7 +806,9 @@ impl NodeRunner {
             "proxy" => self.on_proxy(&message),
             "proxy_reply" => self.on_proxy_reply(&message),
             "read" | "write" | "cas" => self.on_client(&message),
-            "join" | "promote" | "demote" | "leave" => self.on_membership(&message),
+            "join" | "add" | "promote" | "demote" | "remove" | "leave" | "move" => {
+                self.on_membership(&message)
+            }
             other => eprintln!("ignoring unsupported message type {other}"),
         }
         self.flush_membership();
@@ -1431,17 +1451,22 @@ impl NodeRunner {
                 }
             }
             Body::PrepareOk {} => {
-                let status = self.overlap.offer_acceptance(
-                    from,
-                    message.header.slot.0,
-                    u64::from(message.header.view.era().get()),
-                    u64::from(message.header.view.view().get()),
-                );
-                if status != overlap::OK {
-                    eprintln!(
-                        "overlap: acceptance refused {name}: {}",
-                        overlap::status_name(status)
+                // The acceptance set extends only while the attempt is
+                // collecting: a closed attempt's set is the kernel's, and
+                // offering into it names no verdict at all.
+                if self.overlap.is_collecting() {
+                    let status = self.overlap.offer_acceptance(
+                        from,
+                        message.header.slot.0,
+                        u64::from(message.header.view.era().get()),
+                        u64::from(message.header.view.view().get()),
                     );
+                    if status != overlap::OK {
+                        eprintln!(
+                            "overlap: acceptance refused {name}: {}",
+                            overlap::status_name(status)
+                        );
+                    }
                 }
             }
             Body::StartViewChange { .. } | Body::DoViewChange { .. } | Body::StartView { .. } => {
@@ -1469,11 +1494,38 @@ impl NodeRunner {
             {
                 let mut announced = Vec::new();
                 if let Body::StartView { suffix, .. } = &message.body {
-                    for entry in suffix.iter() {
+                    // The boundary's retained suffix begins at its chosen
+                    // `k`, exactly as the promise admission carried; the
+                    // entries below it are history no report covers, and
+                    // the certificate rightly refuses a value whose slot
+                    // era it cannot authorise.
+                    let boundary = self.overlap.suffix_boundary();
+                    // The era the certificate asks about is the fold's own
+                    // answer (§8.7.1): the era whose record establishes
+                    // this slot, not the journal stamp the proposal took at
+                    // a view that had not yet folded it.
+                    let covering = |slot: Slot| -> u64 {
+                        let Some(replica) = self.replica.as_ref() else {
+                            return slot.0;
+                        };
+                        let table = replica.config();
+                        let mut era = table.current().era;
+                        while let Some(record) = table.record(era) {
+                            if record.established_by <= slot {
+                                return u64::from(era.get());
+                            }
+                            let Some(earlier) = era.get().checked_sub(1) else {
+                                break;
+                            };
+                            era = Era::new(earlier);
+                        }
+                        u64::from(era.get())
+                    };
+                    for entry in suffix.iter().filter(|entry| Some(entry.slot.0) >= boundary) {
                         let value = self.overlap.value_of(&entry.payload);
                         announced.push(Installed {
                             slot: entry.slot,
-                            era: u64::from(entry.era.get()),
+                            era: covering(entry.slot),
                             value,
                         });
                     }
@@ -1591,7 +1643,10 @@ impl NodeRunner {
     /// nothing to verify.
     fn submit(&mut self, client_id: u64, request_num: u64, op: &Value, waiter: Waiter) {
         let kind = op.get("type").and_then(Value::as_str).unwrap_or("");
-        if matches!(kind, "join" | "promote" | "demote" | "leave") {
+        if matches!(
+            kind,
+            "join" | "add" | "promote" | "demote" | "remove" | "leave" | "move"
+        ) {
             return self.submit_membership(kind, op, waiter);
         }
         let key = op.get("key").cloned().unwrap_or(Value::Null);
@@ -1759,79 +1814,213 @@ impl NodeRunner {
             }
             return;
         }
+        // Who does what (`docs/planner-protocol.md`; `docs/architecture.md`
+        // Q3, Q4): the host states ONE intent per verb; the Planner computes
+        // the plan, its nominations included; the host submits the plan's
+        // operations one at a time, each carrying the nomination that rides
+        // it, and names no view, a ballot or a nomination of its own. The
+        // replica core reads the plan's nomination and commits what the
+        // plan carries.
         let replica = self.replica.as_ref().expect("leads() held a live replica");
-        // A join appends a learner at the end of the succession sequence:
-        // position <= len() is the fold's R11 precondition, and len() of the
-        // current configuration is the only position that appends
-        // (`docs/uvr-protocols.md`, the reconfiguration-rules chapter R11).
-        let position = replica.config().current().config.len();
-        let operation = match kind {
-            "join" => SystemOperation::Join {
-                system: self.identity.system_of(node).unwrap_or_else(|| {
-                    Identity::system(
-                        self.identity
-                            .roster
-                            .iter()
-                            .position(|name| name == target)
-                            .expect("target is in roster"),
-                    )
-                }),
-                node,
-                position,
-            },
-            "promote" => SystemOperation::Increment(node),
-            "demote" => SystemOperation::Decrement(node),
-            "leave" => SystemOperation::Leave(node),
-            _ => unreachable!("the dispatch match admits four membership kinds"),
-        };
-        // The planned path is chosen by the pivot condition, not by the
-        // operation's kind: every membership verb constructs its legal pivot
-        // first, and only a verb the condition cannot admit falls back to
-        // stop-the-world (`docs/uvr-durability-model.md` §8.7.6).
-        //
-        // Who does what (`docs/architecture.md` Q3): the host states an
-        // intent and carries identities and durable state. It asks the
-        // Planner for the path to the intent and never asks for a view,
-        // a ballot or a nomination; the nomination that keeps the serving
-        // leader across the boundary is the Planner's to place. The replica
-        // core commits what the plan carries and computes no view.
-        let pivot = self.pivot_for(&operation);
-        let stepped = self.step(Input::Reconfigure {
-            op: operation.clone(),
-            pivot: pivot.clone(),
-            nomination: None,
+        let serving = current(replica.progress()).view();
+        let current = (*replica.config().current().config).clone();
+        let system = self.identity.system_of(node).unwrap_or_else(|| {
+            Identity::system(
+                self.identity
+                    .roster
+                    .iter()
+                    .position(|name| name == target)
+                    .expect("target is in roster"),
+            )
         });
-        let stepped = match (&pivot, stepped) {
-            (Some(_), Err(PlanRefusal::ReconfigureViewExhausted { .. })) => {
-                // The named `v'` is not representable
-                // (`docs/uvr-durability-model.md` §8.7.3 forbids wraparound);
-                // retry the stop-the-world path without the pivot.
-                self.step(Input::Reconfigure {
-                    op: operation,
-                    pivot: None,
-                    nomination: None,
-                })
+        let seated = |node: &NodeId| {
+            current
+                .order()
+                .iter()
+                .find(|member| member.node == *node)
+                .map(|member| member.weight.0)
+        };
+        let intent = match kind {
+            "join" | "add" | "demote" => {
+                // The identity-table lookup decides add or replace
+                // (`docs/planner-protocol.md`): a joining identity whose
+                // host identifier the configuration holds under another
+                // identity is that identity's replacement. A fresh
+                // identity replaces nobody and joins at weight zero.
+                match current
+                    .order()
+                    .iter()
+                    .find(|member| member.system == system && member.node != node)
+                {
+                    Some(held) => Intent::Replace {
+                        system,
+                        node,
+                        replaced: held.node,
+                    },
+                    _ => Intent::Add {
+                        system,
+                        node,
+                        weight: 0,
+                    },
+                }
             }
-            (_, stepped) => stepped,
+            "promote" => {
+                // The add intent's second face: the member's vote, one
+                // unit at a time (the domain is {0, 1, 2}).
+                let have =
+                    seated(&node).expect("the verb's member is seated, the add intent placed it");
+                Intent::Add {
+                    system,
+                    node,
+                    weight: have + 1,
+                }
+            }
+            "remove" | "leave" => Intent::Remove(node),
+            "move" => Intent::MoveLeadership {
+                from: replica.own(),
+                to: node,
+            },
+            _ => unreachable!("the dispatch match admits the Planner's intents"),
+        };
+        let plan = match solve::plan(&current, serving, &intent) {
+            Some(plan) => plan,
+            None => {
+                self.membership_error(
+                    &waiter,
+                    error::TEMPORARILY_UNAVAILABLE,
+                    "no plan for the intent: UVR_SOLVE_NO_PLAN".to_string(),
+                );
+                return;
+            }
+        };
+        // The plan's establishing operations, each with the nomination that
+        // rides its commit. A pivot the pivot condition admits arms the
+        // kernel's planned transition, whose announcement carries the
+        // nomination's view; without one the nomination is proposed at its
+        // own slot and its bump lands at that commit.
+        let mut operations: VecDeque<(SystemOperation, Option<(View, u32)>)> = VecDeque::new();
+        let mut establishing = 0usize;
+        let mut index = 0usize;
+        while index < plan.len() {
+            let op = &plan[index];
+            let rider = plan.get(index + 1).and_then(|rider| match rider {
+                SystemOperation::Nominate { from, offset } => Some((*from, *offset)),
+                _ => None,
+            });
+            if rider.is_some() {
+                index += 2;
+            } else {
+                index += 1;
+            }
+            operations.push_back((op.clone(), rider));
+            establishing += 1;
+        }
+        // The reply's era watch and the plan's target membership: the verb
+        // answers at the fold of the plan's last establishing operation.
+        let served_era = replica.progress().era;
+        let accepted = replica.progress().accepted;
+        let mut final_era = Era::new(served_era);
+        for _ in 0..establishing {
+            let Some(next) = final_era.next() else {
+                eprintln!("the plan exhausts the era space; refused");
+                self.membership_error(
+                    &waiter,
+                    error::TEMPORARILY_UNAVAILABLE,
+                    "the plan exhausts the era space".to_string(),
+                );
+                return;
+            };
+            final_era = next;
+        }
+        let mut target_config = current.clone();
+        let mut target: Vec<(NodeId, u32)> = Vec::new();
+        for (operation, _) in &operations {
+            if matches!(operation, SystemOperation::Nominate { .. }) {
+                continue;
+            }
+            match target_config.apply(operation, Slot(0)) {
+                Ok(folded) => target_config = folded,
+                Err(refusal) => {
+                    eprintln!("reconfiguration refused: {refusal:?}");
+                    self.membership_error(
+                        &waiter,
+                        error::TEMPORARILY_UNAVAILABLE,
+                        format!("reconfiguration refused: {refusal:?}"),
+                    );
+                    return;
+                }
+            }
+        }
+        target.extend(
+            target_config
+                .order()
+                .iter()
+                .map(|member| (member.node, member.weight.0)),
+        );
+        // The tail slot: the fold's slot for the plan's LAST establishing
+        // operation, the record `established_by` the commit-side fold
+        // names. One journal slot per proposed operation, the pivot-armed
+        // attempt's rider excepted, its kernel announcement carrying the
+        // view.
+        let mut slots = 0usize;
+        let mut tail: Option<Slot> = None;
+        for (operation, rider) in &operations {
+            tail = Some(Slot(accepted.saturating_add(slots as u64) + 1));
+            slots += if self.pivot_for(operation).is_some() {
+                1
+            } else {
+                1 + usize::from(rider.is_some())
+            };
+        }
+        let tail_slot = tail.unwrap_or(Slot(accepted.saturating_add(1)));
+        // The head goes out now; the queue holds the rest for the next
+        // ready cluster (`flush_plan`).
+        let (head_op, head_rider) = operations
+            .pop_front()
+            .expect("the plan's head, even an empty membership's own op");
+        self.plan_queue = operations;
+        let head_pivot = self.pivot_for(&head_op);
+        let stepped = if head_pivot.is_some() {
+            self.step(Input::Reconfigure {
+                op: head_op.clone(),
+                pivot: head_pivot,
+                nomination: head_rider,
+            })
+        } else {
+            // A pivot-less establishing operation's rider rides the same
+            // fused advance: one entry per packed slot, the nomination its
+            // own non-establishing slot (`docs/uvr-fuse.md` §1), and its
+            // bump lands at the advance's commit.
+            let schedule = match head_rider {
+                Some((from, offset)) => {
+                    vec![head_op.clone(), SystemOperation::Nominate { from, offset }]
+                }
+                None => vec![head_op.clone()],
+            };
+            self.step(Input::Reconfigure {
+                op: SystemOperation::Batch(schedule),
+                pivot: None,
+                nomination: None,
+            })
         };
         match stepped {
             Ok(effects) => {
                 self.route(effects);
-                let replica = self
-                    .replica
-                    .as_ref()
-                    .expect("an accepted proposal implies a live replica");
-                let progress = replica.progress();
-                let watch_era = current(progress)
-                    .era()
-                    .next()
-                    .expect("an accepted establishing operation has a successor era");
                 self.pending.push(PendingMembership {
-                    watch_era,
-                    slot: Slot(progress.accepted),
+                    watch_era: final_era,
+                    slot: tail_slot,
                     waiter,
                     reply_kind: format!("{kind}_ok"),
+                    target,
                 });
+            }
+            Err(
+                PlanRefusal::EraTransitionOutstanding { .. }
+                | PlanRefusal::ReconfigureOutstanding { .. },
+            ) => {
+                // The cluster is mid-transition: the queue keeps the plan,
+                // and the next ready flush proposes it.
+                self.plan_queue.push_front((head_op, head_rider));
             }
             Err(rejection) => {
                 eprintln!("reconfiguration refused: {rejection:?}");
@@ -1888,9 +2077,48 @@ impl NodeRunner {
         let view = self.config_view();
         let mut answered: Vec<(Waiter, String, Value)> = Vec::new();
         let mut settled: Vec<usize> = Vec::new();
+        let shape_now = || -> Vec<(NodeId, u32)> {
+            table
+                .current()
+                .config
+                .order()
+                .iter()
+                .map(|member| (member.node, member.weight.0))
+                .collect()
+        };
         for (index, pending) in self.pending.iter().enumerate() {
-            match table.record(pending.watch_era) {
-                Some(record) if record.established_by == pending.slot => {
+            let shape = shape_now();
+            let matches_target = shape == *pending.target;
+            let settled_now = 'settled: {
+                if let Some(record) = table.record(pending.watch_era) {
+                    if matches_target {
+                        // The tail folded the plan's membership: the verb
+                        // answers even where the slot accounting of the
+                        // kernel's own advance differs by a rider.
+                        break 'settled Some(true);
+                    }
+                    if record.established_by != pending.slot {
+                        break 'settled Some(false);
+                    }
+                    break 'settled None;
+                }
+                if matches_target && self.plan_queue.is_empty() {
+                    // Every operation is proposed and the configuration
+                    // matches: the plan whose operations establish no era
+                    // (the move intent) answers from the shape alone.
+                    Some(true)
+                } else {
+                    // The plan is still in flight; the verb waits.
+                    None
+                }
+            };
+            match settled_now {
+                None => {
+                    // The plan is still in flight; the verb waits. A waiting
+                    // line per tick would be noise: the deferral and the
+                    // proposal logs carry the visible trace.
+                }
+                Some(served) if served => {
                     answered.push((
                         pending.waiter.clone(),
                         pending.reply_kind.clone(),
@@ -1902,7 +2130,6 @@ impl NodeRunner {
                     eprintln!("membership verb lost: its establishing operation never committed");
                     settled.push(index);
                 }
-                None => {}
             }
         }
         for index in settled.iter().rev() {
@@ -1914,6 +2141,76 @@ impl NodeRunner {
                 "config": config,
             });
             self.answer(&waiter, body);
+        }
+        self.flush_plan();
+    }
+
+    /// Proposes the plan's next operation when the cluster is ready
+    /// (`docs/planner-protocol.md`): the leader only, one establishing
+    /// operation at a time, each carrying the nomination that rides it. A
+    /// pivot the pivot condition arms carries the nomination to the
+    /// kernel's planned transition; without one the rider is proposed at
+    /// its own slot and its bump lands at its commit.
+    fn flush_plan(&mut self) {
+        if !self.leads() || self.plan_queue.is_empty() {
+            return;
+        }
+        let (operation, rider) = self
+            .plan_queue
+            .front()
+            .expect("the queue is not empty")
+            .clone();
+        match &operation {
+            SystemOperation::Increment(node) => eprintln!("plan: proposing increment {node:?}"),
+            SystemOperation::Decrement(node) => eprintln!("plan: proposing decrement {node:?}"),
+            SystemOperation::Leave(node) => eprintln!("plan: proposing leave {node:?}"),
+            SystemOperation::Join { node, .. } => eprintln!("plan: proposing join {node:?}"),
+            SystemOperation::Nominate { from, offset } => {
+                eprintln!("plan: proposing nominate view {}+{offset}", from.get())
+            }
+            other => eprintln!("plan: proposing {other:?}"),
+        }
+        let pivot = self.pivot_for(&operation);
+        let proposed = if pivot.is_some() {
+            self.step(Input::Reconfigure {
+                op: operation.clone(),
+                pivot: pivot.clone(),
+                nomination: rider,
+            })
+        } else {
+            // A pivot-less establishing operation's rider rides the same
+            // fused advance, one entry per packed slot (`docs/uvr-fuse.md` §1).
+            let schedule = match rider {
+                Some((from, offset)) => vec![
+                    operation.clone(),
+                    SystemOperation::Nominate { from, offset },
+                ],
+                None => vec![operation.clone()],
+            };
+            self.step(Input::Reconfigure {
+                op: SystemOperation::Batch(schedule),
+                pivot: None,
+                nomination: None,
+            })
+        };
+        match proposed {
+            Ok(effects) => {
+                eprintln!("plan: proposed");
+                self.route(effects);
+                self.plan_queue.pop_front();
+            }
+            Err(
+                rejection @ (PlanRefusal::EraTransitionOutstanding { .. }
+                | PlanRefusal::ReconfigureOutstanding { .. }),
+            ) => {
+                // The cluster is mid-transition: the queue keeps the plan
+                // and the next ready flush proposes it.
+                eprintln!("plan: deferred: {rejection:?}");
+            }
+            Err(rejection) => {
+                eprintln!("plan refused: {rejection:?}");
+                self.plan_queue.clear();
+            }
         }
     }
 
@@ -1986,6 +2283,7 @@ impl NodeRunner {
         // Drive bootstrap promotion and the view-change suspicion timeout
         // (`docs/architecture.md` S4).
         self.drive(Input::Tick);
+        self.flush_membership();
         // Re-announce a bumped identity on every tick until the forced
         // sequence promotes it (`docs/uvr-protocols.md`, the reincarnation
         // chapter §4 and §8). The leader treats the announcement as
@@ -2107,8 +2405,27 @@ impl NodeRunner {
                         }
                     }
                 }
-                Effect::Persist(_) => {
-                    eprintln!("volatile stability releases no persistence intents")
+                Effect::Persist(intent) => {
+                    // The §12 parked interval's durable intent: the
+                    // write-through barrier ran at step time, before route;
+                    // the host confirms Stable and routes what the interval
+                    // releases (`docs/architecture.md` S2, S3). The receipt
+                    // is the host's own opaque evidence of the barrier.
+                    match self.step(Input::StabilityConfirmation {
+                        revision: intent.revision,
+                        result: crate::effects::StabilityResult::Stable {
+                            receipt: b"maelstrom-host persist barrier".to_vec().into(),
+                        },
+                    }) {
+                        Ok(released) => {
+                            for effect in released.into_iter().rev() {
+                                pending.push_front(effect);
+                            }
+                        }
+                        Err(rejection) => {
+                            eprintln!("stability confirmation refused: {rejection:?}")
+                        }
+                    }
                 }
                 Effect::AdminResponse { .. } => {
                     // This host submits no admin plans, so no verdict should

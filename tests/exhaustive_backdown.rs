@@ -623,8 +623,6 @@ fn exhaustive_backdown_and_ingress_ratchet() {
 /// view-change quorum under the era-1 configuration, `qII = {n(1), n(0)}` is
 /// a commit quorum under both configurations (weight 3 of 4 in era 2), and
 /// the two sets intersect in exactly the leader `n(1)`.
-#[rustfmt::skip]
-
 /// The test-side stand-in for the Planner (`docs/planner-protocol.md`): the
 /// nomination the plan carries for `op` at the replica's committed
 /// configuration and serving view, the least positive offset whose view
@@ -642,9 +640,13 @@ fn planned_nomination(r: &TestReplica, op: &SystemOperation) -> (View, u32) {
         .config
         .clone();
     let leader = current.primary(serving).expect("a voter serves");
-    let voters =
-        u32::try_from(next.order().iter().filter(|member| member.weight.0 != 0).count())
-            .expect("the voter count fits a u32");
+    let voters = u32::try_from(
+        next.order()
+            .iter()
+            .filter(|member| member.weight.0 != 0)
+            .count(),
+    )
+    .expect("the voter count fits a u32");
     let offset = (1..=voters)
         .find(|offset| {
             serving

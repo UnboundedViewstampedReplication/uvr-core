@@ -339,6 +339,15 @@ impl Collector {
         self.boundary.as_ref().map(|boundary| boundary.target)
     }
 
+    /// The first retained slot of the attempt, the chosen `k`: the entries
+    /// below it are history the boundary never solicited, not announced
+    /// values.
+    pub(super) fn suffix_boundary(&self) -> Option<u64> {
+        self.boundary
+            .as_ref()
+            .map(|boundary| boundary.suffix_boundary)
+    }
+
     /// Opens the collection at the boundary. `uvr_overlap_open` is the D0
     /// admission: a surface its contracts refuse stays refused, and the host
     /// runs no non-stop transition over it.

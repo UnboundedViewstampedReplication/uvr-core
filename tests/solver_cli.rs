@@ -67,15 +67,31 @@ fn standalone_solver_emits_the_replacement_schedule() {
 }
 
 #[test]
-fn standalone_solver_reports_an_unreachable_target() {
-    let scratch = Scratch::new("unreachable");
+fn standalone_solver_reaches_the_one_voter_target_by_the_drain() {
+    // The solver's paths are legality only, availability the operator's
+    // judgement (`docs/planner-protocol.md`); a one-voter era is legal and
+    // the drained members leave at weight zero
+    // (`docs/uvr-protocols.md`, the NOMINATE chapter).
+    let scratch = Scratch::new("one-voter");
     let current = scratch.configuration("current.txt", 1, 0, &[1, 2, 3]);
     let target = scratch.configuration("target.txt", 1, 0, &[1]);
     let output = scratch.run(&current, &target, 10);
-    assert!(!output.status.success());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).expect("UTF-8 solver output");
+    let steps: Vec<&str> = stdout.lines().collect();
     assert_eq!(
-        String::from_utf8(output.stdout).expect("UTF-8 solver output"),
-        "unreachable\n"
+        steps,
+        vec![
+            "slot 11 era 2 view 0 ops decrement 2",
+            "slot 12 era 3 view 0 ops leave 2",
+            "slot 13 era 4 view 0 ops decrement 3",
+            "slot 14 era 5 view 0 ops leave 3",
+        ],
+        "{stdout}"
     );
 }
 

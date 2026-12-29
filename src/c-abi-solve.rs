@@ -295,7 +295,12 @@ fn intent(cursor: &mut UnpackCursor<'_>) -> Result<Intent, i32> {
         1 => {
             let system: HostId = unpack(cursor)?;
             let node: NodeId = unpack(cursor)?;
-            Intent::Add { system, node }
+            let weight: u8 = unpack(cursor)?;
+            Intent::Add {
+                system,
+                node,
+                weight: u32::from(weight),
+            }
         }
         2 => Intent::Remove(unpack::<NodeId>(cursor)?),
         3 => {
@@ -427,9 +432,17 @@ mod tests {
         bytes.extend_from_slice(current);
         pack(&mut bytes, &kind_of(intent));
         match intent {
-            Intent::Add { system, node } => {
+            Intent::Add {
+                system,
+                node,
+                weight,
+            } => {
                 pack(&mut bytes, system);
                 pack(&mut bytes, node);
+                pack(
+                    &mut bytes,
+                    &u8::try_from(*weight).expect("a weight fits a byte"),
+                );
             }
             Intent::Remove(node) => pack(&mut bytes, node),
             Intent::Replace {
@@ -459,6 +472,26 @@ mod tests {
     }
 
     #[test]
+    fn the_planner_protocol_raises_a_held_member_s_weight_by_one_nomination_laden_plan() {
+        let request = plan_request(
+            3,
+            1,
+            &configuration(3, &[(9, 1, 1), (9, 2, 1), (9, 3, 1)]),
+            &Intent::Add {
+                system: crate::ids::HostId::new(9).expect("non-zero"),
+                node: NodeId::new(2),
+                weight: 2,
+            },
+        );
+        let mut out = [0u8; 256];
+        let (status, len) = call(uvr_plan, &request, &mut out);
+        assert_eq!(status, UVR_SOLVE_OK);
+        let plan = operations_from(&out[..len]);
+        assert_eq!(plan.len(), 2, "one increment and its nomination");
+        assert!(matches!(plan[0], SystemOperation::Increment(_)));
+    }
+
+    #[test]
     fn the_planner_protocol_adds_a_node_and_keeps_the_leader() {
         let request = plan_request(
             3,
@@ -467,6 +500,7 @@ mod tests {
             &Intent::Add {
                 system: crate::ids::HostId::new(11).expect("non-zero"),
                 node: NodeId::new(4),
+                weight: 0,
             },
         );
         let mut out = [0u8; 1024];

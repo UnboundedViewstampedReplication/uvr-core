@@ -295,12 +295,14 @@ An **intent** is an intent kind (1 byte) followed by what the kind names:
 
 | Kind | Constant | What follows the kind |
 | --- | --- | --- |
-| 1 | `UVR_PLAN_ADD` | the joining member's host identifier (16) and identity (16) |
+| 1 | `UVR_PLAN_ADD` | the member's host identifier (16) and identity (16), then the weight the member ends at (1 byte, `0`, `1` or `2`) |
 | 2 | `UVR_PLAN_REMOVE` | the identity to remove (16) |
 | 3 | `UVR_PLAN_REPLACE` | the replacement's host identifier (16) and identity (16), then the identity it replaces (16) |
 | 4 | `UVR_PLAN_MOVE` | the identity the leadership leaves (16), then the identity it moves to (16) |
 
-There is no fifth kind: any other kind byte is `UVR_SOLVE_MALFORMED`.
+An add intent with weight `0` joins the identity at weight zero; an add intent
+for an identity the configuration already holds raises its weight to the
+intent's. Any other kind byte is `UVR_SOLVE_MALFORMED`.
 
 The **`uvr_plan` request** is:
 
