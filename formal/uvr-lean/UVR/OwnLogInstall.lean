@@ -595,4 +595,23 @@ theorem five_install_family :
   ⟨ReincarnationFive.e1_e2_pivot.2.2, ReincarnationFive.e1_e2_pivot.2.1,
     five_pivot_not_old_family⟩
 
+/-- The fresh-slot premise is necessary, not incidental (ticket 1530): the
+cast adds fresh promises at the crossing ballot for the pivot and every
+collected node, and P23 turns such a promise into a ban on acceptances below
+the crossing ballot. So if the crossing slot already holds an acceptance at a
+lower ballot, at such a node, the installed record violates P23 outright. -/
+theorem install_requires_fresh_slot (P : Paxos A UVR.Ballot V)
+    (m : PlannedEvidence.Machine q q' ℓ)
+    (istar : Nat) (target : UVR.Ballot) (own : V)
+    {a : A} {b' : UVR.Ballot}
+    (hacc : P.accepted istar a b') (hlt : P.lt b' target)
+    (hcol : m.collected a ∨ a = ℓ) :
+    ¬ (install P m istar target own).P23 := by
+  intro h23
+  have hp : (install P m istar target own).promised istar a target := by
+    rcases hcol with hcol | rfl
+    · exact Or.inr (Or.inr ⟨rfl, rfl, hcol⟩)
+    · exact Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)
+  exact h23 istar a target b' hp hlt hacc
+
 end OwnLogInstall
