@@ -171,6 +171,7 @@ era-1 fence without locally knowing the establishing entry committed, but a
 primary may not install that view until the maximum committed frontier in its
 selected ordinary reports covers the establishing slot. Merely preserving the
 entry is insufficient to prove that every `Normal` era-1 replica knows the
+configuration is established.
 
 ### Configurations and measured runs
 
