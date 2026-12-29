@@ -10,6 +10,14 @@
 //!
 //! This module is the C ABI boundary for the Rust implementation and the
 //! extension point for future non-Rust implementations.
+//!
+//! Who does what (`docs/architecture.md` Q3): the replica core reached through
+//! this seam advances the protocol frontiers as effects of its own transition
+//! and commits the reconfiguration plan's operations and nominations at their
+//! slots. It selects no view, no primary and no transition ballot: the Planner
+//! (`uvr_solve`) names the view in the nomination its plan carries, and the
+//! fold reports it. The host behind the seam states intents and owns
+//! persistence, the clock and the transport.
 
 #![allow(unsafe_code)]
 #![allow(missing_docs)]

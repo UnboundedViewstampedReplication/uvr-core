@@ -3678,3 +3678,47 @@ the shape of one example, not a specification of UVR.
 - class: historical explanation; scope — excluded background (history).
 - meaning: Michael et al. formalised the diskless setting.
 - source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+
+## T24
+- term: Planner protocol
+- first: opening section
+- class: protocol between host and solver
+- meaning: The protocol by which a host states one intent and receives a plan; the generic Solver protocol and its concrete Planner expression.
+- relation: governed by Q3 and Q4 in the decision record
+- deps: Planner, Reducer
+- source: docs/planner-protocol.md
+
+## T29
+- term: add intent
+- first: The Planner's contract
+- class: intent kind
+- meaning: The host asks for an identity to join at weight zero; it arises when a booting node's host identifier is absent from the leader's identity table.
+- source: docs/planner-protocol.md
+
+## T35
+- term: remove intent
+- first: The Planner's contract
+- class: intent kind
+- meaning: The host asks for an identity's weight to be drained to zero and the identity to leave; it arises when an operator scales the cluster down.
+- source: docs/planner-protocol.md
+
+## T74
+- term: replace intent
+- first: The Planner's contract
+- class: intent kind
+- meaning: The host asks for a replacement identity to be seated in a replaced identity's place and weight; it arises when a booting node's host identifier is found in the leader's identity table, which is reincarnation seen from the leader.
+- source: docs/planner-protocol.md
+
+## T75
+- term: move-leadership intent
+- first: The Planner's contract
+- class: intent kind
+- meaning: The host asks for the serving view to advance to the view selecting a named identity, by one nomination on unchanged membership; the only intent that moves the leader.
+- source: docs/planner-protocol.md
+
+## T76
+- term: constant leader
+- first: Consequences of the constant leader
+- class: Planner guarantee
+- meaning: Every plan keeps the serving leader across each of its boundaries unless the intent moves the leadership, so a membership change is never a leader change and a leader is moved out of service before it is stopped.
+- source: docs/planner-protocol.md

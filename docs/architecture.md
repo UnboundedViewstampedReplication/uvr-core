@@ -79,7 +79,7 @@ the recommendation is documented on `ViewChangeKnobs`.
 | `replica::normal` | `Prepare`/`PrepareOk`/`Commit`; proposal admission | §4, §11.1, §13.3 |
 | `replica::view_change` | `StartViewChange`/`DoViewChange`/`StartView`; the win; admin force | §9, §13.1, §14.2 |
 | `replica::transfer` | state transfer sequencing; sizing is the host's | §4, §13.1, W5 |
-| `replica::reconfiguration` | membership and weight change; not yet implemented | §8.7.1–§8.7.8 |
+| `replica::reconfiguration` | commits the plan's operations and nominations at their slots; computes no view (Q3) | §8.7.1–§8.7.8, Q3 |
 | `effects` | the output half of the transition, as inert data | §6, §7 |
 | `backoff` | the recommended randomised-timeout schedule, as pure arithmetic for the host | S4 |
 
@@ -643,6 +643,63 @@ operations; there is no Crash-Recover by design, a dirty node reincarnates under
 identity and the leader drives the forced sequence
 (`docs/uvr-protocols.md`, the reincarnation chapter §6).
 
+#### Q3, The Planner carries the leader assignment; the core selects no view
+
+**Context.** §8.7.2 admits non-stop reconfiguration, and the paper keeps the serving
+leader across it. The leader of a view is `voters[view mod |voters|]` under the view's era
+configuration, where the voters are the positive-weight members in configuration order
+(`Configuration::primary`; `paper/paper.tex`, `ℓ(v) = voters[v mod |voters|]`). A
+reconfiguration moves that arithmetic mid-plan, so one component has to own the leader's
+assignment across it. The solver C API (`docs/solver-c-abi.md`) makes a reconfiguration a
+request to the Planner and takes the fold's slot, era and view as the answer.
+
+**Decision.** The Planner owns every computation of a reconfiguration: the path from the
+current configuration to the host's target, and the nomination each boundary of that path
+carries. The path's nomination keeps the serving leader: a membership change never moves the
+leader. A change of leader is an intent in its own right, planned by the Planner on the
+host's request, never a side effect of a membership change. The host states intents, a target
+configuration or a change of leader, and never requests a view, a ballot or a nomination.
+The replica core reads the nomination the plan carries, commits it at its slot, and computes
+no view of its own: no function of the core selects a view, a primary or a transition
+ballot. The arithmetic is written once, in `src/solve.rs` and the fold it shares with
+`crate::solve_adapter`, and the Rust core reaches it through that code, the same code the C
+API exposes.
+
+**Consequence.** Every view the cluster holds after a reconfiguration is the view the fold
+reports for the step that establishes it. A zero-weight member never enters the modulus and
+is never the primary. The runtime-overlap kernel (`solver-verus/src/overlap.rs`) checks the
+Planner's answer at the era boundary: its pivot law requires the target view to select the
+leader under the voters rule, and `uvr_overlap_open` refuses a boundary whose target view
+does not. The refusal names a disagreement between the plan and the boundary, never a
+licence for the host or the core to compute a view itself. A host that needs the leader
+elsewhere asks for that change and waits for the plan that makes it.
+
+waits for the plan that makes it.
+
+#### Q4, The Planner's contract is four intents; every other plan keeps the leader
+
+**Context.** Q3 makes the Planner the owner of the leader's assignment. A host that asks
+for a plan therefore needs a way to say what it wants, and the answer has to be the same
+for every membership change: the paper's non-stop reconfiguration keeps the serving
+leader. A host that could ask for an arbitrary configuration would be choosing a path of
+its own by another name.
+
+**Decision.** The Planner's request is the current configuration and exactly one intent
+(`docs/planner-protocol.md`): add a node, remove a node, replace a node, or move the
+leadership from one identity to another. There is no fifth intent. The three membership
+intents always keep the serving leader across every boundary of their path. Only a
+move-leadership intent moves the leader, and it changes no membership. The host decides
+which intent it states: a replace intent comes from the leader's lookup of an announcing
+node's host identifier in its identity table, an add intent from the same lookup finding
+nothing, and a remove or move-leadership intent from the operator. The replica core
+commits the plan and selects nothing (Q3).
+
+**Consequence.** A member is never stopped while it is the leader: to take a leader out
+of service the operator first moves the leadership to another voter, waits for the
+plan's nomination to commit, and only then stops the member. A membership change and a
+change of leader never occur in one plan. A host that names a target configuration rather
+than an intent has taken the Planner's work.
+
 ### Application boundary
 
 #### B1, Seqlock over a POD snapshot for lockless observation
@@ -839,7 +896,10 @@ moving registry version, and a `default-features = false` consumer never builds 
 **Consequence.** `serde`, `serde_json` and `solver-verus` remain `optional = true`
 under `[dependencies]`, `[dependencies]` names exactly that allowlist, asserted by
 `tests/manifest_contract.rs`, and `cargo tree -e normal --no-default-features` still
-prints the crate alone.
+prints the crate alone. The `maelstrom` feature implies `c-abi`, so the Maelstrom
+demonstration always carries the kernel it drives and a kernel-less demo build is
+unrepresentable; `c-abi` remains the only feature that declares the dependency, and
+the `default` feature set is unchanged.
 
 **Publication consequence.** The path dependency names a first-party crate with
 `publish = false`. Cargo therefore refuses to package or publish `uvr-core` while that

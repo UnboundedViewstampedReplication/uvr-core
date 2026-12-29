@@ -41,12 +41,15 @@ the rule as G30 and names the paper's solver section.
 
 | Obligation | Owner |
 | --- | --- |
-| Choose the intent (the target configuration) | host |
+| Choose the intent: a target configuration, or a change of leader | host |
 | Resolve identities into that intent | host |
 | Persist anything, ever | host |
 | Track an identity table, frontiers or durable state | host |
 | Compute a path, or fold one into slots | solver subsystem |
+| Place the nomination that keeps the serving leader at each boundary of the path | solver subsystem |
 | Report the slots, eras and views a fold produces | solver subsystem |
+| Request a view, a ballot or a nomination | nobody: the host asks for a path, and the path carries the nomination |
+| Select a view or a primary | nobody: `primary(view)` is a ballot outcome (`docs/uvr-protocols.md`, the NOMINATE chapter) |
 
 The solver is stateless: two identical requests give identical answers. It
 retains no pointer, holds no handle and advances nothing. The caller owns both
@@ -160,6 +163,55 @@ Three parties are involved and only two of them move anything.
 
 This division is to be checked against the protocols document before any
 runtime wiring is built on it.
+
+## Who names the view
+
+Nobody selects a view. The leader of a view is
+`voters[view mod |voters|]` over the era's positive-weight members
+(`docs/uvr-durability-model.md` §8.7.3; `docs/architecture.md` Q3), so the
+leader after a reconfiguration is fixed by the view the cluster holds when the
+new arithmetic applies. That view is named once, by the Planner: the path it
+returns ends in the nomination that carries the serving leader across the
+boundary, and the fold reports the view each step establishes. A membership
+change therefore never moves the leader, and a change of leader is a separate
+intent the host asks for in its own right. The host asks for paths and never
+for a view, a ballot or a nomination; the replica core commits the plan's
+operations at their slots and computes no view; and the Reducer advances
+nothing. A component that finds itself choosing a view so that a leader is
+kept or moved has taken work that belongs to the Planner.
+
+The protocol the host and the solver speak is `docs/planner-protocol.md`: the roles, the
+Planner's contract of four intents (add a node, remove a node, replace a node, move the
+leadership) and their consequences. The concrete expression of it is this API. The request
+of `uvr_solve` carries the current configuration and one intent; its byte layout follows the
+codec's rules and is specified here when the call carries an intent.
+
+## Sequence: move the leadership from NodeId 2 to NodeId 4
+
+The membership does not change. The Planner computes the least positive offset whose view
+selects NodeId 4 and returns the single nomination that carries it; the Reducer reports
+the view it establishes; the replica core commits it at its slot.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant H as Host
+    participant P as Planner (uvr_solve)
+    participant R as Reducer (uvr_fold)
+    participant C as Replica core
+    participant M as Members
+    H->>P: current configuration, intent: move the leadership, NodeId 2 to NodeId 4
+    P->>R: check the nomination's offset against the fold engine
+    R-->>P: the view it establishes
+    P-->>H: the plan: Nominate { from: v, offset: u }
+    H->>R: uvr_fold (ballot, slot, configuration, the plan's operations)
+    R-->>H: the slot, the era and the view v + u
+    H->>C: the plan's nomination, for committing at its slot
+    C->>M: Prepare the slot under view v
+    M-->>C: a commit quorum's acknowledgements
+    C-->>H: the committed slot's membership-change upcall
+    H->>H: apply the fold: the view is v + u, whose primary is NodeId 4
+```
 
 ## The calls
 

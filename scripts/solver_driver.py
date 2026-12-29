@@ -6,7 +6,9 @@ declares `uvr_solve` and `uvr_fold`, and sends them four requests: the
 replacement of one member of a three-member configuration, the fold of the
 path that came back, a malformed request and a target no legal path reaches.
 Each status is checked and each response is printed; any surprise ends the
-script with a non-zero status. Standard library only.
+script with a non-zero status. It plays the host: it states the target
+configuration and asks the Planner for a path, and never selects a view, a
+ballot or a nomination (`docs/architecture.md` Q3). Standard library only.
 """
 
 import ctypes

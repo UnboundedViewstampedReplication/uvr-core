@@ -4,6 +4,24 @@
  * (`docs/uvr-durability-model.md` §12; `docs/uvr-io-obligations.md`, the
  * termination chapter). See `src/lib.rs` and the main Rust library code under
  * `src/`.
+ *
+ * Who does what (`docs/architecture.md` Q3):
+ *   - The caller is the host. It states an intent (a target configuration, or
+ *     a change of leader), resolves identities, and owns persistence, the
+ *     clock and the transport. It never asks for a view, a ballot or a
+ *     nomination.
+ *   - uvr_solve (the Planner) computes the path to the intent and places the
+ *     nomination that keeps the serving leader at each boundary of the path.
+ *     uvr_fold (the Reducer) reports the slot, era and view each step
+ *     establishes and advances nothing.
+ *   - uvr_replica_* is the replica core. It commits what the plan carries and
+ *     selects no view, no primary and no transition ballot.
+ *   - uvr_overlap_* is the runtime-overlap kernel. It admits, refuses, casts,
+ *     aborts and certifies, and refuses a boundary whose target view does not
+ *     select its leader over the positive-weight voters.
+ * The leader of a view is voters[view mod |voters|] over the positive-weight
+ * members in configuration order. No function behind this header selects a
+ * primary.
  */
 #ifndef UVR_H
 #define UVR_H

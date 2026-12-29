@@ -55,7 +55,7 @@ uv run scripts/glossary.py join F0017
 - concepts: 277 records with E codes, of which 1 EXTINCT
 - fragments: 552 records with F codes
 - sentence concepts named outside the glossary: 115 distinct literal names, kept verbatim in the fragments rows
-- glossary_terms.md sha256: 804c14cbe3611356b1d9035c5d173814b75d8341e2c2fd9cecc0eff0525a1d50
+- glossary_terms.md sha256: 451fd51706233ae813180f3ac9c07f0a0f7f5d5bd95c852e7c9a8cbe6c9b4cbc
 - glossary_fragments.md sha256: ba3c24f1ae80831181b65c0d909be6cf89925d84222e6caf1ad3d21640ec93a9
 - records are appended with `uv run scripts/glossary.py add <import.md> --source <doc>`;
   the file is append-only and is never rebuilt. The raw datasets are

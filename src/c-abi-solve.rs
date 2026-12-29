@@ -11,6 +11,18 @@
 //! and no second field numbering exists. The caller owns both buffers and
 //! every byte in them. The library allocates nothing that a caller later has
 //! to release, keeps no state between calls, and retains no pointer.
+//!
+//! # Who does what
+//!
+//! The host states an intent and asks the Planner for a path; it never asks
+//! for a view, a ballot or a nomination. The Planner computes the path and
+//! places the nomination that keeps the serving leader at each boundary;
+//! the Reducer reports the slot, era and view each step establishes and
+//! advances nothing. The replica core commits what the plan carries and
+//! selects no view. No component behind this surface selects a primary: the
+//! leader of a view is `voters[view mod |voters|]` over the positive-weight
+//! members in configuration order (`docs/solver-c-abi.md`, who names the
+//! view; `docs/architecture.md` Q3).
 
 #![allow(unsafe_code)]
 #![allow(missing_docs)]

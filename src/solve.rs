@@ -9,9 +9,24 @@
 //! is exhaustive over the mover set with a visited set over membership
 //! shapes, so termination follows from the finite space (at most 16 members,
 //! weights in {0, 1, 2}). The era advances at every establishing slot. A
-//! standalone `Nominate` remains a manual rotation instrument; the solver
-//! emits none, and the host crosses each era boundary by a leader-preserving
-//! view change (`docs/uvr-protocols.md`, the NOMINATE chapter).
+//! standalone `Nominate` sits outside the establishing alphabet the search
+//! walks.
+//!
+//! # Who does what
+//!
+//! The Planner is where every computation of a reconfiguration lives
+//! (`docs/architecture.md` Q3, `docs/solver-c-abi.md`). The host states an
+//! intent, a target configuration or a change of leader, and asks for a path;
+//! it never asks for a view, a ballot or a nomination. The leader's
+//! assignment across the boundaries of the path is the Planner's, carried by
+//! the nomination the plan places at each boundary, and by default that
+//! nomination keeps the serving leader: a membership change never moves the
+//! leader (`docs/uvr-protocols.md`, the NOMINATE chapter). The fold reports
+//! the slot, era and view each step establishes; the replica core commits
+//! what the plan carries and computes no view of its own. The leader of a
+//! view is `voters[view mod |voters|]` over the positive-weight members in
+//! configuration order (`Configuration::primary`); a weight-zero member never
+//! enters that modulus.
 //!
 //! # Delegation through the adapter
 //!
@@ -160,7 +175,10 @@ impl Oracle {
 /// The legal operation path from `current` to `target`, or `None` when none
 /// exists: the search is exhaustive, so `None` is a proof of unreachability
 /// under the rules, not a timeout. The path carries no `Nominate` operations:
-/// manual view rotation is outside the solver's establishing schedules.
+/// the establishing alphabet this search walks holds none. The nomination
+/// that carries the serving leader across each boundary is the Planner's to
+/// place, and the host asks for it here rather than selecting any view
+/// (`docs/architecture.md` Q3).
 pub fn solve(current: &Configuration, target: &Configuration) -> Option<Vec<SystemOperation>> {
     fn go(
         current: &Configuration,

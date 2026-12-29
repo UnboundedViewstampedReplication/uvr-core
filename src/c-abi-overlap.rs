@@ -11,6 +11,17 @@
 //! (`crate::wire`), the caller owns both buffers and every byte in them, and
 //! nothing is retained between calls. The caller carries the runtime from call
 //! to call; the library keeps no global state.
+//!
+//! # Who does what
+//!
+//! The host keeps the boundary and the runtime bytes and decides which
+//! evidence to offer; the kernel admits, refuses, casts, aborts and
+//! certifies; the Planner names the view the transition enters, in the
+//! nomination its plan carries (`docs/architecture.md` Q3). Neither the host
+//! nor the kernel selects that view: the kernel checks it. Its pivot law
+//! requires the boundary's target view to select its leader over the
+//! positive-weight voters, and `uvr_overlap_open` refuses a boundary whose
+//! target view selects another node.
 
 #![allow(unsafe_code)]
 #![allow(missing_docs)]

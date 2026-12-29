@@ -543,7 +543,13 @@ impl<'de> serde::Deserialize<'de> for Ballot {
 /// view change (spec §8.7.7 step 4). It knows nothing about membership; the caller
 /// supplies `index` and `members` from the configuration it has already validated, which
 /// is why this lives in `ids` and not in `configuration`, it is modular arithmetic over
-/// §1.2's `primary(v) = order[v mod N]`, with no notion of who occupies the slot.
+/// `primary(v) = voters[v mod |voters|]` (`docs/uvr-durability-model.md` §8.7.3), with
+/// no notion of who occupies the slot. The voters are the positive-weight members in
+/// configuration order: `index` is a position among the voters and `members` their
+/// count, never a position in, or the length of, the whole order, which would count
+/// weight-zero members. This arithmetic belongs to the Planner, which names the view a
+/// plan's nomination carries; the replica core computes no view (`docs/architecture.md`
+/// Q3).
 ///
 /// The result normally skips views. That is correct: §8.7.3 states that view-number gaps
 /// are legal, and the skipped views are precisely those that would select some other

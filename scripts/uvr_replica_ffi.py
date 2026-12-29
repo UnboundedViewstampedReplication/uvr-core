@@ -244,6 +244,22 @@ class Api:
             "uvr_replica_journal": ([ctypes.c_void_p], ctypes.POINTER(UvrBytes)),
             "uvr_journal_free": ([ctypes.POINTER(UvrBytes)], None),
         }
+        # The runtime-overlap kernel's C API (`docs/runtime-overlap-c-abi.md`):
+        # eight stateless calls over caller-owned buffers, the surface the
+        # demo's host keeps the boundary and runtime bytes against.
+        overlap = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
+                   ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+        for name in (
+            "uvr_overlap_open",
+            "uvr_overlap_promise",
+            "uvr_overlap_acceptance",
+            "uvr_overlap_ready",
+            "uvr_overlap_cast",
+            "uvr_overlap_abort",
+            "uvr_overlap_guards",
+            "uvr_overlap_install",
+        ):
+            signature[name] = (overlap, ctypes.c_int32)
         for name, (arguments, result) in signature.items():
             call = getattr(lib, name)
             call.argtypes = arguments
@@ -413,6 +429,101 @@ class Host:
     def eof(self):
         """EOF on stdin: the launcher's clean stop."""
         self.lib.uvr_host_eof()
+
+
+# The kernel's named outcomes, as `include/uvr.h` names them.
+OVERLAP_OK = 0
+OVERLAP_NAMES = {
+    0: "UVR_OVERLAP_OK",
+    1: "UVR_OVERLAP_UNCHANGED_UNKNOWN_SENDER",
+    2: "UVR_OVERLAP_UNCHANGED_STALE_TARGET",
+    3: "UVR_OVERLAP_UNCHANGED_DUPLICATE",
+    4: "UVR_OVERLAP_UNCHANGED_NONMEMBER",
+    5: "UVR_OVERLAP_UNCHANGED_LEADER",
+    6: "UVR_OVERLAP_UNCHANGED_KIND",
+    7: "UVR_OVERLAP_UNCHANGED_STATE",
+    8: "UVR_OVERLAP_UNCHANGED_REPORT",
+    9: "UVR_OVERLAP_UNCHANGED_SLOT",
+    -1: "UVR_OVERLAP_REFUSED",
+    -2: "UVR_OVERLAP_MALFORMED",
+    -3: "UVR_OVERLAP_TOO_SMALL",
+    -4: "UVR_OVERLAP_PANICKED",
+}
+
+
+class OverlapHost:
+    """The host's side of the runtime-overlap C API
+    (`docs/runtime-overlap-c-abi.md`): the eight `uvr_overlap_*` calls over
+    caller-owned buffers, with the boundary and runtime bytes held between
+    calls exactly as the demo's vanilla-Rust host holds them. The bytes are
+    the documented layouts; this class decides nothing."""
+
+    def __init__(self, api):
+        self.lib = api.lib
+        self.boundary = b""
+        self.runtime = b""
+
+    def call(self, name, request):
+        """One call with a growing response buffer: `(status, response)`."""
+        needed = ctypes.c_size_t(0)
+        status = getattr(self.lib, name)(
+            request, len(request), None, 0, ctypes.byref(needed)
+        )
+        if status != -3:
+            return status, b""
+        out = ctypes.create_string_buffer(needed.value)
+        written = ctypes.c_size_t(0)
+        status = getattr(self.lib, name)(
+            request, len(request), out, needed.value, ctypes.byref(written)
+        )
+        return status, out.raw[: written.value] if status == OVERLAP_OK else b""
+
+    def exchange(self, name, request):
+        """One call whose status must be `UVR_OVERLAP_OK`; the response."""
+        status, response = self.call(name, request)
+        if status != OVERLAP_OK:
+            raise UvrError(f"{name}: {OVERLAP_NAMES.get(status, status)}")
+        return response
+
+    def open(self, boundary):
+        """Opens the collection: the boundary bytes are kept and the runtime
+        bytes the kernel returned become the caller's."""
+        self.boundary = boundary
+        self.runtime = self.exchange("uvr_overlap_open", boundary)
+        return self.runtime
+
+    def promise(self, promise):
+        """Offers one promise; returns the kernel's named status."""
+        status, response = self.call("uvr_overlap_promise", self.runtime + promise)
+        if status == OVERLAP_OK:
+            self.runtime = response
+        return status
+
+    def ready(self, guards):
+        """Readiness over the live guards, on the cast request bytes."""
+        verdict = self.exchange("uvr_overlap_ready", self.boundary + self.runtime + guards)
+        return verdict[:1] == b"\x01"
+
+    def cast(self, guards):
+        """The one atomic casting vote and self-promise advance."""
+        self.runtime = self.exchange("uvr_overlap_cast", self.boundary + self.runtime + guards)
+        return self.runtime
+
+    def abort(self):
+        """Abandons the collection without advancing the promise."""
+        self.runtime = self.exchange("uvr_overlap_abort", self.runtime)
+        return self.runtime
+
+    def guards(self, ballot):
+        """The three guard booleans at `ballot`, in the header's order."""
+        return self.exchange("uvr_overlap_guards", self.runtime + ballot)
+
+    def install(self, reports, slot, slot_era, value):
+        """The proved selection certificate for one value at one slot."""
+        verdict = self.exchange(
+            "uvr_overlap_install", self.runtime + reports + slot + slot_era + value
+        )
+        return verdict[:1] == b"\x01"
 
 
 class Replica:

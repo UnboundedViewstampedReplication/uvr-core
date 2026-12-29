@@ -22,6 +22,7 @@ unchanged, so the header names them rather than inventing a parallel set.
 | Keep the boundary and the runtime bytes between calls | host |
 | Derive the boundary from the committed configuration | host |
 | Decide which evidence to offer, and whether to cast or abort | host |
+| Name the transition's view | the Planner's plan (`docs/architecture.md` Q3); neither the host nor the kernel |
 | Persist anything, keep timers, or talk to the network | host |
 | Admit, refuse, cast, abort and certify | kernel |
 
@@ -222,6 +223,41 @@ no implicit discovery of the library.
 ```sh
 make overlap-driver
 ```
+
+## The demo's host
+
+The Maelstrom demonstration — the vanilla-Rust host
+(`src/maelstrom-host/`) and the Python Maelstrom driver that pumps the same
+host launcher over this API — is the kernel's host in the sense of the table
+above. It keeps the boundary and the runtime bytes between calls, derives the
+boundary from the committed configuration at the solicitation, and runs the
+whole sequence through these calls; it holds no overlap decision of its own.
+
+- **Planned-evidence collection.** Every planned answer that crosses the host
+  is offered with `uvr_overlap_promise`. Only `UVR_OVERLAP_OK` counts: a
+  duplicate, an out-of-set sender, a stale target, the leader's own answer and
+  an invalid report come back as their named `UVR_OVERLAP_UNCHANGED_*` and
+  never enter the set.
+- **The atomic casting vote and self-promise.** The transition is settled in
+  one place: `uvr_overlap_ready` over the live guards, then `uvr_overlap_cast`
+  on exactly the same bytes. The self-promise advances in that call and in no
+  other, so it is deferred until the evidence covers the fixed witness.
+- **Certified resumption.** After the cast, every value of the installed
+  suffix is offered to `uvr_overlap_install` with the collected suffix
+  reports. A value the certificate refuses is never installed or announced at
+  the new ballot: the announcement is withheld and the attempt degrades to the
+  ordinary path. New-ballot proposals are free slots and certify trivially.
+
+Each verdict is named on the host's diagnostics stream (`overlap: ...`), so a
+refusal shows an operator why. The integration reproductions
+(`tests/overlap_demo_assembly.rs`) drive the assembled demo over its public
+paths and fail if it skips evidence collection, advances the promise early,
+counts duplicate, out-of-set or stale evidence, or installs without the proved
+selection certificate.
+
+The Python driver declares the same eight calls beside the replica seam in
+`scripts/uvr_replica_ffi.py`, so a foreign host drives the demo and the kernel
+through one loaded library.
 
 ## Implementation surface
 

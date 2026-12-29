@@ -498,13 +498,19 @@ The preconditions are:
 A view is one value: the configuration era and the primary-succession number
 packed in one word, `Ballot`, era in the high 32 bits and view in the low 32,
 compared whole and never taken apart outside the conversion (decision W7; the
-wire carries it whole, one `u64` header field). The primary is:
+wire carries it whole, one `u64` header field). The voters of an era are its
+positive-weight members, in configuration order; a weight-zero member is never a voter.
+The primary is:
 
 ```text
-primary(view) = config(era).order[
-    view mod length(config(era).order)
+primary(view) = voters(era)[
+    view mod length(voters(era))
 ]
 ```
+
+The leader's assignment across a reconfiguration is the Planner's, carried by the
+nomination its plan places at each boundary (`docs/architecture.md` Q3); no component
+selects a view in order to keep or to move a leader.
 
 A replica may propose a view only if its accepted history contains the committed reconfiguration operation establishing that view's era. View-number gaps are legal. Era and view are fixed-width counters: exhaustion stops the protocol, and wraparound is forbidden.
 
@@ -602,7 +608,7 @@ The non-stop transition is:
 
 1. `L` sends `Prepare` for the reconfiguration operation to `qII` under view `v`.
 2. When acknowledgements from `qII` commit the operation, era `e+1` is established. `L` may continue streaming further operations to the same `qII` under `v`; these slots are authorised by `config(e+1)`.
-3. `L` selects `v' > v` such that `era(v') = e+1` and `primary(v') = L` under the new ordered membership. View-number gaps are permitted.
+3. `v' > v` is the view the plan's nomination names, with `era(v') = e+1` and `primary(v') = L` under the new ordered membership. `L` reads it from the plan and computes none of it (`docs/architecture.md` Q3). View-number gaps are permitted.
 4. `L` sends `PlannedViewChange(v')` only to `qI - {L}`. This message solicits planned view-change evidence. It is never sent to `qII - {L}` and does not itself make a recipient stop accepting otherwise valid `Prepare` messages in view `v`.
 5. Each recipient records the planned target separately from `current_view` and returns its `DoViewChange` evidence for `v'`. After `L` has all responses from `qI - {L}`, it casts the final vote locally. Completion of `qI` and `L`'s switch to `v'` are one serialised node transition. `L` retains its own accepted history, which is at least as complete as every history it generated and sent during overlap mode.
 6. `L` broadcasts `StartView(v', suffix, accepted, committed)` to every member of `config(e+1)`. The bounded-suffix and missing-range rules in §13.1 apply.

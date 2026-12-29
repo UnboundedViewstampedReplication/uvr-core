@@ -462,6 +462,20 @@ impl<J: Journal> Replica<J> {
         // view past the current one selecting this node under the NEW
         // order), an unrepresentable `v'` refusing the proposal outright
         // rather than wrapping the view space.
+        //
+        // Who does what (`docs/architecture.md` Q3): the view a
+        // transition enters is named by the Planner's plan, in the
+        // nomination the plan places at the boundary, and the fold
+        // reports it. The replica core commits what the plan carries
+        // and selects no view, no primary and no transition ballot of
+        // its own; the host asks the Planner for the path and never
+        // asks for a view. The selection below counts the whole
+        // configuration order; the primary rule counts only the
+        // positive-weight voters (`Configuration::primary`,
+        // `docs/uvr-durability-model.md` §8.7.3), and the
+        // runtime-overlap kernel refuses, at `uvr_overlap_open`, a
+        // boundary whose target view does not select its leader under
+        // that rule.
         let mut recipients: Vec<NodeId> = self.backups();
         // The stream targets (`docs/uvr-protocols.md`, the reincarnation-gossip chapter
         // §3): the establishing operation is exactly what the announced

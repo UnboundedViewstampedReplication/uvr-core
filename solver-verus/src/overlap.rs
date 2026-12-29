@@ -3,6 +3,13 @@
 //! The fixed little-q witnesses are distinct from response evidence. Both the
 //! active and prospective masks are strict majorities under the old era. The
 //! ordinary Rust build runs these same bodies with specification code erased.
+//!
+//! Who does what (`docs/architecture.md` Q3): this kernel admits, refuses,
+//! casts, aborts and certifies; it names no view. The Planner names the view a
+//! transition enters, in the nomination its plan carries, over the
+//! positive-weight voters. The kernel checks that answer: `valid_paper_pivot`
+//! requires the boundary's target view to select its leader, and a boundary
+//! whose target view selects another node is refused, never repaired here.
 
 // The checked Java kernel deliberately uses parallel scalar arrays rather than
 // record parameters in the proved core; the port retains those exact surfaces.

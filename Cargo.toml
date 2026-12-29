@@ -102,7 +102,11 @@ tbio-lifecycle = []
 trace = []
 default = []
 serde = ["dep:serde", "dep:serde_json"]
-maelstrom = ["serde", "dep:serde_json"]
+# The Maelstrom demo carries the runtime-overlap kernel through the specified
+# C API (`docs/runtime-overlap-c-abi.md`), so `maelstrom` implies `c-abi`: a
+# demo built without the kernel is unrepresentable, not merely discouraged. The
+# dependency stays gated by `c-abi` alone, and `default` remains empty.
+maelstrom = ["serde", "dep:serde_json", "c-abi"]
 # The C ABI seams: the replica seam, the solver API and the runtime-overlap
 # kernel (`docs/runtime-overlap-c-abi.md`). The kernel is the `solver-verus`
 # path crate; nothing else follows from the feature.

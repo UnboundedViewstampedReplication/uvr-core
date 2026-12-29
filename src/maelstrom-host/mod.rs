@@ -21,6 +21,7 @@
 //! language can embed the same node (`docs/uvr-durability-model.md` §12).
 
 mod kv;
+mod overlap;
 mod proto;
 mod store;
 
@@ -48,6 +49,7 @@ use crate::wire::{Pack, Unpack};
 use serde_json::Value;
 
 use kv::Kv;
+use overlap::{Boundary, Collector, Installed, Settle};
 use proto::{Incoming, KvRequest, KvResponse, Outgoing, error, from_hex, to_hex};
 use store::{NodeState, Store};
 
@@ -763,6 +765,9 @@ struct NodeRunner {
     /// every tick until the node is a voting member again
     /// (`docs/uvr-protocols.md`, the reincarnation chapter §4 and §8).
     announce: Option<(HostId, Option<NodeId>)>,
+    /// The era boundary's collector: the runtime-overlap kernel driven
+    /// through its specified C API (`docs/runtime-overlap-c-abi.md`).
+    overlap: Collector,
 }
 
 // The C ABI replica is single-threaded and only used under the host lock.
@@ -1374,10 +1379,158 @@ impl NodeRunner {
                 from
             }
         };
+        self.overlap_observe_peer(from, &decoded);
         self.drive(Input::Peer {
             from,
             message: decoded,
         });
+    }
+
+    /// The kernel's host at the era boundary
+    /// (`docs/runtime-overlap-c-abi.md`): every planned answer and
+    /// phase-two acceptance is offered to the kernel's admissions, and any
+    /// superseding fence abandons the attempt. The replica's protocol path
+    /// runs unchanged beside it: this observes and certifies, and decides
+    /// nothing the kernel decides.
+    fn overlap_observe_peer(&mut self, from: NodeId, message: &Message) {
+        let name = self.identity.string_of(from).unwrap_or("?").to_string();
+        match &message.body {
+            Body::DoViewChange {
+                retained,
+                accepted,
+                committed,
+                suffix,
+                evidence: crate::message::EvidenceKind::Planned,
+                ..
+            } => {
+                let mut rows = Vec::new();
+                for entry in suffix.iter() {
+                    let value = self.overlap.value_of(&entry.payload);
+                    rows.push((entry.slot, value));
+                }
+                let report_ok = message.header.slot == *accepted && *committed <= *accepted;
+                let status = self.overlap.offer_promise(
+                    from,
+                    u64::from(message.header.view.era().get()),
+                    u64::from(message.header.view.view().get()),
+                    *retained,
+                    report_ok,
+                    &rows,
+                );
+                if status == overlap::OK {
+                    eprintln!("overlap: promise admitted {name}");
+                } else {
+                    eprintln!(
+                        "overlap: promise refused {name}: {}",
+                        overlap::status_name(status)
+                    );
+                }
+            }
+            Body::PrepareOk {} => {
+                let status = self.overlap.offer_acceptance(
+                    from,
+                    message.header.slot.0,
+                    u64::from(message.header.view.era().get()),
+                    u64::from(message.header.view.view().get()),
+                );
+                if status != overlap::OK {
+                    eprintln!(
+                        "overlap: acceptance refused {name}: {}",
+                        overlap::status_name(status)
+                    );
+                }
+            }
+            Body::StartViewChange { .. } | Body::DoViewChange { .. } | Body::StartView { .. } => {
+                self.overlap.abandon("superseded by an ordinary attempt");
+            }
+            _ => {}
+        }
+    }
+
+    /// The kernel's gate on the outgoing transition messages: the
+    /// solicitation opens the collection at the boundary derived from the
+    /// committed configuration, and the announcement settles it — readiness
+    /// over the live guards, the one atomic casting vote and self-promise,
+    /// then the proved selection certificate on every announced value. An
+    /// uncertified announcement is withheld and never installed anywhere.
+    fn overlap_gate(&mut self, message: &Message) -> bool {
+        match message.header.tag {
+            crate::wire::Tag::PlannedViewChange => {
+                self.overlap_open(message);
+                true
+            }
+            crate::wire::Tag::StartView
+                if self.overlap.is_collecting()
+                    && self.overlap.target() == Some(message.header.view) =>
+            {
+                let mut announced = Vec::new();
+                if let Body::StartView { suffix, .. } = &message.body {
+                    for entry in suffix.iter() {
+                        let value = self.overlap.value_of(&entry.payload);
+                        announced.push(Installed {
+                            slot: entry.slot,
+                            era: u64::from(entry.era.get()),
+                            value,
+                        });
+                    }
+                }
+                let frontier = self
+                    .replica
+                    .as_ref()
+                    .map(|replica| Slot(replica.progress().accepted))
+                    .unwrap_or(Slot::NONE);
+                match self.overlap.settle(frontier, false, &announced) {
+                    Settle::Certified => true,
+                    Settle::Withheld | Settle::Refused => false,
+                }
+            }
+            _ => true,
+        }
+    }
+
+    /// Derives the boundary from the committed configuration at the
+    /// solicitation — the two resident eras' memberships, the recorded
+    /// pivot witness, the target the solicitation names and the pipeline
+    /// frontier — and opens the kernel's collection over it.
+    fn overlap_open(&mut self, message: &Message) {
+        let Some(replica) = self.replica.as_ref() else {
+            return;
+        };
+        let table = replica.config();
+        let Some(pivot) = table.current().pivot.clone() else {
+            eprintln!("overlap: no recorded pivot at the solicitation");
+            return;
+        };
+        let successor = table.current().era;
+        let Some(predecessor) = successor.get().checked_sub(1) else {
+            return;
+        };
+        let Some(old) = table.record(Era::new(predecessor)) else {
+            eprintln!("overlap: the predecessor era is not resident");
+            return;
+        };
+        let snapshot = replica.progress();
+        let boundary = Boundary::derive(
+            old.config.order(),
+            table.current().config.order(),
+            &pivot.q_ii,
+            &pivot.q_i,
+            replica.own(),
+            current(snapshot),
+            message.header.view,
+            Slot(snapshot.accepted),
+        );
+        let Some(boundary) = boundary else {
+            eprintln!("overlap: the boundary does not derive");
+            return;
+        };
+        if self.overlap.open(boundary) {
+            eprintln!(
+                "overlap: boundary admitted at era {} view {}",
+                message.header.view.era().get(),
+                message.header.view.view().get()
+            );
+        }
     }
 
     /// Handles a client KV request (`docs/uvr-durability-model.md` §11.1).
@@ -1627,10 +1780,18 @@ impl NodeRunner {
             "leave" => SystemOperation::Leave(node),
             _ => unreachable!("the dispatch match admits four membership kinds"),
         };
-        let pivot = match &operation {
-            SystemOperation::Increment(_) => self.pivot_for(&operation),
-            _ => None,
-        };
+        // The planned path is chosen by the pivot condition, not by the
+        // operation's kind: every membership verb constructs its legal pivot
+        // first, and only a verb the condition cannot admit falls back to
+        // stop-the-world (`docs/uvr-durability-model.md` §8.7.6).
+        //
+        // Who does what (`docs/architecture.md` Q3): the host states an
+        // intent and carries identities and durable state. It asks the
+        // Planner for the path to the intent and never asks for a view,
+        // a ballot or a nomination; the nomination that keeps the serving
+        // leader across the boundary is the Planner's to place. The replica
+        // core commits what the plan carries and computes no view.
+        let pivot = self.pivot_for(&operation);
         let stepped = self.step(Input::Reconfigure {
             op: operation.clone(),
             pivot: pivot.clone(),
@@ -1898,6 +2059,12 @@ impl NodeRunner {
         while let Some(effect) = pending.pop_front() {
             match effect {
                 Effect::Send { to, message, .. } => {
+                    // The era boundary's collector certifies what the
+                    // transition installs (`docs/runtime-overlap-c-abi.md`);
+                    // a message it withholds is never sent.
+                    if !self.overlap_gate(&message) {
+                        continue;
+                    }
                     // This single-era cluster routes by recipient
                     // (`docs/architecture.md` W1); an identity outside the
                     // roster is dropped loudly.
