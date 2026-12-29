@@ -614,4 +614,15 @@ theorem install_requires_fresh_slot (P : Paxos A UVR.Ballot V)
     · exact Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)
   exact h23 istar a target b' hp hlt hacc
 
+/-- On a fresh slot no ballot is chosen: P7 supplies a nonempty `QII` quorum
+of acceptances, and the fresh-slot premise forbids every acceptance. -/
+theorem no_choice_at_fresh_slot (P : Paxos A UVR.Ballot V) (hI : P.Inv)
+    (hneII : ∀ e q, P.QII e q → ∃ a, q a)
+    (istar : Nat) (hstar : ∀ a c, ¬ P.accepted istar a c) (b : UVR.Ballot) :
+    ¬ P.chosen istar b := by
+  intro hch
+  obtain ⟨_, q, hq, hacc⟩ := hI.p7 istar b hch
+  obtain ⟨a, ha⟩ := hneII _ q hq
+  exact hstar a b (hacc a ha)
+
 end OwnLogInstall
