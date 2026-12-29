@@ -139,7 +139,9 @@ You MUST use the skill gh-actions-poll if it is installed. You are FOBRIDDEN fro
   compliance corpus sync gate runs on every push), the record checks, about a
   minute on a warm tree. A tag push (a release) runs the full gate — fmt,
   clippy under all features, both test lanes, the doc tests, the
-  documentation build, the Lean proofs, the record checks. A deletion
+  documentation build, the record checks. The Lean build is not part of the push gate: a
+  Lean change is tested heavily in its own lane (`formal/uvr-lean`, `lake
+  build` and the axiom audit). A deletion
   pushes no tree and verifies nothing. `--no-verify` bypasses the lane and
   is a deliberate act.
 - Warnings are errors everywhere: a proof that passes with a compile warning
