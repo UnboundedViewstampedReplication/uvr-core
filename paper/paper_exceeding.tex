@@ -5,13 +5,13 @@
 \usepackage{fancyhdr,tikz,graphicx}
 \usetikzlibrary{arrows.meta}
 \hypersetup{pdftitle={Exceeding Virtual Stable Storage on Commodity Hardware},pdfauthor={Simon J. Massey}}
-\newcommand{\paperrevision}{RESEARCH CHECKPOINT --- 28 SEPTEMBER 2026}
+\newcommand{\paperrevision}{RESEARCH CHECKPOINT, 28 SEPTEMBER 2026}
 \newcommand{\paperversion}{}
 \IfFileExists{version.tex}{\input{version.tex}}{}
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[R]{\footnotesize\thepage}
-\fancyfoot[C]{\scriptsize\paperrevision\ --- \paperversion}
+\fancyfoot[C]{\scriptsize\paperrevision\ -- \paperversion}
 \renewcommand{\headrulewidth}{0pt}
 \setlength{\emergencystretch}{1em}
 \raggedbottom
@@ -238,11 +238,13 @@ Only two writes are required to detect a dirty stop, and the pair they
 prize is \emph{stopped} and \emph{resuming}: \emph{stopped} is written to
 all four copies after the host's drain has completed, and \emph{resuming}
 is written at a boot that finds the drain proven, clearing the stopped
-copies and continuing the identity. Two other states are written so that
-read-only tooling can observe the replica's state transitions in near
-real time: \emph{stopping}, written when the stop command lands and
-sending has ceased, and \emph{joining}, written at a boot that does not
-find the drain proven, bumping the identity exactly once.
+copies and continuing the identity. \emph{Joining} is the boot's other
+mandatory write, made at a boot that does not find the drain proven,
+bumping the identity exactly once, so that a later crash cannot be
+mistaken for a clean stop. \emph{Stopping} is advisory observability,
+written when the stop command lands and sending has ceased, so that
+read-only tooling can watch the replica's state transitions in near
+real time.
 Every transition is a new set of copies, sequence advanced and latest wins,
 and the uniform four-copy write repairs every disagreeing copy.
 The drain sits strictly between the two stop writes: the membership log is
@@ -382,8 +384,8 @@ The claim of exceeding is scoped, and the boundaries are part of the result.
 It transforms any crash-stop or crash-recovery protocol; UVR is one
 protocol, redesigned so that the problem the transformation solves does not
 arise.
-A system that cannot retire identities --- one whose correctness rests on
-continuity of a single identity --- cannot use this route, and for such
+A system that cannot retire identities (one whose correctness rests on
+continuity of a single identity) cannot use this route, and for such
 systems the 2016 construction remains the reference.
 
 \emph{The degraded window is parity, not advantage.}
@@ -451,6 +453,6 @@ virtual-stable-storage design point that repaired it first.
 \bibitem{tigerbeetle-architecture} TigerBeetle, ``Architecture,'' design documentation, accessed Dec. 10, 2026. [Online]. Available: \url{https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/ARCHITECTURE.md}
 \bibitem{netdisk} S. Massey, ``The network is faster than the disk,'' Apr. 12, 2024, accessed Sep. 7, 2026. [Online]. Available: \url{https://simbo1905.wordpress.com/2024/04/12/the-network-is-faster-than-the-disk/}
 \bibitem{uvr} S. Massey, ``Unbounded Viewstamped Replication for Diskless Crash Recovery,'' companion paper, 2026.
-\bibitem{artifact} S. Massey, ``UVR code and proof addendum,'' 2026. [Online]. Available: \url{https://github.com/lua-lunet/uvr-core}
+\bibitem{artifact} S. Massey, ``UVR code and proof addendum,'' 2026. [Online]. Available: \url{https://github.com/UnboundedViewstampedReplication/uvr-core}
 \end{thebibliography}
 \end{document}

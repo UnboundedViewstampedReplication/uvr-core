@@ -5,12 +5,12 @@
 # were last certified as rendered by review of the built site, and a
 # source that changed since must be re-verified and re-stamped.
 
-root = "071afedc2a16def274d903ccc8dd26a1997988927f76914197583e5adc30bb4c"
+root = "538fab3c0353e0ea6af64826d46596c7379957ab3bdc4e6b638f137ef96e887a"
 
 [pages]
 "architecture.md" = { source = "architecture.md", sha256 = "c8c7dd0e7795eaba4b370826b913acd5f2a747e83ef9c60ebc12000352920cc0" }
 "clients.md" = { source = "clients.md", sha256 = "9896d4391c1135ca22223d69349d4bd9bf5cff407b7ddc187ee79b12d33b4154" }
-"index.md" = { source = "../README.md", sha256 = "19508ac6469a88b1b8efd457788536539e364e9cf6159097bb3548d4375a4def" }
+"index.md" = { source = "../README.md", sha256 = "ec16599b1485408919fd116bf64b1bf9dcbd57e0768ff79223cc32638ac117d5" }
 "phase-two-forever.md" = { source = "phase-two-forever.md", sha256 = "611ab4a88bd0a2c4727735a377fb65b79cdfe3b14a7622c0413f6403790096de" }
 "runtime-overlap-c-abi.md" = { source = "runtime-overlap-c-abi.md", sha256 = "0714087d788aad9ff718c4c5c867bcadd9c405420c5088b44621a5caff537ac6" }
 "solver-c-abi.md" = { source = "solver-c-abi.md", sha256 = "fab88d7edf3e1420598f2ed47e864a08dea59920555bd1d6b67031373cc9efae" }

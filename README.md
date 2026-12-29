@@ -136,6 +136,10 @@ them are legitimate; the invariants are the same, and
 - **Paper.** `paper/` and `paper/build.sh`, which writes the PDFs and
   reading copies to `docs/site/`.
 
+## Draft publications
+
+The draft research papers and their reading copies: [paper.html](paper.html), [paper.pdf](paper.pdf), [exceeding.html](exceeding.html), [exceeding.pdf](exceeding.pdf).
+
 ## Why this exists
 
 Why write yet another strong consistency algorithm? 
