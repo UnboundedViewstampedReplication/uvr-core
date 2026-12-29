@@ -179,9 +179,9 @@ names. The bounded rows below use these SHA-256 digests:
 
 | Artefact | SHA-256 |
 |---|---|
-| `VrrCore.tla` | `b69bbe9b0f373aa4fe865c763ffa00deab27dd3de9f96be4d2aafefcdc7e84f2` |
+| `VrrCore.tla` | `edb6ab323a69b9ef226fb272ebf65e3cfacaab71323cbf2d209b1efe4deb4be5` |
 | `VrrCore.cfg` | `7c92b1750f518b6f767358a02d1b8e573fe0ba6d8f2485ace8a68ecffbc28764` |
-| `VrrCoreEras.tla` | `0e7301b52a0d896c426d7684804314ebb6e199667bb9234fee0bee7776ac74b7` |
+| `VrrCoreEras.tla` | `e0793a08908e8d3421d7e93313f924f92d8082b614daa872a2585f3c81d8dc66` |
 | `VrrCoreEras.cfg` | `1f91a858af7cb8b0972535eb674665cde2637bd6c1824d4740b3770883d6fc3d` |
 | `VrrCoreErasEven.cfg` | `143e35afb41c9c6da33ea743e11b73d4fc9591c84b805ba0a389cbed1758ac5e` |
 | `VrrCoreErasWitnessNonStop.cfg` | `f9d849b037d0c418b30056bebd1d1b38deb5716f8d168b68cbdc020597e63b6f` |
@@ -191,11 +191,11 @@ names. The bounded rows below use these SHA-256 digests:
 | Configuration | Method | Result |
 |---|---|---|
 | `VrrCore.cfg` | exhaustive, 3 nodes, no crash | green: 249,402 distinct / 853,333 generated, depth 29, 19s |
-| `VrrCoreEras.cfg` | exhaustive, 3 nodes, no crash | green: 837,204 distinct / 2,743,933 generated, depth 32, 1m57s |
-| `VrrCoreErasWitnessNonStop.cfg` | expected failure | `WNonStop` reached in 214 distinct states in the recorded run |
-| `VrrCoreErasWitnessOverlap.cfg` | expected failure | `WOverlapStreams` reached in 133 distinct states in the recorded run |
-| `VrrCoreErasEven.cfg` | exhaustive, 4 nodes, no crash | green: 290,474 distinct / 1,283,247 generated, depth 30, 58s |
-| `VrrCoreErasEvenOverlap.cfg` | expected failure | `WOverlapStreams` reached in 272 distinct states in the recorded run |
+| `VrrCoreEras.cfg` | exhaustive, 3 nodes, no crash | green: 837,204 distinct / 2,743,933 generated, depth 32, 1m55s |
+| `VrrCoreErasWitnessNonStop.cfg` | expected failure | `WNonStop` violated after 207 distinct / 344 generated states |
+| `VrrCoreErasWitnessOverlap.cfg` | expected failure | `WOverlapStreams` violated after 126 distinct / 193 generated states |
+| `VrrCoreErasEven.cfg` | exhaustive, 4 nodes, no crash | green: 290,474 distinct / 1,283,247 generated, depth 30, 56s |
+| `VrrCoreErasEvenOverlap.cfg` | expected failure | `WOverlapStreams` violated after 271 distinct / 492 generated states |
 
 Witness-discovery counts vary with TLC's multi-worker search schedule. The
 stable obligation is a nonzero exit on the named invariant, not a particular
