@@ -245,7 +245,11 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
         "the fetched commit folded the era"
     );
     assert_eq!(snap(&h, n(1)).committed, 3);
-    assert_eq!(snap(&h, n(1)).accepted, 4, "the mid-flight slot installed whole");
+    assert_eq!(
+        snap(&h, n(1)).accepted,
+        4,
+        "the mid-flight slot installed whole"
+    );
     assert_eq!(
         status_of(&h, n(1)),
         Status::Normal,
