@@ -14,6 +14,13 @@ from leanstral_harness.tasks import TaskValidationError, load_task, validate_tas
 from .test_live import REPO, THEOREM, FakeTransport
 
 
+LEAN_PROJECT_PRESENT = (REPO / "lean").is_dir()
+
+
+@unittest.skipUnless(
+    LEAN_PROJECT_PRESENT,
+    "the UPaxos lean/ tree is not in this repository; the fixed-source tasks bind to it",
+)
 class FixedSourceTests(unittest.TestCase):
     def setUp(self) -> None:
         scratch = REPO / ".tmp"
