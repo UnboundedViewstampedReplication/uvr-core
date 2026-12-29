@@ -2817,6 +2817,7 @@ merely repeats or surveys an existing record is not added.
 - also: F0531
 - also: F0518
 - also-raw: Paragraph 107/S1
+- status: RETIRED. The advisory-lock service got too big and moved out of this repository; it remains referenced in the paper; it is dropped in favour of the `maelstrom-lin-kv` app (the Maelstrom `lin-kv` challenge's application) as the minimal toy solution.
 
 ## E245
 - term: Formal host-assumption boundary
@@ -2916,6 +2917,7 @@ merely repeats or surveys an existing record is not added.
 - deps-e: E03
 - also: F0116
 - also: F0523
+- status: RETIRED. The advisory-lock service got too big and moved out of this repository; it remains referenced in the paper; it is dropped in favour of the `maelstrom-lin-kv` app (the Maelstrom `lin-kv` challenge's application) as the minimal toy solution.
 
 ## E255
 - term: Whole-cluster loss scope
@@ -2924,6 +2926,7 @@ merely repeats or surveys an existing record is not added.
 - meaning: Total cluster loss forfeits quorum-memory state; an operator must not bootstrap an empty replacement while old leases may remain live: the availability/durability boundary and application safety caution.
 - alias: None recorded.
 - deps: quorum memory; live leases.
+- status: RETIRED. The advisory-lock service got too big and moved out of this repository; it remains referenced in the paper; it is dropped in favour of the `maelstrom-lin-kv` app (the Maelstrom `lin-kv` challenge's application) as the minimal toy solution.
 
 ## E256
 - term: Replacement versus resizing scope
@@ -2932,6 +2935,7 @@ merely repeats or surveys an existing record is not added.
 - meaning: Arbitrary cluster resizing is a different scenario from five-host replacement: preserving host count through replacement is separated from changing cluster size.
 - alias: None recorded.
 - deps: reconfiguration target.
+- status: RETIRED. The advisory-lock service got too big and moved out of this repository; it remains referenced in the paper; it is dropped in favour of the `maelstrom-lin-kv` app (the Maelstrom `lin-kv` challenge's application) as the minimal toy solution.
 
 ## E257
 - term: Crash/recovery unstable quorum
@@ -3617,6 +3621,7 @@ the shape of one example, not a specification of UVR.
 - class: pragmatics; scope; excluded application provenance.
 - meaning: the demonstration orders its lock requests with uvr-core, the sans-I/O Viewstamped Replication Revisited core that accompanies this formalisation.
 - source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+- status: RETIRED. The advisory-lock service got too big and moved out of this repository; it remains referenced in the paper; it is dropped in favour of the `maelstrom-lin-kv` app (the Maelstrom `lin-kv` challenge's application) as the minimal toy solution.
 
 ## T64
 - term: version pinning and hash verification
@@ -3624,6 +3629,7 @@ the shape of one example, not a specification of UVR.
 - class: pragmatics; scope; excluded application/deployment detail.
 - meaning: the Lunet runtime (LuaJIT and libuv) is version-pinned and hash-verified.
 - source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+- status: RETIRED. The advisory-lock service got too big and moved out of this repository; it remains referenced in the paper; it is dropped in favour of the `maelstrom-lin-kv` app (the Maelstrom `lin-kv` challenge's application) as the minimal toy solution.
 
 ## T65
 - term: WAL pattern design derivation
@@ -3631,6 +3637,7 @@ the shape of one example, not a specification of UVR.
 - class: pragmatics; scope; excluded application provenance.
 - meaning: the dual-ring WAL-with-headers write pattern used for the application-state flush is loosely based on the TigerBeetle IO subsystems.
 - source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+- status: RETIRED. The advisory-lock service got too big and moved out of this repository; it remains referenced in the paper; it is dropped in favour of the `maelstrom-lin-kv` app (the Maelstrom `lin-kv` challenge's application) as the minimal toy solution.
 
 ## T66
 - term: exactly-once reply correlation
@@ -3638,6 +3645,7 @@ the shape of one example, not a specification of UVR.
 - class: pragmatics; scope; excluded application detail.
 - meaning: reply correlation is exactly-once and keyed by the client's message identifier.
 - source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+- status: RETIRED. The advisory-lock service got too big and moved out of this repository; it remains referenced in the paper; it is dropped in favour of the `maelstrom-lin-kv` app (the Maelstrom `lin-kv` challenge's application) as the minimal toy solution.
 
 ## T67
 - term: journal error containment
@@ -3647,6 +3655,7 @@ the shape of one example, not a specification of UVR.
 - relation: the superblock side is the boot fence (T22) and its four-copy record (T23); silent write misdirection is the failure the containment answers (T58)
 - deps: Boot fence (T22); Superblock write-failure tolerance (T23)
 - source: decision ruling, the boot-fence cluster clarifications
+- status: RETIRED. The advisory-lock service got too big and moved out of this repository; it remains referenced in the paper; it is dropped in favour of the `maelstrom-lin-kv` app (the Maelstrom `lin-kv` challenge's application) as the minimal toy solution.
 
 ## T68
 - term: host boot fence
@@ -3661,6 +3670,7 @@ the shape of one example, not a specification of UVR.
 - class: pragmatics; scope — excluded background (application/API semantics).
 - meaning: replication identifies a request by its (client, request number) pair, whose client identifier is stable and whose request number increases.
 - source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+- status: RETIRED. The advisory-lock service got too big and moved out of this repository; it remains referenced in the paper; it is dropped in favour of the `maelstrom-lin-kv` app (the Maelstrom `lin-kv` challenge's application) as the minimal toy solution.
 
 ## T70
 - term: lease liveness at execution time
@@ -3668,6 +3678,7 @@ the shape of one example, not a specification of UVR.
 - class: pragmatics; scope — excluded background (application/API semantics).
 - meaning: a lease is live only when its expiry is later than the execution time, and set rejects a candidate lease that is already expired.
 - source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+- status: RETIRED. The advisory-lock service got too big and moved out of this repository; it remains referenced in the paper; it is dropped in favour of the `maelstrom-lin-kv` app (the Maelstrom `lin-kv` challenge's application) as the minimal toy solution.
 
 ## T71
 - term: lease holder exclusivity
@@ -3675,6 +3686,7 @@ the shape of one example, not a specification of UVR.
 - class: pragmatics; scope — excluded background (application/API semantics).
 - meaning: an absent or expired incumbent leaves the lock free, and a live incumbent lease may be renewed or replaced only by the same holder.
 - source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+- status: RETIRED. The advisory-lock service got too big and moved out of this repository; it remains referenced in the paper; it is dropped in favour of the `maelstrom-lin-kv` app (the Maelstrom `lin-kv` challenge's application) as the minimal toy solution.
 
 ## T72
 - term: application/host boundaries
@@ -3682,6 +3694,7 @@ the shape of one example, not a specification of UVR.
 - class: recovery; correctness; pragmatics; scope.
 - meaning: the demonstration supplies host identity fencing, application entry validation, exactly-once reply correlation and a real client API.
 - source: paper sentence extraction, all_sentences_and_concepts.md supplement units (000-118)
+- status: RETIRED. The advisory-lock service got too big and moved out of this repository; it remains referenced in the paper; it is dropped in favour of the `maelstrom-lin-kv` app (the Maelstrom `lin-kv` challenge's application) as the minimal toy solution.
 
 ## T73
 - term: diskless setting formalisation
@@ -3942,3 +3955,11 @@ the shape of one example, not a specification of UVR.
 - alias: red/green/refactor (the full cycle)
 - relation: red and green name this process; a mutation (T97) is a defect, not a red step. The terminology sweep allows Red/red hits that mean this process and hunts the other thing: mutation testing dressed as "red testing".
 - source: glossary language ruling of 29 December 2026
+
+## T99
+- term: Maelstrom lin-kv app
+- first: User ruling, 29 December 2026 (the advisory-lock service retirement).
+- class: pragmatics; scope.
+- meaning: the one working example of the protocol in this repository: the Maelstrom linear-key-value application that stress-tests the consensus core, and serves as one demonstration of the paper among many — the minimal toy solution representing how to build a solution, in place of the retired advisory-lock service.
+- alias: maelstrom-lin-kv; the lin-kv host
+- source: User ruling, 29 December 2026 (the advisory-lock service retirement)
