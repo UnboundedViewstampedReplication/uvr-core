@@ -142,22 +142,9 @@ The lead preprint, with its reading copy: [Exceeding Virtual Stable Storage](exc
 
 ## Why this exists
 
-Why write yet another strong consistency algorithm? 
-UVR is not really a really new algorithm; it is dynamic cluster reconfiguration for Viewstamped Replication.
-Yet we change the ballot from being the VR `{epoch, view}’ to be `{era, view}` where `era` is 
-the UPaxos era. 
-We also change how we define identity. 
+Viewstamped Replication's quiet advantages — stable leadership and an orderly, provable progression of views — make it an excellent foundation for production systems, as TigerBeetleDB has shown. The final challenge has been dynamic cluster reconfiguration. Other strong consistency protocols trade off between synchronous disk flushes, protocol complexity, and reconfiguration availability. UVR breaks this trilemma. This project's lede[^lede] preprint gives the history of VR and disk, and how, with the addition of Turner's UPaxos casting vote, you can now pick all three. [Read the paper](exceeding.html) or [its PDF](exceeding.pdf). The tyranny of security patches and how UVR is for the engineers out there is in the note [Phase Two Forever](phase-two-forever/).
 
-Anyhow, so we need a reason to strive for excellence? 
-
-The concept of an external strong-consistency service (Zookeeper and others) has very sharp edges. 
-It splits responsibility for quality, legitimacy, and performance across teams. 
-Every client connected to the consistency core is part of the full distributed system and must experience consistency. 
-Where silos of responsibility sit across the critical path, outages must surely follow. 
-A hyperscale system can afford to run five dedicated servers for strong consistency to service dozens of servers running the main workloads. 
-Yet three is a magic number: three cloud resilience zones and so three servers. 
-This `uvr-core` library is designed so you can embed a strongly consistent metadata core into your main application servers.
-The motivation reads at greater length, in plainer words, in [Phase Two Forever](phase-two-forever/).
+[^lede]: **lede**, media jargon for the opening paragraph that gives the main point of the story — [Cambridge Dictionary](https://dictionary.cambridge.org/dictionary/english/lede).
 
 ## Status
 

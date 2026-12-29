@@ -5,13 +5,13 @@
 # were last certified as rendered by review of the built site, and a
 # source that changed since must be re-verified and re-stamped.
 
-root = "2fe8a75efca52951a2ef11ebe9f81869a60a234c4bbbc6b6fb00cd0d4cee1093"
+root = "f06b5ece1a268ea4b02fc6596f85cba8afa74a04f569238ccb0a878c05e38472"
 
 [pages]
 "architecture.md" = { source = "architecture.md", sha256 = "c8c7dd0e7795eaba4b370826b913acd5f2a747e83ef9c60ebc12000352920cc0" }
 "clients.md" = { source = "clients.md", sha256 = "9896d4391c1135ca22223d69349d4bd9bf5cff407b7ddc187ee79b12d33b4154" }
 "glossary_terms.md" = { source = "glossary_terms.md", sha256 = "bacbcb01ad5c03ac151b90aa6b240f211822c5612697e649e30734842e4476ab" }
-"index.md" = { source = "../README.md", sha256 = "72a6f904041e7f8a41e90e70da0f0d0286ff32cdd1b27dc3ec02cb3b1bce9e85" }
+"index.md" = { source = "../README.md", sha256 = "34ab96ddb470dedb8bbd30fbb4fb4a766ec556aaffa9868ee460600d303a5a0e" }
 "phase-two-forever.md" = { source = "phase-two-forever.md", sha256 = "611ab4a88bd0a2c4727735a377fb65b79cdfe3b14a7622c0413f6403790096de" }
 "planner-protocol.md" = { source = "planner-protocol.md", sha256 = "b658d694230b80032ee7ea7bafd17a026b787cff59e6d84066e0f6e2e252ee10" }
 "runtime-overlap-c-abi.md" = { source = "runtime-overlap-c-abi.md", sha256 = "0714087d788aad9ff718c4c5c867bcadd9c405420c5088b44621a5caff537ac6" }
