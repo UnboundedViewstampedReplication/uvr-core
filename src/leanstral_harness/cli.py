@@ -13,6 +13,20 @@ from .tasks import TaskValidationError, load_task
 from .transport import InfrastructureError, TransportError
 
 
+def _repo_root(project_root: str | Path) -> Path:
+    """The repository root of the Lean project under test.
+
+    Found by walking up from the task's project_root to the first directory
+    that contains a .git entry, so evidence binds to the project being proved
+    rather than to the harness installation path.
+    """
+    path = Path(project_root).resolve()
+    for ancestor in (path, *path.parents):
+        if (ancestor / ".git").exists():
+            return ancestor
+    return path.parent
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m leanstral_harness", description="Leanstral proof-assistant harness")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -38,7 +52,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             from .transport import HttpTransport, load_endpoint_config
 
             task = load_task(args.task)
-            repo = Path(__file__).resolve().parents[2]
+            repo = _repo_root(task.project_root)
             output = (args.output_dir or task.output_dir or repo / ".tmp" / "leanstral-live").resolve()
             if not output.is_relative_to((repo / ".tmp").resolve()):
                 raise ValueError("live output_dir must be inside the repository's ignored .tmp directory")
