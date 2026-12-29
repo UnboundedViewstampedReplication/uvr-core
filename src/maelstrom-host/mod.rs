@@ -591,25 +591,25 @@ impl Core {
 /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5;
 /// `docs/architecture.md` G2).
 #[derive(Default)]
-struct Identity {
+pub struct Identity {
     /// Sorted genesis roster; a host identifier is its position
     /// (`docs/uvr-durability-model.md` §8.7.2).
-    roster: Vec<String>,
+    pub roster: Vec<String>,
     /// Current core identity attributed to each Maelstrom node name
     /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
-    current: HashMap<String, NodeId>,
+    pub current: HashMap<String, NodeId>,
     /// System identifier for each Maelstrom node name
     /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
-    systems: HashMap<String, HostId>,
+    pub systems: HashMap<String, HostId>,
     /// Every identity observed for each system, including evicted lives
     /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §5).
-    known: HashMap<NodeId, HostId>,
+    pub known: HashMap<NodeId, HostId>,
 }
 
 impl Identity {
     /// Returns the system identifier for roster position `index`
     /// (`docs/uvr-durability-model.md` §8.7.2).
-    fn system(index: usize) -> HostId {
+    pub fn system(index: usize) -> HostId {
         HostId::new(u128::try_from(index).expect("a roster position names a system") + 1)
             .expect("a host identifier is non-zero")
     }
@@ -618,7 +618,7 @@ impl Identity {
     /// a Maelstrom run. This is a test fixture, not the fresh identity a
     /// dirty-boot reopen mints (`docs/uvr-io-obligations.md`, the boot-gate
     /// chapter §5; `docs/architecture.md` G2).
-    fn genesis(roster: &[String], index: usize) -> NodeId {
+    pub fn genesis(roster: &[String], index: usize) -> NodeId {
         const OFFSET: u128 = 0x6c62_272e_85bb_3af6_7f53_7c4e_19a2_8d31;
         const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_01b3;
         let mut hash = OFFSET;
@@ -657,7 +657,7 @@ impl Identity {
     /// lives included: the name is fixed across reincarnations while the
     /// core identity changes, so an effect addressed to a superseded life
     /// reaches the same process and the core judges it.
-    fn string_of(&self, id: NodeId) -> Option<&str> {
+    pub fn string_of(&self, id: NodeId) -> Option<&str> {
         if let Some(name) = self
             .current
             .iter()
@@ -707,7 +707,7 @@ impl Identity {
     /// Applies the `Reincarnation(old, new)` transport remap and refuses an
     /// announcement whose `old` is not the sender's own transport id
     /// (`docs/uvr-protocols.md`, the reincarnation chapter §6).
-    fn remap(&mut self, src: &str, system: HostId, new: NodeId) -> bool {
+    pub fn remap(&mut self, src: &str, system: HostId, new: NodeId) -> bool {
         let index = self.roster.iter().position(|member| member == src);
         if index.is_none_or(|index| Self::system(index) != system) {
             return false;
@@ -2724,65 +2724,4 @@ fn fold_table(
 /// §11.1; `docs/architecture.md` B2).
 fn client_number(src: &str) -> Option<u64> {
     src.strip_prefix('c')?.parse().ok()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The identity map the host holds after a reincarnation wave: every
-    /// seat's first life is known from init, and a seat that died and
-    /// returned keeps its superseded lives beside its current one. The
-    /// Maelstrom name is fixed across reincarnations while the core
-    /// identity changes (`docs/uvr-io-obligations.md`, the boot-gate
-    /// chapter §5), so the transport must resolve every life a seat has
-    /// held to that seat's one name: a core effect addressed to a
-    /// superseded life is routed to the same process, never dropped as an
-    /// identity outside the roster.
-    #[test]
-    fn every_life_a_seat_has_held_resolves_to_its_one_name() {
-        let members = vec!["n0".to_owned(), "n1".to_owned(), "n2".to_owned()];
-        let mut identity = Identity {
-            roster: members.clone(),
-            current: HashMap::new(),
-            systems: members
-                .iter()
-                .enumerate()
-                .map(|(index, name)| (name.clone(), Identity::system(index)))
-                .collect(),
-            known: HashMap::new(),
-        };
-        for (index, name) in members.iter().enumerate() {
-            let first = Identity::genesis(&members, index);
-            identity.known.insert(first, Identity::system(index));
-            identity.current.insert(name.clone(), first);
-        }
-        // n2's seat dies and returns twice: each announcement remaps the
-        // name to the newest life (the `Reincarnation` arm of
-        // `NodeRunner::on_peer`), and the superseded lives stay known.
-        let first_life = Identity::genesis(&members, 2);
-        let first_bump = NodeId(0x1111);
-        let second_bump = NodeId(0x2222);
-        for bump in [first_bump, second_bump] {
-            identity.known.insert(bump, Identity::system(2));
-            assert!(
-                identity.remap("n2", Identity::system(2), bump),
-                "an announcement names the sender's own seat"
-            );
-        }
-        for (life, id) in [
-            ("first", first_life),
-            ("superseded", first_bump),
-            ("current", second_bump),
-        ] {
-            assert_eq!(
-                identity.string_of(id),
-                Some("n2"),
-                "the {life} life of n2's seat routes to the name n2"
-            );
-        }
-        // An identity no roster seat has ever held stays outside the
-        // roster's reach: the transport drops it loudly.
-        assert_eq!(identity.string_of(NodeId(0xdead)), None);
-    }
 }
