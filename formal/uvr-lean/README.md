@@ -45,7 +45,7 @@ Tectonic and pandoc; no proof harness or model service is involved. Each run
 typesets the directory's three papers and writes the three PDFs and their
 reading copies into `docs/site`.
 
-## Verified research checkpoint, 29 December 2026
+## Verified research checkpoint, 29 DECEMBER 2026
 
 The current [LaTeX manuscript](../../paper/paper.tex) and the published PDFs
 `docs/site/paper.pdf` and `docs/site/exceeding.pdf`
