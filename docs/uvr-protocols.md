@@ -40,9 +40,9 @@ A weight-0 member is a **standby**, TigerBeetle's term for its non-voting cluste
 members (older drafts of this document called it a learner). Standby nodes have a zero
 voting weight so cannot form part of any quorum nor actively participate in the VSR
 algorithm. TigerBeetle ships exactly this role: its constants cap `standbys_max` alongside
-`replicas_max` and sum them into `members_max`, and its primary replicates to other
+[`replicas_max`](https://github.com/tigerbeetle/tigerbeetle/blob/main/src/constants.zig) and sum them into `members_max`, and its primary replicates to other
 replicas *and* standbys (`send_message_to_other_replicas_and_standbys` in
-`src/vsr/replica.zig`) while every quorum is sized on the replica count alone.
+[`src/vsr/replica.zig`](https://github.com/tigerbeetle/tigerbeetle/blob/main/src/vsr/replica.zig)) while every quorum is sized on the replica count alone.
 
 A nine-node deployment of three voting nodes across three data centres with six
 standbys is a **three-node cluster** with six warm standbys, the quorum arithmetic
@@ -311,7 +311,7 @@ the class by construction rather than repairing it.
 
 ### 2. Durable record and the two boot guards
 
-Durable state is **four TigerBeetle-style superblocks**. Node restart reads all
+Durable state is **four [TigerBeetle-style superblocks](https://github.com/tigerbeetle/tigerbeetle/blob/main/src/vsr/superblock.zig)**. Node restart reads all
 four. What they hold is the record of the last clean stop: the cluster number,
 the host identifier, the identity that stopped, and the era and view it had
 reached. The stop path's single durable write is the post-flush `Stopped`

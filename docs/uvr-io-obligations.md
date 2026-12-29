@@ -197,7 +197,8 @@ real disks: torn sectors, misdirected writes, and silent rot are single-copy
 events, so no single copy is ever trusted. The worked construction is
 TigerBeetle's, whose techniques are named here, not restated
 ([github.com/tigerbeetle/tigerbeetle](https://github.com/tigerbeetle/tigerbeetle)):
-four superblock copies in fixed zones, checksummed and hash-chained, with
+four [superblock](https://github.com/tigerbeetle/tigerbeetle/blob/main/src/vsr/superblock.zig)
+copies in fixed zones, checksummed and hash-chained, with
 quorum writes and quorum reads that repair the lagging copies; direct I/O
 with explicit forcing at the points where the marker must vouch for data
 beneath it; and a dual-ring WAL underneath. The flush literature is cited at
@@ -384,7 +385,9 @@ marker is the host's concern once the drain point has made the in-memory
 state final.
 
 The worked example of how such a marker is made trustworthy is TigerBeetle's
-superblock, which the vendored store already uses. Its construction:
+superblock, which the vendored store already uses. Its construction
+([source](https://github.com/tigerbeetle/tigerbeetle/blob/main/src/vsr/superblock.zig),
+[internals](https://github.com/tigerbeetle/tigerbeetle/tree/main/docs/internals)):
 
 - **Four copies** of the superblock in fixed, sector-aligned zones of the
   data file, each with a checksum and a hash-chained `sequence`/`parent`

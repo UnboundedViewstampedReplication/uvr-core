@@ -671,7 +671,8 @@ just messages.
 
 **Context.** Voting weights are common factors: `18/27` is `2/3`, so no node ever needs a
 weight above `2`, and a uniform double or halve is a zero op on quorum families. Standbys
-TigerBeetle's term for its non-voting cluster members (weight 0; older drafts called
+are [TigerBeetle's term](https://github.com/tigerbeetle/tigerbeetle/blob/main/src/constants.zig)
+for its non-voting cluster members (weight 0; older drafts called
 them learners), never vote and are not counted against any quorum: standby nodes have a
 zero voting weight so cannot form part of any quorum nor actively participate in the VSR
 algorithm. A nine-node deployment

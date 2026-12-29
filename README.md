@@ -162,7 +162,11 @@ I probably will publish a stable release simply at some point to show that the s
 
 ## Attribution
 
-The authors of this project would like to thank  [TigerBeetle](https://github.com/tigerbeetle/tigerbeetle) for their open-source contributions, excellent documentation, and code. You folks rock!
+The authors of this project would like to thank  [TigerBeetle](https://github.com/tigerbeetle/tigerbeetle) for
+their open-source contributions, excellent documentation, and code. You folks rock!
+The constructions we credit: the [IO subsystem](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/ARCHITECTURE.md)
+behind the resilient-write pattern, the [superblock](https://github.com/tigerbeetle/tigerbeetle/blob/main/src/vsr/superblock.zig)
+four-copy construction, and the [internals docs](https://github.com/tigerbeetle/tigerbeetle/tree/main/docs/internals).
 
 This project uses the following open-source tools for testing and validation:
 
