@@ -5,21 +5,21 @@
 # were last certified as rendered by review of the built site, and a
 # source that changed since must be re-verified and re-stamped.
 
-root = "afa7e60d81281c5a7d5dd9ab51a6398cf2f97b9d2f21577060b8c752c0d41da4"
+root = "da218a82f85362367b1c41ce685af21ccc2c13ad11fb71d232127c1bd4349985"
 
 [pages]
-"architecture.md" = { source = "architecture.md", sha256 = "c8c7dd0e7795eaba4b370826b913acd5f2a747e83ef9c60ebc12000352920cc0" }
+"architecture.md" = { source = "architecture.md", sha256 = "6cafc1bdb1c13717bce54fe5dde08f5b333766419839c82fba32463cb4c2f7a7" }
 "clients.md" = { source = "clients.md", sha256 = "9896d4391c1135ca22223d69349d4bd9bf5cff407b7ddc187ee79b12d33b4154" }
-"glossary_terms.md" = { source = "glossary_terms.md", sha256 = "bacbcb01ad5c03ac151b90aa6b240f211822c5612697e649e30734842e4476ab" }
-"index.md" = { source = "../README.md", sha256 = "2a70670c5b5cd25344005c3d58a5fa605e34ff8ab0b892a0dd5f684bca9a9d08" }
-"phase-two-forever.md" = { source = "phase-two-forever.md", sha256 = "611ab4a88bd0a2c4727735a377fb65b79cdfe3b14a7622c0413f6403790096de" }
-"planner-protocol.md" = { source = "planner-protocol.md", sha256 = "b658d694230b80032ee7ea7bafd17a026b787cff59e6d84066e0f6e2e252ee10" }
-"runtime-overlap-c-abi.md" = { source = "runtime-overlap-c-abi.md", sha256 = "0714087d788aad9ff718c4c5c867bcadd9c405420c5088b44621a5caff537ac6" }
-"solver-c-abi.md" = { source = "solver-c-abi.md", sha256 = "fab88d7edf3e1420598f2ed47e864a08dea59920555bd1d6b67031373cc9efae" }
-"testing.md" = { source = "testing.md", sha256 = "958901dd8cab578c96eac14f539b5475a73231bbc30f027723a9be09ad4b13aa" }
+"glossary_terms.md" = { source = "glossary_terms.md", sha256 = "e6ddca619ab5fa702f4a2754bcabeecc740ba2697794db0ad1a5751771904c6a" }
+"index.md" = { source = "../README.md", sha256 = "758e7e77dc98989a5a6cf4a86a5f0ee1d7cb1e95cc9303f5f8e8be80f3b65635" }
+"phase-two-forever.md" = { source = "phase-two-forever.md", sha256 = "1c3f84b0b43d4a3baa1b66bdc1174edde5e1e963de45fd1ac805ec18f28e0426" }
+"planner-protocol.md" = { source = "planner-protocol.md", sha256 = "9e2c089aa0e5cc61b450b10fb7ee69aff68a9a4ccba4277964c2af141bc4bb74" }
+"runtime-overlap-c-abi.md" = { source = "runtime-overlap-c-abi.md", sha256 = "adca1dc8fd67462e980d0954936f8c1a2c21c8f0199ce1f4f75d839aea549888" }
+"solver-c-abi.md" = { source = "solver-c-abi.md", sha256 = "bfeb01dbaeaa3b722129a3e8d2f6ba1d247b98d982caceb95e593bc20390e4f4" }
+"testing.md" = { source = "testing.md", sha256 = "5b2ee437519e472c18a34a09b8fdff87f929d22e7b421c966eef4ebad574ba4c" }
 "uvr-application-protocol.md" = { source = "uvr-application-protocol.md", sha256 = "1f7f68ff018986157308f437ef9f6793a987e486d06cef340373c96b0156a577" }
-"uvr-durability-model.md" = { source = "uvr-durability-model.md", sha256 = "cbafcdcce63bc09f8b8bc0140bd862a8d703cbb09b2c09568572ebf911d88812" }
+"uvr-durability-model.md" = { source = "uvr-durability-model.md", sha256 = "aa999b493b085334dbc745da7f6c1ac2ef4913144e9c8dcc9e613dd2dde00cb8" }
 "uvr-fuse.md" = { source = "uvr-fuse.md", sha256 = "87389c28a709c8407a7fcd51558297b889c5c5dab62faaf983bff4ef564cb2ba" }
 "uvr-host-compliance.md" = { source = "uvr-host-compliance.md", sha256 = "207cbc14b5384f904d210d27d105263d234db8bf04a67be4a8d0191dac42ecd9" }
-"uvr-io-obligations.md" = { source = "uvr-io-obligations.md", sha256 = "9a498d03884db7ededaad891db409bf4e0ca1937876eb8871b4d6cdd98e9fe5a" }
-"uvr-protocols.md" = { source = "uvr-protocols.md", sha256 = "c7ebcf506fb9d46c34d0d87abf5d9a0f822e26763ec32e8eb7aa7a7ebd14a81c" }
+"uvr-io-obligations.md" = { source = "uvr-io-obligations.md", sha256 = "26a398bdcebb7510563ecf3e6a3b7d06f1a21db5bf076411dc046f156bc98510" }
+"uvr-protocols.md" = { source = "uvr-protocols.md", sha256 = "6a27356b15d1e3de41c8d9cbe26008d1a0b9962ef9568c27cb4e6db0d8e58526" }
