@@ -186,10 +186,55 @@ jobs:
       - name: Run the Maelstrom battery
         run: cargo test --all-features --lib --bins --tests
 
+  # The long slow battery, on the tag push: the real Maelstrom nemesis lanes,
+  # one after another, on their own default x86 runner. The lanes drive the
+  # Maelstrom workbench (the `maelstrom/` submodule) with its nemeses over
+  # whole --time-limit workloads and take the Knossos verdict — none of which
+  # the cargo lanes above cover, their transport being a scripted stand-in.
+  # The job runs in parallel with the release gate and shares nothing with it
+  # but the checkout; the lanes within it never run concurrently. The publish
+  # job waits for it exactly as for the fast battery, so a release never
+  # publishes over a red nemesis run.
+  release-maelstrom-battery:
+    name: release-maelstrom-battery
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    # Six lanes, each a 180-second workload plus its startup and verdict,
+    # over one release build: generous and still finite.
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The harness lives in the `maelstrom/` submodule; a bare checkout
+          # has no workbench to run.
+          submodules: true
+      - uses: dtolnay/rust-toolchain@1.96.0
+      # The harness toolchain is the repository's own pin (mise.toml): the JDK
+      # and Leiningen exactly as `mise install` lays them out locally, so the
+      # Makefile's `mise exec -- lein` runs here unchanged.
+      - uses: jdx/mise-action@v2
+      # Jepsen's latency and rate plots: without gnuplot the checkers still
+      # run but the verdict degrades to `:valid? :unknown`, and that is no
+      # verdict a release may carry.
+      - name: Install gnuplot
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes gnuplot
+      - name: The long slow battery
+        run: |
+          set -euo pipefail
+          make test-clean
+          make test-partition
+          make test-kill
+          make test-resurrect
+          make test-all
+          make maelstrom-python
+
   publish-release:
     name: Publish release
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
-    needs: [push-gate, release-maelstrom]
+    needs: [push-gate, release-maelstrom, release-maelstrom-battery]
     permissions:
       contents: write
     runs-on: ubuntu-24.04
