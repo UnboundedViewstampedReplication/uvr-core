@@ -11,7 +11,7 @@ received message passes. Each chapter keeps its own section numbering: a
 reference of the form "the reincarnation chapter §6" names a section within
 that chapter.
 
-UVR is VRR: wherever UVR does not state a behaviour — its only material differences are dynamic membership, identity fencing and the execution of a reconfiguration schedule — the behaviour is Viewstamped Replication Revisited's, so view change is mandatory VRR and client request deduplication is optional VRR, chosen by the application.
+UVR is VRR: wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
 
 ## UVR reconfiguration rules: the command alphabet, its boundaries, and the era planner
 

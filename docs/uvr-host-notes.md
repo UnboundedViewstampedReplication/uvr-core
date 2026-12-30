@@ -8,7 +8,7 @@
 > worked example helps, consult the latest official demos; nothing here is
 > kept current, and nothing here is authoritative.
 
-UVR is VRR: wherever UVR does not state a behaviour — its only material differences are dynamic membership, identity fencing and the execution of a reconfiguration schedule — the behaviour is Viewstamped Replication Revisited's, so view change is mandatory VRR and client request deduplication is optional VRR, chosen by the application.
+UVR is VRR: wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
 
 The normative host obligations live elsewhere and they rule:
 `uvr-io-obligations.md`, the boot-gate chapter, the termination chapter,
