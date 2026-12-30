@@ -18,8 +18,8 @@ use uvr::configuration::{Configuration, SystemOperation};
 use uvr::conformance::harness::{Harness, StepOutcome};
 use uvr::effects::Effect;
 use uvr::ids::{Ballot, Era, NodeId, OperationId, Slot, View};
-use uvr::message::Message;
-use uvr::replica::ViewChangeKnobs;
+use uvr::message::{Body, EvidenceKind, Message};
+use uvr::replica::{Pivot, ViewChangeKnobs};
 use uvr::wire::Tag;
 
 /// The suspicion timeout, in ticks: the same bound the view-change scripts
@@ -168,6 +168,20 @@ impl PhaseTwo {
             .expect("a live node observes the cluster")
     }
 
+    /// The harness's step trace, one line per step, for a script's
+    /// diagnosis of a failure.
+    #[must_use]
+    pub fn trace(&self) -> String {
+        self.harness.trace_dump()
+    }
+
+    /// How many datagrams could not be delivered because their addressee
+    /// was down: zero while every node a plan names is running.
+    #[must_use]
+    pub fn undeliverable(&self) -> u64 {
+        self.harness.undeliverable_count()
+    }
+
     /// The crash-machinery datagrams sent so far.
     #[must_use]
     pub fn crash_machinery(&self) -> &[CrashEvent] {
@@ -288,6 +302,37 @@ impl PhaseTwo {
         self.record(id, &outcome);
     }
 
+    /// Submits one reconfiguration operation without asserting the
+    /// outcome: a script states what it expects, a refusal included.
+    pub fn offer(
+        &mut self,
+        id: NodeId,
+        op: SystemOperation,
+        nomination: Option<(View, u32)>,
+    ) -> StepOutcome {
+        let outcome = self.harness.reconfigure_planned(id, op, None, nomination);
+        self.record(id, &outcome);
+        outcome
+    }
+
+    /// Submits one establishing operation through the non-stop overlap
+    /// transition: the pivot's two vote sets and the nomination that rides
+    /// the operation's commit, as the Planner produced it. The outcome is
+    /// returned, not asserted: a script states what it expects of it.
+    pub fn submit_overlapping(
+        &mut self,
+        id: NodeId,
+        op: SystemOperation,
+        pivot: Pivot,
+        nomination: (View, u32),
+    ) -> StepOutcome {
+        let outcome = self
+            .harness
+            .reconfigure_planned(id, op, Some(pivot), Some(nomination));
+        self.record(id, &outcome);
+        outcome
+    }
+
     /// Boots a node that has never been a member, ready to join.
     pub fn boot_joiner(&mut self, id: NodeId) {
         self.harness
@@ -331,7 +376,17 @@ impl PhaseTwo {
                     tag: message.header.tag,
                 };
                 self.sent.push(event.clone());
-                if matches!(event.tag, Tag::StartViewChange | Tag::DoViewChange) {
+                let crash = match (&message.header.tag, &message.body) {
+                    (Tag::StartViewChange, _) => true,
+                    // Planned evidence is solicited by the non-stop
+                    // transition and fences nothing; ordinary evidence is
+                    // the view change's own.
+                    (Tag::DoViewChange, Body::DoViewChange { evidence, .. }) => {
+                        *evidence == EvidenceKind::Ordinary
+                    }
+                    _ => false,
+                };
+                if crash {
                     self.crash_machinery.push(event);
                 }
             }

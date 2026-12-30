@@ -4,6 +4,9 @@
 //! the leader lookup is the pinned rule.
 
 mod harness;
+// The support is shared: a target uses the part its scenarios need, and
+// every method is exercised by this file's demonstration.
+#[allow(dead_code)]
 #[path = "support/phase_two.rs"]
 mod phase_two;
 
