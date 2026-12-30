@@ -5,7 +5,7 @@
 # were last certified as rendered by review of the built site, and a
 # source that changed since must be re-verified and re-stamped.
 
-root = "80190b68bac82ede9d3e6154067e5fd87ec26f10034634d10d00f65001de3bb5"
+root = "e1464fdf2143f3153360892032a6b50049890f7ffbf7245df9c15798ed2b061d"
 
 [pages]
 "architecture.md" = { source = "architecture.md", sha256 = "ba06934b979938040e0f065c88c93f9ff9925689f379622f2cf4ff7e4227f52e" }
@@ -18,7 +18,7 @@ root = "80190b68bac82ede9d3e6154067e5fd87ec26f10034634d10d00f65001de3bb5"
 "solver-c-abi.md" = { source = "solver-c-abi.md", sha256 = "2e96f132ec6ea1a90dc1cb580948baf2d06f12958cb8f43f04f466d8ded6711a" }
 "testing.md" = { source = "testing.md", sha256 = "d6dc0029e2ad0b9484c1ad39a6220457cfa61f9f3f30c5726cfe8bd1ecd7112e" }
 "uvr-application-protocol.md" = { source = "uvr-application-protocol.md", sha256 = "1f7f68ff018986157308f437ef9f6793a987e486d06cef340373c96b0156a577" }
-"uvr-durability-model.md" = { source = "uvr-durability-model.md", sha256 = "5d0ab5e931373363b4fe29d076c60899daca49b6c17e6f78c8295c7b872df63b" }
+"uvr-durability-model.md" = { source = "uvr-durability-model.md", sha256 = "d3a49feeb44af6164fe83d86bcaf95a477e18dc61ec84597143c2d36e53dbf42" }
 "uvr-fuse.md" = { source = "uvr-fuse.md", sha256 = "87389c28a709c8407a7fcd51558297b889c5c5dab62faaf983bff4ef564cb2ba" }
 "uvr-host-compliance.md" = { source = "uvr-host-compliance.md", sha256 = "207cbc14b5384f904d210d27d105263d234db8bf04a67be4a8d0191dac42ecd9" }
 "uvr-io-obligations.md" = { source = "uvr-io-obligations.md", sha256 = "26a398bdcebb7510563ecf3e6a3b7d06f1a21db5bf076411dc046f156bc98510" }
