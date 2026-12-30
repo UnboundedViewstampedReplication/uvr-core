@@ -1,0 +1,25 @@
+/**
+ * The one registration module: every battery module registers through
+ * `registerAll`, consumed by both `test/run.mjs` (the bun lane) and
+ * `test/browser-entry.mjs` (the in-browser lane), so the two runners cannot
+ * drift. The browser-only batteries (the junit table and the page's boot)
+ * register only where there is a DOM to run them against.
+ */
+import { registerMarshallerTests } from "./marshaller.mjs";
+import { registerRefusalTests } from "./refusals.mjs";
+import { registerScenarioTests } from "./scenarios.mjs";
+
+/**
+ * Registers every battery.
+ *
+ * @returns {Promise<void>}
+ */
+export async function registerAll() {
+  registerMarshallerTests();
+  registerRefusalTests();
+  registerScenarioTests();
+  if (typeof document !== "undefined") {
+    const { registerPageTests } = await import("./pages.mjs");
+    registerPageTests();
+  }
+}

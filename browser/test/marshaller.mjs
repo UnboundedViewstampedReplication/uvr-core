@@ -6,41 +6,9 @@
  * artifact is a hard failure naming `make wasm`.
  */
 import { assert, assertEqual, test } from "./harness.mjs";
+import { uvrWasmBytes } from "./artifact.mjs";
 import { alloc, checkLayout, free, readLayoutWords } from "../web/marshaller.mjs";
 import { loadUvr, provisionReplica } from "../web/replica.mjs";
-
-/** @type {Promise<Uint8Array<ArrayBuffer>> | undefined} */
-let bytesPromise;
-
-/**
- * The compiled module bytes: fetched once, exactly as the page fetches them.
- *
- * @returns {Promise<Uint8Array<ArrayBuffer>>}
- */
-async function uvrWasmBytes() {
-  bytesPromise ??= fetchBytes();
-  return bytesPromise;
-}
-
-/**
- * @returns {Promise<Uint8Array<ArrayBuffer>>}
- */
-async function fetchBytes() {
-  let response;
-  try {
-    response = await fetch(new URL("../wasm/uvr.wasm", import.meta.url));
-  } catch (error) {
-    throw new Error(
-      `browser/wasm/uvr.wasm is missing — run \`make wasm\` (${String(error)})`,
-    );
-  }
-  if (!response.ok) {
-    throw new Error(
-      `browser/wasm/uvr.wasm is missing — run \`make wasm\` (HTTP ${response.status})`,
-    );
-  }
-  return new Uint8Array(await response.arrayBuffer());
-}
 
 /**
  * Registers the marshaller batteries.

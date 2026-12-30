@@ -4,6 +4,21 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>UVR WASM diagnostic batteries</title>
+    <link rel="icon" type="image/svg+xml" href="icons/topology-star-ring-3.svg">
+    <style>
+      table.junit { border-collapse: collapse; margin: 12px 0; }
+      table.junit th, table.junit td {
+        border: 1px solid #222; padding: 4px 10px;
+        text-align: left; vertical-align: top;
+      }
+      table.junit td.fail { color: #b00020; font-weight: 700; }
+      @media print {
+        body { margin: 6mm; font-size: 10pt; }
+        table.junit { width: 100%; }
+        table.junit tr { break-inside: avoid; }
+        table.junit thead { display: table-header-group; }
+      }
+    </style>
   </head>
   <body>
     <header>
@@ -13,39 +28,6 @@
       <p id="summary" role="status" aria-live="polite"></p>
       <div id="results"></div>
     </main>
-    <script type="module">
-      import { runAll } from "./test/harness.mjs";
-      import { registerMarshallerTests } from "./test/marshaller.mjs";
-      import { registerRefusalTests } from "./test/refusals.mjs";
-
-      registerMarshallerTests();
-      registerRefusalTests();
-      const summary = await runAll();
-
-      const results = document.querySelector("#results");
-      const byBattery = new Map();
-      for (const result of summary.results) {
-        const battery = result.name.split(".")[0];
-        const list = byBattery.get(battery) ?? [];
-        list.push(result);
-        byBattery.set(battery, list);
-      }
-      for (const [battery, list] of byBattery) {
-        const heading = document.createElement("h2");
-        heading.textContent = battery;
-        results.append(heading);
-        const items = document.createElement("ol");
-        for (const result of list) {
-          const item = document.createElement("li");
-          item.textContent = `${result.ok ? "pass" : "FAIL"} — ${result.name}${
-            result.ok ? "" : ` — ${result.error}`
-          }`;
-          items.append(item);
-        }
-        results.append(items);
-      }
-      document.querySelector("#summary").textContent =
-        `${summary.passed} passed, ${summary.failed} failed`;
-    </script>
+    <script type="module" src="test/browser-entry.mjs"></script>
   </body>
 </html>

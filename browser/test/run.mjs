@@ -3,12 +3,10 @@
  * prints one line per test, and exits nonzero when one fails. The browser
  * page reads the same `runAll` summary.
  */
+import { registerAll } from "./register.mjs";
 import { runAll } from "./harness.mjs";
-import { registerMarshallerTests } from "./marshaller.mjs";
-import { registerRefusalTests } from "./refusals.mjs";
 
-registerMarshallerTests();
-registerRefusalTests();
+await registerAll();
 const summary = await runAll();
 for (const result of summary.results) {
   console.log(

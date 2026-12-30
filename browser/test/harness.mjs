@@ -14,12 +14,14 @@
  */
 
 /**
- * One test's verdict.
+ * One test's verdict. `timeMs` is the wall time the runner measured for the
+ * case; a failing case is timed too.
  *
  * @typedef {object} TestResult
  * @property {string} name
  * @property {boolean} ok
  * @property {string} error
+ * @property {number} timeMs
  */
 
 /**
@@ -46,6 +48,35 @@ export function test(name, run) {
 }
 
 /**
+ * Runs the given tests in registration order and collects the verdicts.
+ * Nothing is thrown here: the CLI entry, the page and the batteries decide
+ * how a failure is reported.
+ *
+ * @param {RegisteredTest[]} tests
+ * @returns {Promise<RunSummary>}
+ */
+export async function runRegistered(tests) {
+  /** @type {TestResult[]} */
+  const results = [];
+  for (const { name, run } of tests) {
+    const startedAt = performance.now();
+    try {
+      await run();
+      results.push({ name, ok: true, error: "", timeMs: performance.now() - startedAt });
+    } catch (error) {
+      results.push({
+        name,
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+        timeMs: performance.now() - startedAt,
+      });
+    }
+  }
+  const passed = results.filter((result) => result.ok).length;
+  return { results, passed, failed: results.length - passed };
+}
+
+/**
  * Runs every registered test in registration order and collects the
  * verdicts. Nothing is thrown here: the CLI entry and the page decide how a
  * failure is reported.
@@ -53,22 +84,7 @@ export function test(name, run) {
  * @returns {Promise<RunSummary>}
  */
 export async function runAll() {
-  /** @type {TestResult[]} */
-  const results = [];
-  for (const { name, run } of registered) {
-    try {
-      await run();
-      results.push({ name, ok: true, error: "" });
-    } catch (error) {
-      results.push({
-        name,
-        ok: false,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-  const passed = results.filter((result) => result.ok).length;
-  return { results, passed, failed: results.length - passed };
+  return runRegistered(registered);
 }
 
 /**

@@ -61,7 +61,10 @@ workload (read, write, cas) driving the cluster. The hello-world status line
 renders in this page.
 
 `unittests.html` is the in-browser diagnostic battery page: the same battery
-modules the command line runs, with a pass/fail list per battery.
+modules the command line runs. The page renders one junit-style table of the
+fixed scenarios — the columns suite, case, pass/fail and time, one row per
+scenario — and a print stylesheet, so the whole table prints cleanly from
+Chrome's print dialog.
 
 ## Contracts
 
