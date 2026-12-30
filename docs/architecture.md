@@ -311,7 +311,7 @@ drops a few packets, which is harmless and expected.
 
 Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
 
-A view change is mandatory VRR: the new primary selects the log from the reporting quorum and re-proposes its uncommitted entries exactly as Viewstamped Replication Revisited states. Client request deduplication is optional VRR: the application chooses VRR's numbered requests and cached replies, or defines operations that can safely be repeated.
+A view change is mandatory VRR: the new primary selects the log from the reporting quorum and re-proposes its uncommitted entries exactly as Viewstamped Replication Revisited states. Client request deduplication is optional VRR: the application chooses VRR's numbered requests and cached replies, or defines operations that can safely be repeated. The VRR client protocol is compatible but not included in this repository — its numbered requests and cached replies suit an embedded operating-system or file-system client, not the typical modern web service, whose operations are defined to be safely repeated.
 
 ### Liveness: the resend, the heartbeat, and the retransmit
 

@@ -13,6 +13,8 @@ that chapter.
 
 Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
 
+The VRR client request deduplication protocol is optional and compatible, but this repository does not include it: its numbered requests and cached replies suit an embedded operating-system or file-system client, not the typical modern web service, whose applications define operations that can safely be repeated.
+
 ## UVR reconfiguration rules: the command alphabet, its boundaries, and the era planner
 
 The rules of this document are mechanically confirmable. Each one is checked by
