@@ -128,6 +128,7 @@ test in `tests/`.
 | Joining standby (weight 0) | `learner_acquisition.rs`, `gossip_reincarnation.rs` | `exhaustive_gossip_request.rs`, `exhaustive_reincarnation.rs`; **ingress-guard ratchet: `tests/exhaustive_backdown.rs`, which names the eight drops** | gap (the non-voter ingress is the remaining edge of #206; the boot-fence carve-out refuses the ratchet whole, a higher ballot is never obeyed) |
 | Rejoining / Replaying | `cold_start.rs`, `higher_view_transfer.rs` | `exhaustive_new_state.rs`, `exhaustive_get_state.rs` | gap (transfer is exercised by the compliance corpus) |
 | Leader mid non-stop overlap (the pivot) | `nonstop_overlap_protocol.rs`, `pivot_matrix.rs`, `leave_pivot_qi.rs` | none beyond the general matrices | `tests/pivot_latch_lattice.rs` (the cell above), licensed by the landed exhaustive lattice |
+| Phase-two steady state (growth, shrink, the nominated change of leader, the clean patch) | `phase_two_support.rs`, over `tests/support/phase_two.rs` | the guard's negative control in the same file | gap |
 
 The solver and the pivot are the novel contributions, and the licence chain
 is explicit: the exhaustive layer proves the guards
