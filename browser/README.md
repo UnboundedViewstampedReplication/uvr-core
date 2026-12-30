@@ -1,0 +1,111 @@
+# The browser cluster emulation
+
+An educational, standalone browser emulation of a small UVR cluster. It is not
+Maelstrom and not a test harness: it is a page that runs the real sans-I/O core
+as WebAssembly and emulates clocks and a fictional network around it, so the
+protocol can be watched working.
+
+中文版：[README.zh-CN.md](README.zh-CN.md)
+
+## The boundary
+
+The boundary is the C ABI seam (`include/uvr.h`; `docs/uvr-durability-model.md`
+§12). The host — plain `.mjs` modules in the page — owns time, transport,
+storage and naming. The core never sleeps, never sets a timer and never touches
+storage.
+
+Every struct the boundary crosses is described by the 25-word ABI layout record
+(`uvr_abi_layout`, `UVR_ABI_LAYOUT_WORDS` in `include/uvr.h`). The host holds
+its own frozen layout constants and checks the module's record word for word
+before it will run; a mismatch names the first disagreeing word and stops the
+page. The seam's allocator (`uvr_alloc`) and its free (`uvr_free`) own host
+buffers, each buffer freed with the length it was allocated with; a buffer the
+seam returns is freed with the seam's own free function.
+
+## The emulation
+
+One global queue of events ordered by `(due, seq)`.
+
+- A timeout is an event. Each replica's local clock ticks at a randomised
+  duration; the loop enqueues that replica's tick at the drawn duration plus
+  small jitter.
+- A message is an event carrying fictional-network latency plus jitter.
+
+The main loop peeks the head of the queue, sleeps the wallclock difference with
+`setTimeout`, then drains every due event in order. Each drained event steps
+its replica, and the sends the replica emits re-enter the queue. A partition
+drops the sends that cross it.
+
+## Replicas
+
+The compiled module bytes are fetched once. Each replica is one stamped-out
+WebAssembly instance with its own linear memory, so replicas share nothing but
+the emulated network. The host sets the host identity and the address book (the
+roster) at provision.
+
+## The storage seam
+
+Journal records are written to `localStorage` under `uvr-sim:<run>:<host>`.
+
+The honesty note, stated plainly: the core runs `Stability::Volatile`. The
+journal is an observation of a volatile core, not a durability mechanism. The
+C ABI seam has provision but no resume or reincarnate, so a restart is a
+first-life provision, not a dirty reopen.
+
+## The pages
+
+`lin-kv.html` is the page to open and run: one canvas with trivial rendering
+(nodes as dots, events as flashes), minimal controls (start and pause, speed,
+partition a pair, kill and restart a replica) and a small key-value client
+workload (read, write, cas) driving the cluster. The hello-world status line
+renders in this page.
+
+`unittests.html` is the in-browser diagnostic battery page: the same battery
+modules the command line runs, with a pass/fail list per battery.
+
+## Contracts
+
+RFC 8927 JTD is the contract at every trust boundary. Generated validators are
+committed and values are frozen after validation: nothing crosses from unknown
+into application state unchecked.
+
+## Tooling
+
+The browser runs the exact `.mjs` files in the tree: zero runtime dependencies,
+no bundler and no transpilation.
+
+- `bun` and `bunx` are the only package-manager and runner commands.
+- TypeScript is the one pinned npm-derived development tool, quarantined under
+  `browser/` and never reaching the page: the `typescript` package plus its
+  own `@typescript/<platform>` compiler binary and nothing else. It is the
+  JSDoc type checker, run with `--noEmit`: there are no `.ts` files, no
+  `.d.ts` files, no emit and no transpile. It is pinned to an exact version in
+  `package.json` and installed with `bun install --no-save`, so the pin is the
+  lock and the set it brings is the checker and its platform binary.
+- `jtd-codegen` is a pinned standalone binary fetched by a committed script
+  into `browser/.bin/`. The directory is generated tooling and is never
+  committed.
+
+Every `.mjs` file is JSDoc-typed and gated by `bunx tsc --noEmit`.
+
+## Checking
+
+At the repository root, `make wasm` builds `browser/wasm/uvr.wasm`, the
+wasm32-unknown-unknown cdylib the pages fetch. It is generated output and is
+never committed.
+
+In `browser/`:
+
+- `make check` runs the battery modules under bun, then `bunx tsc --noEmit`.
+- `make serve` serves the pages at `http://localhost:8271`.
+
+The battery modules run in both runners — under bun on the command line and in
+the browser through `unittests.html` — and both load the real
+`browser/wasm/uvr.wasm`. A missing artifact is a hard failure naming `make
+wasm`.
+
+## Browser baseline
+
+Current evergreen Chrome, Edge, Firefox and Safari. Native ES modules, top-level
+`await`, `WebAssembly`, `fetch`, `localStorage` and `AbortController` are the
+floor. No legacy transpilation layer sits in the architecture.

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>UVR WASM diagnostic batteries</title>
+  </head>
+  <body>
+    <header>
+      <h1>UVR WASM diagnostic batteries</h1>
+    </header>
+    <main>
+      <p id="summary" role="status" aria-live="polite"></p>
+      <div id="results"></div>
+    </main>
+    <script type="module">
+      import { runAll } from "./test/harness.mjs";
+      import { registerMarshallerTests } from "./test/marshaller.mjs";
+
+      registerMarshallerTests();
+      const summary = await runAll();
+
+      const results = document.querySelector("#results");
+      const byBattery = new Map();
+      for (const result of summary.results) {
+        const battery = result.name.split(".")[0];
+        const list = byBattery.get(battery) ?? [];
+        list.push(result);
+        byBattery.set(battery, list);
+      }
+      for (const [battery, list] of byBattery) {
+        const heading = document.createElement("h2");
+        heading.textContent = battery;
+        results.append(heading);
+        const items = document.createElement("ol");
+        for (const result of list) {
+          const item = document.createElement("li");
+          item.textContent = `${result.ok ? "pass" : "FAIL"} — ${result.name}${
+            result.ok ? "" : ` — ${result.error}`
+          }`;
+          items.append(item);
+        }
+        results.append(items);
+      }
+      document.querySelector("#summary").textContent =
+        `${summary.passed} passed, ${summary.failed} failed`;
+    </script>
+  </body>
+</html>

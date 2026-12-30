@@ -19,7 +19,8 @@
 //! `invariant`, `quorum`, `message`, `effects`, `backoff`, `lifecycle`,
 //! `replica`, `ingress`, `plan`, `solve`, `timeout`, `conformance`, plus
 //! `tbio_lifecycle` and `maelstrom_host` under their features; the C ABI seam
-//! is `c_abi` (`src/c-abi-seam.rs`). `replica` splits into `normal` (§4),
+//! is `c_abi` (`src/c-abi-seam.rs`) and the WASM host seam is `wasm_seam`
+//! (`src/wasm-seam.rs`), gated `wasm`. `replica` splits into `normal` (§4),
 //! `view_change` (§9), `transfer` (§4, §10), `reincarnation`
 //! (§10, §6.1) and `reconfiguration` (§8.7.1–§8.7.8)
 //! (`docs/uvr-durability-model.md`).
@@ -128,6 +129,13 @@ pub mod solve;
 pub mod solve_adapter;
 #[path = "timeout-policy.rs"]
 pub mod timeout;
+// The browser/WASM host seam: the host-memory allocator pair and the ABI
+// layout probe a JavaScript host marshals the C ABI structs through
+// (`include/uvr.h`, "Host memory and layout"; `browser/`). Gated `wasm`,
+// which implies `c-abi`: the seam exists to host that boundary.
+#[cfg(feature = "wasm")]
+#[path = "wasm-seam.rs"]
+pub mod wasm_seam;
 #[path = "wire-codec.rs"]
 pub mod wire;
 

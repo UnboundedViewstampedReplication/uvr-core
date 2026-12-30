@@ -112,6 +112,11 @@ maelstrom = ["serde", "dep:serde_json", "c-abi"]
 # kernel (`docs/runtime-overlap-c-abi.md`). The kernel is the `solver-verus`
 # path crate; nothing else follows from the feature.
 c-abi = ["dep:solver-verus"]
+# The browser/WASM host seam (`src/wasm-seam.rs`, `browser/`): `wasm` implies
+# `c-abi`, and that implication is what follows from it — the WASM host
+# marshals the replica C ABI (`include/uvr.h`), so a `wasm` build without the
+# seam it hosts is unrepresentable. Nothing else follows from the feature.
+wasm = ["c-abi"]
 
 # Build-time tooling for `cargo test`, not a consumer's supply chain: nothing here
 # reaches a crate that depends on `uvr-core`, and the [dependencies] gate above is

@@ -22,7 +22,7 @@ RATE       ?= 20
 INTERVAL   ?= 10
 WORKLOAD   ?= lin-kv
 
-.PHONY: help build check test corpus-export test-clean test-rust maelstrom-python test-partition test-kill test-resurrect test-all test-rust solver-driver replica-self-check serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
+.PHONY: help build wasm check test corpus-export test-clean test-rust maelstrom-python test-partition test-kill test-resurrect test-all test-rust solver-driver replica-self-check serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
 
 zig-bootstrap:
 	@bash zig/bootstrap.sh
@@ -47,6 +47,7 @@ help:
 	@echo "make corpus-export   - regenerate the compliance corpus (commit the result)"
 	@echo "make check           - fmt, clippy and the Rust test suite"
 	@echo "make build           - release-build the cdylib and the Maelstrom node"
+	@echo "make wasm            - build the browser wasm32 cdylib into browser/wasm/uvr.wasm"
 	@echo "make test-clean      - lin-kv, no faults (plumbing + baseline linearizability)"
 	@echo "make test-rust       - the pure-Rust Maelstrom host"
 	@echo "make maelstrom-python - lin-kv through the Python line pump over the C ABI"
@@ -83,6 +84,14 @@ hooks:
 
 build:
 	cargo build --release --all-targets --features maelstrom
+
+# The browser/WASM artifact: the cdylib for `wasm32-unknown-unknown` with the
+# `wasm` seam, copied to `browser/wasm/uvr.wasm` — generated output the pages
+# fetch and the browser batteries load (`browser/README.md`). Never committed.
+wasm:
+	cargo build --release --lib --target wasm32-unknown-unknown --no-default-features --features wasm
+	mkdir -p browser/wasm
+	cp target/wasm32-unknown-unknown/release/uvr.wasm browser/wasm/uvr.wasm
 
 test:
 	# The Maelstrom adapter binary is feature-gated; the lane must build it.
@@ -128,6 +137,8 @@ check:
 	cargo clippy --all-targets -- -D warnings
 	# The Maelstrom adapter binary is feature-gated; the lane must build it.
 	cargo test --features maelstrom
+	# The browser/WASM seam and its C ABI contract tests.
+	cargo test --features wasm
 
 # The lanes run the node's volatile default: no state dir, no file I/O.
 # Persistence is opt-in — `MAELSTROM_UVR_STATE_DIR`, set per invocation.

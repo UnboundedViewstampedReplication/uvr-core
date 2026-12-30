@@ -79,6 +79,59 @@ typedef struct {
 } uvr_effect;
 
 /*
+ * Host memory and layout.
+ *
+ * The seam's allocator and its free define one buffer convention: a buffer
+ * is `len` bytes of alignment 1, and it is freed with the length it was
+ * allocated with. A buffer `uvr_alloc` produced is released with
+ * `uvr_free`; a buffer a seam returned (the `uvr_bytes` inside an effect, a
+ * journal, an observation string) is released with that seam's own free
+ * function (`uvr_effect_free`, `uvr_journal_free`, `uvr_string_free`). The
+ * two never mix.
+ *
+ * `uvr_abi_layout` writes the ABI layout record into `out`: exactly
+ * UVR_ABI_LAYOUT_WORDS u32 words, in this order:
+ *
+ *   0  version (1)
+ *   1  sizeof uvr_id
+ *   2  sizeof uvr_operation_id
+ *   3  sizeof uvr_bytes
+ *   4  offsetof uvr_bytes.data
+ *   5  offsetof uvr_bytes.len
+ *   6  sizeof uvr_member
+ *   7  offsetof uvr_member.system
+ *   8  offsetof uvr_member.node
+ *   9  offsetof uvr_member.weight
+ *  10  sizeof uvr_input
+ *  11  offsetof uvr_input.kind
+ *  12  offsetof uvr_input.tick
+ *  13  offsetof uvr_input.from
+ *  14  offsetof uvr_input.operation_id
+ *  15  offsetof uvr_input.payload
+ *  16  offsetof uvr_input.slot
+ *  17  offsetof uvr_input.ballot
+ *  18  sizeof uvr_effect
+ *  19  offsetof uvr_effect.kind
+ *  20  offsetof uvr_effect.to
+ *  21  offsetof uvr_effect.message
+ *  22  offsetof uvr_effect.slot
+ *  23  offsetof uvr_effect.operation_id
+ *  24  offsetof uvr_effect.payload
+ *
+ * The law: a host marshalling these structs checks the record against its
+ * own constants and refuses to run on a mismatch. When `count` is below
+ * UVR_ABI_LAYOUT_WORDS nothing is written and the return value is the count
+ * needed (the TOO_SMALL convention of `docs/solver-c-abi.md`). The record is
+ * computed from the compiler's own sizeof/offsetof (`src/wasm-seam.rs`), so
+ * it is the single source of truth for the ABI.
+ */
+#define UVR_ABI_LAYOUT_WORDS 25
+
+uint8_t *uvr_alloc(size_t len);
+void uvr_free(uint8_t *data, size_t len);
+size_t uvr_abi_layout(uint32_t *out, size_t count);
+
+/*
  * A replica is opaque and single-threaded: the host serialises every call
  * (`docs/uvr-durability-model.md` §12).
  */

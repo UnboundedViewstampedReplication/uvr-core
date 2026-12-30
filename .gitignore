@@ -57,3 +57,7 @@ paper/upaxos_quorum_overlaps.pdf
 .zig/
 .leanstral/
 zig/toolchain/
+
+# Browser page set: the generated wasm artifact and npm-derived dev tooling.
+browser/wasm/
+browser/node_modules/
