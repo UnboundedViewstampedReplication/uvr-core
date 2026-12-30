@@ -24,7 +24,7 @@ FROM eclipse-temurin:25-jdk-jammy
 # gnuplot is Jepsen's latency/rate plots: without it the checkers still run
 # but the overall verdict degrades to `:valid? :unknown`. Python drives the
 # C-ABI line-pump lane.
-ENV LEIN_VERSION 2.11.2
+ENV LEIN_VERSION=2.11.2
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     git \
