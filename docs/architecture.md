@@ -298,6 +298,67 @@ the host polls the admin ingress BEFORE the regular queue, so a plan never
 waits behind client traffic; the leader-side acceptance and execution rule
 the obligation serves is pinned in `docs/uvr-protocols.md` (the solver chapter).
 
+### The host process and its surfaces
+
+A `maelstrom-lin-kv` node is one process with five surfaces. Two are spoken
+for and belong to the protocol alone: standard output carries the Maelstrom
+wire, and standard error carries the node log, one line per event, where a
+crash, a refusal or a violation must appear. Nothing an administrator asks
+for is ever written to either. The other three are the administrator's: files,
+the address book and the signals.
+
+```mermaid
+flowchart LR
+    subgraph outside[The operator]
+        BOOK[The address book file]
+        SIGNALS[Signals]
+        DUMP[The state dump files]
+    end
+    subgraph maelstrom[Maelstrom]
+        WIRE[The wire]
+        LOG[The node log]
+    end
+    NODE[The lin-kv host process]
+    WIRE <-->|stdin and stdout| NODE
+    NODE -->|stderr, one line per event| LOG
+    BOOK -->|read on reload| NODE
+    SIGNALS -->|SIGHUP: reload, SIGUSR1: dump| NODE
+    NODE -->|one file per node, written whole| DUMP
+```
+
+### The admin signal surface
+
+POSIX signals are the node's admin surface. An administrator, or a test
+harness standing as one, controls and observes a node by signal and file, and
+never by a protocol message: the protocol has no admin message, and the wire
+and the node log carry nothing an administrator asks for. The surface is two
+signals:
+
+| Signal | Action | Named by |
+| --- | --- | --- |
+| `SIGHUP` | Reload the address book from the operator's file. | `MAELSTROM_UVR_ADDRESS_BOOK` |
+| `SIGUSR1` | Write the state dump to a file. | `MAELSTROM_UVR_DUMP_DIR` |
+
+The meanings follow the convention of long-running daemons: `SIGHUP` is the
+signal by which a daemon re-reads its configuration without stopping, as
+`sshd`, `nginx`, `rsyslog` and PostgreSQL's postmaster do, and `SIGUSR1` is
+the signal a daemon gives its own first application meaning, commonly a
+diagnostic or housekeeping action such as reopening log files. POSIX fixes
+the default action of both as termination and leaves their caught meaning to
+the application; a node that has not yet installed the surface dies on
+either, as any unhandled process does. `SIGUSR2` is not part of the surface:
+daemons that use it at all commonly reserve it for a binary or role change,
+and no such action exists here.
+
+The handler is the least that is safe in asynchronous context. It writes no
+file, formats nothing, allocates nothing and writes to neither channel; it
+records that the signal arrived, and the node's own event loop performs the
+action between the inputs it drives, on the thread that owns the node. A
+signal that arrives during an action is not lost: the action is performed
+again once the first has finished. Both signals are installed once at start,
+before the node reads its first input, and a signal arriving before the
+node's `init` is acted on with the node's pre-init state.
+
 ### The address book
 
 The host maintains an address book: the operator-supplied set of host addresses,
@@ -306,6 +367,106 @@ finds the cluster and the leader, broadcasting to it while outside the cluster
 protocol. The operator keeps it current when hosts change; it is not membership,
 which the replicated log decides, and a listed host that is not yet online
 drops a few packets, which is harmless and expected.
+
+The book is the union of three sets, and the operator's file supplies only the
+last: the roster the node started with, the hosts the node has learned since,
+and the hosts the operator names. A name the operator lists that the node has
+learned already appears once.
+
+The operator's file is named by `MAELSTROM_UVR_ADDRESS_BOOK` and is a JSON
+object with one member, `hosts`, whose value is an array of strings, each one
+host address as the node's transport names it, the same names the node's
+roster uses:
+
+```json
+{ "hosts": ["n0", "n1", "n2", "n3", "n4"] }
+```
+
+A reload replaces the operator's set whole. The node reads the file, refuses
+any file that is not exactly this shape, a member other than `hosts`, a value
+other than an array of strings, or text that is not JSON, and keeps the set it
+held: a refused reload writes one line to the node log naming the reason and
+the file, and loads nothing, never part of the file. An absent file is the
+empty set. The hosts the node learned and the roster it started with are not
+the operator's to remove.
+
+Two events reload the book. `SIGHUP` reloads it at once, whatever the node is
+doing. A leader about to resend a proposal it holds re-reads the file first,
+so a host the operator has added is reached by the resend without a signal.
+
+**Growing the cluster ahead of time.** To take a cluster of three to five, the
+operator writes the five-host file, signals `SIGHUP` to each of the three
+running nodes, and only then starts the fourth and fifth. From that moment
+every running node broadcasts to all five hosts: a start, a rejoining node or
+a reincarnating one reaches the leader whether the leader sits among the
+three or among the five. The two hosts not yet started drop the packets sent
+to them, which is expected. The file names hosts; it never makes a host a
+member, which the replicated log alone does.
+
+### The state dump
+
+`SIGUSR1` makes the node write what it knows to one JSON file and report the
+file's path in one line of the node log. The dump is a read: it changes no
+state, sends no message and is written between inputs, so every value in one
+file is the node's state at one point of its own history. A dump is written
+to a temporary name in the dump directory and renamed over the final name, so
+a reader finds either the previous dump or the new one whole, never part of
+either.
+
+The dump directory is named by `MAELSTROM_UVR_DUMP_DIR`; when the variable is
+absent the directory is the node's working directory. The file's name is
+`uvr-dump-<name>.json`, where `<name>` is the name Maelstrom gave the node at
+`init`, percent-encoded: the letters `A` to `Z`, `a` to `z`, the digits, and
+`-`, `.`, `_` and `~` are kept, every other byte of the UTF-8 name becomes `%`
+followed by the byte's two upper-case hexadecimal digits. A slash, a space or
+a colon in a name therefore cannot leave the directory or meet another name,
+and nodes sharing a directory each own one file.
+
+The file is one JSON object. Every field is present in every dump; a value
+the node does not hold yet is `null`, and an array it does not hold yet is
+empty.
+
+| Field | Value | Source |
+| --- | --- | --- |
+| `node` | The name Maelstrom gave the node, not encoded. | the host |
+| `format` | The integer `1`, the shape of everything below. | the host |
+| `tick` | The host's clock, the number of driven inputs so far. | the host |
+| `identity` | The node's current core identity as a 32-digit lower-case hexadecimal string, or `null` before the node holds one. | the host's identity map |
+| `status` | The state word by name: `normal`, `view_change`, `rejoining`, `joining` or `replaying`; `null` before `init`. | the published progress record |
+| `current` | The greatest ballot the node has entered, as `{"era": e, "view": v}`. | the progress record's `current` |
+| `retained` | The ballot at which the node's current history was selected, same shape. | the progress record's `retained` |
+| `leader_of_retained` | The leader the retained ballot derives, as a 32-digit hexadecimal identity, by the rule `uvr_leader` answers (`docs/solver-c-abi.md`); `null` when no configuration authorises the ballot. | the configuration at `retained`, `uvr_leader` |
+| `leader_of_current` | The same derivation for the current ballot. | the configuration at `current`, `uvr_leader` |
+| `is_leader` | `true` when `leader_of_current` is the node's own identity. | derived |
+| `accepted` | The greatest slot the journal records; `-1` when no slot is. | the progress record's `accepted` |
+| `committed` | The greatest slot a normal-operation quorum has fixed. | the progress record's `committed` |
+| `applied` | The greatest committed slot applied to the key-value state. | the progress record's `applied` |
+| `checkpoint` | The greatest slot through which application state can be restored. | the progress record's `checkpoint` |
+| `revision` | The publication revision, one more per transition. | the published snapshot |
+| `faulted` | `true` when the node holds a sticky fault. | the published snapshot |
+| `configuration` | The current configuration: `{"era": e, "members": [{"node": hex, "weight": w}, …]}` in configuration order. | the overlap table |
+| `era_transition` | `null` when the node holds no boundary of a non-stop era transition; otherwise `{"target": [e, v], "cast": b, "acceptors": [hex, …]}`, the ballot the transition is collecting for, whether the cast has run or the attempt has ended, and the members whose acceptance the boundary holds. | the era-boundary collector |
+| `unacknowledged_proposals` | The slots of proposals the node released as leader and that have not committed. | the host |
+| `plan_queue` | The reconfiguration operations still to propose, each by the wire name of its operation and the nomination it carries, `{"operation": o, "nomination": [e, v] or null}`. | the host |
+| `durable` | The superblock-equivalent state: `{"mode": m, "markers": [four marker words], "roster": [names], "incarnation": i}` with `mode` `volatile` or `persisted`, and `null` for the rest in volatile mode. | the host's store |
+| `address_book` | The in-memory book by its three sets: `{"roster": […], "learned": […], "operator": […], "all": […]}`, each sorted, `all` being their union. | the host |
+| `kv_pairs` | The number of keys in the key-value state. | the application |
+
+The slot and ballot numbers are integers. A slot that is none is written
+`0`, the sentinel the wire header uses for a message that speaks about no slot.
+The target ballot of an era transition is its `[era, view]` pair.
+Hexadecimal identities and names of states and messages are the same names
+the wire codec and the progress record use, so a dump is read beside a trace
+of the same node without a table.
+
+Three things a reader of the protocol may look for are not in the file,
+because the node holds no one record of them. The promise is not a value the
+node keeps: it is the acceptance state of each slot under its ballot
+(`docs/uvr-durability-model.md`, the promise fence), and the ballot the node
+has entered and not left, `current`, is the fence the dump gives. The last
+phase-one message the node accepted and the last phase-two message it
+released are traffic, which the trace file records message by message
+(`MAELSTROM_UVR_TRACE`); the node keeps no last of either.
 
 ### The VRR default
 

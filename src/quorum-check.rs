@@ -374,11 +374,19 @@ pub enum PivotError {
 /// {L}`, `qI` a view-change quorum under `config(e+1)` — phase one of the
 /// crossing ballot's era — `qII` a commit quorum under `config(e)` —
 /// phase two of the old era — and `|qI| + |qII| = N + 1` (the unweighted
-/// cardinality rule, which forces `qI ∪ qII` to cover the membership of
-/// both configurations).
+/// cardinality rule, which forces `qI ∪ qII` to cover the members the
+/// current configuration holds).
 ///
-/// The algorithm enumerates the prospective phase-one set over the union
-/// of both memberships in increasing bitmask order, deriving `qII` as the
+/// `qI` never seats a member without a vote in `config(e+1)`: the leader
+/// counts no answer from such a member (`docs/uvr-protocols.md`, the
+/// reconfiguration-rules chapter, R5), and the transition waits for every
+/// member of `qI` other than the leader (`docs/uvr-durability-model.md`,
+/// §8.7.7), so a set seating one could never complete. `qII` may hold a
+/// member without a vote: the establishing operation commits on the weight
+/// of the others.
+///
+/// The algorithm enumerates the prospective phase-one set over the members
+/// the current configuration holds, in increasing bitmask order, deriving `qII` as the
 /// set's complement with the leader, and returns the first pair that
 /// satisfies every leg. It **terminates** because the powerset of a
 /// membership capped at [`crate::configuration::MAX_MEMBERS`] is finite
@@ -395,6 +403,13 @@ pub fn construct_pivot(
 ) -> Option<crate::replica::Pivot> {
     let mut universe: Vec<NodeId> = Vec::new();
     for member in current.order().iter().chain(next.order()) {
+        // A member the current configuration does not hold yet, a node
+        // this operation joins, is no voter of either set and is not
+        // counted: `qII` is legal under the current configuration, which
+        // refuses a member it does not hold.
+        if current.weight_of(member.node).is_none() {
+            continue;
+        }
         if !universe.contains(&member.node) {
             universe.push(member.node);
         }
@@ -408,6 +423,14 @@ pub fn construct_pivot(
     for mask in 0..=full {
         let q_i = members_of(&universe, mask);
         if !q_i.contains(&leader) {
+            continue;
+        }
+        // No member without a vote in config(e+1) in qI: its answer could
+        // never count.
+        if q_i
+            .iter()
+            .any(|node| next.weight_of(*node).is_none_or(|w| w.0 == 0))
+        {
             continue;
         }
         // qI: phase one of the crossing ballot's era — a view-change

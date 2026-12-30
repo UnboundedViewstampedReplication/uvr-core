@@ -37,8 +37,11 @@
 //!    history is a prefix of the other, entries identical at every shared
 //!    slot, era and payload included.
 //! 4. **Applied agreement**: applied slots are contiguous from the first
-//!    operation slot (`INIT_SLOT + 1`), and no two nodes applied different
-//!    payloads at the same slot.
+//!    operation slot (`INIT_SLOT + 1`), stepping over the slots whose
+//!    committed entry is a system operation (the genesis entries and every
+//!    later membership entry and nomination, which the core folds and the
+//!    application never sees), and no two nodes applied different payloads
+//!    at the same slot.
 //!
 //! # What is here
 //!
@@ -534,7 +537,8 @@ pub enum SafetyViolation {
         b: NodeId,
     },
     /// Rule 4: a node's apply record is not contiguous from the first
-    /// operation slot.
+    /// operation slot, stepping over the slots whose committed entry is a
+    /// system operation.
     AppliedGap {
         /// The node with the gap.
         node: NodeId,
@@ -626,13 +630,26 @@ pub fn check_cluster_safety(nodes: &[NodeEvidence]) -> Result<(), SafetyViolatio
         }
     }
 
-    // Rule 4, applied agreement and contiguity from the first operation
-    // slot: slots 1 and 2 are the genesis system operations (§8.7.2), which
-    // the core folds and the application never sees.
+    // Rule 4, applied agreement and contiguity over the operation slots:
+    // a slot whose committed entry is a system operation is not applied, so
+    // the record steps over it. Slots 1 and 2 are the genesis system
+    // operations (§8.7.2); a later membership entry or nomination is a
+    // system operation of the same kind. A slot the committed evidence does
+    // not describe is an operation slot: the record must carry it.
     let mut seen: BTreeMap<Slot, (NodeId, &[u8])> = BTreeMap::new();
     for node in nodes {
+        let is_system = |slot: Slot| {
+            node.committed
+                .iter()
+                .any(|entry| entry.slot == slot && matches!(entry.payload, Payload::System(_)))
+        };
         let mut expected = INIT_SLOT.next().expect("INIT_SLOT has a successor");
         for (slot, payload) in &node.applied {
+            while is_system(expected) {
+                expected = expected
+                    .next()
+                    .expect("a slot below the frontier has a successor");
+            }
             if *slot != expected {
                 return Err(SafetyViolation::AppliedGap {
                     node: node.id,

@@ -52,6 +52,7 @@ the rule as G30 and names the paper's solver section.
 | Report the slots, eras and views a fold produces | solver subsystem |
 | Request a view, a ballot or a nomination | nobody: the host asks for a path, and the path carries the nomination |
 | Select a view or a primary | nobody: `primary(view)` is a ballot outcome (`docs/uvr-protocols.md`, the NOMINATE chapter) |
+| Answer the leader of a view (read-only) | solver subsystem: the query answers, it never selects |
 
 The solver is stateless: two identical requests give identical answers. It
 retains no pointer, holds no handle and advances nothing. The caller owns both
@@ -229,9 +230,11 @@ int32_t uvr_fold(const uint8_t *req, size_t req_len,
                  uint8_t *out, size_t out_cap, size_t *out_len);
 int32_t uvr_plan(const uint8_t *req, size_t req_len,
                  uint8_t *out, size_t out_cap, size_t *out_len);
+int32_t uvr_leader(const uint8_t *req, size_t req_len,
+                   uint8_t *out, size_t out_cap, size_t *out_len);
 ```
 
-All three calls have the same shape. The request is the `req_len` bytes at `req`.
+All four calls have the same shape. The request is the `req_len` bytes at `req`.
 The response is written to the `out_cap` bytes at `out` and its length to
 `out_len`. `req` may be null only when `req_len` is 0; `out` may be null only
 when `out_cap` is 0; the two buffers must not overlap. A request of zero
@@ -242,6 +245,7 @@ length is malformed. Every status other than `UVR_SOLVE_OK` leaves `out_len`
 | --- | --- |
 | `UVR_SOLVE_OK` | The response is in `out`; `out_len` is its length. |
 | `UVR_SOLVE_NO_PLAN` | `uvr_solve` and `uvr_plan` only: no legal path exists. The search is exhaustive, so this is a proof of unreachability. |
+| `UVR_SOLVE_NONE` | `uvr_leader` only: the request is well-formed and the honest answer is that no leader exists, because the configuration carries no voter. Not an error. |
 | `UVR_SOLVE_MALFORMED` | The request is not a well-formed encoding, a configuration breaks an invariant the fold keeps, or a pointer is not as the call requires. |
 | `UVR_SOLVE_REFUSED` | `uvr_fold` only: an operation is refused where the fold meets it, or a slot or era would overflow. |
 | `UVR_SOLVE_TOO_SMALL` | The response needs more than `out_cap` bytes; `out_len` holds the size needed. |
@@ -329,6 +333,70 @@ configuration the operation reached. A move-leadership intent's plan is the one
 identity the intent names, and it changes no membership. The serving leader is
 the primary of the serving view under the request's configuration, over the
 positive-weight voters.
+
+## The leader query: `uvr_leader`
+
+The leader of a view is derivable, never selectable. It is a value the
+configuration and the view determine by arithmetic alone:
+
+```text
+ℓ(v) = voters[v mod |voters|]
+```
+
+over the era's positive-weight members in configuration order
+(`docs/uvr-durability-model.md` §8.7.3; `docs/uvr-protocols.md`, the NOMINATE
+chapter); the code names this rule `Configuration::primary`. The literature
+carries the same fact in several wordings and names no function: the VRR paper
+does not record the primary but computes it, "from the view-number and the
+configuration", "round-robin" through the numbered replicas; the
+Paxos-versus-Raft comparison reduces the same rotation to `t mod n = s`; the
+recent deterministic families speak of deterministic leader rotation. What
+every wording shares is the property this section exposes: nobody selects,
+everyone derives.
+
+The call answers the derivation for a host of any language:
+
+```c
+int32_t uvr_leader(const uint8_t *req, size_t req_len,
+                   uint8_t *out, size_t out_cap, size_t *out_len);
+```
+
+It has the same shape and the same buffer law as the other calls: the caller
+owns both buffers and every byte in them, nothing is allocated for the caller
+to free, `req` may be null only when `req_len` is 0, `out` may be null only
+when `out_cap` is 0, the two buffers must not overlap, a request of zero
+length is malformed, and `UVR_SOLVE_TOO_SMALL` reports the size needed. The
+configuration is admitted by the fold's own invariant check, exactly as for
+the other calls; a configuration outside its invariants is
+`UVR_SOLVE_MALFORMED`.
+
+The request is a configuration, as above, followed by the view the ballot
+names: 4 bytes, big-endian. The configuration carries its era, and the
+ballot's era is the configuration's own era, never stated twice.
+
+| Field | Bytes |
+| --- | --- |
+| the configuration | as above |
+| the view of the ballot | 4 |
+
+The response is the 16-byte identity the view selects: the era's voter at
+index `view mod |voters|`. A configuration the invariants admit carries a
+positive weight total in every era after the first, so it names a voter and
+the answer exists. The admitted exception is the empty membership of era
+zero: the request is well-formed and the honest answer is that no leader
+exists, reported as `UVR_SOLVE_NONE`; not an error, and `out_len` is again 0.
+
+The query is stateless and computes nothing new: two identical requests give
+identical answers, because the arithmetic is the request's own property and
+nothing else exists for the answer to depend on. It is named for what it
+answers, the leader of the view, and for what it does not do: it resolves
+nothing, for resolving identities is a host obligation, and it selects
+nothing, for this document's "Who names the view" states the law the call
+serves: the leader is a ballot outcome derived by the arithmetic, and the
+power to choose a different one is the Planner's move-the-leadership intent
+alone. The query hands back the derivation read only; a host that wants a
+different leader asks the Planner, and the plan's nomination settles the
+assignment at its committed slot.
 
 ## Tests
 

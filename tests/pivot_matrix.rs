@@ -22,6 +22,7 @@ use common::{TIMEOUT, bootstrap, n, three_node_cluster};
 use harness::StepOutcome;
 use uvr::configuration::{Configuration, SystemOperation};
 use uvr::ids::NodeId;
+use uvr::ids::Slot;
 use uvr::quorum::{Role, WeightedMajority};
 use uvr::replica::Pivot;
 
@@ -124,6 +125,39 @@ fn construction_finds_pivot_in_wxyz_sequence() {
 }
 
 /// The construction is deterministic: same inputs, same pivot, every time.
+/// A member with no vote in either configuration, a node joined as a
+/// standby, is never seated in the first-phase set: the leader counts no
+/// answer from it, and the transition waits for every member of that set
+/// other than the leader. The pair is still a quorum of each configuration.
+#[test]
+fn construction_never_seats_a_member_with_no_vote() {
+    let current = config_with_weights(&[n(0), n(1), n(2)], &[]);
+    let joined = current
+        .apply(
+            &uvr::configuration::SystemOperation::Join {
+                system: common::system(3),
+                node: n(3),
+                position: 3,
+            },
+            Slot(0),
+        )
+        .expect("the standby joins");
+    let pivot = uvr::replica::construct_pivot(&current, &joined, n(0))
+        .expect("the three voters admit a pair");
+
+    assert!(
+        !pivot.q_i.contains(&n(3)) && !pivot.q_ii.contains(&n(3)),
+        "the node the join seats is in neither set: {pivot:?}"
+    );
+    assert_eq!(
+        (pivot.q_i.len(), pivot.q_ii.len()),
+        (2, 2),
+        "the cardinality rule counts the three voters: {pivot:?}"
+    );
+    assert!(WeightedMajority.is_quorum(Role::ViewChange, &joined, &pivot.q_i));
+    assert!(WeightedMajority.is_quorum(Role::Commit, &current, &pivot.q_ii));
+}
+
 #[test]
 fn construction_is_deterministic() {
     let w = n(0);

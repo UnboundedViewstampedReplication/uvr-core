@@ -550,6 +550,51 @@ fn the_safety_checker_catches_planted_violations() {
         })
     );
 
+    // Applied contiguity steps over a membership entry: slot 4 is a system
+    // entry the core folds and the application never sees, so the record
+    // 3, 5 is the whole of the applied operations, not a gap.
+    let nominated = LogEntry {
+        slot: Slot(4),
+        era: Era::new(1),
+        payload: Payload::System(SystemOperation::Nominate {
+            from: View::new(0),
+            offset: 1,
+        }),
+    };
+    let over_system = vec![evidence(
+        0,
+        snapshot(Status::Rejoining, 1, 1, 0, 5, 5, 5),
+        &[0, 1, 2],
+        vec![nominated.clone()],
+        vec![(3, 0xAA), (5, 0xBB)],
+    )];
+    assert_eq!(check_cluster_safety(&over_system), Ok(()));
+
+    // A client slot committed and never applied is still a gap: slot 4 is an
+    // operation in the committed evidence, and the record skips it.
+    let unapplied = LogEntry {
+        payload: Payload::Operation {
+            id: OperationId { msb: 0, lsb: 4 },
+            payload: Box::from([0xCC]),
+        },
+        ..nominated.clone()
+    };
+    let over_operation = vec![evidence(
+        0,
+        snapshot(Status::Rejoining, 1, 1, 0, 5, 5, 5),
+        &[0, 1, 2],
+        vec![unapplied],
+        vec![(3, 0xAA), (5, 0xBB)],
+    )];
+    assert_eq!(
+        check_cluster_safety(&over_operation),
+        Err(SafetyViolation::AppliedGap {
+            node: n(0),
+            expected: Slot(4),
+            got: Slot(5),
+        })
+    );
+
     // The same shapes, sound: identical histories and applied records pass.
     let sound = vec![
         evidence(
