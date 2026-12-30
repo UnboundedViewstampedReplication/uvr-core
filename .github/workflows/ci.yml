@@ -186,10 +186,83 @@ jobs:
       - name: Run the Maelstrom battery
         run: cargo test --all-features --lib --bins --tests
 
+  # The pre-baked testing image: every tool the nemesis battery needs — the
+  # JDK, Leiningen, the harness's Maven dependencies, gnuplot, Python, the
+  # node binary and the C-ABI library — is baked into one image and pushed to
+  # GHCR. It builds in parallel with the tag's other lanes; the battery below
+  # only pulls it. The image architecture matches the builder's, so the same
+  # Dockerfile builds arm64 under colima on the author's Mac and x86 here.
+  # A later build is layer-cached: the tooling layers change only when
+  # Dockerfile.maelstrom or the harness's project.clj changes.
+  release-maelstrom-image:
+    name: release-maelstrom-image
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.maelstrom
+          push: true
+          tags: |
+            ghcr.io/unboundedviewstampedreplication/uvr-core-maelstrom:${{ github.ref_name }}
+            ghcr.io/unboundedviewstampedreplication/uvr-core-maelstrom:latest
+          cache-from: type=gha,scope=maelstrom
+          cache-to: type=gha,scope=maelstrom,mode=max
+
+  # The long slow battery, on the tag push: the real Maelstrom nemesis lanes,
+  # one after another, from the pre-baked image — no tooling install, no
+  # dependency download, just the workbench runs. The lanes drive the
+  # Maelstrom workbench with its nemeses over whole --time-limit workloads
+  # and take the Knossos verdict — none of which the cargo lanes cover, their
+  # transport being a scripted stand-in. The job runs in parallel with the
+  # release gate and shares nothing with it; the lanes within it never run
+  # concurrently. The publish job waits for it exactly as for the fast
+  # battery, so a release never publishes over a red nemesis run.
+  release-maelstrom-battery:
+    name: release-maelstrom-battery
+    if: github.ref_type == 'tag'
+    needs: [release-maelstrom-image]
+    runs-on: ubuntu-24.04
+    # Six lanes, each a 180-second workload plus its startup and verdict:
+    # generous and still finite.
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull the pre-baked testing image
+        run: docker pull ghcr.io/unboundedviewstampedreplication/uvr-core-maelstrom:${{ github.ref_name }}
+      - name: The long slow battery
+        run: |
+          set -euo pipefail
+          image=ghcr.io/unboundedviewstampedreplication/uvr-core-maelstrom:${{ github.ref_name }}
+          for lane in test-clean test-partition test-kill test-resurrect test-all maelstrom-python; do
+            docker run --rm "$image" "$lane"
+          done
+
   publish-release:
     name: Publish release
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
-    needs: [push-gate, release-maelstrom]
+    needs: [push-gate, release-maelstrom, release-maelstrom-battery]
     permissions:
       contents: write
     runs-on: ubuntu-24.04

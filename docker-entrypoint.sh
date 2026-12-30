@@ -1,6 +1,7 @@
 #!/bin/bash
 # Docker entrypoint for uvr-core Maelstrom tests
-# Supports: test-all, test-clean, test-partition, test-kill, serve, help
+# Supports: test-all, test-clean, test-partition, test-kill, test-resurrect,
+#           maelstrom-python, serve, help
 #
 # The runtime image carries the compiled node binary and the Maelstrom
 # checkout but no Rust toolchain and no source tree, so this script runs
@@ -47,6 +48,8 @@ usage() {
     echo "  test-clean     - lin-kv, no faults (baseline linearizability)"
     echo "  test-partition - lin-kv under network partitions"
     echo "  test-kill      - lin-kv under process kill/restart"
+    echo "  test-resurrect - lin-kv, persisted nodes under kill (in-place reincarnation)"
+    echo "  maelstrom-python - lin-kv through the Python line pump over the C ABI"
     echo "  serve          - browse past results at http://localhost:8080"
     echo "  help           - this usage"
     echo ""
@@ -73,6 +76,31 @@ case "$1" in
     test-all)
         require_binary
         run_maelstrom "--nemesis partition,kill,pause --nemesis-interval $INTERVAL"
+        ;;
+    test-resurrect)
+        require_binary
+        RESURRECT_STATE=${RESURRECT_STATE:-/home/testuser/state-resurrect}
+        rm -rf "$RESURRECT_STATE"
+        mkdir -p "$RESURRECT_STATE"
+        cd /usr/src/uvr-core/maelstrom
+        MAELSTROM_UVR_STATE_DIR="$RESURRECT_STATE" lein run test \
+            -w "$WORKLOAD" --bin "$BIN" \
+            --node-count "$NODES" --time-limit "$TIME_LIMIT" \
+            --rate "$RATE" --concurrency 2n \
+            --nemesis kill --nemesis-interval "$INTERVAL"
+        ;;
+    maelstrom-python)
+        # The Python line pump over the C ABI: the workbench drives the
+        # checked-in launcher, persisted mode, its own state dir cleaned
+        # first so every run starts from first life.
+        PYTHON_STATE=${PYTHON_STATE:-/home/testuser/state-python}
+        rm -rf "$PYTHON_STATE"
+        mkdir -p "$PYTHON_STATE"
+        cd /usr/src/uvr-core/maelstrom
+        UVR_C_ABI=1 MAELSTROM_UVR_STATE_DIR="$PYTHON_STATE" lein run test \
+            -w "$WORKLOAD" --bin /usr/src/uvr-core/scripts/maelstrom_node \
+            --node-count "$NODES" --time-limit "$TIME_LIMIT" \
+            --rate "$RATE" --concurrency 2n
         ;;
     serve)
         cd /usr/src/uvr-core/maelstrom
