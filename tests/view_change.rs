@@ -980,3 +980,77 @@ fn a_same_view_message_at_a_fencing_node_names_the_status_gate() {
     );
     h.assert_safety();
 }
+
+// 16. The dead-seat re-arm (§9.1's "replicas eventually advance to a later
+//     view"): the attempt's designated primary is a retired identity's seat,
+//     no live node answers the seat, and the evidence the fence sends there
+//     is never counted. The attempt cannot complete and nothing in the
+//     ordinary fence/evidence/install pipeline moves it: the §5/S4 re-arm
+//     must discard the stalled volatile attempt on a tick and re-enter at
+//     the successor view, whose seat the rotation names live.
+#[test]
+fn a_dead_seat_attempt_re_arms_into_the_successor_view() {
+    let mut h = three_node_cluster(TIMEOUT);
+    bootstrap(&mut h);
+    h.propose(n(0), op_id(1), b"a");
+    h.deliver_all();
+    apply_all(&mut h, [0, 1, 2]);
+    assert_eq!(snap(&h, n(0)).committed, 3);
+
+    // The view-1 seat's identity retires: a crash-stop stop with no
+    // re-entry under the same identity. The seat's process is gone and
+    // `h` counts everything addressed to it undeliverable, which is
+    // exactly the §9.1 unavailability the eventual-advance sentence
+    // covers — at this surface the superseded-identity refusal the
+    // reincarnation's dirty replacement produces is one presentation of
+    // the same unfetchable-evidence condition: the live process on the
+    // seat answers under a different identity and the report is never
+    // counted there either.
+    assert_eq!(common::primary_of(&h, n(0), view(1)), Some(n(1)));
+    h.crash(n(1));
+    assert!(h.snapshot(n(1)).is_none(), "no live node answers the seat");
+
+    // Silence view 0: a backup's timeout drives the fence into view 1,
+    // the other live member joins ahead at the fence, both fence quorums
+    // complete, and both report their state to the dead seat. Nothing
+    // arrives back: no selection, no install.
+    tick_into_view_change(&mut h, n(2), view(1));
+    h.deliver_all();
+    for id in [n(0), n(2)] {
+        assert_eq!(status_of(&h, id), Status::ViewChange);
+        assert_eq!(current_view(&h, id), view(1));
+    }
+    // A stretch short of the re-arm window — three at-rest ticks, the
+    // suspicion bound itself, still below the strict `>` of the
+    // deadline — moves the wedge no further: the seat still refuses to
+    // count, and the fence sits until the driver's round budget dies.
+    for _ in 0..TIMEOUT {
+        h.tick(n(2));
+    }
+    for id in [n(0), n(2)] {
+        assert_eq!(status_of(&h, id), Status::ViewChange);
+        assert_eq!(current_view(&h, id), view(1));
+    }
+
+    // The §5/S4 re-arm: the attempt's volatile state changed once (the
+    // fence votes, the own-evidence reports) and then nothing again for
+    // a full `primary_timeout` of ticks. Discarding the volatile
+    // attempt is lawful; the re-entry drives the fence/evidence/install
+    // pipeline afresh into view 2, whose seat is live, and the walk
+    // completes.
+    for _ in 0..=TIMEOUT {
+        h.tick(n(2));
+    }
+    h.deliver_all();
+    for id in [n(0), n(2)] {
+        assert_eq!(status_of(&h, id), Status::Normal, "{id:?} installs view 2");
+        assert_eq!(current_view(&h, id), view(2));
+        assert_eq!(snap(&h, id).committed, 3, "the committed entry survives");
+    }
+    apply_all(&mut h, [0, 1, 2]);
+    assert_eq!(
+        h.applied(n(2)),
+        &[(Slot(3), b"a".to_vec().into_boxed_slice())]
+    );
+    h.assert_safety();
+}

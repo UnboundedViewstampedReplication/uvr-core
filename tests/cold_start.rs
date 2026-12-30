@@ -24,11 +24,17 @@
 //!
 //! 1. **Staggered genesis start**: two weight-1 nodes, [`uvr::quorum::WeightedMajority`].
 //!    n(0) alone through several `primary_timeout` windows, the machinery
-//!    fires exactly one fence (a solo node's first firing moves it to
-//!    [`uvr::progress::Status::ViewChange`], and a [`uvr::progress::Status::ViewChange`] node has nothing to suspect), the
-//!    fence into the succession view whose primary is the absent n(1),
-//!    then n(1) starts; both tick in lockstep rounds. The pin: a leader is
-//!    elected, a first value commits, both apply.
+//!    fires its first fence on the first timeout (a solo node's first firing
+//!    moves it to [`uvr::progress::Status::ViewChange`]), and the armed attempt then
+//!    re-arms every `primary_timeout` window whose ticks change no volatile
+//!    record (§9.1's re-arm: the fences, evidence and selection are
+//!    process state, nowhere in the journal, so a no-progress attempt is a
+//!    lawful discard; an idle cluster churns views by design, the S4
+//!    discipline), so the solo walk advances past the succession view
+//!    whose primary is the absent n(1). Then n(1) starts; both tick in
+//!    lockstep rounds, the mutual fence completes at the walk's later
+//!    seat, and the arrival lands there. The pin: a leader is elected,
+//!    a first value commits, both apply.
 //! 2. **Post-genesis cold restart through the marker machine**
 //!    (`docs/uvr-io-obligations.md`, the boot-gate chapter §2): committed normal
 //!    operations past the genesis plus one committed reconfiguration era,
@@ -38,12 +44,16 @@
 //!    2-of-4 [`uvr::lifecycle::Marker::Stopped`] verdict is the clean stop. The model's boot writes
 //!    nothing (the host owes the resuming dirty write), the identity continues, and the node boots as [`uvr::progress::Status::Rejoining`], a member with complete state
 //!    and no amnesia. Staggered: n(0) restarts and ticks ALONE through
-//!    several timeout windows, it ticks the FULL protocol, so it now
-//!    suspects the silent primary and issues [`uvr::wire::Tag::StartViewChange`]; no quorum
+//!    several timeout windows, it ticks the FULL protocol, so its first
+//!    timeout fires the fence into the succession view, and the armed
+//!    attempt re-arms every progress-free window (§9.1: an idle cluster
+//!    churns views by design), advancing the solo walk past the succession
+//!    view the folded era's order had named. No quorum
 //!    evidence can arrive until n(1) restarts, then n(1) restarts, the
 //!    mutually-heard fence completes, and the ordinary
 //!    fence/evidence/install pipeline finishes the restart: a leader is
-//!    elected at/beyond the folded era, a NEW value commits, both apply.
+//!    elected at/beyond the folded era -- at the churned walk's later
+//!    view -- a NEW value commits, both apply.
 //!    There is NO `AdminForceView` anywhere: the tick does the work.
 //! 3. **The crash-shape Joining pin**: a node restarted through the
 //!    machine with a NON-stopped marker set receives a fresh host-supplied
@@ -242,20 +252,27 @@ fn staggered_genesis_start_completes() {
     h.halt(n(1));
 
     // The solo phase: n(0) promotes on the first tick, fires its fence at
-    // the first timeout, and cannot fire again, a `ViewChange` node has
-    // nothing to suspect. WINDOWS further windows elapse on the fenced,
-    // silent node.
+    // the first timeout, and once a progress-free `primary_timeout` window
+    // has elapsed the §9.1 re-arm discards the volatile attempt and
+    // re-enters the successor view: an idle solo walk churns views by
+    // design (S4). WINDOWS further windows elapse, so the walk lands past
+    // the succession view, one later seat per re-arm.
     for _ in 0..(WINDOWS * (TIMEOUT + 1)) {
         h.tick(n(0));
     }
     assert_eq!(status_of(&h, n(0)), Status::ViewChange, "the fence fired");
     assert_eq!(
         current_view(&h, n(0)),
-        Ballot::from_parts(Era::new(1), View::new(1)),
-        "the fence targeted the succession view"
+        Ballot::from_parts(Era::new(1), View::new(2)),
+        "the walk re-armed past the succession view: the churn is the §9.1 \
+         re-arm working, not a stall"
     );
-    assert_eq!(primary_of(&h, n(0), current_view(&h, n(0))), Some(n(1)));
-    assert_eq!(h.queued_len(), 2, "the promotion Commit and the fence vote");
+    assert_eq!(
+        h.queued_len(),
+        3,
+        "the promotion Commit, the succession fence vote, and the re-arm's \
+         later fence vote"
+    );
 
     // n(1) starts; both tick in lockstep rounds until a leader serves.
     // The loop stops at the FIRST serving round: an idle cluster churns
@@ -276,13 +293,21 @@ fn staggered_genesis_start_completes() {
     }
     let elected = elected.unwrap_or_else(|| panic!("no leader elected\n{}", h.trace_dump()));
 
-    // A leader is elected: both nodes hold the succession view and its
-    // primary serves.
+    // A leader is elected: the mutual fence completes at the walk's
+    // LATER view (the §9.1 churn moved the walk past the succession
+    // view), and its primary serves. The late starter's seat named the
+    // succession view's primary; the churned arrival names the walker.
     assert_eq!(
-        elected,
-        Ballot::from_parts(Era::new(1), View::new(1)),
-        "the succession view whose primary is the late starter"
+        elected.era(),
+        Era::new(1),
+        "the election sits in the genesis era"
     );
+    assert!(
+        elected.view().get() > 1,
+        "the arrival lands at the walk's later view ({elected:?}): the mutual \
+         fence completes past the succession view, the re-arm's churn by design"
+    );
+    let serving = primary_of(&h, n(1), elected).expect("the arrival view names a primary");
     for id in [n(0), n(1)] {
         assert_eq!(
             status_of(&h, id),
@@ -292,11 +317,15 @@ fn staggered_genesis_start_completes() {
         );
         assert_eq!(current_view(&h, id), elected, "{id:?} is in the view");
     }
-    assert_eq!(primary_of(&h, n(1), elected), Some(n(1)));
-    assert_eq!(status_of(&h, n(1)), Status::Normal, "the leader serves");
+    assert_eq!(
+        serving,
+        n(1),
+        "the churned arrival's rotation names the late starter's seat again"
+    );
+    assert_eq!(status_of(&h, n(0)), Status::Normal, "the leader serves");
 
-    // A first value commits; both apply it.
-    commit_one(&mut h, n(1), 1, b"first");
+    // A first value commits at the arrival view's primary; both apply it.
+    commit_one(&mut h, serving, 1, b"first");
     for id in [n(0), n(1)] {
         let snapshot = snap(&h, id);
         assert_eq!(snapshot.committed, 3, "the value committed at {id:?}");
@@ -367,18 +396,26 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
 
     // The solo phase: n(0) ticks ALONE through several timeout windows,
     // and it ticks the FULL protocol now: its first timeout fires the
-    // fence into the succession view. No quorum evidence can arrive until
-    // n(1) restarts: the attempt sits armed with one queued fence vote.
+    // fence into the succession view, and every progress-free window
+    // re-arms the attempt (§9.1), so the walk advances two views past
+    // the succession target over WINDOWS windows. No quorum evidence can
+    // arrive until n(1) restarts: the walk queues one fence vote per
+    // entry, so the queued set carries the churn's fence votes.
     for _ in 0..(WINDOWS * (TIMEOUT + 1)) {
         h.tick(n(0));
     }
     assert_eq!(status_of(&h, n(0)), Status::ViewChange, "the fence fired");
     assert_eq!(
         current_view(&h, n(0)),
-        target,
-        "the target view was entered"
+        Ballot::from_parts(folded.era(), View::new(4)),
+        "the walk re-armed twice past the succession target: the §9.1 churn \
+         is the design, not a stall"
     );
-    assert_eq!(h.queued_len(), 1, "the solo phase emitted the fence vote");
+    assert_eq!(
+        h.queued_len(),
+        3,
+        "one fence vote per walk entry: the succession's and the re-arms'"
+    );
 
     // n(1) stops and boots through the machine the same way.
     let (_, minted) = harness::mint_pair();
@@ -420,12 +457,17 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
     }
     let elected = elected.unwrap_or_else(|| panic!("no leader elected\n{}", h.trace_dump()));
 
-    // A leader is elected at/beyond the folded era, and it serves.
-    assert_eq!(elected, target, "the staggered restart's fence won");
+    // A leader is elected at/beyond the folded era -- at the walk's
+    // LATER view, the §9.1 churn's arrival -- and it serves.
     assert_eq!(
         elected.era(),
         folded.era(),
         "the election sits in the folded era"
+    );
+    assert!(
+        elected.view().get() > target.view().get(),
+        "the arrival lands at the churned walk's later view ({elected:?}), \
+         not the succession target itself: the re-arm moved the walk past it"
     );
     for id in [n(0), n(1)] {
         assert_eq!(
@@ -438,8 +480,8 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
     }
     assert_eq!(
         primary_of(&h, n(1), elected),
-        Some(n(0)),
-        "the elected view's primary serves"
+        Some(n(1)),
+        "the churned arrival's rotation names the walker's successor seat"
     );
     h.assert_safety();
 
@@ -465,10 +507,12 @@ fn post_genesis_cold_restart_completes_through_the_machine() {
     }
     h.assert_safety();
 
-    // A NEW value commits at the elected leader, and both apply it.
+    // A NEW value commits at the elected leader (the churned arrival's
+    // serving seat), and both apply it.
+    let serving = primary_of(&h, n(1), elected).expect("the arrival view names a primary");
     assert!(
         matches!(
-            h.propose(n(0), op_id(4), b"new"),
+            h.propose(serving, op_id(4), b"new"),
             StepOutcome::Published { .. }
         ),
         "the leader serves"

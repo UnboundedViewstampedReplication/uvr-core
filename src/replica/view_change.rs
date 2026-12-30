@@ -67,6 +67,7 @@ impl<J: Journal> Replica<J> {
             fences,
             evidence: HashMap::new(),
             selected: None,
+            progress_at: at,
         };
         self.continue_view_change(journal, candidate, view_change, effects, at, kind)
     }
@@ -138,6 +139,9 @@ impl<J: Journal> Replica<J> {
             }) {
                 let own = self.own_evidence(journal);
                 slot.insert(own);
+                // Own evidence follows the fence: a change to the
+                // attempt, the re-arm's progress stamp (§9.1).
+                view_change.progress_at = at;
                 if self.primary_of(target) != Some(self.own) {
                     effects.push(self.do_view_change_effect(journal, &view_change, target)?);
                 }
@@ -152,6 +156,9 @@ impl<J: Journal> Replica<J> {
                     WeightedMajority.is_quorum(Role::ViewChange, &record.config, &reporters)
                 }) {
                     view_change.selected = Some(select_history(&view_change.evidence));
+                    // The selection is a change to the attempt, the
+                    // re-arm's progress stamp (§9.1).
+                    view_change.progress_at = at;
                 }
             }
             if let Some((reporter, selected)) = view_change.selected.clone() {
@@ -315,7 +322,11 @@ impl<J: Journal> Replica<J> {
             .view_change
             .clone()
             .expect("the target came from the attempt");
-        view_change.fences.insert(from);
+        if view_change.fences.insert(from) {
+            // A new fence vote changes the attempt, the re-arm's
+            // progress stamp (§9.1).
+            view_change.progress_at = at;
+        }
         let candidate = self.identity_candidate()?;
         self.continue_view_change(journal, candidate, view_change, Vec::new(), at, kind)
     }
@@ -396,12 +407,17 @@ impl<J: Journal> Replica<J> {
             );
         }
         let mut view_change = view_change;
-        view_change.evidence.entry(from).or_insert(Evidence {
-            retained,
-            accepted,
-            committed,
-            suffix: suffix.to_vec(),
-        });
+        if let std::collections::hash_map::Entry::Vacant(slot) = view_change.evidence.entry(from) {
+            slot.insert(Evidence {
+                retained,
+                accepted,
+                committed,
+                suffix: suffix.to_vec(),
+            });
+            // A first report from this reporter changes the attempt,
+            // the re-arm's progress stamp (§9.1).
+            view_change.progress_at = at;
+        }
         let candidate = self.identity_candidate()?;
         self.continue_view_change(journal, candidate, view_change, Vec::new(), at, kind)
     }

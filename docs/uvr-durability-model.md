@@ -659,6 +659,8 @@ The two quorums establish different facts:
 
 If `primary(v+1)` is unavailable, view `v+1` cannot complete. Replicas eventually advance to a later view. No cooperation from the old primary is required.
 
+The eventual advance is its own timeout's work, governed by the same S4 clock as the initiation above. A view-change attempt is volatile state: its fence vote set, its collected evidence and its selection live in the process and nowhere in the journal, so an attempt nothing has changed is a lawful discard. Its progress is a change to exactly those records — a fence vote joined, an evidence report recorded, a selection made — and nothing else advances it, a tick above all. Unavailable also covers a retired identity's seat: the dirty replacement of `docs/uvr-protocols.md`, the reincarnation chapter, leaves the seat named while the live process on it answers under the replacement identity and refuses the evidence, so no report addressed to the seat is ever counted. A fencing member whose attempt has been at rest for `primary_timeout` ticks therefore discards the attempt on a tick and re-enters at the successor view, driving the initiation's pipeline afresh against the successor seat, which the later view's rotation names. Without this in-fence re-entry, "replicas eventually advance to a later view" has no mechanism: a member fenced into such a view sits at rest, the §5/S4 discipline — a node at rest must time out and send — is unmet exactly in the state the fence leaves it in, and the attempt never yields to the later view.
+
 ### 9.2 Why VRR-2012 has two exchanges
 
 The `DoViewChange` quorum alone is insufficient if view numbers are volatile. VRR-2012 §8.2 gives the counterexample:

@@ -831,6 +831,14 @@ struct ViewChangeVolatile {
     /// which an unconstructible selection fetches the missing range from
     /// (the contiguous-prefix rule).
     selected: Option<(NodeId, Evidence)>,
+    /// The tick of the attempt's last progress (`docs/uvr-durability-model.md`,
+    /// §9.1): the tick of the fence vote, evidence report or selection that
+    /// last changed it, the entry's tick otherwise. A fencing member whose
+    /// attempt has changed nothing for more than
+    /// [`ViewChangeKnobs::primary_timeout`] ticks re-arms it on a tick: the
+    /// volatile attempt is discarded and the change re-entered at the
+    /// successor view.
+    progress_at: Tick,
 }
 
 /// The view-change half of [`Bookkeeping`]: what a transition does to the
@@ -1774,10 +1782,20 @@ impl<J: Journal> Replica<J> {
     /// The tick's second decision (S4): a [`crate::progress::Status::Normal`] backup or a
     /// [`crate::progress::Status::Rejoining`] node whose primary has been silent for more than
     /// [`ViewChangeKnobs::primary_timeout`] ticks enters the next view
-    /// change. Silence is measured from the last same-view [`crate::wire::Tag::Prepare`] or
-    /// the primary of the current view never suspects itself, and a
-    /// [`crate::progress::Status::Joining`] node or already-[`crate::progress::Status::ViewChange`] node has nothing to suspect,
-    /// a stalled attempt is state transfer's repair (§10), not a fresh timeout.
+    /// change. Silence is measured from the last same-view [`crate::wire::Tag::Prepare`], or,
+    /// for the primary of the current view itself, never — and a
+    /// [`crate::progress::Status::Joining`] node has nothing to suspect, its stalled lane state
+    /// transfer's repair (§10). A
+    /// [`crate::progress::Status::ViewChange`] node's attempt re-arms instead: its fences,
+    /// evidence and selection are volatile records, and when a
+    /// [`ViewChangeKnobs::primary_timeout`]-long stretch of ticks has changed none
+    /// of them (§9.1's re-arm, `docs/uvr-durability-model.md` §9.1) the
+    /// tick discards the attempt lawfully and re-enters at the successor
+    /// view, so a seat that can never count evidence yields, and
+    /// §9.1's replicas eventually advance to a later view. A stalled
+    /// attempt that is still changing — a fence vote, an evidence
+    /// report, a selection — is left alone; the §10 fetch that may be
+    /// repairing it rides its cursor.
     fn plan_tick(&self, journal: &J::View, at: Tick) -> Result<PlannedTransition, PlanRefusal> {
         let current = self.progress.current();
         let promotable = matches!(self.progress.status(), Status::Rejoining | Status::Joining)
@@ -1843,6 +1861,39 @@ impl<J: Journal> Replica<J> {
                 .checked_add(self.knobs.primary_timeout)
                 .is_some_and(|deadline| at.0 > deadline);
         if suspects {
+            let target = self
+                .view_change_target()
+                .ok_or(PlanRefusal::Progress(ProgressError::ViewSuccessor))?;
+            return self.enter_view_change(journal, target, HashSet::new(), at, InputKind::Tick);
+        }
+        // The §9.1 re-arm (S4, `docs/uvr-durability-model.md` §9.1): a
+        // fencing attempt that has changed no volatile record — no fence
+        // vote joined, no evidence report recorded, no selection made —
+        // for more than [`ViewChangeKnobs::primary_timeout`] ticks is at
+        // rest against a seat that can never count its evidence, the
+        // designated primary unavailable (a retired identity's seat among
+        // the shapes). The attempt's fences, evidence and selection are
+        // process state, nowhere in the journal, so the no-progress
+        // attempt is a lawful discard: the tick re-enters
+        // the change at [`Self::view_change_target`], the successor view
+        // whose rotation names the later seat, and the initiation's
+        // pipeline runs afresh. A `Joining` node has no attempt and no
+        // vote; its stalled lane stays state transfer's repair (§10).
+        let stalled = self.progress.status() == Status::ViewChange
+            && self.view_change.is_some()
+            && self.knobs.primary_timeout != 0
+            && voting_member
+            && self
+                .view_change
+                .as_ref()
+                .and_then(|attempt| {
+                    attempt
+                        .progress_at
+                        .0
+                        .checked_add(self.knobs.primary_timeout)
+                })
+                .is_some_and(|deadline| at.0 > deadline);
+        if stalled {
             let target = self
                 .view_change_target()
                 .ok_or(PlanRefusal::Progress(ProgressError::ViewSuccessor))?;
