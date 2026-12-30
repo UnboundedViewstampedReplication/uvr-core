@@ -10,6 +10,8 @@ C API exists so a host can call it without knowing which expression of the
 mathematics sits behind it: the native Rust expression or the Verus-proved
 expression. Nothing further sits behind it.
 
+UVR is VRR: wherever UVR does not state a behaviour — its only material differences are dynamic membership, identity fencing and the execution of a reconfiguration schedule — the behaviour is Viewstamped Replication Revisited's, so view change is mandatory VRR and client request deduplication is optional VRR, chosen by the application.
+
 The driver is a Python script. It loads the library through `ctypes`, declares
 the two calls and sends them requests. It is glue: it exists to exercise the
 surface, it is not a product, it is not a second expression of the

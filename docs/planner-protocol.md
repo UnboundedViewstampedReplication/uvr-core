@@ -7,6 +7,8 @@ implementation is the Planner and the Reducer behind `uvr_solve` and `uvr_fold`
 (`docs/solver-c-abi.md`). The replica core's own protocols are `docs/uvr-protocols.md`;
 this document is the solver's protocol and nothing in it is a replica-core protocol.
 
+UVR is VRR: wherever UVR does not state a behaviour — its only material differences are dynamic membership, identity fencing and the execution of a reconfiguration schedule — the behaviour is Viewstamped Replication Revisited's, so view change is mandatory VRR and client request deduplication is optional VRR, chosen by the application.
+
 The governing decision is `docs/architecture.md` Q3: the Planner carries the leader
 assignment and the core selects no view.
 

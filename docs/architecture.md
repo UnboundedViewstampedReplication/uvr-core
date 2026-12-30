@@ -307,6 +307,12 @@ protocol. The operator keeps it current when hosts change; it is not membership,
 which the replicated log decides, and a listed host that is not yet online
 drops a few packets, which is harmless and expected.
 
+### UVR is VRR
+
+UVR is VRR: wherever UVR does not state a behaviour — its only material differences are dynamic membership, identity fencing and the execution of a reconfiguration schedule — the behaviour is Viewstamped Replication Revisited's, so view change is mandatory VRR and client request deduplication is optional VRR, chosen by the application.
+
+A view change is mandatory VRR: the new primary selects the log from the reporting quorum and re-proposes its uncommitted entries exactly as Viewstamped Replication Revisited states. Client request deduplication is optional VRR: the application chooses VRR's numbered requests and cached replies, or defines operations that can safely be repeated.
+
 ### Liveness: the resend, the heartbeat, and the retransmit
 
 The core performs no clock reads and opens no sockets: every message it approves
