@@ -22,7 +22,7 @@ step through chains of crash-consistent quorums under a stable VR leader.
 
 ## Why this exists
 
-Viewstamped Replication's quiet advantages — stable leadership and an orderly, provable progression of views — make it an excellent foundation for production systems, as TigerBeetleDB has shown. The final challenge has been dynamic cluster reconfiguration. Other strong consistency protocols trade off between synchronous disk flushes, protocol complexity, and reconfiguration availability. UVR breaks this trilemma. This project's [lede](#lede) preprint gives the history of VR and disk, and how, with the addition of Turner's UPaxos casting vote, you can now pick all three. [Read the paper](exceeding.html) or [its PDF](exceeding.pdf). The tyranny of security patches and how UVR is for the engineers out there is in the note [Phase Two Forever](phase-two-forever/).
+Viewstamped Replication's quiet advantages — stable leadership and an orderly, provable progression of views — make it an excellent foundation for production systems, as TigerBeetleDB has shown. The final challenge has been dynamic cluster reconfiguration. Other strong consistency protocols trade off between synchronous disk flushes, protocol complexity, and reconfiguration availability. UVR breaks this trilemma. This project's [lede](#lede) preprint gives the history of VR and disk, and how, with the addition of Turner's UPaxos casting vote, you can now pick all three. [Read the paper](exceeding.html) or [its PDF](exceeding.pdf). The tyranny of critical security patches is covered in [Phase Two Forever](phase-two-forever/).
 
 <a id="lede"></a>lede, media jargon for the opening paragraph that gives the main point of the story — [Cambridge Dictionary](https://dictionary.cambridge.org/dictionary/english/lede).
 
@@ -160,7 +160,18 @@ This project uses the following open-source tools for testing and validation:
 The `maelstrom-lin-kv` binary implements a [Fly.io Distributed Systems
 Challenge](https://fly.io/dist-sys/) style linearizable key-value store using this
 core, allowing it to be tested against Maelstrom's `lin-kv` workload and
-Knossos checker under network partitions, process kills, and pauses.
+Knossos checker under network partitions, process kills, and pauses. When a
+Maelstrom run fails, the first thing to try is the node's trace switch: set
+`MAELSTROM_UVR_TRACE` to a file path and the node appends its per-message
+trace there — it never writes to the binary's spoken-for channels, stdout
+(the Maelstrom wire) and stderr (the harness's node log, where crashes,
+refusals and violations must appear clearly and never drown in volume),
+because the channels belong to the application's protocol, not to logging:
+the trace is bound to a file by nature, not by preference. A busy node
+writes megabytes over a run and the disk available where it runs cannot be
+assumed — cloud or otherwise — so the trace cannot be on by default: a
+little unfortunate, but simply a consequence of the application's special
+nature.
 
 ## Licence
 

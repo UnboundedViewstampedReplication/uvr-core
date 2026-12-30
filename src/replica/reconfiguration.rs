@@ -604,7 +604,7 @@ impl<J: Journal> Replica<J> {
             })
             .collect();
         let bookkeeping = Bookkeeping {
-            proposals: vec![(slot, Proposal { oks: Vec::new() })],
+            proposals: vec![(slot, Proposal::under(current))],
             planned,
             ..Bookkeeping::default()
         };
@@ -738,7 +738,7 @@ impl<J: Journal> Replica<J> {
         let bookkeeping = Bookkeeping {
             proposals: entries
                 .iter()
-                .map(|entry| (entry.slot, Proposal { oks: Vec::new() }))
+                .map(|entry| (entry.slot, Proposal::under(current)))
                 .collect(),
             ..Bookkeeping::default()
         };

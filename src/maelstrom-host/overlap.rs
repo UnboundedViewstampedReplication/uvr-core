@@ -362,7 +362,7 @@ impl Collector {
                 true
             }
             Err(status) => {
-                eprintln!("overlap: boundary refused: {}", status_name(status));
+                host_log!("overlap", "boundary refused: {}", status_name(status));
                 false
             }
         }
@@ -472,9 +472,9 @@ impl Collector {
         match exchange(uvr_overlap_abort, &self.runtime) {
             Ok(runtime) => {
                 self.runtime = runtime;
-                eprintln!("overlap: abort: {why}");
+                host_log!("overlap", "abort: {why}");
             }
-            Err(status) => eprintln!("overlap: abort refused: {}", status_name(status)),
+            Err(status) => host_log!("overlap", "abort refused: {}", status_name(status)),
         }
         self.finished = true;
     }
@@ -507,13 +507,13 @@ impl Collector {
         match exchange(uvr_overlap_cast, &request) {
             Ok(runtime) => self.runtime = runtime,
             Err(status) => {
-                eprintln!("overlap: cast refused: {}", status_name(status));
+                host_log!("overlap", "cast refused: {}", status_name(status));
                 self.abandon("the cast was refused");
                 return Settle::Refused;
             }
         }
         self.finished = true;
-        eprintln!("overlap: cast: casting vote and self-promise advanced");
+        host_log!("overlap", "cast: casting vote and self-promise advanced");
         for value in announced {
             let mut install = self.runtime.clone();
             install.extend(numbers(&self.slots));
@@ -525,11 +525,11 @@ impl Collector {
             install.extend_from_slice(&value.value.to_be_bytes());
             let permitted = matches!(exchange(uvr_overlap_install, &install), Ok(verdict) if verdict.first() == Some(&1));
             if !permitted {
-                eprintln!("overlap: install refused slot {}", value.slot.0);
-                eprintln!("overlap: resumption withheld: uncertified install");
+                host_log!("overlap", "install refused slot {}", value.slot.0);
+                host_log!("overlap", "resumption withheld: uncertified install");
                 return Settle::Withheld;
             }
-            eprintln!("overlap: install certified slot {}", value.slot.0);
+            host_log!("overlap", "install certified slot {}", value.slot.0);
         }
         Settle::Certified
     }

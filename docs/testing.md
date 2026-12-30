@@ -16,7 +16,20 @@ check against the artefacts. The Lean proofs are driven by the Leanstral
 harness ([RUNPOD.md](../RUNPOD.md)) against an OpenAI-compatible pod
 endpoint; it is the dedicated lane for the proof obligations the general
 agents are forbidden from. The runbook is [RUNPOD-SMOKE.md](../RUNPOD-SMOKE.md),
-entry `just runpod-smoke`.
+entry `just runpod-smoke`. When a Maelstrom run fails, the first thing to try
+is the `maelstrom-lin-kv` node's trace switch: run the node locally with
+`MAELSTROM_UVR_TRACE` set to a file path and read the per-message trace it
+appends there — every peer message the node receives, every effect it routes,
+the retransmission summary, in the process log's one-line grammar. The trace
+band never touches the node's stdout or stderr: stdout is the Maelstrom wire
+and stderr is the node log the harness captures, where crashes, refusals and
+violations must appear clearly and never drown in volume — the channels
+belong to the application's protocol, not to logging, so the band is bound to
+a file by nature, not by preference. It is also voluminous — a busy node
+writes megabytes over a run, and the disk available where the node runs
+cannot be assumed, cloud or otherwise, so the trace cannot be on by default:
+a little unfortunate, but simply a consequence of the application's special
+nature. It is therefore off by default in the battery.
 
 ## The three styles
 
