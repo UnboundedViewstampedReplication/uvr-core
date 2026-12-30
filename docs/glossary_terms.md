@@ -3970,3 +3970,21 @@ the shape of one example, not a specification of UVR.
 - class: pragmatics; scope
 - meaning: The operator-supplied, host-keyed set of addresses by which a newly booted or reincarnating server finds the cluster and the leader while outside the cluster protocol: it broadcasts to these; membership stays decided by the replicated log, and the address book is semi-static, maintained over time by the operator however the host chooses. A listed host that is not yet online drops a few packets, which is harmless and expected.
 - source: glossary language ruling of 29 December 2026
+
+## T101
+- term: Derivable leader
+- first: docs/solver-c-abi.md (the leader query); the VRR paper's own wording (the primary is not recorded but computed "from the view-number and the configuration", "chosen round-robin"); the literature pass of 30 December 2026
+- class: pragmatics; scope
+- meaning: The API-boundary face of leader assignment: the leader of a view is a value the configuration and the view determine by arithmetic alone (ℓ(v) = voters[v mod |voters|] over the positive-weight members in configuration order, the rule the code calls `Configuration::primary`), so it is queryable by anyone and selectable by nobody. The C ABI exposes it read-only as `uvr_leader`: configuration bytes and view in, one 16-byte identity out, stateless, two identical requests give identical answers. The literature names the arithmetic inconsistently: VRR says the primary is chosen round-robin; the Paxos-versus-Raft comparison gives the round-robin t mod n = s; Howard's dissertation divides epochs round robin between the proposers; recent deterministic families say deterministic leader rotation; the formal Paxos literature's "leader election" names a live mechanism, the opposite sense. No canonical name exists, so the glossary's wording states the property the surface carries.
+- alias: leader of a view (the solver wording)
+- relation: the API-boundary face of deterministic primary selection (E16): E16 states the arithmetic, this record states that the arithmetic is queryable and is not an act; `uvr_leader` answers it and selects nothing
+- deps: deterministic primary selection (E16); view; ordered membership
+- also: F0383
+- source: docs/solver-c-abi.md
+
+## T102
+- term: Nobody selects a view or a primary
+- first: Coordinator ruling of 30 December 2026 (recorded pending, beside the leader-query docs)
+- class: pragmatics; scope
+- meaning: Nobody selects a view or a primary: `primary(view)` is a ballot outcome derivable by the documented arithmetic (ℓ(v) = voters[v mod |voters|] over the era's positive-weight voters), so no component, host, solver, replica core or Planner, exercises a choice. The leader query answers the derivation read-only; the nomination that carries the assignment across a boundary is placed by the Planner and committed at its slot, and a membership change never moves the leader.
+- source: Coordinator ruling of 30 December 2026 (recorded pending)
