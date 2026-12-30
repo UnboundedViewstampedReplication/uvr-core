@@ -99,7 +99,7 @@ impl<J: Journal> Replica<J> {
             })
             .collect();
         let bookkeeping = Bookkeeping {
-            proposals: vec![(slot, Proposal { oks: Vec::new() })],
+            proposals: vec![(slot, Proposal::under(current))],
             ..Bookkeeping::default()
         };
         Ok(self
@@ -190,9 +190,22 @@ impl<J: Journal> Replica<J> {
             .is_some_and(|record| record.config.weight_of(self.own).is_some());
         let adopt =
             matches!(self.progress.status(), Status::Rejoining | Status::Joining) && member_of_view;
-        // Era discipline (§8.7.3): era(view) <= era(entry) <= era(view) + 1.
-        let era_legal =
-            entry.era == header.view.era() || header.view.era().next() == Some(entry.era);
+        // Era discipline (§8.7.3): era(view) <= era(entry) <= era(view) + 1,
+        // narrowed by one case. A re-proposal under the current view may
+        // carry an entry journaled under an earlier era, and the discipline
+        // accepts it here and only here: the ingress ruling has proved the
+        // Prepare bears the node's current view, the certified ballot
+        // (`Admitted`), so the fencing runs through the ballot, not through
+        // entry's stamp. Outside a current-ballot Prepare the refusal stands
+        // unchanged, and the one-above case keeps its behaviour. The entry
+        // is journaled as proposed, never re-stamped; where the slot is
+        // already held, the held entry must be this one (the rule below).
+        // An earlier era means an era the log runs in: an entry under the
+        // initial era, before the first configuration, is refused by name
+        // as before.
+        let era_legal = entry.era == header.view.era()
+            || header.view.era().next() == Some(entry.era)
+            || (Era::INITIAL < entry.era && entry.era < header.view.era());
         if !era_legal {
             return self.drop_plan(
                 Diagnostic::EraDiscipline {

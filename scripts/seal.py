@@ -8,7 +8,7 @@
 A run record is evidence only for the exact bytes it names. `seal` names
 them: it walks a folder, every regular file included by default, sorts the
 files by path bytes, hashes each file streamed, and folds the hashes into
-one seal: the SHA-256 of the lines `<sha256>  <path>\\n`, in that order.
+One seal: the SHA-256 of the lines `<sha256>  <path>\\n`, in that order.
 The seal is independent of walk order, mtimes and locale.
 
     scripts/seal.py formal/uvr-tla            the seal, one line
@@ -18,8 +18,10 @@ The seal is independent of walk order, mtimes and locale.
     scripts/seal.py formal/uvr-tla --suggest  .seal lines for files git misses
 
 Exclusion is by naming only. A `.seal` file in the folder carries one path
-or name per line, `#` comments allowed; `.seal` never appears in a seal,
-because it is configuration, not a sealed input. A named exclude that
+or name per line, `#` comments allowed; a line ending in `/` names the
+whole folder below it, so a directory of generated artifacts is excluded
+by one line. `.seal` never appears in a seal, because it is
+configuration, not a sealed input. A named exclude that
 matches nothing matches nothing and is not an error. The record file named
 by `--record` or `--check` never enters the listing when it lives inside
 the folder: a record is not an input of the seal it records.
@@ -112,13 +114,15 @@ def listing(folder: Path, record_path: Path | None) -> list[str]:
 
     Every regular file is included by default, nothing dropped for name,
     suffix, size or location. Excluded: every path or name named in the
-    folder's `.seal`, the `.seal` file itself, and the record file when it
+    folder's `.seal`, every file under a line of `.seal` that ends in `/`,
+    the `.seal` file itself, and the record file when it
     lives inside the folder — whichever of `--record` or `--check` names
     it. A record is not an input of the seal it records.
     """
     folder = folder.resolve()
     names = set(read_excludes(folder))
     names.add(".seal")
+    prefixes = tuple(name for name in names if name.endswith("/"))
     record = record_path.resolve() if record_path is not None else None
     entries = []
     for root, file_names in _walk(folder):
@@ -126,6 +130,8 @@ def listing(folder: Path, record_path: Path | None) -> list[str]:
             path = root / name
             rel = path.relative_to(folder).as_posix()
             if rel in names or name in names:
+                continue
+            if any(rel.startswith(prefix) for prefix in prefixes):
                 continue
             if record is not None and path == record:
                 continue

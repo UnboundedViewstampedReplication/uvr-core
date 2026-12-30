@@ -6,6 +6,8 @@
 
 This document defines the state, persistence, recovery, and concurrency boundary for a SANS-I/O implementation of Viewstamped Replication. `VSR-1988` denotes Brian M. Oki and Barbara H. Liskov's paper [*Viewstamped Replication: A New Primary Copy Method to Support Highly-Available Distributed Systems*](https://www.cs.princeton.edu/courses/archive/fall11/cos518/papers/viewstamped.pdf), presented at PODC in August 1988.[^oki-dissertation] `VRR-2012` denotes Barbara Liskov and James Cowling's later paper, [*Viewstamped Replication Revisited*](https://dspace.mit.edu/entities/publication/80846d94-fcd3-40e6-87fb-8d91fe99a5d1), published in 2012. `uvr-core` implements VRR-2012 only. VSR-1988 is discussed solely to explain the origin and purpose of the VRR-2012 view-change fence.
 
+Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
+
 **On the word "recovery".** Where this document says *recovery* it names VRR-2012's own §4.3/§6.1 mechanism, quoted as literature about the cited design. UVR removes it by construction: a controlled halt is not a crash, a controlled start is not a recovery, and a crashed identity returns only through Crash-Stop-Self-Evict reincarnation, reincarnation is not recovery (`docs/uvr-io-obligations.md`, the boot-gate chapter §1 rules the words; `docs/uvr-protocols.md`, the reincarnation chapter §1 rules the identities). Wherever UVR's own path is described, this document says *state transfer*, *clean start*, or *reincarnation*, and says so.
 
 [^oki-dissertation]: The fuller contemporary treatment is Brian Masao Oki's MIT dissertation and technical report, [*Viewstamped Replication for Highly Available Distributed Systems*](https://publications.csail.mit.edu/lcs/pubs/pdf/MIT-LCS-TR-423.pdf), supervised by Professor Barbara H. Liskov, submitted in May 1988, and issued as MIT/LCS/TR-423 in August 1988.
@@ -595,7 +597,6 @@ Let `L` be the primary of view `v` in era `e`. `L` may use non-stop reconfigurat
 qI intersect qII = {L}
 qI  is legal under config(e+1)
 qII is legal under config(e)
-qII is legal under config(e+1)
 ```
 
 For unweighted threshold quorums this corresponds to `|qI| + |qII| = N+1`. With weights, `L` must be pivotal. A low-weight primary may have no legal split. Failure to construct the pivot is not a protocol fault: the core falls back to the ordinary stop-the-world view-change path.
@@ -607,7 +608,7 @@ The notation distinguishes quorum families (`QI`, `QII`) from the concrete quoru
 The non-stop transition is:
 
 1. `L` sends `Prepare` for the reconfiguration operation to `qII` under view `v`.
-2. When acknowledgements from `qII` commit the operation, era `e+1` is established. `L` may continue streaming further operations to the same `qII` under `v`; these slots are authorised by `config(e+1)`.
+2. When acknowledgements from `qII` commit the operation, era `e+1` is established. `L` may continue streaming further operations to the same `qII` under `v`; these slots are authorised by `config(e)`, the configuration under which `qII` is legal.
 3. `v' > v` is the view the plan's nomination names, with `era(v') = e+1` and `primary(v') = L` under the new ordered membership. `L` reads it from the plan and computes none of it (`docs/architecture.md` Q3). View-number gaps are permitted.
 4. `L` sends `PlannedViewChange(v')` only to `qI - {L}`. This message solicits planned view-change evidence. It is never sent to `qII - {L}` and does not itself make a recipient stop accepting otherwise valid `Prepare` messages in view `v`.
 5. Each recipient records the planned target separately from `current_view` and returns its `DoViewChange` evidence for `v'`. After `L` has all responses from `qI - {L}`, it casts the final vote locally. Completion of `qI` and `L`'s switch to `v'` are one serialised node transition. `L` retains its own accepted history, which is at least as complete as every history it generated and sent during overlap mode.
@@ -923,7 +924,7 @@ The pre-rewrite `Replica::new` created an empty normal replica in view zero; use
 
 What remains open is recorded as it stands, and the record makes no claim those corners are answered:
 
-- the one-voter era's own commit question (§4, R4) does not yet fire for the leader's own fused acceptance: in a one-voter era the envelope sits accepted but uncommitted until another event asks the standing question, so the verb cannot release (`src/replica/normal.rs`, the standing question; the parked test in `tests/overlap_demo_assembly.rs`);
+- the one-voter era's own commit question (§4, R4) does not yet fire for the leader's own fused acceptance: in a one-voter era the envelope sits accepted but uncommitted until another event asks the standing question, so the verb cannot release (`src/replica/normal.rs`, the standing question; the parked test in `tests/overlap_lin_kv_assembly.rs`);
 - the volatile mode's commit walk after a fused advance with its nomination rider awaits pinning: the persisted lane commits the planner's fused schedule and verifies it in its park-and-confirm flow, and the volatile mode's walk after the same advance is not yet pinned (the parked tests in `tests/maelstrom_adapter.rs`);
 - the full Maelstrom battery is not part of the present record: the lanes are standing entry points of the tree (`make test-clean`, `make test-partition`, `make test-kill`, `make test-resurrect`, `make test-all` over the pure-Rust host, `make maelstrom-python` over the C ABI), and a battery over every lane and both hosts, with its outcomes recorded, remains to be driven.
 

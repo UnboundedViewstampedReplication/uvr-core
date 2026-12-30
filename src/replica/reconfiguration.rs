@@ -475,7 +475,8 @@ impl<J: Journal> Replica<J> {
         let next_table = self.reconfigure_gates(journal, std::slice::from_ref(op), slot)?;
         // Gate 1 (deferred): the pivot, when `Some`, satisfies the
         // §8.7.6 pivot condition. The check runs after the fold so the
-        // next configuration is available for the qII-under-both leg.
+        // next configuration is available for the qI-under-crossing-ballot
+        // leg.
         if let Some(pivot) = pivot {
             validate_pivot(
                 &record.config,
@@ -488,7 +489,7 @@ impl<J: Journal> Replica<J> {
         // The recipients and the overlap machine (§8.7.6–§8.7.7). Without
         // a pivot the establishing Prepare goes to every backup and the
         // era awaits the ordinary view change. With a pivot it goes only
-        // to `qII − {L}`, the commit vote set under both configurations,
+        // to `qII − {L}`, the phase-two commit vote set of the old era,
         // and the machine arms: `v'` is named NOW (§8.7.7 step 5's least
         // view past the current one selecting this node under the NEW
         // order), an unrepresentable `v'` refusing the proposal outright
@@ -603,7 +604,7 @@ impl<J: Journal> Replica<J> {
             })
             .collect();
         let bookkeeping = Bookkeeping {
-            proposals: vec![(slot, Proposal { oks: Vec::new() })],
+            proposals: vec![(slot, Proposal::under(current))],
             planned,
             ..Bookkeeping::default()
         };
@@ -737,7 +738,7 @@ impl<J: Journal> Replica<J> {
         let bookkeeping = Bookkeeping {
             proposals: entries
                 .iter()
-                .map(|entry| (entry.slot, Proposal { oks: Vec::new() }))
+                .map(|entry| (entry.slot, Proposal::under(current)))
                 .collect(),
             ..Bookkeeping::default()
         };

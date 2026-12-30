@@ -6,6 +6,8 @@ trustworthy. The placement rules (no test modules under `src/`, everything
 through the public interface) are [tests/README.md](../tests/README.md); the
 discipline bullets are in `AGENTS.md`. This is the regime those rules serve.
 
+Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
+
 The crate publishes a proof ladder (Lean), TLA+ models, a Maelstrom
 fault-injection harness and this test corpus. No layer claims the code is
 bug-free. The claim is narrower and honest: a reasonable implementation of an
@@ -14,15 +16,28 @@ check against the artefacts. The Lean proofs are driven by the Leanstral
 harness ([RUNPOD.md](../RUNPOD.md)) against an OpenAI-compatible pod
 endpoint; it is the dedicated lane for the proof obligations the general
 agents are forbidden from. The runbook is [RUNPOD-SMOKE.md](../RUNPOD-SMOKE.md),
-entry `just runpod-smoke`.
+entry `just runpod-smoke`. When a Maelstrom run fails, the first thing to try
+is the `maelstrom-lin-kv` node's trace switch: run the node locally with
+`MAELSTROM_UVR_TRACE` set to a file path and read the per-message trace it
+appends there — every peer message the node receives, every effect it routes,
+the retransmission summary, in the process log's one-line grammar. The trace
+band never touches the node's stdout or stderr: stdout is the Maelstrom wire
+and stderr is the node log the harness captures, where crashes, refusals and
+violations must appear clearly and never drown in volume — the channels
+belong to the application's protocol, not to logging, so the band is bound to
+a file by nature, not by preference. It is also voluminous — a busy node
+writes megabytes over a run, and the disk available where the node runs
+cannot be assumed, cloud or otherwise, so the trace cannot be on by default:
+a little unfortunate, but simply a consequence of the application's special
+nature. It is therefore off by default in the battery.
 
 ## The three styles
 
-**Manual demonstrations.** Hand-scripted message choreographies
+**Manual choreographies.** Hand-scripted message choreographies
 (`tests/nonstop_overlap_protocol.rs`, `tests/view_change.rs`,
 `tests/reincarnation.rs`). Their job is to show the principle: the reader
 follows one walk of the protocol and sees it work. A manual test is a
-demonstration, never the only coverage of the behaviour it walks.
+choreography, never the only coverage of the behaviour it walks.
 
 **Exhaustive over a closed domain — the shield check.** For-loops over every
 case a domain admits, run against the public transition function as a black
@@ -105,7 +120,7 @@ acknowledged gap, tracked in the ticket database and not yet written — the
 suite carries no deliberately failing test, so a gap is a ticket, never a red
 test in `tests/`.
 
-| Role / status | Manual demonstration | Exhaustive domain | Property (pruned) |
+| Role / status | Manual choreography | Exhaustive domain | Property (pruned) |
 |---|---|---|---|
 | Primary (Normal, leading) | `normal_operation.rs`, `nominate_leader_assignment.rs` | tag matrices + `replica_contract.rs`; **backing-down proof: `tests/exhaustive_backdown.rs`, the 324-case lattice (PR #230)** | **pivot-latch property: `tests/pivot_latch_lattice.rs`, 10,208 cases at sizes 3/4/5/6** (axes: sender ∈ {A,B,C(,D)}, ballot = current or higher, slot = current or gapped; the latch fires exactly when the quorum completes) |
 | Backup (Normal, following) | `normal_operation.rs` | tag matrices (`exhaustive_prepare.rs`, `exhaustive_commit.rs`, …) | covered by the model-layer properties transitively |
@@ -137,6 +152,10 @@ and gates drift on every push.
 A run record is evidence only for the exact bytes it names. The seal
 covers the proof inputs a check consumes, in one folder; nothing else;
 the toolchain (TLC jar, OpenJML, Lean) is outside the seal by ruling.
+Every pull request to main checks each committed record against its
+folder (`scripts/seal.py <folder> --check <record>`); a stale record
+fails the pull request, and the remedy is a fresh record behind a
+passing run of the lane, never an edit to the record.
 `scripts/seal.py` computes a folder's seal: every regular file included
 by default, exclusion by naming only (the folder's committed `.seal`
 file, plus the record itself when it lives inside the folder — both

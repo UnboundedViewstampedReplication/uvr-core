@@ -10,6 +10,8 @@ C API exists so a host can call it without knowing which expression of the
 mathematics sits behind it: the native Rust expression or the Verus-proved
 expression. Nothing further sits behind it.
 
+Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
+
 The driver is a Python script. It loads the library through `ctypes`, declares
 the two calls and sends them requests. It is glue: it exists to exercise the
 surface, it is not a product, it is not a second expression of the
@@ -164,10 +166,10 @@ Three parties are involved and only two of them move anything.
 This division is standing. The replica core advances the protocol frontiers
 as effects of its own transition, the host bumps its durable application
 state only on a successful fold, and the solver advances nothing: its slot,
-era and view report is information. The demo host (`src/maelstrom-host/`)
-drives exactly these calls and is the checked instance of this rule; the
-host's side of the boundary is described in `docs/runtime-overlap-c-abi.md`
-§ "The demo's host".
+era and view report is information. The `maelstrom-lin-kv` host
+(`src/maelstrom-host/`) drives exactly these calls and is the checked instance of
+this rule; the host's side of the boundary is described in
+`docs/runtime-overlap-c-abi.md` § "The `maelstrom-lin-kv` host".
 
 ## Who names the view
 

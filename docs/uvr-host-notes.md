@@ -8,6 +8,8 @@
 > worked example helps, consult the latest official demos; nothing here is
 > kept current, and nothing here is authoritative.
 
+Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
+
 The normative host obligations live elsewhere and they rule:
 `uvr-io-obligations.md`, the boot-gate chapter, the termination chapter,
 and the identity law (the boot-gate chapter §5). This document holds the
@@ -146,19 +148,27 @@ what exists today pinned to the code and the normative documents, and no
 answer is proposed.
 
 - **Is the resend of an un-acked proposal host transport policy entirely?**
-  Today's answer in the normative documents is yes: a repeated send is a
-  relay of effects the core has already released, never a message the host
-  composes (`architecture.md`, liveness subsection, "The leader's resend
-  policy", resting on `uvr-durability-model.md` §13.2's authorisation rule
-  for replayed messages and on Viewstamped Replication Revisited 2012 §4.1,
-  where the primary re-sends the proposal that is lagging). A deployment
-  preferring the core to re-emit on tick would instead want the core's tick
-  plan to carry the resend effect itself, and the open question is what
-  that tick-emission contract would say: the core reads no clock, so the
-  cadence of any re-emission would be expressed only in ticks, and the
-  contract would have to state what the host's timeout input is and when a
-  re-emission stops. No such contract exists today, and nothing here
-  proposes one.
+  The answer in the normative documents is yes, and the `maelstrom-lin-kv`
+  host settles it that way: a repeated send is a relay of effects the core
+  has already released, never a message the host composes (`architecture.md`,
+  liveness subsection, "The leader's resend policy", resting on
+  `uvr-durability-model.md` §13.2's authorisation rule for replayed messages
+  and on Viewstamped Replication Revisited 2012 §4.1, where the primary
+  re-sends the proposal that is lagging). The retransmission is the host's:
+  the primary records each proposal it releases, re-sends on its tick every
+  proposal not yet acknowledged, through the same effect path the first send
+  took, and stops once the slot commits. Its audience is the union address
+  book: the static configuration the host started with, everything it has
+  learned since startup (committed membership, peers it has seen), and what
+  the operator supplies. The address book is not a secret and does not
+  invalidate the system; it finds the cluster, it does not define
+  membership, which the replicated log and the view-change traffic decide.
+  The operator keeps the static configuration current when hosts are added
+  or removed; a reload of the supplied file without taking the process
+  offline is enough. A core that re-emitted on tick would need a
+  tick-emission contract stating the cadence in ticks, the host's timeout
+  input and when re-emission stops; no such contract exists, and with the
+  retransmission the host's none is called for.
 
 - **Does the leader suspect itself on idleness?** Today's designed
   behaviour is that it does: an idle primary's own timeout deposes it

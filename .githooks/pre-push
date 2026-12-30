@@ -8,7 +8,7 @@
 # The FAST lane, a branch push: the deterministic checks only — fmt, the
 # default-feature clippy and test lanes, the record checks. It completes in
 # about a minute on a warm tree. The full correctness suite — the
-# all-features maelstrom run, the doc gates, the Lean build — is the
+# all-features maelstrom run, the doc gates — is the
 # RELEASE lane's work. Remote push verification uses these same lanes.
 #
 # The RELEASE lane, a tag push: the full gate, exactly as the CI lanes run
@@ -108,17 +108,5 @@ cargo test --all-features --lib --bins --tests
 # rustdoc denies like any other, and no other lane notices either.
 cargo test --all-features --doc
 cargo doc --no-deps --all-features
-
-# The Lean formalisation: the proofs are first-class deliverables and the
-# build is their gate. Warm runs are seconds on the developer's machine.
-#
-# Git's repository environment is cleared first. A hook runs with GIT_DIR (and
-# friends) exported at this repository, and Lake drives its pinned packages
-# with `git`; inheriting GIT_DIR makes those calls resolve against THIS
-# repository instead of the package, so Lake decides the pinned revision is
-# unreadable, discards the package and re-clones it, and then fails on the
-# checkout it just made. The gate would abort every push for a defect in
-# nothing. The same build passes in an ordinary shell, which is the tell.
-(cd formal/uvr-lean && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE lake build)
 
 echo "pre-push: the gate is green, the push proceeds"

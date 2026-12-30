@@ -458,7 +458,7 @@ theorem base3_inv : base3.Inv := by
   · intro i b hp
     simp [base3] at hp
 
-theorem base3_virgin : ∀ a c, ¬ base3.accepted 9 a c := fun _ _ hp => hp
+theorem base3_fresh : ∀ a c, ¬ base3.accepted 9 a c := fun _ _ hp => hp
 
 /-- The concrete completeness: node 2 has answered; the pivot's own answer
 is its casting vote, never a counted answer. -/
@@ -488,7 +488,7 @@ theorem base3_eraLe : EraLe' base3 := by
 theorem base3_install_inv (own : Unit) :
     (install base3 PlannedEvidence.three 9 (3, 5) own).Inv :=
   install_inv base3 PlannedEvidence.three 9 (3, 5) own base3_inv base3_eraLe
-    base3_virgin base3_era_bound base3_family base3_complete
+    base3_fresh base3_era_bound base3_family base3_complete
 
 /-- The pivot's cast entry is in the composed promise space. -/
 theorem base3_install_promises_self (own : Unit) :
@@ -543,7 +543,7 @@ theorem gap_fixed_under_current_era : gap.QI 2 (fun a => a = 0 ∨ a = 2) := by
 
 theorem gap_complete : PlannedEvidence.three.Complete := base3_complete
 
-theorem gap_virgin : ∀ a c, ¬ gap.accepted 9 a c := fun _ _ hp => hp
+theorem gap_fresh : ∀ a c, ¬ gap.accepted 9 a c := fun _ _ hp => hp
 
 theorem gap_era_bound : UVR.era (3, 5) ≤ gap.eInst 9 := by
   rw [show UVR.era (3, 5) = 3 from rfl]

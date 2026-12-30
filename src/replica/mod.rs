@@ -754,6 +754,40 @@ pub struct PlannedTransition {
 struct Proposal {
     /// The distinct [`crate::wire::Tag::PrepareOk`] senders recorded so far.
     oks: Vec<NodeId>,
+    /// The view the slot was last proposed under. A record seeded by a
+    /// view change's install, or left behind by a view the primary has
+    /// walked out of, names a view other than the current one, and the
+    /// primary resumes the entry under its current view
+    /// ([`Replica::resume_uncommitted`]).
+    proposed_under: Ballot,
+}
+
+impl Proposal {
+    /// A record no view has proposed under yet: one a view change's
+    /// install seeds, which the primary resumes under its current view.
+    fn unproposed() -> Proposal {
+        Proposal {
+            oks: Vec::new(),
+            proposed_under: Ballot::INITIAL,
+        }
+    }
+
+    /// A record the primary is proposing now, under `current`.
+    fn under(current: Ballot) -> Proposal {
+        Proposal {
+            oks: Vec::new(),
+            proposed_under: current,
+        }
+    }
+
+    /// The record for a slot proposed or resumed under `current`, keeping
+    /// the acknowledgements already recorded.
+    fn resumed(&self, current: Ballot) -> Proposal {
+        Proposal {
+            oks: self.oks.clone(),
+            proposed_under: current,
+        }
+    }
 }
 
 /// One replica's [`crate::wire::Tag::DoViewChange`] evidence, as collected by the designated new
@@ -1813,6 +1847,13 @@ impl<J: Journal> Replica<J> {
                 .view_change_target()
                 .ok_or(PlanRefusal::Progress(ProgressError::ViewSuccessor))?;
             return self.enter_view_change(journal, target, HashSet::new(), at, InputKind::Tick);
+        }
+        // VRR's behaviour (`docs/architecture.md`, "The VRR default"): the
+        // primary re-proposes the uncommitted entries of its log under its
+        // current view, the entries a walked view or a view change left
+        // proposed under an earlier one.
+        if let Some(plan) = self.resume_uncommitted(journal, at)? {
+            return Ok(plan);
         }
         // The contiguous-prefix rule: a refused `StartView` offer re-runs its
         // ruling on an ordinary tick once state transfer has supplied the missing
@@ -3204,6 +3245,90 @@ impl<J: Journal> Replica<J> {
     /// and system alike: a committed-but-unapplied system operation the
     /// view change carries is re-committed by the next commit cascade
     /// (§8.7.4), and the cascade counts the votes the record accumulates.
+    /// VRR's behaviour, retained (`docs/architecture.md`, "The VRR default"):
+    /// the primary re-proposes the proposed-but-uncommitted entries of its
+    /// journal under its current view. The proposal is the ordinary one,
+    /// the same [`crate::wire::Tag::Prepare`] datagram at the primary's current ballot, never
+    /// a new message; a slot already proposed under the current view is left
+    /// alone, so one tick resumes each such entry at most once. The plan
+    /// returns `None` when there is nothing to resume.
+    fn resume_uncommitted(
+        &self,
+        journal: &J::View,
+        at: Tick,
+    ) -> Result<Option<PlannedTransition>, PlanRefusal> {
+        let current = self.progress.current();
+        if self.progress.status() != Status::Normal
+            || self
+                .current_record()
+                .is_none_or(|record| record.config.primary(current.view()) != Some(self.own))
+        {
+            return Ok(None);
+        }
+        let stamp = self.progress.config().current().era;
+        let committed = self.progress.committed();
+        let mut effects = Vec::new();
+        let mut proposals = Vec::new();
+        for (slot, proposal) in &self.proposals {
+            if slot <= &committed || proposal.proposed_under == current {
+                continue;
+            }
+            let Some(entry) = journal.get(*slot) else {
+                continue;
+            };
+            if !matches!(
+                entry.payload,
+                Payload::Operation { .. } | Payload::System(_)
+            ) {
+                continue;
+            }
+            let prepare = Message {
+                header: Header {
+                    tag: Tag::Prepare,
+                    view: current,
+                    slot: *slot,
+                },
+                body: Body::Prepare {
+                    entry: entry.clone(),
+                    committed,
+                },
+            };
+            let mut recipients = self.backups();
+            for target in self.stream_targets() {
+                if !recipients.contains(&target) {
+                    recipients.push(target);
+                }
+            }
+            effects.extend(recipients.into_iter().map(|to| Effect::Send {
+                to,
+                era: stamp,
+                message: prepare.clone(),
+            }));
+            proposals.push((*slot, proposal.resumed(current)));
+        }
+        if proposals.is_empty() {
+            return Ok(None);
+        }
+        let candidate = self.identity_candidate()?;
+        Ok(Some(
+            self.candidate_plan(
+                candidate,
+                JournalMutation::None,
+                effects,
+                InputKind::Tick,
+                false,
+            )
+            .with_bookkeeping(Bookkeeping {
+                proposals,
+                ..Bookkeeping::default()
+            })
+            // The resumed proposals are the primary's own emission: they
+            // are what a backup answers, and the answer refreshes the
+            // baseline.
+            .with_activity(at),
+        ))
+    }
+
     fn installed_proposals(
         &self,
         journal: &J::View,
@@ -3227,7 +3352,7 @@ impl<J: Journal> Replica<J> {
                     Payload::Operation { .. } | Payload::System(_)
                 )
             {
-                proposals.push((cursor, Proposal { oks: Vec::new() }));
+                proposals.push((cursor, Proposal::unproposed()));
             }
             slot = cursor.next();
         }

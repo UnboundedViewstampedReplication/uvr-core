@@ -119,7 +119,7 @@ import UVR.OwnLogContainment
 #print axioms OwnLogInstall.install_eraLe'
 #print axioms OwnLogInstall.install_agreement
 #print axioms OwnLogInstall.base3_inv
-#print axioms OwnLogInstall.base3_virgin
+#print axioms OwnLogInstall.base3_fresh
 #print axioms OwnLogInstall.base3_complete
 #print axioms OwnLogInstall.base3_family
 #print axioms OwnLogInstall.base3_era_bound
@@ -131,7 +131,7 @@ import UVR.OwnLogContainment
 #print axioms OwnLogInstall.base3_install_frames_live
 #print axioms OwnLogInstall.gap_fixed_under_current_era
 #print axioms OwnLogInstall.gap_complete
-#print axioms OwnLogInstall.gap_virgin
+#print axioms OwnLogInstall.gap_fresh
 #print axioms OwnLogInstall.gap_era_bound
 #print axioms OwnLogInstall.install_demands_family
 #print axioms OwnLogInstall.five_pivot_not_old_family

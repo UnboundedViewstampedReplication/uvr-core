@@ -12,6 +12,29 @@
 //! the Maelstrom results; `docs/uvr-io-obligations.md` (the boot-gate
 //! chapter and the termination chapter) states the host I/O obligations.
 //!
+//! # The trace switch
+//!
+//! The node's process log is one line per event, the node's name leading
+//! every line (`src/maelstrom-host/logging.rs`). This application's two
+//! channels are spoken for — stdout is the Maelstrom wire, stderr is the
+//! node log the harness captures, where crashes, refusals and violations
+//! must appear clearly and never drown in volume — so the per-message
+//! trace band (every peer message the node receives, every effect it
+//! routes, the retransmission summary) never writes to either: the
+//! channels belong to the application's protocol, not to logging, so the
+//! band is bound to a file by nature, not by preference. Set
+//! `MAELSTROM_UVR_TRACE` to a file path and the band appends to that
+//! file in the same grammar. The band is voluminous — a busy node writes
+//! megabytes over a Maelstrom run — and the disk available where the
+//! node runs cannot be assumed, cloud or otherwise, so the trace cannot
+//! be on by default: a little unfortunate, but simply a consequence of
+//! this application's special nature. A path the trace file cannot be
+//! opened at refuses the start. Turning it on is the first thing to try
+//! when a Maelstrom run fails — run the node locally with the switch on
+//! and read the trace before theorising. The core's own trace is a
+//! separate, compile-time developer option (the `trace` feature,
+//! `src/lib.rs`); the runtime switch cannot reach it without a rebuild.
+//!
 //! # Two entry points, one host
 //!
 //! The host runs as a Rust binary (`src/bin/maelstrom-lin-kv/main.rs`). The
@@ -20,12 +43,16 @@
 //! Maelstrom as the native core is; the ABI is plain C, so a host in any
 //! language can embed the same node (`docs/uvr-durability-model.md` §12).
 
+#[macro_use]
+mod logging;
+
+mod address_book;
 mod kv;
 mod overlap;
 mod proto;
 mod store;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::{BufRead, Write};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
@@ -49,6 +76,8 @@ use crate::solve::{self, Intent};
 use crate::wire::{Pack, Unpack};
 use serde_json::Value;
 
+use crate::wire::Tag;
+use address_book::AddressBook;
 use kv::Kv;
 use overlap::{Boundary, Collector, Installed, Settle};
 use proto::{Incoming, KvRequest, KvResponse, Outgoing, error, from_hex, to_hex};
@@ -102,7 +131,7 @@ mod launcher {
                 0
             }
             Err(reason) => {
-                eprintln!("undecodable Maelstrom line: {reason}");
+                host_log!("wire", "undecodable Maelstrom line: {reason}");
                 -1
             }
         }
@@ -142,7 +171,7 @@ pub fn run() {
                         return;
                     }
                 }
-                Err(error) => eprintln!("undecodable maelstrom line: {error}: {line}"),
+                Err(error) => host_log!("wire", "undecodable Maelstrom line: {error}: {line}"),
             }
         }
         let _ = reader.send(Event::Eof);
@@ -572,7 +601,10 @@ impl Core {
                     Ok(PublishOutcome::Parked {
                         effects: parked, ..
                     }) => Ok(parked),
-                    _ => Ok(Vec::new()),
+                    other => {
+                        host_log!("core", "publish outcome {other:?}");
+                        Ok(Vec::new())
+                    }
                 }
             }
             #[cfg(feature = "c-abi")]
@@ -751,6 +783,21 @@ struct PendingMembership {
     target: Vec<(NodeId, u32)>,
 }
 
+/// A proposal the primary has released and not yet seen acknowledged: the
+/// datagram as the core released it, and the identities that have
+/// acknowledged it. The host re-sends it on its tick to the address book
+/// through the same effect path the first send took; the core judges every
+/// copy (`docs/uvr-host-notes.md`, the retransmission note).
+#[derive(Debug, Clone)]
+struct Unacknowledged {
+    /// The era authorising this copy of the message (`Effect::Send`).
+    era: Era,
+    /// The proposal datagram, a [`Tag::Prepare`] or a [`Tag::Fuse`].
+    message: Message,
+    /// Identities whose acknowledgement covers the proposal's slot.
+    acknowledged: BTreeSet<NodeId>,
+}
+
 /// Per-node Maelstrom host state and message handlers.
 #[derive(Default)]
 struct NodeRunner {
@@ -790,6 +837,11 @@ struct NodeRunner {
     /// The host names no view; the core reads the plan's nomination and
     /// commits what the plan carries (`docs/architecture.md` Q3).
     plan_queue: VecDeque<(SystemOperation, Option<(View, u32)>)>,
+    /// How this host finds the cluster (`src/maelstrom-host/address_book.rs`):
+    /// transport, never membership.
+    address_book: AddressBook,
+    /// Proposals released while leading and not yet committed.
+    unacknowledged: Vec<Unacknowledged>,
 }
 
 // The C ABI replica is single-threaded and only used under the host lock.
@@ -809,7 +861,7 @@ impl NodeRunner {
             "join" | "add" | "promote" | "demote" | "remove" | "leave" | "move" => {
                 self.on_membership(&message)
             }
-            other => eprintln!("ignoring unsupported message type {other}"),
+            other => host_log!("wire", "ignoring unsupported message type {other}"),
         }
         self.flush_membership();
     }
@@ -841,6 +893,14 @@ impl NodeRunner {
         // §8.7.2; `docs/uvr-io-obligations.md`, the boot-gate chapter §5).
         members.sort();
         self.id = node_id.clone();
+        // The process's logging starts here: every line carries this name,
+        // and the trace switch (`MAELSTROM_UVR_TRACE`, a trace file path)
+        // is read once (`src/maelstrom-host/logging.rs`). A path the
+        // trace file cannot be opened at refuses the start.
+        if let Err(reason) = logging::start(&node_id) {
+            self.refuse_node(message, reason);
+        }
+        self.address_book = AddressBook::new(members.iter().cloned());
         self.identity = Identity {
             roster: members.clone(),
             current: HashMap::new(),
@@ -852,7 +912,7 @@ impl NodeRunner {
             known: HashMap::new(),
         };
         let Some(index) = members.iter().position(|member| member == &node_id) else {
-            eprintln!("cannot provision replica for {node_id}");
+            host_log!("uvr-init", "cannot provision a replica for {node_id}");
             if let Some(msg_id) = message.msg_id() {
                 self.reply(
                     &message.src,
@@ -936,8 +996,9 @@ impl NodeRunner {
                     knobs,
                 ) {
                     Ok(replica) => {
-                        eprintln!(
-                            "uvr-init: node {node_id} provisions the deterministic genesis identity (volatile mode; recycled across boots within a run)"
+                        host_log!(
+                            "uvr-init",
+                            "provisions the deterministic genesis identity (volatile mode; recycled across boots within a run)"
                         );
                         self.identity.known.insert(own, Identity::system(index));
                         self.identity.current.insert(node_id.clone(), own);
@@ -963,9 +1024,7 @@ impl NodeRunner {
                         knobs,
                     ) {
                         Ok(replica) => {
-                            eprintln!(
-                                "uvr-init: node {node_id} provisions a fresh identity (first life)"
-                            );
+                            host_log!("uvr-init", "provisions a fresh identity (first life)");
                             let session = first.start(own);
                             self.identity.known.insert(own, Identity::system(index));
                             self.identity.current.insert(node_id.clone(), own);
@@ -1072,9 +1131,9 @@ impl NodeRunner {
             knobs,
         ) {
             Ok(replica) => {
-                eprintln!(
-                    "uvr-init: node {} reopens cleanly (the stopped quorum proved the drain; identity {})",
-                    self.id, own
+                host_log!(
+                    "uvr-init",
+                    "reopens cleanly (the stopped quorum proved the drain; identity {own})"
                 );
                 self.replica = Some(Core::from_rust(Box::new(replica)));
                 self.session = Some(session);
@@ -1163,9 +1222,9 @@ impl NodeRunner {
             knobs,
         ) {
             Ok(replica) => {
-                eprintln!(
-                    "uvr-init: node {} reopens dirty under a fresh identity: {} -> {}",
-                    self.id, crashed_identity, own
+                host_log!(
+                    "uvr-init",
+                    "reopens dirty under a fresh identity: {crashed_identity} -> {own}"
                 );
                 self.replica = Some(Core::from_rust(Box::new(replica)));
                 self.identity
@@ -1238,7 +1297,7 @@ impl NodeRunner {
     /// (`docs/uvr-io-obligations.md`, the boot-gate chapter §2 and §3).
     /// Never panics.
     fn refuse_node(&mut self, message: &Incoming, why: String) -> ! {
-        eprintln!("uvr-init: node {} refuses to start: {why}", self.id);
+        host_log!("uvr-init", "refuses to start: {why}");
         if let Some(msg_id) = message.msg_id() {
             self.reply(
                 &message.src,
@@ -1261,7 +1320,7 @@ impl NodeRunner {
             return;
         }
         if let Err(reason) = self.write_state() {
-            eprintln!("uvr-init: the state file failed write-through: {reason}");
+            host_log!("uvr-init", "the state file failed write-through: {reason}");
             std::process::exit(1);
         }
     }
@@ -1329,17 +1388,21 @@ impl NodeRunner {
             Ok(halting) => match halting.drain() {
                 Ok(draining) => {
                     if let Err((_, reason)) = draining.finish_stop() {
-                        eprintln!(
-                            "uvr-init: the clean stop did not write the stopped marker: {reason}"
+                        host_log!(
+                            "uvr-init",
+                            "the clean stop did not write the stopped marker: {reason}"
                         );
                     }
                 }
                 Err((_, reason)) => {
-                    eprintln!("uvr-init: the clean stop did not drain: {reason}");
+                    host_log!("uvr-init", "the clean stop did not drain: {reason}");
                 }
             },
             Err((session, reason)) => {
-                eprintln!("uvr-init: the clean stop did not write the stopping marker: {reason}");
+                host_log!(
+                    "uvr-init",
+                    "the clean stop did not write the stopping marker: {reason}"
+                );
                 self.session = Some(session);
             }
         }
@@ -1353,13 +1416,13 @@ impl NodeRunner {
             .and_then(Value::as_str)
             .and_then(from_hex)
         else {
-            eprintln!("peer message without a decodable wire field");
+            host_log!("wire", "peer message without a decodable wire field");
             return;
         };
         let decoded = match Message::unpack_from(&wire) {
             Ok(decoded) => decoded,
             Err(reason) => {
-                eprintln!("peer message failed the VRR codec: {reason:?}");
+                host_log!("wire", "peer message failed the VRR codec: {reason:?}");
                 return;
             }
         };
@@ -1397,12 +1460,22 @@ impl NodeRunner {
                     self.identity.current.insert(message.src.clone(), node);
                 }
                 let Some(from) = self.identity.attributed(&message.src) else {
-                    eprintln!("peer message from unknown node {}", message.src);
+                    host_log!("wire", "peer message from unknown node {}", message.src);
                     return;
                 };
                 from
             }
         };
+        self.address_book.learn(message.src.clone());
+        self.record_acknowledgement(from, &decoded);
+        host_trace!(
+            "recv {:?} view {}:{} slot {} from {}",
+            decoded.header.tag,
+            decoded.header.view.era().get(),
+            decoded.header.view.view().get(),
+            decoded.header.slot.0,
+            self.identity.string_of(from).unwrap_or("?")
+        );
         self.overlap_observe_peer(from, &decoded);
         self.drive(Input::Peer {
             from,
@@ -1442,10 +1515,11 @@ impl NodeRunner {
                     &rows,
                 );
                 if status == overlap::OK {
-                    eprintln!("overlap: promise admitted {name}");
+                    host_log!("overlap", "promise admitted {name}");
                 } else {
-                    eprintln!(
-                        "overlap: promise refused {name}: {}",
+                    host_log!(
+                        "overlap",
+                        "promise refused {name}: {}",
                         overlap::status_name(status)
                     );
                 }
@@ -1461,9 +1535,12 @@ impl NodeRunner {
                         u64::from(message.header.view.era().get()),
                         u64::from(message.header.view.view().get()),
                     );
-                    if status != overlap::OK {
-                        eprintln!(
-                            "overlap: acceptance refused {name}: {}",
+                    if status == overlap::OK {
+                        host_log!("overlap", "acceptance admitted {name}");
+                    } else {
+                        host_log!(
+                            "overlap",
+                            "acceptance refused {name}: {}",
                             overlap::status_name(status)
                         );
                     }
@@ -1554,7 +1631,7 @@ impl NodeRunner {
         };
         let table = replica.config();
         let Some(pivot) = table.current().pivot.clone() else {
-            eprintln!("overlap: no recorded pivot at the solicitation");
+            host_log!("overlap", "no recorded pivot at the solicitation");
             return;
         };
         let successor = table.current().era;
@@ -1562,7 +1639,7 @@ impl NodeRunner {
             return;
         };
         let Some(old) = table.record(Era::new(predecessor)) else {
-            eprintln!("overlap: the predecessor era is not resident");
+            host_log!("overlap", "the predecessor era is not resident");
             return;
         };
         let snapshot = replica.progress();
@@ -1577,12 +1654,13 @@ impl NodeRunner {
             Slot(snapshot.accepted),
         );
         let Some(boundary) = boundary else {
-            eprintln!("overlap: the boundary does not derive");
+            host_log!("overlap", "the boundary does not derive");
             return;
         };
         if self.overlap.open(boundary) {
-            eprintln!(
-                "overlap: boundary admitted at era {} view {}",
+            host_log!(
+                "overlap",
+                "boundary admitted at era {} view {}",
                 message.header.view.era().get(),
                 message.header.view.view().get()
             );
@@ -1592,11 +1670,11 @@ impl NodeRunner {
     /// Handles a client KV request (`docs/uvr-durability-model.md` §11.1).
     fn on_client(&mut self, message: &Incoming) {
         let Some(msg_id) = message.msg_id() else {
-            eprintln!("client op without msg_id");
+            host_log!("wire", "client op without msg_id");
             return;
         };
         let Some(client_id) = client_number(&message.src) else {
-            eprintln!("unparseable client id {}", message.src);
+            host_log!("wire", "unparseable client id {}", message.src);
             return;
         };
         let waiter = Waiter::Client {
@@ -1613,19 +1691,19 @@ impl NodeRunner {
     /// leads (`docs/uvr-durability-model.md` §1.2).
     fn on_proxy(&mut self, message: &Incoming) {
         let Some(client) = message.field("client").and_then(Value::as_str) else {
-            eprintln!("proxy without a client");
+            host_log!("wire", "proxy without a client");
             return;
         };
         let Some(client_msg_id) = message.field("client_msg_id").and_then(Value::as_u64) else {
-            eprintln!("proxy without a client_msg_id");
+            host_log!("wire", "proxy without a client_msg_id");
             return;
         };
         let Some(op) = message.field("op").cloned() else {
-            eprintln!("proxy without an op");
+            host_log!("wire", "proxy without an op");
             return;
         };
         let Some(client_id) = client_number(client) else {
-            eprintln!("proxy for unparseable client {client}");
+            host_log!("wire", "proxy for unparseable client {client}");
             return;
         };
         let waiter = Waiter::Forwarded {
@@ -1670,7 +1748,7 @@ impl NodeRunner {
                 to: op.get("to").cloned().unwrap_or(Value::Null),
             },
             other => {
-                eprintln!("unsupported client op {other}");
+                host_log!("wire", "unsupported client op {other}");
                 return;
             }
         };
@@ -1695,7 +1773,10 @@ impl NodeRunner {
                     // a definite failure would lie to the checker.
                     self.send(&primary, body);
                 }
-                _ => self.refuse(&waiter, "not the primary"),
+                _ => {
+                    host_log!("wire", "refused: not the primary");
+                    self.refuse(&waiter, "not the primary");
+                }
             }
             return;
         }
@@ -1703,7 +1784,7 @@ impl NodeRunner {
         let payload = match serde_json::to_vec(&request) {
             Ok(payload) => payload,
             Err(reason) => {
-                eprintln!("cannot encode kv request: {reason}");
+                host_log!("wire", "cannot encode kv request: {reason}");
                 return;
             }
         };
@@ -1729,7 +1810,7 @@ impl NodeRunner {
                 // never entered the log, so a definite failure is the honest
                 // answer (`docs/uvr-durability-model.md` §4 and §7).
                 self.waiting.remove(&(client_id, request_num));
-                eprintln!("proposal refused: {rejection:?}");
+                host_log!("core", "proposal refused: {rejection:?}");
                 self.refuse(&waiter, "request refused by primary");
             }
         }
@@ -1740,7 +1821,7 @@ impl NodeRunner {
     /// path (`docs/uvr-durability-model.md` §8.7.1 and §8.7.2).
     fn on_membership(&mut self, message: &Incoming) {
         let Some(msg_id) = message.msg_id() else {
-            eprintln!("membership verb without msg_id");
+            host_log!("membership", "verb without msg_id");
             return;
         };
         let waiter = Waiter::Client {
@@ -1810,7 +1891,10 @@ impl NodeRunner {
                     });
                     self.send(&primary, body);
                 }
-                _ => self.refuse(&waiter, "not the primary"),
+                _ => {
+                    host_log!("wire", "refused: not the primary");
+                    self.refuse(&waiter, "not the primary");
+                }
             }
             return;
         }
@@ -1922,7 +2006,6 @@ impl NodeRunner {
         let mut final_era = Era::new(served_era);
         for _ in 0..establishing {
             let Some(next) = final_era.next() else {
-                eprintln!("the plan exhausts the era space; refused");
                 self.membership_error(
                     &waiter,
                     error::TEMPORARILY_UNAVAILABLE,
@@ -1941,7 +2024,6 @@ impl NodeRunner {
             match target_config.apply(operation, Slot(0)) {
                 Ok(folded) => target_config = folded,
                 Err(refusal) => {
-                    eprintln!("reconfiguration refused: {refusal:?}");
                     self.membership_error(
                         &waiter,
                         error::TEMPORARILY_UNAVAILABLE,
@@ -2023,7 +2105,6 @@ impl NodeRunner {
                 self.plan_queue.push_front((head_op, head_rider));
             }
             Err(rejection) => {
-                eprintln!("reconfiguration refused: {rejection:?}");
                 self.membership_error(
                     &waiter,
                     error::TEMPORARILY_UNAVAILABLE,
@@ -2051,8 +2132,11 @@ impl NodeRunner {
 
     /// Answers a membership refusal with a Maelstrom error carrying the
     /// core's diagnostic and the current configuration view
-    /// (`docs/uvr-durability-model.md` §8.7.1).
+    /// (`docs/uvr-durability-model.md` §8.7.1). The refusal is the
+    /// public surface's, so it reaches the log here, once, whatever
+    /// pre-gate or step refused it.
     fn membership_error(&mut self, waiter: &Waiter, code: u32, text: String) {
+        host_log!("membership", "{text}");
         let body = serde_json::json!({
             "type": "error",
             "code": code,
@@ -2127,7 +2211,10 @@ impl NodeRunner {
                     settled.push(index);
                 }
                 Some(_) => {
-                    eprintln!("membership verb lost: its establishing operation never committed");
+                    host_log!(
+                        "membership",
+                        "verb lost: its establishing operation never committed"
+                    );
                     settled.push(index);
                 }
             }
@@ -2161,14 +2248,14 @@ impl NodeRunner {
             .expect("the queue is not empty")
             .clone();
         match &operation {
-            SystemOperation::Increment(node) => eprintln!("plan: proposing increment {node:?}"),
-            SystemOperation::Decrement(node) => eprintln!("plan: proposing decrement {node:?}"),
-            SystemOperation::Leave(node) => eprintln!("plan: proposing leave {node:?}"),
-            SystemOperation::Join { node, .. } => eprintln!("plan: proposing join {node:?}"),
+            SystemOperation::Increment(node) => host_log!("plan", "proposing increment {node:?}"),
+            SystemOperation::Decrement(node) => host_log!("plan", "proposing decrement {node:?}"),
+            SystemOperation::Leave(node) => host_log!("plan", "proposing leave {node:?}"),
+            SystemOperation::Join { node, .. } => host_log!("plan", "proposing join {node:?}"),
             SystemOperation::Nominate { from, offset } => {
-                eprintln!("plan: proposing nominate view {}+{offset}", from.get())
+                host_log!("plan", "proposing nominate view {}+{offset}", from.get())
             }
-            other => eprintln!("plan: proposing {other:?}"),
+            other => host_log!("plan", "proposing {other:?}"),
         }
         let pivot = self.pivot_for(&operation);
         let proposed = if pivot.is_some() {
@@ -2195,7 +2282,7 @@ impl NodeRunner {
         };
         match proposed {
             Ok(effects) => {
-                eprintln!("plan: proposed");
+                host_log!("plan", "proposed");
                 self.route(effects);
                 self.plan_queue.pop_front();
             }
@@ -2205,10 +2292,10 @@ impl NodeRunner {
             ) => {
                 // The cluster is mid-transition: the queue keeps the plan
                 // and the next ready flush proposes it.
-                eprintln!("plan: deferred: {rejection:?}");
+                host_log!("plan", "deferred: {rejection:?}");
             }
             Err(rejection) => {
-                eprintln!("plan refused: {rejection:?}");
+                host_log!("plan", "refused: {rejection:?}");
                 self.plan_queue.clear();
             }
         }
@@ -2258,6 +2345,9 @@ impl NodeRunner {
                 .known
                 .entry(member.node)
                 .or_insert(member.system);
+            if let Some(name) = self.identity.string_of(member.node) {
+                self.address_book.learn(name.to_owned());
+            }
             if let Some(name) = self
                 .identity
                 .roster
@@ -2284,6 +2374,7 @@ impl NodeRunner {
         // (`docs/architecture.md` S4).
         self.drive(Input::Tick);
         self.flush_membership();
+        self.resend();
         // Re-announce a bumped identity on every tick until the forced
         // sequence promotes it (`docs/uvr-protocols.md`, the reincarnation
         // chapter §4 and §8). The leader treats the announcement as
@@ -2301,6 +2392,94 @@ impl NodeRunner {
                 self.drive(Input::Reincarnate { system, old });
             } else {
                 self.announce = None;
+            }
+        }
+    }
+
+    /// Records a proposal the core released, one record per slot
+    /// (`docs/uvr-host-notes.md`, the retransmission note).
+    fn record_proposal(&mut self, era: Era, message: &Message) {
+        if !self
+            .unacknowledged
+            .iter()
+            .any(|held| held.message.header == message.header)
+        {
+            self.unacknowledged.push(Unacknowledged {
+                era,
+                message: message.clone(),
+                acknowledged: BTreeSet::new(),
+            });
+        }
+    }
+
+    /// Records whose acknowledgement covers a proposal's slot: an acceptance
+    /// vouches for every slot at or below its own (the contiguous-prefix
+    /// rule, `src/replica/normal.rs`, the re-acknowledge rule).
+    fn record_acknowledgement(&mut self, from: NodeId, message: &Message) {
+        if !matches!(message.body, Body::PrepareOk {} | Body::FuseOk { .. }) {
+            return;
+        }
+        for held in &mut self.unacknowledged {
+            if message.header.slot >= held.message.header.slot {
+                held.acknowledged.insert(from);
+            }
+        }
+    }
+
+    /// Re-sends the unacknowledged proposals, on every tick while leading,
+    /// to every host in the address book that has not acknowledged them,
+    /// through the effect path the first send took (the collector's gate
+    /// included). A committed slot leaves the record; a primary that
+    /// stopped leading drops them all: its view's datagrams are stale and
+    /// the next view's primary re-proposes the installed tail.
+    fn resend(&mut self) {
+        if !self.unacknowledged.is_empty() {
+            host_trace!(
+                "resend leads={} status={} unacked={}",
+                self.leads(),
+                self.replica
+                    .as_ref()
+                    .map(|r| r.progress().status)
+                    .unwrap_or(0),
+                self.unacknowledged.len()
+            );
+        }
+        if !self.leads() {
+            self.unacknowledged.clear();
+            return;
+        }
+        let committed = self
+            .replica
+            .as_ref()
+            .map(|replica| Slot(replica.progress().committed))
+            .unwrap_or(Slot::NONE);
+        self.unacknowledged
+            .retain(|held| held.message.header.slot > committed);
+        if self.unacknowledged.is_empty() {
+            return;
+        }
+        self.address_book.reload();
+        let own = self.replica.as_ref().map(Core::own);
+        // A name resolves to the identity the host attributes to its
+        // seat; the core judges a copy that reaches a superseded life, and a
+        // name with no attributed identity yet is skipped.
+        let recipients: Vec<NodeId> = self
+            .address_book
+            .names()
+            .iter()
+            .filter_map(|name| self.identity.attributed(name))
+            .collect();
+        let held: Vec<Unacknowledged> = self.unacknowledged.clone();
+        for proposal in held {
+            for to in &recipients {
+                if Some(*to) == own || proposal.acknowledged.contains(to) {
+                    continue;
+                }
+                self.route(vec![Effect::Send {
+                    to: *to,
+                    era: proposal.era,
+                    message: proposal.message.clone(),
+                }]);
             }
         }
     }
@@ -2334,8 +2513,9 @@ impl NodeRunner {
     /// are normal protocol weather (stale peers, duplicate acknowledgements)
     /// and are dropped (`docs/uvr-durability-model.md` §6.2 and §7).
     fn drive(&mut self, input: Input) {
-        if let Ok(effects) = self.step(input) {
-            self.route(effects);
+        match self.step(input) {
+            Ok(effects) => self.route(effects),
+            Err(rejection) => host_log!("core", "input refused: {rejection:?}"),
         }
     }
 
@@ -2362,7 +2542,15 @@ impl NodeRunner {
         let mut pending = VecDeque::from(effects);
         while let Some(effect) = pending.pop_front() {
             match effect {
-                Effect::Send { to, message, .. } => {
+                Effect::Send { to, era, message } => {
+                    host_trace!(
+                        "send {:?} view {}:{} slot {} to {}",
+                        message.header.tag,
+                        message.header.view.era().get(),
+                        message.header.view.view().get(),
+                        message.header.slot.0,
+                        self.identity.string_of(to).unwrap_or("?")
+                    );
                     // The era boundary's collector certifies what the
                     // transition installs (`docs/runtime-overlap-c-abi.md`);
                     // a message it withholds is never sent.
@@ -2372,10 +2560,15 @@ impl NodeRunner {
                     // This single-era cluster routes by recipient
                     // (`docs/architecture.md` W1); an identity outside the
                     // roster is dropped loudly.
+                    if matches!(message.header.tag, Tag::Prepare | Tag::Fuse) {
+                        self.record_proposal(era, &message);
+                    }
                     let peer = self.identity.string_of(to).map(str::to_owned);
                     match peer {
                         Some(peer) => self.send_peer(&peer, &message),
-                        None => eprintln!("effect names identity {} outside the roster", to.0),
+                        None => {
+                            host_log!("wire", "effect names identity {} outside the roster", to.0)
+                        }
                     }
                 }
                 Effect::Apply {
@@ -2401,7 +2594,7 @@ impl NodeRunner {
                             }
                         }
                         Err(rejection) => {
-                            eprintln!("applied acknowledgement refused: {rejection:?}")
+                            host_log!("core", "applied acknowledgement refused: {rejection:?}");
                         }
                     }
                 }
@@ -2423,7 +2616,7 @@ impl NodeRunner {
                             }
                         }
                         Err(rejection) => {
-                            eprintln!("stability confirmation refused: {rejection:?}")
+                            host_log!("core", "stability confirmation refused: {rejection:?}");
                         }
                     }
                 }
@@ -2432,7 +2625,7 @@ impl NodeRunner {
                     // arrive here; keep the match exhaustive and drop it
                     // loudly (`docs/architecture.md`, the leader's admin
                     // ingress; `docs/uvr-protocols.md`, the solver chapter).
-                    eprintln!("the bench host renders no admin verdicts");
+                    host_log!("plan", "the bench host renders no admin verdicts");
                 }
             }
         }
@@ -2490,15 +2683,15 @@ impl NodeRunner {
             .and_then(Value::as_str)
             .map(str::to_owned)
         else {
-            eprintln!("proxy_reply without a client");
+            host_log!("wire", "proxy_reply without a client");
             return;
         };
         let Some(client_msg_id) = message.field("client_msg_id").and_then(Value::as_u64) else {
-            eprintln!("proxy_reply without a client_msg_id");
+            host_log!("wire", "proxy_reply without a client_msg_id");
             return;
         };
         let Some(body) = message.field("body").cloned() else {
-            eprintln!("proxy_reply without a body");
+            host_log!("wire", "proxy_reply without a body");
             return;
         };
         self.reply(&client, client_msg_id, body);
@@ -2525,7 +2718,7 @@ impl NodeRunner {
                 let body = serde_json::json!({"type": "vrr", "wire": to_hex(&bytes)});
                 self.send(peer, body);
             }
-            Err(reason) => eprintln!("cannot encode VRR message: {reason:?}"),
+            Err(reason) => host_log!("wire", "cannot encode VRR message: {reason:?}"),
         }
     }
 
@@ -2558,7 +2751,7 @@ impl NodeRunner {
                 }
                 let _ = stdout.flush();
             }
-            Err(reason) => eprintln!("cannot encode outgoing envelope: {reason}"),
+            Err(reason) => host_log!("wire", "cannot encode outgoing envelope: {reason}"),
         }
     }
 }

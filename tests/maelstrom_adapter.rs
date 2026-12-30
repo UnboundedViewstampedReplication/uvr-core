@@ -600,7 +600,7 @@ fn membership_ok(
 /// later rules on. The planner's fused schedule (the nomination riding
 /// its establishing operation, one entry per packed slot) is committed in
 /// the persisted lane's park-and-confirm flow and verified there
-/// (`tests/overlap_demo_assembly.rs`); the volatile mode's commit walk
+/// (`tests/overlap_lin_kv_assembly.rs`); the volatile mode's commit walk
 /// after a fused advance with a rider is still to be pinned.
 #[test]
 #[ignore = "the volatile mode's fused advance with a rider awaits the commit walk's pinning"]

@@ -661,8 +661,8 @@ fn planned_nomination(r: &TestReplica, op: &SystemOperation) -> (View, u32) {
 
 fn pivot() -> Pivot {
     Pivot {
-        q_i: vec![n(1), n(2)],
-        q_ii: vec![n(1), n(0)],
+        q_i: vec![n(0), n(1)],
+        q_ii: vec![n(2), n(1)],
     }
 }
 
@@ -681,7 +681,7 @@ fn solicited_leader() -> (TestReplica, Ballot) {
         nomination: Some(nomination),
     });
     assert_eq!(r.progress().accepted(), Slot(COMMITTED + 1), "the establishing proposal appends");
-    let effects = peer_step(&mut r, 21, n(0), prepare_ok(view(1), Slot(COMMITTED + 1)));
+    let effects = peer_step(&mut r, 21, n(2), prepare_ok(view(1), Slot(COMMITTED + 1)));
     assert_eq!(r.progress().committed(), Slot(COMMITTED + 1), "the establishing entry committed");
     assert_eq!(r.progress().config().current().era, Era::new(2), "the commit folded the successor era");
     let target = effects
@@ -734,7 +734,7 @@ fn backing_down_clears_the_solicited_overlap_machine() {
     );
     let before = live.progress().to_snapshot();
     let answer = planned_answer(target);
-    peer_step(&mut live, 22, n(2), answer.clone());
+    peer_step(&mut live, 22, n(0), answer.clone());
     let switched = live.progress().to_snapshot();
     assert_eq!(Status::from_word(switched.status), Some(Status::Normal));
     assert_eq!(
@@ -755,7 +755,7 @@ fn backing_down_clears_the_solicited_overlap_machine() {
 
     // The switch consumed the machine: a duplicate answer is refused
     // without state change.
-    peer_step(&mut live, 23, n(2), answer);
+    peer_step(&mut live, 23, n(0), answer);
     assert_eq!(
         live.observer().read_diagnostic(),
         Diagnostic::StaleEvidence {
@@ -783,7 +783,7 @@ fn backing_down_clears_the_solicited_overlap_machine() {
     assert_eq!(primary_of(&demoted, view(2)), Some(n(2)));
     assert_ne!(primary_of(&demoted, view(2)), Some(demoted.own()));
 
-    peer_step(&mut demoted, 23, n(2), planned_answer(target));
+    peer_step(&mut demoted, 23, n(0), planned_answer(target));
     let refused = demoted.progress().to_snapshot();
     assert_eq!(
         demoted.observer().read_diagnostic(),

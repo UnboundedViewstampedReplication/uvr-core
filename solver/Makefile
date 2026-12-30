@@ -46,7 +46,7 @@ CMD_OVERLAP_ESC := $(TIME) $(BARE) $(OPENJML) --esc --prover=z3 $(OVERLAP_SRCS)
 CMD_OVERLAP_ESC_CVC5 := $(TIME) $(BARE) $(OPENJML) --esc --prover=cvc5 $(OVERLAP_SRCS)
 CMD_OVERLAP_RAC := $(TIME) $(BARE) $(OPENJML) --rac $(OVERLAP_TEST_SRCS) && $(TIME) $(BARE) $(OPENJML_JAVA) -ea -cp . UvrOverlapTest
 CMD_OVERLAP_TEST := $(TIME) $(BARE) $(JAVAC) $(OVERLAP_TEST_SRCS) && $(TIME) $(BARE) $(JAVA_RUN) -ea -cp . UvrOverlapTest
-CMD_OVERLAP_RED := $(BARE) bash overlap-red-all.sh
+CMD_OVERLAP_MUTATION := $(BARE) bash overlap-mutation-all.sh
 
 # Run a command, tee everything to its record under runs/, and fail with the
 # command's own exit status. $(1) target name, $(2) record, $(3) command.
@@ -113,10 +113,10 @@ overlap-rac: guard
 overlap-test: guard
 	$(call record,overlap-test,runs/overlap-test.log,$(CMD_OVERLAP_TEST))
 
-overlap-red: guard
-	$(call record,overlap-red,runs/overlap-red.log,$(CMD_OVERLAP_RED))
+overlap-mutation: guard
+	$(call record,overlap-mutation,runs/overlap-mutation.log,$(CMD_OVERLAP_MUTATION))
 
 clean:
 	rm -f -- $(MAIN).class $(MAIN)\$$*.class
 
-.PHONY: all guard check esc esc-cvc5 rac compile solver-check solver-esc test planner-check planner-esc planner-test bounds-bug overlap-check overlap-esc overlap-esc-cvc5 overlap-rac overlap-test overlap-red clean
+.PHONY: all guard check esc esc-cvc5 rac compile solver-check solver-esc test planner-check planner-esc planner-test bounds-bug overlap-check overlap-esc overlap-esc-cvc5 overlap-rac overlap-test overlap-mutation clean

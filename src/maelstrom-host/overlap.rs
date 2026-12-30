@@ -28,7 +28,7 @@ use crate::c_abi_overlap::{
 use crate::configuration::Member;
 use crate::ids::{Ballot, NodeId, Slot};
 use crate::journal::Payload;
-use crate::wire::{Pack, PackWriter};
+use crate::wire::{Pack, PackWriter, Unpack, UnpackCursor};
 
 /// `UVR_OVERLAP_OK`: the call succeeded, and for an admission the evidence
 /// joined the set.
@@ -47,8 +47,13 @@ const TOO_SMALL: i32 = -3;
 /// `UVR_OVERLAP_REFUSED`: the call refused and changed nothing.
 const REFUSED: i32 = -1;
 
+/// `UVR_OVERLAP_MALFORMED`: the bytes are not a well-formed encoding, and
+/// nothing is evaluated. The host applies it to a kernel response exactly as
+/// the kernel's shim applies it to a request.
+const MALFORMED: i32 = -2;
+
 /// The kernel's named outcome for a status, for the operator's diagnostics.
-/// Every refusal the demo can meet is named in `include/uvr.h`.
+/// Every refusal the `maelstrom-lin-kv` host can meet is named in `include/uvr.h`.
 pub(super) fn status_name(status: i32) -> &'static str {
     match status {
         0 => "UVR_OVERLAP_OK",
@@ -133,6 +138,23 @@ fn flags(items: &[bool]) -> Vec<u8> {
     );
     bytes.extend(items.iter().map(|flag| u8::from(*flag)));
     bytes
+}
+
+/// Reads a `u32` count and the flags it counts: the acceptor set the kernel
+/// answers with, exactly the list [`flags`] packs. A response that is not
+/// that encoding is refused as a whole; no partial read is mapped.
+fn read_flags(bytes: &[u8]) -> Option<Vec<bool>> {
+    let mut cursor = UnpackCursor::new(bytes);
+    let count = u32::unpack(&mut cursor).ok()? as usize;
+    if count > cursor.remaining() {
+        return None;
+    }
+    let mut items = Vec::with_capacity(count);
+    for _ in 0..count {
+        items.push(bool::unpack(&mut cursor).ok()?);
+    }
+    cursor.finish().ok()?;
+    Some(items)
 }
 
 /// One wire scalar, appended.
@@ -362,7 +384,7 @@ impl Collector {
                 true
             }
             Err(status) => {
-                eprintln!("overlap: boundary refused: {}", status_name(status));
+                host_log!("overlap", "boundary refused: {}", status_name(status));
                 false
             }
         }
@@ -455,10 +477,13 @@ impl Collector {
         push(&mut request, &message_view);
         push(&mut request, &true);
         match exchange(uvr_overlap_acceptance, &request) {
-            Ok(acceptors) => {
-                self.acceptors = acceptors.iter().map(|flag| *flag != 0).collect();
-                OK
-            }
+            Ok(response) => match read_flags(&response) {
+                Some(acceptors) => {
+                    self.acceptors = acceptors;
+                    OK
+                }
+                None => MALFORMED,
+            },
             Err(status) => status,
         }
     }
@@ -472,9 +497,9 @@ impl Collector {
         match exchange(uvr_overlap_abort, &self.runtime) {
             Ok(runtime) => {
                 self.runtime = runtime;
-                eprintln!("overlap: abort: {why}");
+                host_log!("overlap", "abort: {why}");
             }
-            Err(status) => eprintln!("overlap: abort refused: {}", status_name(status)),
+            Err(status) => host_log!("overlap", "abort refused: {}", status_name(status)),
         }
         self.finished = true;
     }
@@ -507,13 +532,13 @@ impl Collector {
         match exchange(uvr_overlap_cast, &request) {
             Ok(runtime) => self.runtime = runtime,
             Err(status) => {
-                eprintln!("overlap: cast refused: {}", status_name(status));
+                host_log!("overlap", "cast refused: {}", status_name(status));
                 self.abandon("the cast was refused");
                 return Settle::Refused;
             }
         }
         self.finished = true;
-        eprintln!("overlap: cast: casting vote and self-promise advanced");
+        host_log!("overlap", "cast: casting vote and self-promise advanced");
         for value in announced {
             let mut install = self.runtime.clone();
             install.extend(numbers(&self.slots));
@@ -525,11 +550,11 @@ impl Collector {
             install.extend_from_slice(&value.value.to_be_bytes());
             let permitted = matches!(exchange(uvr_overlap_install, &install), Ok(verdict) if verdict.first() == Some(&1));
             if !permitted {
-                eprintln!("overlap: install refused slot {}", value.slot.0);
-                eprintln!("overlap: resumption withheld: uncertified install");
+                host_log!("overlap", "install refused slot {}", value.slot.0);
+                host_log!("overlap", "resumption withheld: uncertified install");
                 return Settle::Withheld;
             }
-            eprintln!("overlap: install certified slot {}", value.slot.0);
+            host_log!("overlap", "install certified slot {}", value.slot.0);
         }
         Settle::Certified
     }

@@ -11,6 +11,10 @@ received message passes. Each chapter keeps its own section numbering: a
 reference of the form "the reincarnation chapter §6" names a section within
 that chapter.
 
+Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
+
+The VRR client request deduplication protocol is optional and compatible, but this repository does not include it: its numbered requests and cached replies suit an embedded operating-system or file-system client, not the typical modern web service, whose applications define operations that can safely be repeated.
+
 ## UVR reconfiguration rules: the command alphabet, its boundaries, and the era planner
 
 The rules of this document are mechanically confirmable. Each one is checked by
@@ -56,7 +60,7 @@ than the membership cap, and standbys may come and go.
 | R2 | A node joins the cluster at voting weight zero (`Join` inserts a standby; there is no operation that joins at any other weight). |
 | R3 | A node leaves the cluster only after its voting weight has been changed to zero (`Leave` is legal only at weight 0). |
 | R4 | A zero-weight member never votes: it is not a voter in any quorum evaluation, so it is not counted against any quorum. |
-| R5 | A leader does not count any response from a zero-weight member toward any vote, and every replica drops view-change-like messages from a zero-weight member. The one message a non-voting identity may send that is never dropped is the `Reincarnation` announcement (§4 of the reincarnation chapter), the entry ticket. The one response a departing identity's answer still counts toward is the non-stop transition's own planned quorum (§8.7.7): the pivot places the departing member inside `qI` and the construction solicits exactly that vote, so the §6 membership-discard (the reincarnation chapter) admits precisely that solicited `EvidenceKind::Planned` answer past ingress, every other message from the departed identity stays refused by name. |
+| R5 | A leader does not count any response from a zero-weight member toward any vote, and every replica drops view-change-like messages from a zero-weight member. The one message a non-voting identity may send that is never dropped is the `Reincarnation` announcement (§4 of the reincarnation chapter), the entry ticket. |
 | R6 | A leader sends prepare and commit to zero-weight standbys so they stay caught up: warm standbys, swappable in by UVR. |
 
 ### 3. The operation alphabet
@@ -711,6 +715,11 @@ caught up. The gossip layer is the outer complement to that mechanism:
   own era, takes the cluster membership, and flushes it to disk if it
   differs from what it last sent. The engine beneath the guard still runs
   the fenced acquisition path of §10.
+- The **address book** is how the node outside the cluster reaches it: the
+  operator-supplied set of host addresses, keyed on the host, that a newly
+  booted or reincarnating server broadcasts to while finding the cluster and the
+  leader. The operator keeps it current when hosts change; membership stays
+  decided by the replicated log.
 - The **witness stream** is the leader-side send-set extension: one stream,
   all phase-twos and commits, serves weight-0 members mid-acquisition,
   persistent witnesses, and a future DR service alike. A DR sink in another
@@ -1135,8 +1144,7 @@ before/after progress pair that differs in nothing.
 `Diagnostic::UnknownSender` before any handler runs: the
 membership-discard of the reincarnation chapter §6, with the documented
 entry-ticket exceptions, the `Reincarnation` announcement, the
-`GossipRequest`, and the departing member's solicited
-`EvidenceKind::Planned` answer (R5).
+`GossipRequest`.
 
 **Slot before ballot, the content class's own law.** A content message
 whose slot sits at or below the receiver's committed frontier is dropped

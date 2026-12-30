@@ -10,6 +10,8 @@ UVR rotates the leadership in a predictable ordering when a leader crashes. It a
 operator to promote any replica to be the leader.
 These characteristics make it simpler to operate in production than Raft or (multi-)Paxos.
 Alternative Crash-Recovery algorithms rely upon writes to stable storage on the critical path.
+
+Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
 UVR is "diskless": it writes a boot fence marker to stable storage upon start up and overwrites it upon clean shutdown.
 
 The contribution of Unbounded Viewstamped Replication (UVR) is the combination of existing
@@ -20,7 +22,7 @@ step through chains of crash-consistent quorums under a stable VR leader.
 
 ## Why this exists
 
-Viewstamped Replication's quiet advantages — stable leadership and an orderly, provable progression of views — make it an excellent foundation for production systems, as TigerBeetleDB has shown. The final challenge has been dynamic cluster reconfiguration. Other strong consistency protocols trade off between synchronous disk flushes, protocol complexity, and reconfiguration availability. UVR breaks this trilemma. This project's [lede](#lede) preprint gives the history of VR and disk, and how, with the addition of Turner's UPaxos casting vote, you can now pick all three. [Read the paper](exceeding.html) or [its PDF](exceeding.pdf). The tyranny of security patches and how UVR is for the engineers out there is in the note [Phase Two Forever](phase-two-forever/).
+Viewstamped Replication's quiet advantages — stable leadership and an orderly, provable progression of views — make it an excellent foundation for production systems, as TigerBeetleDB has shown. The final challenge has been dynamic cluster reconfiguration. Other strong consistency protocols trade off between synchronous disk flushes, protocol complexity, and reconfiguration availability. UVR breaks this trilemma. This project's [lede](#lede) preprint gives the history of VR and disk, and how, with the addition of Turner's UPaxos casting vote, you can now pick all three. [Read the paper](exceeding.html) or [its PDF](exceeding.pdf). The tyranny of critical security patches is covered in [Phase Two Forever](phase-two-forever/).
 
 <a id="lede"></a>lede, media jargon for the opening paragraph that gives the main point of the story — [Cambridge Dictionary](https://dictionary.cambridge.org/dictionary/english/lede).
 
@@ -92,7 +94,7 @@ OpenAI-compatible pod endpoint. It is the dedicated lane for the proof
 obligations the general agents are forbidden from. The runbook is
 [RUNPOD-SMOKE.md](RUNPOD-SMOKE.md); the entry point is `just runpod-smoke`.
 
-The `maelstrom-lin-kv` demo host is the worked example of the planner protocol
+The `maelstrom-lin-kv` host is the worked example of the planner protocol
 (`docs/planner-protocol.md`) and the runtime-overlap C ABI
 (`docs/runtime-overlap-c-abi.md`), exercised under Maelstrom partitions, crashes and pauses.
 
@@ -101,7 +103,8 @@ The `maelstrom-lin-kv` demo host is the worked example of the planner protocol
 Each claim in the paper has its code in this repository, or in a sibling
 repository of the [organisation](https://github.com/orgs/UnboundedViewstampedReplication/repositories).
 One mathematics, several expressions: the paper, the Rust core, the Java/OpenJML
-and Rust/Verus sources, the Lean proofs, the TLA+ models and the demo are
+and Rust/Verus sources, the Lean proofs, the TLA+ models and the
+`maelstrom-lin-kv` application are
 deliberately slightly diverged expressions. Vocabulary-level differences between
 them are legitimate; the invariants are the same, and
 [docs/glossary_terms.md](docs/glossary_terms.md) is the cross-walk.
@@ -157,7 +160,18 @@ This project uses the following open-source tools for testing and validation:
 The `maelstrom-lin-kv` binary implements a [Fly.io Distributed Systems
 Challenge](https://fly.io/dist-sys/) style linearizable key-value store using this
 core, allowing it to be tested against Maelstrom's `lin-kv` workload and
-Knossos checker under network partitions, process kills, and pauses.
+Knossos checker under network partitions, process kills, and pauses. When a
+Maelstrom run fails, the first thing to try is the node's trace switch: set
+`MAELSTROM_UVR_TRACE` to a file path and the node appends its per-message
+trace there — it never writes to the binary's spoken-for channels, stdout
+(the Maelstrom wire) and stderr (the harness's node log, where crashes,
+refusals and violations must appear clearly and never drown in volume),
+because the channels belong to the application's protocol, not to logging:
+the trace is bound to a file by nature, not by preference. A busy node
+writes megabytes over a run and the disk available where it runs cannot be
+assumed — cloud or otherwise — so the trace cannot be on by default: a
+little unfortunate, but simply a consequence of the application's special
+nature.
 
 ## Licence
 

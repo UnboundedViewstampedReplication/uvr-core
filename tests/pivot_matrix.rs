@@ -5,9 +5,8 @@
 //!
 //! ```text
 //! qI ∩ qII = {L}
-//! qI  legal under config(e)  , view-change family
-//! qII legal under config(e)  , commit family
-//! qII legal under config(e+1), commit family
+//! qI  legal under config(e+1), the crossing ballot's era (phase-one family)
+//! qII legal under config(e)   (phase-two family of the old era)
 //! ```
 //!
 //! For unweighted threshold quorums the cardinality rule is `|qI| + |qII| =
@@ -65,8 +64,9 @@ fn config_with_weights(order: &[NodeId], weights: &[(NodeId, u32)]) -> Configura
 
 /// The W/X/Y/Z sequence: four nodes, era e has W=2 X=1 Y=1 Z=1, era e+1
 /// has W=1 X=1 Y=2 Z=1 (weights inside the {0, 1, 2} domain, R1). The
-/// leader W is pivotal: its weight drops from 2 to 1 while Y's rises from
-/// 1 to 2, and the pivot split must account for both configurations.
+/// leader W is pivotal under the crossed premise: the construction
+/// enumerates the prospective phase-one set and derives `qII` as the
+/// complement with the leader.
 #[test]
 fn construction_finds_pivot_in_wxyz_sequence() {
     let w = n(0);
@@ -81,6 +81,14 @@ fn construction_finds_pivot_in_wxyz_sequence() {
     let pivot =
         uvr::replica::construct_pivot(&current, &next, w).expect("a pivotal leader finds a split");
 
+    // The enumeration is deterministic, so the crossed shape is pinned:
+    // `qI = {W, Y}` is the first subset in bitmask order that is a
+    // view-change quorum under config(e+1) (weight 3 of threshold 3), and
+    // the complement with the leader is `qII = {X, Z, W}`, a commit
+    // quorum under config(e) (weight 4 of threshold 3).
+    assert_eq!(pivot.q_i, vec![w, y]);
+    assert_eq!(pivot.q_ii, vec![x, z, w]);
+
     // qI ∩ qII = {W}
     let intersection: Vec<NodeId> = pivot
         .q_i
@@ -94,20 +102,17 @@ fn construction_finds_pivot_in_wxyz_sequence() {
         "the intersection is exactly the leader"
     );
 
-    // qI is a view-change quorum under config(e)
+    // qI is a view-change quorum under config(e+1), the crossing
+    // ballot's era
     assert!(
-        WeightedMajority.is_quorum(Role::ViewChange, &current, &pivot.q_i),
-        "qI is legal under config(e)"
+        WeightedMajority.is_quorum(Role::ViewChange, &next, &pivot.q_i),
+        "qI is legal under config(e+1)"
     );
 
-    // qII is a commit quorum under both configs
+    // qII is a commit quorum under config(e), the old era's phase two
     assert!(
         WeightedMajority.is_quorum(Role::Commit, &current, &pivot.q_ii),
         "qII is legal under config(e)"
-    );
-    assert!(
-        WeightedMajority.is_quorum(Role::Commit, &next, &pivot.q_ii),
-        "qII is legal under config(e+1)"
     );
 
     // Cardinality: |qI| + |qII| = N + 1
@@ -143,9 +148,13 @@ fn construction_falls_back_without_fault() {
     let y = n(2);
     let z = n(3);
 
-    // W has weight 1: not pivotal, no legal split exists.
+    // Doubling: the crossing ballot's era weighs each member 2 (total 8,
+    // threshold 5), and every complement-with-the-leader the enumeration
+    // derives from a prospective set carries at most two singletons of
+    // the old era: every qII misses config(e)'s threshold 3, so the
+    // phase-two leg admits nothing and W has no legal split.
     let current = config_with_weights(&[w, x, y, z], &[]);
-    let next = config_with_weights(&[w, x, y, z], &[(y, 2)]);
+    let next = config_with_weights(&[w, x, y, z], &[(w, 2), (x, 2), (y, 2), (z, 2)]);
 
     let pivot = uvr::replica::construct_pivot(&current, &next, w);
     assert_eq!(pivot, None, "a non-pivotal leader falls back");
@@ -186,11 +195,12 @@ fn validation_rejects_duplicate_members() {
 
 #[test]
 fn validation_rejects_intersection_not_exactly_leader() {
-    let y = n(2);
+    let z = n(3);
     let (current, next, mut pivot) = valid_wxyz_pivot();
-    // Add Y to qI: Y is already in qII from construction, so the
-    // intersection becomes {W, Y}, not {W}.
-    pivot.q_i.push(y);
+    // Add Z to qI: Z is already in qII from construction (the
+    // complement-with-the-leader rule), so the intersection becomes
+    // {W, Z}, not {W}.
+    pivot.q_i.push(z);
 
     let w = n(0);
     let refusal = uvr::replica::validate_pivot(&current, &next, w, &pivot)
@@ -233,9 +243,32 @@ fn validation_rejects_leader_absent_from_qii() {
 }
 
 #[test]
-fn validation_rejects_qi_not_legal_under_current() {
+fn validation_rejects_qi_not_legal_under_next() {
     let (current, next, mut pivot) = valid_wxyz_pivot();
-    // Strip qI down to just the leader: weight 2 < threshold 3.
+    // qI = {W, X} is a view-change quorum under config(e) (weight 3 of
+    // threshold 3) and NOT under config(e+1) (weight 2 < 3): the
+    // prospective phase-one set answers to the crossing ballot's era.
+    // qII = the complement with the leader, a commit quorum under
+    // config(e), and the intersection stays {W}.
+    let w = n(0);
+    let x = n(1);
+    pivot.q_i = vec![w, x];
+    pivot.q_ii = vec![n(2), n(3), w];
+
+    let refusal = uvr::replica::validate_pivot(&current, &next, w, &pivot)
+        .expect_err("a qI that is not a view-change quorum under config(e+1) is refused");
+    assert_eq!(
+        refusal,
+        uvr::replica::PivotError::QiNotLegal,
+        "named by the violation"
+    );
+}
+
+#[test]
+fn validation_rejects_sole_leader_qi() {
+    let (current, next, mut pivot) = valid_wxyz_pivot();
+    // Strip qI down to just the leader: weight 1 < threshold 3 under
+    // config(e+1), the crossing ballot's era.
     let w = n(0);
     pivot.q_i = vec![w];
 
@@ -251,7 +284,8 @@ fn validation_rejects_qi_not_legal_under_current() {
 #[test]
 fn validation_rejects_qii_not_legal_under_current() {
     let (current, next, mut pivot) = valid_wxyz_pivot();
-    // Strip qII down to just the leader: weight 2 < threshold 3 in era e.
+    // Strip qII down to just the leader: weight 2 < threshold 3 in era e,
+    // the old era whose phase two commits the establishing operation.
     let w = n(0);
     pivot.q_ii = vec![w];
 
@@ -265,23 +299,21 @@ fn validation_rejects_qii_not_legal_under_current() {
 }
 
 #[test]
-fn validation_rejects_qii_not_legal_under_next() {
+fn validation_accepts_qii_only_current_legal() {
     let (current, next, mut pivot) = valid_wxyz_pivot();
-    // A qII legal under config(e) but not config(e+1): {W, X} has weight
-    // 2+1=3 in era e (threshold 3) but 1+1=2 in era e+1 (threshold 3).
+    // qII = {W, X} is a commit quorum under config(e) (weight 3 of
+    // threshold 3) and NOT under config(e+1) (weight 2 < 3): the crossed
+    // premise asks the phase-two set only of the old era. The
+    // complement-with-the-leader qI = {Y, Z, W} is the crossing ballot's
+    // era quorum (weight 4 of threshold 3), and the intersection stays
+    // {W}.
     let w = n(0);
     let x = n(1);
     pivot.q_ii = vec![w, x];
-    // Fix qI to keep the intersection exactly {W}: qI = (members \ qII) ∪ {W}
     pivot.q_i = vec![n(2), n(3), w];
 
-    let refusal = uvr::replica::validate_pivot(&current, &next, w, &pivot)
-        .expect_err("a qII that is not a commit quorum under config(e+1) is refused");
-    assert_eq!(
-        refusal,
-        uvr::replica::PivotError::QiiNotLegalNext,
-        "named by the violation"
-    );
+    uvr::replica::validate_pivot(&current, &next, w, &pivot)
+        .expect("the phase-two set is asked only of the old era");
 }
 
 // ---------------------------------------------------------------------
@@ -293,17 +325,18 @@ fn plan_reconfigure_accepts_valid_pivot() {
     let mut h = three_node_cluster(TIMEOUT);
     bootstrap(&mut h);
 
-    // A legal reconfiguration with a valid pivot: Increment(n1) takes the
-    // next config to weights [1, 2, 1] (total 4, threshold 3). The pivot
-    // qI={n0,n2}, qII={n0,n1} has qII weight 3 under the next config and
-    // weight 2 under the current, qI weight 2 under the current, and
-    // |qI| + |qII| = 4 = N+1.
+    // A legal reconfiguration with a crossed pivot: `Increment(n1)` takes
+    // the next config to weights [1, 2, 1] (threshold 3). The pivot
+    // qI={n0, n1} is a view-change quorum under the next config (weight 3
+    // of 3, the crossing ballot's era), qII={n0, n2} is a commit quorum
+    // under the current config (weight 2 of 2), and |qI| + |qII| = 4 =
+    // N+1. The proposal is planned, not refused.
     let outcome = h.reconfigure(
         n(0),
         SystemOperation::Increment(n(1)),
         Some(Pivot {
-            q_i: vec![n(0), n(2)],
-            q_ii: vec![n(0), n(1)],
+            q_i: vec![n(0), n(1)],
+            q_ii: vec![n(0), n(2)],
         }),
     );
     // The operation is legal (Increment of a member), so the transition
@@ -315,9 +348,12 @@ fn plan_reconfigure_accepts_valid_pivot() {
     );
 }
 
-/// Enumerates both quorum families through their public predicates. The next
-/// configuration may admit or remove an identity, so unknown members must be
-/// rejected by the predicates rather than treated as zero-weight members.
+/// Enumerates both quorum families through their public predicates, under
+/// the crossed premise: the prospective phase-one set `qI` is measured in
+/// the crossing ballot's era, the phase-two set `qII` in the current era.
+/// The next configuration may admit or remove an identity, so unknown
+/// members must be rejected by the predicates rather than treated as
+/// zero-weight members.
 fn legal_boundary_quorum_pairs(current: &Configuration, next: &Configuration) -> Vec<Pivot> {
     let members: Vec<_> = current
         .order()
@@ -344,13 +380,11 @@ fn legal_boundary_quorum_pairs(current: &Configuration, next: &Configuration) ->
         .collect();
     let mut pairs = Vec::new();
     for q_i in &subsets {
-        if !WeightedMajority.is_quorum(Role::ViewChange, current, q_i) {
+        if !WeightedMajority.is_quorum(Role::ViewChange, next, q_i) {
             continue;
         }
         for q_ii in &subsets {
-            if WeightedMajority.is_quorum(Role::Commit, current, q_ii)
-                && WeightedMajority.is_quorum(Role::Commit, next, q_ii)
-            {
+            if WeightedMajority.is_quorum(Role::Commit, current, q_ii) {
                 pairs.push(Pivot {
                     q_i: q_i.clone(),
                     q_ii: q_ii.clone(),
@@ -378,10 +412,15 @@ fn minimum_overlap_without(pairs: &[Pivot], failed: NodeId) -> Option<usize> {
 /// consensus-membership reconfiguration notes (raft-like-reconfiguration
 /// branch, the weighted-rows section).
 /// This checks their five-node extension against this crate's pivot contract:
-/// qI is legal in the current era; qII is legal in both eras. Safety of all
-/// six boundaries is distinct from availability of a live singleton split.
-/// In particular, doubling cannot restore such a split after the old node
-/// fails: both quorums still need three of the four original survivors.
+/// qI is legal in the crossing ballot's era; qII is legal in the current era.
+/// Safety of all six boundaries is distinct from availability of a live
+/// singleton split. In particular, doubling cannot restore such a split
+/// after the old node fails: both quorums still need three of the four
+/// original survivors. The failed-node boundary expectations are the
+/// crossed-leg arithmetic's own: at the departure boundary the successor
+/// era does not carry the failed member, so a `qI` that rides the joined
+/// standby's successor-era weight can share as little as one member with a
+/// still-live `qII`.
 #[test]
 fn five_node_weighted_replacement_checks_safety_and_live_pivots_at_every_boundary() {
     let old = n(4);
@@ -402,7 +441,7 @@ fn five_node_weighted_replacement_checks_safety_and_live_pivots_at_every_boundar
 
     let mut current = initial.clone();
     let mut slot = uvr::configuration::INIT_SLOT;
-    let expected_failed_overlap = [2, 2, 2, 2, 1, 1];
+    let expected_failed_overlap = [2, 2, 2, 1, 1, 1];
     for (boundary, step) in steps.iter().enumerate() {
         slot = slot.next().expect("slot space");
         let next = current.apply(step, slot).expect("the weighted step folds");
@@ -429,8 +468,9 @@ fn five_node_weighted_replacement_checks_safety_and_live_pivots_at_every_boundar
         current = next;
     }
 
-    // The shortened unit schedule is safe too, but its first boundary has
-    // the same obstruction: no singleton split among the four survivors.
+    // The shortened unit schedule is safe too, and its first boundary
+    // keeps the same obstruction the doubled rows show: no singleton
+    // split among the four survivors.
     let shortened = initial
         .apply(
             &SystemOperation::Batch(vec![

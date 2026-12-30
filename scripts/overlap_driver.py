@@ -6,7 +6,7 @@ Glue, and nothing more. The bindings load the built library and declare the
 eight `uvr_overlap_*` calls. The driver then plays the host: it keeps the
 boundary and the runtime bytes exactly as a host would keep them, walks the
 collect, cast and install sequence of the Java example boundary, and offers the
-negative controls. Every status, returned state and guard is checked; any
+mutations. Every status, returned state and guard is checked; any
 surprise ends the script with a non-zero status. The script holds no protocol
 logic and no state beyond the bytes the calls return. Standard library only.
 """

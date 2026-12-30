@@ -342,13 +342,13 @@ produces on each node.
 | `VrrCoreReincarnationFiveViews.cfg` | exhaustive, 5 nodes, `MaxViews = 1`, `MaxDead = 2`: one replacement of a live leader, unrationed replacement of a dead one, the victim plus one further death, all invariants | green: 17,394,566 distinct / 371,140,753 generated, depth 32, 27m34s |
 | `VrrCoreReincarnationFiveCompletes.cfg` | liveness under `FairSpec`, `PROPERTY Completes`, `MaxViews = 0`, `MaxDead = 2`: the leader may die and is replaced, all invariants | green: 126,301 distinct / 2,318,131 generated, depth 26, 19.0s; `Completes` checked over the complete state graph |
 | `VrrCoreReincarnationFiveStall.cfg` | expected failure: as FiveCompletes with `MaxDead = 3` | red by `Completes`: stall reached at 59,666 distinct / 426,526 generated, 3.8s; the trace ends stuttering at `era = 0` with two live voters holding weight 2 of 4 |
-| `VrrCoreReincarnationM1.cfg` | mutation: era 1 skips the decrement, era 2 leaves the victim at weight 2 | red by `MassRule`: the leave moves 2 units, counterexample records `moved[2][c] = 2` |
-| `VrrCoreReincarnationM2.cfg` | mutation: one-era swap, the unfenced victim evicted and d promoted in one era | red by `MassRule`: the swap evicts at full weight, counterexample records `moved[1][c] = 2` |
-| `VrrCoreReincarnationFiveM1.cfg` | mutation at 5 nodes (a:1, b:1, c:1, e:1, f:1): era 1 skips the decrement, era 2 leaves the victim at weight 2 | red by `MassRule`: the leave moves 2 units, counterexample records `moved[2][f] = 2` |
-| `VrrCoreReincarnationFiveM2.cfg` | mutation at 5 nodes: one-era swap, the unfenced victim evicted and d promoted in one era | red by `MassRule`: the swap evicts at full weight, counterexample records `moved[1][f] = 2` |
-| `VrrCoreReincarnationM3.cfg` | mutation: the sequence runs without the fence (no bump) | red by `RebornAfterFence`: d holds weight 1 while `bumped = {}` |
-| `VrrCoreReincarnationM4.cfg` | mutation: the sequence aborts after era 1, era 2 never proposed | red by `SequenceCompletes`: `aborted = TRUE` with `quorums[2] = {}` |
-| `VrrCoreReincarnationM5.cfg` | mutation: weight-0 identities' replies counted in quorums | red by `NoStandbyVote`: the weight-0 identity d is counted in `quorums[1]` |
+| `VrrCoreReincarnationM1.cfg` | mutation: era 1 skips the decrement, era 2 leaves the victim at weight 2 | caught by `MassRule`: the leave moves 2 units, counterexample records `moved[2][c] = 2` |
+| `VrrCoreReincarnationM2.cfg` | mutation: one-era swap, the unfenced victim evicted and d promoted in one era | caught by `MassRule`: the swap evicts at full weight, counterexample records `moved[1][c] = 2` |
+| `VrrCoreReincarnationFiveM1.cfg` | mutation at 5 nodes (a:1, b:1, c:1, e:1, f:1): era 1 skips the decrement, era 2 leaves the victim at weight 2 | caught by `MassRule`: the leave moves 2 units, counterexample records `moved[2][f] = 2` |
+| `VrrCoreReincarnationFiveM2.cfg` | mutation at 5 nodes: one-era swap, the unfenced victim evicted and d promoted in one era | caught by `MassRule`: the swap evicts at full weight, counterexample records `moved[1][f] = 2` |
+| `VrrCoreReincarnationM3.cfg` | mutation: the sequence runs without the fence (no bump) | caught by `RebornAfterFence`: d holds weight 1 while `bumped = {}` |
+| `VrrCoreReincarnationM4.cfg` | mutation: the sequence aborts after era 1, era 2 never proposed | caught by `SequenceCompletes`: `aborted = TRUE` with `quorums[2] = {}` |
+| `VrrCoreReincarnationM5.cfg` | mutation: weight-0 identities' replies counted in quorums | caught by `NoStandbyVote`: the weight-0 identity d is counted in `quorums[1]` |
 
 The 2-node run is the load-bearing case: after b is fenced, the total member
 weight is 1, so the crossing batch commits under the leader's casting vote

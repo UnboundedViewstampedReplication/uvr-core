@@ -1,0 +1,3 @@
+# Excluded from the scripts/ seal: one path or name per line.
+# Interpreter bytecode caches are generated artifacts, not proof inputs.
+__pycache__/

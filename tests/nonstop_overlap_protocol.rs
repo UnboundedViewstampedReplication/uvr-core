@@ -24,14 +24,14 @@ use uvr::progress::Status;
 use uvr::replica::{Pivot, PlanRefusal};
 use uvr::wire::Tag;
 
-/// The pivot the scripts run (§8.7.6): `qI = {n0, n2}` is a view-change
-/// quorum under the genesis configuration, `qII = {n0, n1}` is a commit
-/// quorum under both configurations (weight 3 of 4 in era 2), and the
-/// two sets intersect in exactly the leader n0.
+/// The pivot the scripts run (§8.7.6, the crossed premise): `qI = {n0,
+/// n1}` is a view-change quorum under config(e+1) (weight 3 of 4 in era
+/// 2), `qII = {n0, n2}` is a commit quorum under config(e) (weight 2 of
+/// 2), and the two sets intersect in exactly the leader n0.
 fn overlap_pivot() -> Pivot {
     Pivot {
-        q_i: vec![n(0), n(2)],
-        q_ii: vec![n(0), n(1)],
+        q_i: vec![n(0), n(1)],
+        q_ii: vec![n(0), n(2)],
     }
 }
 
@@ -84,7 +84,7 @@ fn establish(h: &mut Harness) -> DeliveryOutcome {
         matches!(outcome, StepOutcome::Published { .. }),
         "the establishing proposal publishes: {outcome:?}"
     );
-    deliver(h, n(1), Tag::Prepare);
+    deliver(h, n(2), Tag::Prepare);
     deliver(h, n(0), Tag::PrepareOk)
 }
 
@@ -102,7 +102,7 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
     );
     let sent = sends(&outcome);
     assert_eq!(sent.len(), 1, "the pivot routes the Prepare: {sent:?}");
-    assert_eq!(sent[0].0, n(1), "qII − {{L}} is exactly n1");
+    assert_eq!(sent[0].0, n(2), "qII − {{L}} is exactly n2");
     assert_eq!(sent[0].1, Era::new(1), "the route era is the entry's era");
     let Body::Prepare { entry, .. } = &sent[0].2.body else {
         panic!("the send is the establishing Prepare");
@@ -110,7 +110,7 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
     assert_eq!(entry.slot, Slot(3));
     assert_eq!(entry.era, Era::new(1));
     assert!(
-        h.peek_queued(n(2), Tag::Prepare).is_none(),
+        h.peek_queued(n(1), Tag::Prepare).is_none(),
         "never qII-outsiders"
     );
     assert_eq!(
@@ -123,7 +123,7 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
     // the pivot lands on the era record, and the solicitation goes to
     // `qI − {L}` (never `qII − {L}`) while the leader stays in view
     // (1, 0).
-    deliver(&mut h, n(1), Tag::Prepare);
+    deliver(&mut h, n(2), Tag::Prepare);
     let commit = deliver(&mut h, n(0), Tag::PrepareOk);
     let sent = sends(&commit.outcome);
     let solicitations: Vec<_> = sent
@@ -131,7 +131,7 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
         .filter(|(_, _, message)| message.header.tag == Tag::PlannedViewChange)
         .collect();
     assert_eq!(solicitations.len(), 1, "exactly one solicitation: {sent:?}");
-    assert_eq!(solicitations[0].0, n(2), "qI − {{L}} is exactly n2");
+    assert_eq!(solicitations[0].0, n(1), "qI − {{L}} is exactly n1");
     assert_eq!(
         solicitations[0].1,
         Era::new(1),
@@ -140,7 +140,7 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
     assert_eq!(solicitations[0].2.header.view, transition_view());
     assert!(
         sent.iter()
-            .all(|(to, _, message)| *to != n(1) || message.header.tag != Tag::PlannedViewChange),
+            .all(|(to, _, message)| *to != n(2) || message.header.tag != Tag::PlannedViewChange),
         "qII − {{L}} never sees the solicitation"
     );
     let record = h
@@ -164,7 +164,7 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
     // Step 3: the qI recipient answers with PLANNED evidence and RETAINS
     // its view, no fence, still Normal in (1, 0), and opens the suffix
     // fallback fetch for the establishing operation it never saw.
-    let answer = deliver(&mut h, n(2), Tag::PlannedViewChange);
+    let answer = deliver(&mut h, n(1), Tag::PlannedViewChange);
     let sent = sends(&answer.outcome);
     let evidence = sent
         .iter()
@@ -189,15 +189,19 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
         "the fetch runs under the current view"
     );
     assert_eq!(
-        status_of(&h, n(2)),
+        status_of(&h, n(1)),
         Status::Normal,
         "no fence (§8.7.7 step 2)"
     );
-    assert_eq!(current_view(&h, n(2)), view(0), "current_view = v retained");
+    assert_eq!(current_view(&h, n(1)), view(0), "current_view = v retained");
 
-    // Step 4 (interleaved): the client stream continues, an ordinary
-    // era-(e+1) prepare commits through qII while the planned exchange
-    // is mid-flight.
+    // Step 4 (interleaved): the client stream continues while the planned
+    // exchange is mid-flight. The pivot's phase-two set is the OLD era's,
+    // so its member n2 is light in era 2 and the qI member n1 never saw
+    // the establishing slot: no mid-flight acceptance commits on its own
+    // weight, the stream's slots commit through the successor era's
+    // quorum when a full ack rides (§4's cumulative acknowledgement,
+    // step 7 below).
     let proposal = h.propose(n(0), op_id(1), b"overlap-a");
     let sent = sends(&proposal);
     assert_eq!(
@@ -217,35 +221,46 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
         sent.iter().all(|(_, era, _)| *era == Era::new(2)),
         "routed under the entry's era"
     );
-    deliver(&mut h, n(1), Tag::Prepare);
+    deliver(&mut h, n(2), Tag::Prepare);
     deliver(&mut h, n(0), Tag::PrepareOk);
     assert_eq!(
         snap(&h, n(0)).committed,
-        4,
-        "the client operation committed through qII = {{n0, n1}} mid-transition"
+        3,
+        "the pivot's phase-two acceptor is light in the successor era: {{n0, n2}} weighs 2 of the era-2 threshold 3, qII is the OLD era's phase two"
     );
+    deliver(&mut h, n(1), Tag::Prepare);
+
+    // At the gapped member the mid-flight prepare is refused whole, the
+    // contiguous-prefix fetch riding it: n1 never saw the establishing
+    // slot, because the pivot's phase-two set is the OLD era's.
+    deliver(&mut h, n(0), Tag::GetState);
+    deliver(&mut h, n(1), Tag::NewState);
+
+    // Step 5: the qI member's fetch folds the era through the ordinary
+    // state-transfer path — the establishing slot and the mid-flight
+    // slot install whole, still no view change anywhere.
+    assert_eq!(
+        current_era(&h, n(1)),
+        Era::new(2),
+        "the fetched commit folded the era"
+    );
+    assert_eq!(snap(&h, n(1)).committed, 3);
+    assert_eq!(
+        snap(&h, n(1)).accepted,
+        4,
+        "the mid-flight slot installed whole"
+    );
+    assert_eq!(
+        status_of(&h, n(1)),
+        Status::Normal,
+        "retention survives the fetch"
+    );
+    assert_eq!(current_view(&h, n(1)), view(0));
     assert_eq!(
         current_view(&h, n(0)),
         view(0),
         "and the leader is still in v"
     );
-
-    // Step 5: the responder's fetch folds the era through the ordinary
-    // state-transfer path, still no view change anywhere.
-    deliver(&mut h, n(0), Tag::GetState);
-    deliver(&mut h, n(2), Tag::NewState);
-    assert_eq!(
-        current_era(&h, n(2)),
-        Era::new(2),
-        "the fetched commit folded the era"
-    );
-    assert_eq!(snap(&h, n(2)).committed, 4);
-    assert_eq!(
-        status_of(&h, n(2)),
-        Status::Normal,
-        "retention survives the fetch"
-    );
-    assert_eq!(current_view(&h, n(2)), view(0));
 
     // Step 6: the planned answer completes the quorum, the casting vote
     // and the switch are ONE published transition, and StartView(v')
@@ -284,8 +299,8 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
     };
     assert_eq!(
         *committed,
-        Slot(4),
-        "the committed frontier the vote certified"
+        Slot(3),
+        "the committed frontier the vote certified: the mid-flight slot 4 is still uncommitted, no acceptance of it carries a quorum of the slot's own era"
     );
     assert_eq!(
         current_view(&h, n(0)),
@@ -313,18 +328,24 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
         assert_eq!(status_of(&h, id), Status::Normal);
     }
     h.propose(n(0), op_id(2), b"overlap-b");
-    // The light responder's answer does NOT commit: {n0, n2} weighs 2
-    // under the era-2 threshold 3, the transition's whole point is that
-    // qII, not qI, carries the stream.
+    // The phase-two member's acceptance does NOT commit the successor
+    // stream: {n0, n2} weighs 2 under the era-2 threshold 3 — the
+    // pivot's qII is the OLD era's phase two, not the successor's — and
+    // the transition's whole point is that the successor era's QII_(e+1)
+    // carries the stream.
     deliver_matching(&mut h, n(2), Tag::Prepare, Slot(5));
     deliver_matching(&mut h, n(0), Tag::PrepareOk, Slot(5));
-    assert_eq!(snap(&h, n(0)).committed, 4, "qI alone cannot commit");
+    assert_eq!(
+        snap(&h, n(0)).committed,
+        3,
+        "the phase-two member's acceptance cannot commit the successor stream: {{n0, n2}} weighs 2 of the era-2 threshold 3"
+    );
     deliver_matching(&mut h, n(1), Tag::Prepare, Slot(5));
     deliver_matching(&mut h, n(0), Tag::PrepareOk, Slot(5));
     assert_eq!(
         snap(&h, n(0)).committed,
         5,
-        "the heavy qII member commits it"
+        "the heavy successor member's ack vouches cumulatively for the gapped mid-flight slot: the stream commits whole"
     );
 
     h.deliver_all();
@@ -343,10 +364,10 @@ fn overlap_transition_runs_the_seven_steps_without_stopping_the_stream() {
     );
     assert_eq!(
         h.journal_entries(n(0)),
-        h.journal_entries(n(2)),
+        h.journal_entries(n(1)),
         "the qI member's history is the leader's"
     );
-    assert_eq!(current_era(&h, n(2)), Era::new(2));
+    assert_eq!(current_era(&h, n(1)), Era::new(2));
 }
 
 #[test]
@@ -358,7 +379,7 @@ fn solicitation_duplicate_and_evidence_duplicate_are_idempotent() {
     // The solicitation is answered statelessly: a duplicate delivery
     // produces the same planned answer, and the recipient still retains
     // its view.
-    deliver(&mut h, n(2), Tag::PlannedViewChange);
+    deliver(&mut h, n(1), Tag::PlannedViewChange);
     let solicitation = Message {
         header: uvr::wire::Header {
             tag: Tag::PlannedViewChange,
@@ -367,9 +388,9 @@ fn solicitation_duplicate_and_evidence_duplicate_are_idempotent() {
         },
         body: Body::PlannedViewChange {},
     };
-    h.inject(n(0), n(2), solicitation);
-    assert_eq!(status_of(&h, n(2)), Status::Normal, "still no fence");
-    assert_eq!(current_view(&h, n(2)), view(0));
+    h.inject(n(0), n(1), solicitation);
+    assert_eq!(status_of(&h, n(1)), Status::Normal, "still no fence");
+    assert_eq!(current_view(&h, n(1)), view(0));
 
     // Both answers reach the leader: the first completes the quorum and
     // publishes the transition; the second is stale by name and moves
@@ -395,7 +416,7 @@ fn solicitation_duplicate_and_evidence_duplicate_are_idempotent() {
 
     h.deliver_all();
     h.assert_safety();
-    assert_eq!(h.journal_entries(n(0)), h.journal_entries(n(2)));
+    assert_eq!(h.journal_entries(n(0)), h.journal_entries(n(1)));
 }
 
 #[test]
@@ -407,38 +428,38 @@ fn reordered_start_view_is_retained_and_installed_by_the_tick_redrive() {
     // The responder answers and opens its fetch, but the leader's
     // transition completes BEFORE the fetch does: the StartView arrives
     // at a node whose table does not yet record the successor era.
-    deliver(&mut h, n(2), Tag::PlannedViewChange);
+    deliver(&mut h, n(1), Tag::PlannedViewChange);
     deliver(&mut h, n(0), Tag::DoViewChange);
     assert_eq!(current_view(&h, n(0)), transition_view());
 
     // The offer is not dropped: it is retained, and the already-open
     // fetch keeps running (the contiguous-prefix rule, applied to the era
-    let offer = deliver(&mut h, n(2), Tag::StartView);
+    let offer = deliver(&mut h, n(1), Tag::StartView);
     assert!(
         matches!(offer.outcome, StepOutcome::Published { .. }),
         "the early offer is retained, not refused: {:?}",
         offer.outcome
     );
-    assert_eq!(status_of(&h, n(2)), Status::Normal);
-    assert_eq!(current_view(&h, n(2)), view(0), "not yet installed");
+    assert_eq!(status_of(&h, n(1)), Status::Normal);
+    assert_eq!(current_view(&h, n(1)), view(0), "not yet installed");
 
     // The fetch completes through the leader's post-switch serving; the
     // era folds; the ordinary tick re-runs the retained ruling and the
     // node installs the transition view.
     deliver(&mut h, n(0), Tag::GetState);
-    deliver(&mut h, n(2), Tag::NewState);
-    assert_eq!(current_era(&h, n(2)), Era::new(2));
-    h.tick(n(2));
+    deliver(&mut h, n(1), Tag::NewState);
+    assert_eq!(current_era(&h, n(1)), Era::new(2));
+    h.tick(n(1));
     assert_eq!(
-        current_view(&h, n(2)),
+        current_view(&h, n(1)),
         transition_view(),
         "the retained offer installed"
     );
-    assert_eq!(status_of(&h, n(2)), Status::Normal);
+    assert_eq!(status_of(&h, n(1)), Status::Normal);
 
     h.deliver_all();
     h.assert_safety();
-    assert_eq!(h.journal_entries(n(0)), h.journal_entries(n(2)));
+    assert_eq!(h.journal_entries(n(0)), h.journal_entries(n(1)));
 }
 
 #[test]
@@ -451,7 +472,7 @@ fn leader_serves_the_fetch_across_its_own_switch() {
     // switched: serving is read-only retransmission, and a known era is
     // a known era (§13.1), the leader answers from view v' for the
     // current-view request.
-    deliver(&mut h, n(2), Tag::PlannedViewChange);
+    deliver(&mut h, n(1), Tag::PlannedViewChange);
     deliver(&mut h, n(0), Tag::DoViewChange);
     assert_eq!(current_view(&h, n(0)), transition_view());
     let served = deliver(&mut h, n(0), Tag::GetState);
@@ -467,14 +488,14 @@ fn leader_serves_the_fetch_across_its_own_switch() {
     );
     assert_eq!(chunk.2.header.view, view(0), "echoing the request's view");
 
-    deliver(&mut h, n(2), Tag::NewState);
-    assert_eq!(current_era(&h, n(2)), Era::new(2));
-    deliver(&mut h, n(2), Tag::StartView);
-    assert_eq!(current_view(&h, n(2)), transition_view());
+    deliver(&mut h, n(1), Tag::NewState);
+    assert_eq!(current_era(&h, n(1)), Era::new(2));
+    deliver(&mut h, n(1), Tag::StartView);
+    assert_eq!(current_view(&h, n(1)), transition_view());
 
     h.deliver_all();
     h.assert_safety();
-    assert_eq!(h.journal_entries(n(0)), h.journal_entries(n(2)));
+    assert_eq!(h.journal_entries(n(0)), h.journal_entries(n(1)));
 }
 
 #[test]
@@ -537,9 +558,10 @@ fn transition_view_exhaustion_refuses_the_proposal_before_the_log() {
     );
 
     // Step 5's `v'` does not exist: the refusal is named, and the
-    // operation never entered the log. The pivot is legal under era 2's
-    // arithmetic ({n0, n1} a view quorum, {n0, n2} a commit quorum under
-    // both configurations), so ONLY the exhaustion refuses.
+    // operation never entered the log. The pivot is legal under the
+    // crossed arithmetic ({n0, n1} a view-change quorum under
+    // config(e+1) of the proposal's own fold, {n0, n2} a commit quorum
+    // under config(e)), so ONLY the exhaustion refuses.
     let exhaustion_pivot = Pivot {
         q_i: vec![n(0), n(1)],
         q_ii: vec![n(0), n(2)],
