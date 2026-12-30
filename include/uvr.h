@@ -166,8 +166,19 @@ typedef struct {
 uvr_progress uvr_replica_progress(const uvr_replica *replica);
 
 /* Observation is for host persistence and diagnostics, not the peer codec
- * (`docs/uvr-durability-model.md` §7; `docs/architecture.md` W3). */
+ * (`docs/uvr-durability-model.md` §7; `docs/architecture.md` W3).
+ *
+ * uvr_replica_last_refusal names why the replica's most recent
+ * uvr_replica_step refused (returned 2): a freshly allocated string, or NULL
+ * when no step has refused, when the last step succeeded, or for a NULL
+ * replica. The refusal channel is this accessor, never stderr: seam
+ * diagnostics on stderr do not exist on wasm32-unknown-unknown.
+ *
+ * The string-free law: every string this header returns is released with
+ * uvr_string_free, exactly once, and with no other deallocator; the free is
+ * NULL-safe. */
 char *uvr_replica_config_json(const uvr_replica *replica);
+char *uvr_replica_last_refusal(const uvr_replica *replica);
 void uvr_string_free(char *text);
 uvr_bytes *uvr_replica_journal(const uvr_replica *replica);
 void uvr_journal_free(uvr_bytes *bytes);

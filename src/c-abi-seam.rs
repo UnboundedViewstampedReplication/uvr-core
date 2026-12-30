@@ -40,6 +40,10 @@ type Core = Replica<SegmentedBlackboard>;
 pub struct UvrReplica {
     core: Core,
     effects: VecDeque<CEffect>,
+    /// Why the most recent `uvr_replica_step` refused (returned 2), cleared
+    /// by a successful step and `None` before any refusal; the host reads it
+    /// through `uvr_replica_last_refusal`.
+    last_refusal: Option<String>,
 }
 
 #[repr(C)]
@@ -157,6 +161,7 @@ pub unsafe extern "C" fn uvr_replica_provision(
             Box::into_raw(Box::new(UvrReplica {
                 core,
                 effects: VecDeque::new(),
+                last_refusal: None,
             }))
         })
         .map_err(|reason| format!("{reason:?}"))
@@ -200,18 +205,21 @@ pub unsafe extern "C" fn uvr_replica_free(replica: *mut UvrReplica) {
 /// Applies one host input (`docs/uvr-durability-model.md` §7 and §12;
 /// `docs/architecture.md` S2). Returns 0 when planned and published (or
 /// parked with no effects), and 2 for invalid foreign input or a refused
-/// transition.
+/// transition. A refusal records its reason for `uvr_replica_last_refusal`;
+/// a successful step clears the recorded reason.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *const CInput) -> i32 {
     let Some(replica) = (unsafe { replica.as_mut() }) else {
         return 2;
     };
     let Some(input) = (unsafe { input.as_ref() }) else {
+        replica.last_refusal = Some("the input is null".to_string());
         return 2;
     };
     let payload = if input.payload.data.is_null() && input.payload.len == 0 {
         &[][..]
     } else if input.payload.data.is_null() {
+        replica.last_refusal = Some("the payload is null with a nonzero length".to_string());
         return 2;
     } else {
         unsafe { std::slice::from_raw_parts(input.payload.data, input.payload.len) }
@@ -233,7 +241,10 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
                 from: NodeId(id(input.from)),
                 message,
             },
-            Err(_) => return 2,
+            Err(error) => {
+                replica.last_refusal = Some(format!("the peer payload did not decode: {error:?}"));
+                return 2;
+            }
         },
         3 => Input::Applied {
             slot: Slot(input.slot),
@@ -254,9 +265,15 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
                 pivot: None,
                 nomination: None,
             },
-            None => return 2,
+            None => {
+                replica.last_refusal = Some("the reconfigure operation is unsupported".to_string());
+                return 2;
+            }
         },
-        _ => return 2,
+        other => {
+            replica.last_refusal = Some(format!("unknown input kind {other}"));
+            return 2;
+        }
     };
     let result = catch_unwind(AssertUnwindSafe(|| {
         let journal = replica.core.journal().view();
@@ -270,14 +287,17 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
                 &journal,
             )
             .map_err(|reason| {
+                #[cfg(not(target_arch = "wasm32"))]
                 eprintln!("C ABI plan refused: {reason:?}");
+                format!("{reason:?}")
             })?;
         match replica.core.publish(planned) {
             Ok(PublishOutcome::Published { effects, .. }) => Ok(effects),
             Ok(PublishOutcome::Parked { .. }) => Ok(Vec::new()),
             Err(reason) => {
+                #[cfg(not(target_arch = "wasm32"))]
                 eprintln!("C ABI publish refused: {reason:?}");
-                Err(())
+                Err(format!("{reason:?}"))
             }
         }
     }));
@@ -288,10 +308,17 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
                     replica.effects.push_back(effect);
                 }
             }
+            replica.last_refusal = None;
             0
         }
-        Ok(Err(())) => 2,
-        Err(_) => 2,
+        Ok(Err(reason)) => {
+            replica.last_refusal = Some(reason);
+            2
+        }
+        Err(_) => {
+            replica.last_refusal = Some("the step panicked".to_string());
+            2
+        }
     }
 }
 
@@ -434,6 +461,25 @@ pub unsafe extern "C" fn uvr_replica_status(replica: *const UvrReplica) -> u32 {
         .unwrap_or(0)
 }
 
+/// Why the most recent `uvr_replica_step` refused (returned 2): a fresh C
+/// string the caller releases with `uvr_string_free`, or NULL when no step
+/// has refused, when the last step succeeded, or for a NULL replica
+/// (`include/uvr.h`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uvr_replica_last_refusal(
+    replica: *const UvrReplica,
+) -> *mut std::ffi::c_char {
+    let Some(replica) = (unsafe { replica.as_ref() }) else {
+        return std::ptr::null_mut();
+    };
+    match &replica.last_refusal {
+        Some(reason) => std::ffi::CString::new(reason.as_str())
+            .expect("a refusal reason has no NUL")
+            .into_raw(),
+        None => std::ptr::null_mut(),
+    }
+}
+
 /// JSON rendering of the current committed configuration and its history
 /// (`docs/uvr-durability-model.md` §8.7.1). This is host-facing observability
 /// only, never a second wire protocol (`docs/architecture.md` W3); free the
@@ -471,8 +517,9 @@ pub unsafe extern "C" fn uvr_replica_config_json(
         .into_raw()
 }
 
-/// Releases a string returned by the observation ABI.
-#[cfg(feature = "serde")]
+/// Releases a string returned by the observation ABI
+/// (`uvr_replica_config_json`, `uvr_replica_last_refusal`). Pure ownership
+/// code: no serde is involved, so this free is not feature-gated.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_string_free(text: *mut std::ffi::c_char) {
     if !text.is_null() {
