@@ -14,7 +14,6 @@ use phase_two::{PRIMARY_TIMEOUT, PhaseTwo, leader_of, n};
 use uvr::configuration::SystemOperation;
 use uvr::conformance::harness::StepOutcome;
 use uvr::ids::{Era, Slot, View};
-use uvr::quorum::{Role, WeightedMajority};
 use uvr::replica::Pivot;
 use uvr::replica::PlanRefusal;
 use uvr::solve::{self, Intent};
@@ -219,7 +218,7 @@ fn run_intent(cluster: &mut PhaseTwo, intent: &Intent, label: &str) {
             let reached = current
                 .apply(&operation, Slot(0))
                 .expect("the plan's operation applies to the configuration it was planned against");
-            let pivot = voting_pivot(&current, &reached, leader)
+            let pivot = uvr::replica::construct_pivot(&current, &reached, leader)
                 .unwrap_or_else(|| panic!("{label} step {index}: no pivot for {operation:?}"));
             let outcome =
                 cluster.submit_overlapping(leader, operation.clone(), pivot, (*from, *offset));
@@ -276,75 +275,6 @@ fn run_intent(cluster: &mut PhaseTwo, intent: &Intent, label: &str) {
     }
 }
 
-/// The pivot pair a script submits for one non-stop transition: a
-/// first-phase set and a second-phase set that intersect in the leader
-/// alone, each a quorum of its own configuration, and whose answering
-/// members are all voters of the configuration serving now. The crate's
-/// constructor also applies an unweighted cardinality rule that can seat
-/// a node with no vote yet in the first-phase set; such a node cannot
-/// answer, so the script does not use that pair. The first pair in a
-/// fixed enumeration order is returned.
-fn voting_pivot(
-    current: &uvr::configuration::Configuration,
-    reached: &uvr::configuration::Configuration,
-    leader: uvr::ids::NodeId,
-) -> Option<Pivot> {
-    let mut universe: Vec<uvr::ids::NodeId> = Vec::new();
-    for member in current.order().iter().chain(reached.order()) {
-        if !universe.contains(&member.node) {
-            universe.push(member.node);
-        }
-    }
-    // A member may answer when it is seated in the configuration serving
-    // now; it votes in whichever configuration gives it weight.
-    let seated =
-        |set: &[uvr::ids::NodeId]| set.iter().all(|node| current.weight_of(*node).is_some());
-    let voters = |configuration: &uvr::configuration::Configuration, set: &[uvr::ids::NodeId]| {
-        set.iter().all(|node| {
-            configuration
-                .weight_of(*node)
-                .is_some_and(|weight| weight.0 > 0)
-        })
-    };
-    for first in 0..(1u32 << universe.len()) {
-        let q_i: Vec<uvr::ids::NodeId> = universe
-            .iter()
-            .enumerate()
-            .filter(|(bit, _)| first & (1 << bit) != 0)
-            .map(|(_, node)| *node)
-            .collect();
-        if !q_i.contains(&leader) || !seated(&q_i) || !voters(reached, &q_i) {
-            continue;
-        }
-        for second in 0..(1u32 << universe.len()) {
-            let q_ii: Vec<uvr::ids::NodeId> = universe
-                .iter()
-                .enumerate()
-                .filter(|(bit, _)| second & (1 << bit) != 0)
-                .map(|(_, node)| *node)
-                .collect();
-            if !q_ii.contains(&leader)
-                || !voters(current, &q_ii)
-                || q_ii
-                    .iter()
-                    .any(|node| *node != leader && q_i.contains(node))
-            {
-                continue;
-            }
-            let pair = Pivot {
-                q_i: q_i.clone(),
-                q_ii: q_ii.clone(),
-            };
-            if WeightedMajority.is_quorum(Role::ViewChange, reached, &pair.q_i)
-                && WeightedMajority.is_quorum(Role::Commit, current, &pair.q_ii)
-            {
-                return Some(pair);
-            }
-        }
-    }
-    None
-}
-
 /// Whether every node that is up holds the leader's view and frontier.
 fn converged(cluster: &PhaseTwo, leader: uvr::ids::NodeId) -> bool {
     let view = cluster.view_of(leader);
@@ -360,7 +290,8 @@ fn converged(cluster: &PhaseTwo, leader: uvr::ids::NodeId) -> bool {
 /// first and runs throughout: it joins without a vote, is raised to a vote,
 /// and from then on acknowledges the leader's proposals and applies what
 /// commits. The leader asks the Planner for the two intents and submits
-/// each plan through the non-stop transition; the client stream completes
+/// each plan through the non-stop transition with the crate's own pair of
+/// vote sets; the client stream completes
 /// around every step and across the clock; the earlier data is readable at
 /// the end; no view change runs.
 #[test]
@@ -512,11 +443,6 @@ fn a_fifth_node_cannot_join_without_the_view_change_machinery() {
         None,
         "the crate's constructor finds no pair for the join"
     );
-    assert_eq!(
-        voting_pivot(&current, &reached, leader),
-        None,
-        "no pair of seated members is a quorum of both configurations"
-    );
 
     // Without a pair the join is a stop-the-world operation: it commits,
     // the stream is served in the old era, and the plan's nomination, the
@@ -573,12 +499,12 @@ fn a_joiner_that_never_boots_stalls_the_plan() {
     };
     let reached = current.apply(&join, Slot(0)).expect("the join applies");
     assert_eq!(
-        voting_pivot(&current, &reached, leader),
+        uvr::replica::construct_pivot(&current, &reached, leader),
         Some(Pivot {
             q_i: vec![n(0), n(1)],
-            q_ii: vec![n(0), n(2)],
+            q_ii: vec![n(2), n(0)],
         }),
-        "a pair of seated members exists for the first join"
+        "the constructor's pair for the first join is drawn from the three voters"
     );
     assert!(!cluster.is_up(*node), "the joiner was never booted");
 

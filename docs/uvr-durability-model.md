@@ -601,6 +601,8 @@ qII is legal under config(e)
 
 For unweighted threshold quorums this corresponds to `|qI| + |qII| = N+1`. With weights, `L` must be pivotal. A low-weight primary may have no legal split. Failure to construct the pivot is not a protocol fault: the core falls back to the ordinary stop-the-world view-change path.
 
+The sets are drawn from the members `config(e)` holds; a node the operation joins is no voter of either set and is not counted. `qI` never seats a member without a vote in `config(e+1)`: a leader counts no answer from such a member, and step 5 of §8.7.7 waits for every member of `qI - {L}`, so a set seating one could never complete. `qII` may hold a member without a vote; the establishing operation commits on the weight of the other members.
+
 The notation distinguishes quorum families (`QI`, `QII`) from the concrete quorums selected for one transition (`qI`, `qII`).
 
 #### 8.7.7 Non-stop transition
