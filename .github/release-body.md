@@ -1,29 +1,25 @@
-# A view-change attempt that cannot complete re-arms into the successor view
+# The tag now carries the real Maelstrom battery
 
-The liveness fix is the substance of this release. A view change whose
-designated primary is a seat no live node can answer — a retired identity's
-seat among the shapes — collects evidence that is never counted: the
-fencing members sit `Status::ViewChange` at rest indefinitely, and the
-suspected-silence timeout never reached them, because it covered the
-`Normal` and `Rejoining` states only. The §5 discipline — a node at rest
-must time out and send — is now met in the state the fence leaves a
-member in. A view-change attempt tracks its last progress (the tick of its
-last fence vote, evidence report or selection); when `primary_timeout`
-ticks pass without any of those volatile records changing, the attempt —
-volatile state nowhere in the journal, and by design lawful to discard —
-is dropped and the change re-enters at the successor view, whose rotation
-names a seat a live process answers. The invariant and its mechanism are
-written into the durability model beside the eventual-advance rule they
-complete, and a failing-first core reproduction drives the dead seat to
-the successor view and the install it enables.
+The substance of this release is the release gate itself. A tag push now
+runs the long slow battery alongside its other lanes: a dedicated job on a
+default x86 runner, in parallel with the release gate, drives the Maelstrom
+workbench through the make lanes one after another — clean, partition, kill,
+persisted resurrection, the combined partition/kill/pause lane, and the
+Python line pump over the C ABI. Each lane is a full workload with its
+nemeses and the Knossos verdict, the run the cargo lanes cannot make: their
+maelstrom adapter tests spawn the real node binary but stand in for the
+workbench with a scripted transport. The publish job waits for the nemesis
+battery exactly as it waits for the fast battery, so a release never
+publishes over a red run.
 
-The two cold-start choreographies carried the superseded doctrine as
-their pin — that a fenced node "cannot fire again" and the arrival lands
-at the succession view itself. Their doctrine moves with the fix: the
-idle solo walk churns views by design (the S4 clock), one re-entry per
-progress-free window, and the mutual fence completes at the walk's later
-seat, whose rotation names the serving primary the value commits at.
+The ruling this fixes in place: a green release gate means both suites have
+spoken — the deterministic cargo lanes and the harness nemesis lanes — and
+the word "battery" names the workbench run with its nemeses and its
+linearizability verdict. The harness toolchain stays the repository's own
+pin through mise, and gnuplot is installed on the runner so the verdict is
+never degraded to unknown.
 
-The sans-I/O law is kept: zero default dependencies, `serde` the one
-optional lane. Vocabulary, gates and fixes land with the release without
-further itemisation.
+Everything else in the period is maintenance: the published renderings were
+re-stamped over their manifests, the local Zig toolchain install is now
+ignored and its superseded fetcher deleted, and the spell-check vocabulary
+grew with the words the documentation needed.
