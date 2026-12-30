@@ -16,8 +16,10 @@
     <script type="module">
       import { runAll } from "./test/harness.mjs";
       import { registerMarshallerTests } from "./test/marshaller.mjs";
+      import { registerRefusalTests } from "./test/refusals.mjs";
 
       registerMarshallerTests();
+      registerRefusalTests();
       const summary = await runAll();
 
       const results = document.querySelector("#results");

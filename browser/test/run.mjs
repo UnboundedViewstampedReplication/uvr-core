@@ -5,8 +5,10 @@
  */
 import { runAll } from "./harness.mjs";
 import { registerMarshallerTests } from "./marshaller.mjs";
+import { registerRefusalTests } from "./refusals.mjs";
 
 registerMarshallerTests();
+registerRefusalTests();
 const summary = await runAll();
 for (const result of summary.results) {
   console.log(

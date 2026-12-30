@@ -97,3 +97,47 @@ export function assertEqual(actual, expected, message) {
     throw new Error(`${message}: expected ${String(expected)}, got ${String(actual)}`);
   }
 }
+
+/**
+ * Asserts the call throws and returns the thrown message for further
+ * checking.
+ *
+ * @template R
+ * @param {() => R} run
+ * @param {string} message
+ * @returns {string} the thrown error's message
+ */
+export function assertThrows(run, message) {
+  let thrown;
+  try {
+    run();
+  } catch (error) {
+    thrown = error;
+  }
+  if (!(thrown instanceof Error)) {
+    throw new Error(`${message}: expected the call to throw an Error`);
+  }
+  return thrown.message;
+}
+
+/**
+ * Asserts the promise rejects and returns the thrown message for further
+ * checking.
+ *
+ * @template R
+ * @param {() => Promise<R>} run
+ * @param {string} message
+ * @returns {Promise<string>} the rejection's message
+ */
+export async function assertRejects(run, message) {
+  let thrown;
+  try {
+    await run();
+  } catch (error) {
+    thrown = error;
+  }
+  if (!(thrown instanceof Error)) {
+    throw new Error(`${message}: expected the promise to reject with an Error`);
+  }
+  return thrown.message;
+}
