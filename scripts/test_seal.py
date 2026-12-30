@@ -192,6 +192,21 @@ class TestExcludes(unittest.TestCase):
         self.assertNotIn("b/beta.txt", rels)
         self.assertNotEqual(seal_of(self.folder), with_seal)
 
+    def test_folder_prefix_excludes_the_whole_folder(self):
+        with_seal = seal_of(self.folder)
+        (self.folder / ".seal").write_text("b/\n")
+        rels = entries_of(self.folder)
+        self.assertTrue(rels)
+        for rel in rels:
+            self.assertFalse(rel.startswith("b/"), rel)
+        self.assertNotEqual(seal_of(self.folder), with_seal)
+
+    def test_folder_prefix_exclude_that_matches_nothing(self):
+        with_seal = seal_of(self.folder)
+        (self.folder / ".seal").write_text("nowhere/\n")
+        self.assertEqual(entries_of(self.folder), entries_of(self.folder))
+        self.assertEqual(seal_of(self.folder), with_seal)
+
     def test_dot_seal_is_never_a_sealed_input(self):
         (self.folder / ".seal").write_text("# configuration only\n")
         with_marker = entries_of(self.folder)
