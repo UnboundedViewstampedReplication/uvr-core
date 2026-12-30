@@ -19,6 +19,16 @@ rules for it. The sans-I/O law is kept: zero default dependencies,
 behind the traits. Vocabulary sweeps, tooling, gates, renames and
 fixes land with the release without further itemisation.
 
+Two durable rulings frame the release. Wherever UVR does not state a
+behaviour, VR as defined in the *Viewstamped Replication Revisited*
+paper is the default behaviour: view change is the mandatory VR,
+client request deduplication is the optional VR, and the VRR client
+protocol stays compatible but is not carried for modern web services.
+The address book is the operator-supplied, host-keyed set of addresses
+by which a newly booted or reincarnating server finds the cluster and
+the leader outside the cluster protocol: semi-static, kept current by
+the operator, and never membership.
+
 ## The alpha law
 
 This is a 0.x alpha release: every new version resets all state and may
