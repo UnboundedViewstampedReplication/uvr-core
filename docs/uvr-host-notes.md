@@ -8,7 +8,7 @@
 > worked example helps, consult the latest official demos; nothing here is
 > kept current, and nothing here is authoritative.
 
-UVR is VRR: wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
+Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
 
 The normative host obligations live elsewhere and they rule:
 `uvr-io-obligations.md`, the boot-gate chapter, the termination chapter,

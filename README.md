@@ -11,7 +11,7 @@ operator to promote any replica to be the leader.
 These characteristics make it simpler to operate in production than Raft or (multi-)Paxos.
 Alternative Crash-Recovery algorithms rely upon writes to stable storage on the critical path.
 
-UVR is VRR: wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
+Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
 UVR is "diskless": it writes a boot fence marker to stable storage upon start up and overwrites it upon clean shutdown.
 
 The contribution of Unbounded Viewstamped Replication (UVR) is the combination of existing

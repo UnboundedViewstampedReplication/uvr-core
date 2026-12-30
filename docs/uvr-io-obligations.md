@@ -9,7 +9,7 @@ every host owes an embedded replica at shutdown. Each chapter keeps its own
 section numbering: a reference of the form "the boot-gate chapter §5" names
 a section within that chapter.
 
-UVR is VRR: wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
+Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
 
 ## UVR boot gate: what every host owes a starting replica
 

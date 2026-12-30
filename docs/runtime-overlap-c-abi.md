@@ -9,7 +9,7 @@ This document specifies the C API that drives it. It is a runtime surface, not
 part of the solver API (`docs/solver-c-abi.md`), and it shares that API's
 conventions: a shim, not an architecture.
 
-UVR is VRR: wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
+Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
 
 Every value crosses as bytes of the normative wire codec (`src/wire-codec.rs`):
 fixed-width, big-endian, `0x00`/`0x01` booleans, `u32` length prefixes. No type

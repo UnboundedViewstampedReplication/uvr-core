@@ -6,7 +6,7 @@ trustworthy. The placement rules (no test modules under `src/`, everything
 through the public interface) are [tests/README.md](../tests/README.md); the
 discipline bullets are in `AGENTS.md`. This is the regime those rules serve.
 
-UVR is VRR: wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
+Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
 
 The crate publishes a proof ladder (Lean), TLA+ models, a Maelstrom
 fault-injection harness and this test corpus. No layer claims the code is
