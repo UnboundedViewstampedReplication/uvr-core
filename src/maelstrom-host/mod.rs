@@ -1535,7 +1535,9 @@ impl NodeRunner {
                         u64::from(message.header.view.era().get()),
                         u64::from(message.header.view.view().get()),
                     );
-                    if status != overlap::OK {
+                    if status == overlap::OK {
+                        host_log!("overlap", "acceptance admitted {name}");
+                    } else {
                         host_log!(
                             "overlap",
                             "acceptance refused {name}: {}",
