@@ -36,6 +36,15 @@ The main loop peeks the head of the queue, sleeps the wallclock difference with
 its replica, and the sends the replica emits re-enter the queue. A partition
 drops the sends that cross it.
 
+That machinery is `web/scheduler.mjs`: `createEventQueue` owns the `(due,
+seq)` order and `createScheduler` paces the loop against an injected clock —
+`setTimeout` wrappers in the page, a fake under test — with pause, resume and
+speed changes rebasing sim time without loss. `web/config.mjs` exports the
+single frozen `SIM_CONFIG`: tick mean and jitter, the primary timeout, the
+three-node cluster size, the network's latency and jitter, and the run
+namespace; every module that drives the emulation reads those constants, and
+the freeze means nothing can rewrite them under the running page.
+
 ## Replicas
 
 The compiled module bytes are fetched once. Each replica is one stamped-out

@@ -5,8 +5,10 @@
  * drift. The browser-only batteries (the junit table and the page's boot)
  * register only where there is a DOM to run them against.
  */
+import { registerEventQueueTests } from "./event-queue.mjs";
 import { registerMarshallerTests } from "./marshaller.mjs";
 import { registerRefusalTests } from "./refusals.mjs";
+import { registerSchedulerTests } from "./scheduler.mjs";
 import { registerScenarioTests } from "./scenarios.mjs";
 
 /**
@@ -18,6 +20,8 @@ export async function registerAll() {
   registerMarshallerTests();
   registerRefusalTests();
   registerScenarioTests();
+  registerEventQueueTests();
+  registerSchedulerTests();
   if (typeof document !== "undefined") {
     const { registerPageTests } = await import("./pages.mjs");
     registerPageTests();

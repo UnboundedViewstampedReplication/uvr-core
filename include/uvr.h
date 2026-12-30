@@ -121,7 +121,8 @@ typedef struct {
  * The law: a host marshalling these structs checks the record against its
  * own constants and refuses to run on a mismatch. When `count` is below
  * UVR_ABI_LAYOUT_WORDS nothing is written and the return value is the count
- * needed (the TOO_SMALL convention of `docs/solver-c-abi.md`). The record is
+ * needed (the TOO_SMALL convention of `docs/solver-c-abi.md`). A null `out`
+ * writes nothing. The record is
  * computed from the compiler's own sizeof/offsetof (`src/wasm-seam.rs`), so
  * it is the single source of truth for the ABI.
  */
