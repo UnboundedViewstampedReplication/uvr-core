@@ -140,6 +140,19 @@ fn abi_layout_matches_the_host_declarations_word_for_word() {
 }
 
 #[test]
+fn abi_layout_with_a_null_out_writes_nothing() {
+    // A null `out` writes nothing whatever `count` says — `uvr_abi_layout`'s
+    // own documented contract (`src/wasm-seam.rs`: "A null `out` writes
+    // nothing"). The case is sharp at count 25: a full count covers the
+    // record, so only the null rule stops the write, and a write through the
+    // null pointer would fault this binary — surviving with the word count
+    // back is the proof that no word was written. Coverage guard over
+    // documented behaviour, not a reproduction claim.
+    let needed = unsafe { uvr_abi_layout(std::ptr::null_mut(), 25) };
+    assert_eq!(needed, 25, "a null out reports the record's word count");
+}
+
+#[test]
 fn provision_reports_its_own_identity_and_frees() {
     // The Rust twin of `make replica-self-check`: one roster entry, the
     // provisioned identity reported back by the replica itself.

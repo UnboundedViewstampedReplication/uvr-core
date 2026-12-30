@@ -134,7 +134,7 @@ lean:
 
 check:
 	cargo fmt -- --check
-	cargo clippy --all-targets -- -D warnings
+	cargo clippy --all-targets --features wasm -- -D warnings
 	# The Maelstrom adapter binary is feature-gated; the lane must build it.
 	cargo test --features maelstrom
 	# The browser/WASM seam and its C ABI contract tests.
