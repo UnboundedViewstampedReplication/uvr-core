@@ -56,3 +56,4 @@ paper/upaxos_quorum_overlaps.pdf
 /solver/runs/planner-*.log
 .zig/
 .leanstral/
+zig/toolchain/
