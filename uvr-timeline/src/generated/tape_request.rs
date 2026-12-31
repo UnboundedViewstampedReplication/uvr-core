@@ -124,8 +124,48 @@ pub fn validate(instance: &Value) -> Vec<(String, String)> {
               } else {
                 e.push((p.to_string(), format!("{sp_m_tape_open}/properties/topology")));
               }
+              if let Some(pv) = obj.get("scenario") {
+                let ip_o_scenario = format!("{p}/scenario");
+                let sp_o_scenario = format!("{sp_m_tape_open}/optionalProperties/scenario");
+                if let Some(obj) = pv.as_object() {
+                  if let Some(pv) = obj.get("cut_at") {
+                    let ip_p_cut_at = format!("{ip_o_scenario}/cut_at");
+                    let sp_p_cut_at = format!("{sp_o_scenario}/properties/cut_at");
+                    if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
+                      e.push((ip_p_cut_at.to_string(), format!("{sp_p_cut_at}/type")));
+                    }
+                  } else {
+                    e.push((ip_o_scenario.to_string(), format!("{sp_o_scenario}/properties/cut_at")));
+                  }
+                  if let Some(pv) = obj.get("fault_arm_at") {
+                    let ip_p_fault_arm_at = format!("{ip_o_scenario}/fault_arm_at");
+                    let sp_p_fault_arm_at = format!("{sp_o_scenario}/properties/fault_arm_at");
+                    if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
+                      e.push((ip_p_fault_arm_at.to_string(), format!("{sp_p_fault_arm_at}/type")));
+                    }
+                  } else {
+                    e.push((ip_o_scenario.to_string(), format!("{sp_o_scenario}/properties/fault_arm_at")));
+                  }
+                  if let Some(pv) = obj.get("heal_at") {
+                    let ip_p_heal_at = format!("{ip_o_scenario}/heal_at");
+                    let sp_p_heal_at = format!("{sp_o_scenario}/properties/heal_at");
+                    if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
+                      e.push((ip_p_heal_at.to_string(), format!("{sp_p_heal_at}/type")));
+                    }
+                  } else {
+                    e.push((ip_o_scenario.to_string(), format!("{sp_o_scenario}/properties/heal_at")));
+                  }
+                  for k in obj.keys() {
+                    if k.as_str() != "cut_at" && k.as_str() != "fault_arm_at" && k.as_str() != "heal_at" {
+                      e.push((format!("{ip_o_scenario}/{k}"), sp_o_scenario.to_string()));
+                    }
+                  }
+                } else {
+                  e.push((ip_o_scenario.to_string(), format!("{sp_o_scenario}/properties")));
+                }
+              }
               for k in obj.keys() {
-                if k.as_str() != "_type" && k.as_str() != "seed" && k.as_str() != "topology" {
+                if k.as_str() != "_type" && k.as_str() != "seed" && k.as_str() != "topology" && k.as_str() != "scenario" {
                   e.push((format!("{p}/{k}"), sp_m_tape_open.to_string()));
                 }
               }

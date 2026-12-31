@@ -41,6 +41,11 @@ import { createTapeGenerator } from "./generator.mjs";
  *
  * @type {Readonly<{ slabMs: number, bufferGeneratedSlabs: number, bufferPreloadedSlabs: number, refillThreshold: number, worstCaseSlabs: number }>}
  */
+/** The recorded-story run id: a scenario open carries THE story, and the
+ * golden's bytes pin this name (ticket 1670 — one live run at a time by
+ * the restart law, so the constant cannot collide). */
+export const STORY_RUN_ID = "story";
+
 export const TAPE_SERVICE_CONFIG = Object.freeze({
   slabMs: 100,
   bufferGeneratedSlabs: 1,
@@ -58,7 +63,7 @@ export const TAPE_SERVICE_CONFIG = Object.freeze({
 /**
  * The request union as B0 pins it (narrowed after validation).
  *
- * @typedef {{ _type: "tape_open", seed: string, topology: { members: Array<{ system: string, node: string, weight: number }> } }
+ * @typedef {{ _type: "tape_open", seed: string, topology: { members: Array<{ system: string, node: string, weight: number }> }, scenario?: { cut_at: number, fault_arm_at: number, heal_at: number } }
  *   | { _type: "tape_next", run_id: string, index: number }} TapeRequest
  */
 
@@ -174,6 +179,24 @@ export async function createTapeBackend({ bytes, fetchBytes = fetchUvr, storage,
         if (roster !== null) {
           return refuse("", roster);
         }
+        // The scenario's semantic law (ticket 1670): the script's
+        // instants must be ordered — cut, then the arm, then the heal.
+        const scenario = frame.scenario;
+        if (
+          scenario !== undefined &&
+          !(
+            Number.isInteger(scenario.cut_at) &&
+            Number.isInteger(scenario.fault_arm_at) &&
+            Number.isInteger(scenario.heal_at) &&
+            scenario.cut_at <= scenario.fault_arm_at &&
+            scenario.fault_arm_at <= scenario.heal_at
+          )
+        ) {
+          return refuse(
+            "",
+            "tape_open: scenario instants must satisfy cut_at <= fault_arm_at <= heal_at",
+          );
+        }
         // Restart at t=0 (entry 25): every open discards every live
         // universe — the old run_ids go stale by construction.
         for (const run of runs.values()) {
@@ -181,8 +204,17 @@ export async function createTapeBackend({ bytes, fetchBytes = fetchUvr, storage,
         }
         runs.clear();
         runCounter += 1;
-        const runId = `run-${String(runCounter)}`;
-        const generator = await createTapeGenerator({ bytes: core, storage, seed: frame.seed, runId, slabMs });
+        // A scenario open carries THE recorded story: its run id is the
+        // golden's pinned name (ticket 1670); plain opens mint run-N.
+        const runId = scenario !== undefined ? STORY_RUN_ID : `run-${String(runCounter)}`;
+        const generator = await createTapeGenerator({
+          bytes: core,
+          storage,
+          seed: frame.seed,
+          runId,
+          slabMs,
+          scenario,
+        });
         runs.set(runId, { generator, nextIndex: 1 });
         return answer(generator.generate());
       }

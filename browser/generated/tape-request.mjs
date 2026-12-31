@@ -69,8 +69,29 @@ export function validate(instance) {
           }
         }
       }
+      if ("scenario" in instance) {
+        if (instance["scenario"] === null || typeof instance["scenario"] !== "object" || Array.isArray(instance["scenario"])) {
+          e.push({instancePath: "" + "/scenario", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/scenario" + "/properties"});
+        } else {
+          if (!("cut_at" in instance["scenario"])) e.push({instancePath: "" + "/scenario", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/scenario" + "/properties/cut_at"});
+          else {
+            if (typeof instance["scenario"]["cut_at"] !== "number" || !Number.isInteger(instance["scenario"]["cut_at"]) || instance["scenario"]["cut_at"] < 0 || instance["scenario"]["cut_at"] > 4294967295) e.push({instancePath: "" + "/scenario" + "/cut_at", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/scenario" + "/properties/cut_at" + "/type"});
+          }
+          if (!("fault_arm_at" in instance["scenario"])) e.push({instancePath: "" + "/scenario", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/scenario" + "/properties/fault_arm_at"});
+          else {
+            if (typeof instance["scenario"]["fault_arm_at"] !== "number" || !Number.isInteger(instance["scenario"]["fault_arm_at"]) || instance["scenario"]["fault_arm_at"] < 0 || instance["scenario"]["fault_arm_at"] > 4294967295) e.push({instancePath: "" + "/scenario" + "/fault_arm_at", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/scenario" + "/properties/fault_arm_at" + "/type"});
+          }
+          if (!("heal_at" in instance["scenario"])) e.push({instancePath: "" + "/scenario", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/scenario" + "/properties/heal_at"});
+          else {
+            if (typeof instance["scenario"]["heal_at"] !== "number" || !Number.isInteger(instance["scenario"]["heal_at"]) || instance["scenario"]["heal_at"] < 0 || instance["scenario"]["heal_at"] > 4294967295) e.push({instancePath: "" + "/scenario" + "/heal_at", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/scenario" + "/properties/heal_at" + "/type"});
+          }
+          for (const k in instance["scenario"]) {
+            if (k !== "cut_at" && k !== "fault_arm_at" && k !== "heal_at") e.push({instancePath: "" + "/scenario" + "/" + k, schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/scenario"});
+          }
+        }
+      }
       for (const k in instance) {
-        if (k !== "_type" && k !== "seed" && k !== "topology") e.push({instancePath: "" + "/" + k, schemaPath: "" + "/mapping/tape_open"});
+        if (k !== "_type" && k !== "seed" && k !== "topology" && k !== "scenario") e.push({instancePath: "" + "/" + k, schemaPath: "" + "/mapping/tape_open"});
       }
     }
   } else {

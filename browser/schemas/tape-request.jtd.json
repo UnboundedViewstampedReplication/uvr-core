@@ -3,17 +3,40 @@
   "mapping": {
     "tape_open": {
       "properties": {
-        "seed": { "type": "string" },
+        "seed": {
+          "type": "string"
+        },
         "topology": {
           "properties": {
             "members": {
               "elements": {
                 "properties": {
-                  "system": { "type": "string" },
-                  "node": { "type": "string" },
-                  "weight": { "type": "uint32" }
+                  "system": {
+                    "type": "string"
+                  },
+                  "node": {
+                    "type": "string"
+                  },
+                  "weight": {
+                    "type": "uint32"
+                  }
                 }
               }
+            }
+          }
+        }
+      },
+      "optionalProperties": {
+        "scenario": {
+          "properties": {
+            "cut_at": {
+              "type": "uint32"
+            },
+            "fault_arm_at": {
+              "type": "uint32"
+            },
+            "heal_at": {
+              "type": "uint32"
             }
           }
         }
@@ -21,8 +44,12 @@
     },
     "tape_next": {
       "properties": {
-        "run_id": { "type": "string" },
-        "index": { "type": "uint32" }
+        "run_id": {
+          "type": "string"
+        },
+        "index": {
+          "type": "uint32"
+        }
       }
     }
   }

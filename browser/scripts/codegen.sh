@@ -150,6 +150,21 @@ if (validateTapeRequest(badR).length === 0) {
   console.error("codegen: validateTapeRequest accepts a corrupt record");
   process.exit(1);
 }
+const goodO = { _type: "tape_open", seed: "golden", topology: { members: [{ system: "01", node: "01", weight: 1 }] }, scenario: { cut_at: 1800, fault_arm_at: 4300, heal_at: 8000 } };
+const noScenario = { _type: "tape_open", seed: "golden", topology: { members: [{ system: "01", node: "01", weight: 1 }] } };
+const badScenario = { ...goodO, scenario: { cut_at: 1800 } };
+if (validateTapeRequest(noScenario).length !== 0) {
+  console.error("codegen: validateTapeRequest requires the optional scenario");
+  process.exit(1);
+}
+if (validateTapeRequest(goodO).length !== 0) {
+  console.error("codegen: validateTapeRequest rejects a conforming scenario");
+  process.exit(1);
+}
+if (validateTapeRequest(badScenario).length === 0) {
+  console.error("codegen: validateTapeRequest accepts a scenario missing an instant");
+  process.exit(1);
+}
 const goodT = { _type: "put", at: 12, seq: 0, src_at: 5712, subject: "ball:41", draw: { kind: "ball", from: 1, to: 2 } };
 const badT = { ...goodT, draw: { kind: "sparkle" } };
 if (validateTimelineRow(goodT).length !== 0) {
