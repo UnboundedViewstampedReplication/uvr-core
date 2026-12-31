@@ -66,6 +66,8 @@ export function registerUvrscopeGeometryTests() {
     assertEqual(clamp(0.25, 0, 1), 0.25, "unit intervals pass through");
   });
 
+  // R6 — the five-server layout is geometry's RENDERING HERITAGE: this
+  // proof stays, roster-parameterised; tapes carry the genesis three.
   test("uvrscope-geometry.server-spec-lays-out-five-servers-as-raftscope", () => {
     const specs = [];
     for (let id = 1; id <= 5; id += 1) {

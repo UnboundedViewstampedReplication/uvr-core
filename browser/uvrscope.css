@@ -293,8 +293,6 @@ svg #pause.playing {
 
 svg #pause.paused {
   fill: var(--surface);
-  stroke: var(--ink);
-  stroke-width: 0.5;
 }
 
 /* The status line: the words that carry every fact colour cannot. */

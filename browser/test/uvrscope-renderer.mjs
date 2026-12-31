@@ -98,6 +98,18 @@ export function registerUvrscopeRendererTests() {
     assert(Object.keys(seen).length === 5, "the sweep visited five distinct playheads");
   });
 
+  test("uvrscope.renderer.tick-arc-is-live-on-the-real-fixture", async () => {
+    const slabs = await loadFixtureSlabs();
+    const plan = renderPlan(fold(slabs, 15_000), { paused: false });
+    const armed = plan.servers.filter((server) => server.arc !== null);
+    assert(armed.length > 0, "the re-cut fixture arms the tick-lead arc on real tape");
+    const words = armed[0]?.arcWords ?? "";
+    assert(
+      /window/.test(words) && /2500 ms/.test(words),
+      `the live arc speaks its window, got: ${words}`,
+    );
+  });
+
   test("uvrscope.renderer.tick-lead-arc-is-drawn-with-its-window-in-words", () => {
     const scene = fold(syntheticTape(), 400);
     const plan = renderPlan(scene, { paused: false });

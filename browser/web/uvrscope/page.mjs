@@ -1,13 +1,25 @@
 /**
- * The page: ONE module bootstrap that wires the mocked transport, the
- * fold, the renderer and the player together (decision-log entries
- * 23–26). It loads the committed fixture tape, opens the transport
- * with the fixture's own roster and seed, paints the scene at playhead
- * zero — and then DOES NOTHING: no auto-start, no dispatch, until the
- * operator presses a control. Refill asks for the next slab at 80 % of
- * the buffered window; on the adapter's end-of-buffer refusal the page
- * either holds (the default) or loops by re-opening, and a seed commit
- * discards the buffer and restarts the world at t=0.
+ * The page: ONE module bootstrap that wires the transport, the fold,
+ * the renderer and the player together (decision-log entries 23–26).
+ * THE SWAP IS DONE: the page runs the REAL Worker service
+ * (`web/tape/worker.mjs`, READ-ONLY) behind `transport.mjs`'s one seam
+ * — `{ send, close }` over `tape_open` / `tape_next` frames, every
+ * reply re-checked by `acceptTapeReply` — while the fixture mock stays
+ * injectable through `options.transport` for batteries and DOM tests.
+ *
+ * R3 — the pre-open roster and seed: "until a Worker handshake
+ * exists, the page derives the roster from the genesis law it already
+ * renders (`SIM_CONFIG.replicaCount` → hex32 identities, weight 1) and
+ * the seed from the seed element (`DEFAULT_SEED` initially); reading
+ * the fixture envelope is the mock's shortcut. The backend validates
+ * either way and refuses by name."
+ *
+ * R2 — the buffer's end never waits on a refusal: the REAL service
+ * generates forever, the player holds at the buffered window's end by
+ * its own clamp, `onBufferEnd: "loop"` re-opens explicitly, and the
+ * fixture mock's hold line (fixture-only) merely stops the asking.
+ * Quiet load stands: one paint at playhead zero, no dispatch, until
+ * the operator presses a control.
  *
  * Carried under the RaftScope port's ISC carriage law (decision-log
  * entry 19), <https://github.com/ongardie/raftscope>: the SVG skeleton
@@ -27,6 +39,7 @@
  * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
+import { DEFAULT_SEED } from "../tape/rng.mjs";
 import { fold } from "./fold.mjs";
 import {
   COMMAND_EVENT,
@@ -36,15 +49,18 @@ import {
   subscribePlayerEvent,
 } from "./player.mjs";
 import { createRenderer } from "./renderer.mjs";
-import { acceptTapeReply, createFixtureTransport, readFixtureSlabs } from "./transport.mjs";
-
-/** The committed fixture tape, resolved against THIS module's URL. */
-const FIXTURE_URL = new URL("fixtures/tape-fixture-uvr-default.json", import.meta.url);
+import {
+  acceptTapeReply,
+  createWorkerTransport,
+  genesisMembers,
+} from "./transport.mjs";
 
 /**
- * What happens at the buffer's end when the adapter refuses the next
- * slab: `hold` keeps the playhead at the window's end (the default,
- * entry 26), `loop` restarts the world at t=0 (re-open, never fork).
+ * What happens at the buffer's end: `hold` keeps the playhead at the
+ * window's end BY THE PLAYER'S OWN CLAMP (no refusal needed — the real
+ * service never refuses past an end), `loop` re-opens explicitly and
+ * restarts the world at t=0. The fixture mock's hold refusal is
+ * fixture-only bookkeeping that merely stops the asking.
  *
  * @typedef {"hold" | "loop"} BufferEnd
  */
@@ -71,16 +87,34 @@ function slabTimes(slab) {
 }
 
 /**
- * Boots the page: fixtures in, transport open, subscriptions wired,
- * one paint at playhead zero, then quiet.
+ * The default transport: the REAL Worker, module type, its URL
+ * resolved against the page (the Worker itself anchors the wasm at the
+ * site root — R5's path split).
+ *
+ * @param {Document} doc
+ * @returns {import("./transport.mjs").TapeTransport}
+ */
+function workerTransport(doc) {
+  const worker = new Worker(new URL("web/tape/worker.mjs", doc.baseURI), { type: "module" });
+  return createWorkerTransport({
+    worker: /** @type {import("./transport.mjs").WorkerLike} */ (worker),
+  });
+}
+
+/**
+ * Boots the page: transport open (the Worker's, or an injected mock),
+ * subscriptions wired, one paint at playhead zero, then quiet.
  *
  * @param {Document} [doc] the page document (injectable for the browser lane)
  * @param {object} [options]
- * @param {BufferEnd} [options.onBufferEnd] hold or loop at the adapter's refusal
+ * @param {import("./transport.mjs").TapeTransport} [options.transport] the seam to run — the Worker by default, the fixture mock injectable for batteries
+ * @param {BufferEnd} [options.onBufferEnd] hold (by clamp) or loop (re-open) at the buffer's end
+ * @param {string} [options.seed] the seed element's initial string (DEFAULT_SEED initially)
  * @returns {Promise<UvrscopePage>}
  */
 export async function bootUvrscope(doc = document, options = {}) {
   const onBufferEnd = options.onBufferEnd ?? "hold";
+  const seed = options.seed ?? DEFAULT_SEED;
 
   const svg = doc.querySelector("svg#scene");
   const status = doc.querySelector("#status");
@@ -89,28 +123,16 @@ export async function bootUvrscope(doc = document, options = {}) {
     throw new Error("uvrscope.html is missing its #scene, #status or uvrscope-player");
   }
 
-  const fixtureResponse = await fetch(FIXTURE_URL);
-  if (!fixtureResponse.ok) {
-    throw new Error(
-      `fixture tape is missing — run \`bun browser/test/uvrscope-cut.mjs\` (HTTP ${String(fixtureResponse.status)})`,
-    );
-  }
-  const seedSlabs = readFixtureSlabs(await fixtureResponse.json());
-  const genesis = seedSlabs[0];
-  if (genesis === undefined) {
-    throw new Error("the fixture tape carries no slab zero");
-  }
-
-  const transport = createFixtureTransport({ slabs: seedSlabs });
+  const transport = options.transport ?? workerTransport(doc);
   const renderer = createRenderer(svg);
+  const topology = { members: genesisMembers() };
 
   /** @type {import("../tape/generator.mjs").TapeSlab[]} */
   let buffer = [];
   let runId = "";
   /** @type {ReturnType<typeof createPlayer>} */
-  let player = createPlayer({ eventTimes: [], bufferMs: genesis.to });
+  let player = createPlayer({ eventTimes: [], bufferMs: 1 });
   let refillPending = false;
-  let seed = genesis.seed;
 
   /**
    * Folds the buffer to a playhead, plans it, paints it, and speaks
@@ -121,22 +143,25 @@ export async function bootUvrscope(doc = document, options = {}) {
    * @returns {void}
    */
   const draw = (playheadMs, phase) => {
+    if (buffer.length === 0) {
+      return;
+    }
     const scene = fold(buffer, playheadMs);
     const { plan } = renderer.render(scene, { paused: phase !== "playing" });
     status.textContent = plan.status;
   };
 
   /**
-   * Opens (or re-opens) the world at t=0 and resets the player over
+   * Opens (or re-opens) the world at t=0 with the derived genesis
+   * roster and the seed element's string, and resets the player over
    * the fresh buffer.
    *
    * @param {string} requestedSeed the seed element's committed string
    * @returns {Promise<void>}
    */
   const open = async (requestedSeed) => {
-    seed = requestedSeed;
     const reply = acceptTapeReply(
-      await transport.send({ _type: "tape_open", seed: requestedSeed, topology: genesis.topology }),
+      await transport.send({ _type: "tape_open", seed: requestedSeed, topology }),
     );
     if (reply._type !== "slab") {
       const refusal = /** @type {import("./transport.mjs").TapeRefusal} */ (reply);
@@ -146,14 +171,15 @@ export async function bootUvrscope(doc = document, options = {}) {
     runId = reply.run_id;
     refillPending = false;
     player = createPlayer({ eventTimes: slabTimes(reply), bufferMs: reply.to });
-    host.attach(player, { seed });
+    host.attach(player, { seed: requestedSeed });
     draw(player.state().playheadMs, player.state().phase);
   };
 
   /**
    * The refill law: at 80 % of the buffered window, ask for the next
-   * slab exactly once until it arrives; on the adapter's refusal the
-   * page holds at the end or loops by re-opening.
+   * slab exactly once until it arrives. The real service generates
+   * forever (no end to hold on); the fixture mock's fixture-only hold
+   * line stops the asking, `loop` re-opens explicitly.
    *
    * @returns {Promise<void>}
    */
@@ -191,7 +217,7 @@ export async function bootUvrscope(doc = document, options = {}) {
     }
   });
 
-  await open(genesis.seed);
+  await open(seed);
 
   return {
     playhead: () => player.state().playheadMs,

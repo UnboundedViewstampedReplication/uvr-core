@@ -289,6 +289,8 @@ export function registerUvrscopeFoldTests() {
     assert(withRefusal.length > 0, "a refusal is on record");
     const withCells = scene.servers.filter((entry) => entry.cells.length > 0);
     assert(withCells.length > 0, "log writes have stamped cells");
+    const withTick = scene.servers.filter((entry) => entry.tick !== null);
+    assert(withTick.length > 0, "the re-cut fixture carries live tick facts for the arc");
 
     let flightHead = -1;
     for (let playhead = 100; playhead <= 30_000; playhead += 100) {

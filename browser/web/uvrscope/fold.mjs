@@ -62,7 +62,8 @@ export const DROP_GLYPH_HOLD_MS = 2500;
 /**
  * The twelve event variants as JSDoc types — this file's copy of the
  * B0 schema's discriminator union (JTD carries no types; these restate
- * it field for field).
+ * it field for field). SYNC LAW: the B0 schemas are canonical; this
+ * JSDoc is a transcription — a schema change re-syncs it.
  *
  * @typedef {{ _type: "membership", at: number, seq: number, members: Array<{ system: string, node: string, weight: number }> }} MembershipEvent
  * @typedef {{ _type: "tick", at: number, seq: number, host: string, next_due: number }} TickEvent

@@ -650,7 +650,12 @@ export class UvrscopePlayer extends elementBase {
   /**
    * The play loop: wall time × speed per frame, publishing every
    * playhead, holding exactly at the buffer's end (entry 26: it holds
-   * rather than skipping).
+   * rather than skipping). The FIRST frame's rAF timestamp can
+   * PRECEDE the `performance.now()` that armed the loop (the stamp is
+   * the frame's start, the arming happened mid-frame), so a non-
+   * positive wall is a frame that moved no time — `advance` stays
+   * strict and the call site skips it rather than throwing the loop
+   * dead.
    *
    * @returns {void}
    */
@@ -667,7 +672,9 @@ export class UvrscopePlayer extends elementBase {
       }
       const wall = now - this.lastFrameAt;
       this.lastFrameAt = now;
-      player.advance(wall);
+      if (wall > 0 && Number.isFinite(wall)) {
+        player.advance(wall);
+      }
       this.publishPlayhead();
       this.sync();
       if (player.state().phase === "playing") {

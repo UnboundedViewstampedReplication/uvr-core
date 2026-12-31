@@ -20,6 +20,14 @@
  * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  *
+ * R6 — the roster truth: the tape's topology IS the engine's genesis
+ * THREE (`SIM_CONFIG.replicaCount` defines a run; the backend refuses
+ * any other by name). The five-server RaftScope layout is this
+ * geometry's RENDERING HERITAGE, proven as a layout unit test — this
+ * module stays roster-parameterised so a future roster growth moves
+ * `SIM_CONFIG` and the genesis law together, needing no seam change,
+ * and the programme docs say three for tapes.
+ *
  * Pure functions over numbers: no DOM, no tape, no state.
  */
 

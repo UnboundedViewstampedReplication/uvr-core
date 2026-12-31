@@ -5,11 +5,49 @@
  * leave; the client gate checks again at use — the same contract the
  * real Worker will carry at integration.
  */
-import { test, assert, assertEqual, assertThrows } from "./harness.mjs";
+import { test, assert, assertEqual, assertThrows, assertRejects } from "./harness.mjs";
 import { validateTapeRequest, validateTapeSlab } from "../web/validators.mjs";
+import { hex32 } from "../web/bytes.mjs";
+import { SIM_CONFIG } from "../web/config.mjs";
 import { loadFixtureSlabs } from "./uvrscope-fixtures.mjs";
 import { FIXTURE_SEED } from "./uvrscope-fixtures.mjs";
-import { createFixtureTransport, acceptTapeReply } from "../web/uvrscope/transport.mjs";
+import {
+  createFixtureTransport,
+  createWorkerTransport,
+  acceptTapeReply,
+  genesisMembers,
+} from "../web/uvrscope/transport.mjs";
+
+/**
+ * A Worker stand-in: posts are captured, the single message listener
+ * is driven on demand — enough to prove the seam's serialisation and
+ * its client gate headlessly.
+ *
+ * @returns {{ posts: unknown[], postMessage: (data: unknown) => void, addEventListener: (type: string, listener: (event: { data: unknown }) => void) => void, reply: (data: unknown) => void }}
+ */
+function fakeWorker() {
+  /** @type {unknown[]} */
+  const posts = [];
+  /** @type {((event: { data: unknown }) => void) | null} */
+  let listener = null;
+  return {
+    posts,
+    postMessage: (data) => {
+      posts.push(data);
+    },
+    addEventListener: (type, handler) => {
+      if (type === "message") {
+        listener = handler;
+      }
+    },
+    reply: (data) => {
+      if (listener === null) {
+        throw new Error("the worker transport bound no message listener");
+      }
+      listener({ data });
+    },
+  };
+}
 
 /**
  * Narrows a reply to the slab member, by name.
@@ -88,7 +126,10 @@ export function registerUvrscopeTransportTests() {
     const held = acceptTapeReply(await transport.send({ _type: "tape_next", run_id: runId, index: 3 }));
     assertEqual(held._type, "tape_refusal", "past the last fixture the adapter holds with a refusal");
     const refusal = asRefusal(held);
-    assert(/held/i.test(refusal.reason), `the hold is named, got: ${refusal.reason}`);
+    assert(
+      /fixture buffer is held at slab/.test(refusal.reason),
+      `the hold is named as the FIXTURE-ONLY line it is (R2: not contract behaviour), got: ${refusal.reason}`,
+    );
     assertEqual(validateTapeSlab(refusal).length, 0, "the refusal is a contract-valid union member");
     await transport.close();
   });
@@ -138,6 +179,101 @@ export function registerUvrscopeTransportTests() {
     const accepted = acceptTapeReply(refusal);
     assertEqual(accepted._type, "tape_refusal", "the union's refusal member passes the gate");
     await transport.close();
+  });
+
+  test("uvrscope.transport.open-refuses-a-roster-that-is-not-the-engine-genesis-by-name", async () => {
+    const { transport } = await opened();
+    const count = SIM_CONFIG.replicaCount;
+
+    /**
+     * A tape_open frame over an arbitrary roster.
+     *
+     * @param {Array<{ system: string, node: string, weight: number }>} members
+     * @returns {unknown}
+     */
+    const genesis = (members) => ({ _type: "tape_open", seed: FIXTURE_SEED, topology: { members } });
+
+    const short = asRefusal(await transport.send(genesis([{ system: hex32(1), node: hex32(1), weight: 1 }])));
+    assertEqual(
+      short.reason,
+      `tape_open: the topology names 1 member; this engine provisions ${String(count)}`,
+      "a short roster is refused in the engine's own words",
+    );
+
+    /** @type {Array<{ system: string, node: string, weight: number }>} */
+    const stranger = [];
+    for (let position = 1; position <= count; position += 1) {
+      const identity = position === 1 ? hex32(9) : hex32(position);
+      stranger.push({ system: identity, node: identity, weight: 1 });
+    }
+    const wrong = asRefusal(await transport.send(genesis(stranger)));
+    assertEqual(
+      wrong.reason,
+      `tape_open: member 1 is not the genesis roster entry ${hex32(1)} with weight 1`,
+      "a non-genesis identity is refused in the engine's own words",
+    );
+
+    /** @type {Array<{ system: string, node: string, weight: number }>} */
+    const heavy = [];
+    for (let position = 1; position <= count; position += 1) {
+      heavy.push({ system: hex32(position), node: hex32(position), weight: position === 1 ? 2 : 1 });
+    }
+    const weighted = asRefusal(await transport.send(genesis(heavy)));
+    assertEqual(
+      weighted.reason,
+      `tape_open: member 1 is not the genesis roster entry ${hex32(1)} with weight 1`,
+      "a non-unit weight is refused in the engine's own words",
+    );
+    await transport.close();
+  });
+
+  test("uvrscope.transport.worker-transport-posts-one-frame-at-a-time-fifo", async () => {
+    const slabs = await loadFixtureSlabs();
+    const fake = fakeWorker();
+    const transport = createWorkerTransport({ worker: fake });
+    const first = transport.send({
+      _type: "tape_open",
+      seed: FIXTURE_SEED,
+      topology: { members: genesisMembers() },
+    });
+    assertEqual(fake.posts.length, 1, "the first frame posts immediately");
+    const second = transport.send({ _type: "tape_next", run_id: "run-1", index: 1 });
+    assertEqual(fake.posts.length, 1, "one request is in flight at a time: the second waits");
+    fake.reply(slabs[0]);
+    const a = asSlab(await first);
+    assertEqual(a.index, 0, "the gated reply resolves the first send");
+    assertEqual(fake.posts.length, 2, "the reply releases the queued frame");
+    fake.reply(slabs[1]);
+    const b = asSlab(await second);
+    assertEqual(b.index, 1, "replies resolve in post order");
+    transport.close();
+  });
+
+  test("uvrscope.transport.worker-transport-fails-closed-both-ways", async () => {
+    const slabs = await loadFixtureSlabs();
+    const fake = fakeWorker();
+    const transport = createWorkerTransport({ worker: fake });
+    const local = asRefusal(await transport.send(null));
+    assertEqual(
+      local.reason,
+      "tape_request: not a tape frame",
+      "an invalid request is refused locally in the service's own words",
+    );
+    assertEqual(fake.posts.length, 0, "a frame that fails the contract is never posted");
+
+    const pending = transport.send({
+      _type: "tape_open",
+      seed: FIXTURE_SEED,
+      topology: { members: genesisMembers() },
+    });
+    assertEqual(fake.posts.length, 1, "the good frame posts");
+    fake.reply({ ...slabs[0], smuggled: true });
+    const message = await assertRejects(() => pending, "a tampered reply is rejected at the client gate");
+    assert(
+      /smuggled/.test(message) || /\//.test(message),
+      `the rejection carries the diagnostics, got: ${message}`,
+    );
+    transport.close();
   });
 
   test("uvrscope.transport.reopen-restarts-the-walk-from-slab-zero", async () => {
