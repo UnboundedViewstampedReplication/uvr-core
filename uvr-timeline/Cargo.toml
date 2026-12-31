@@ -1,0 +1,24 @@
+[package]
+name = "uvr-timeline"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+description = "The tape-to-timeline transformer: a block of tape in, a block of timeline out, contracts at both seams (decision-log entries 21-26, design v2)."
+
+[lib]
+name = "uvr_timeline"
+crate-type = ["rlib", "cdylib"]
+
+# Exactly one dependency, mirroring the root's supply-chain law: the pinned
+# jtd-codegen's --target rust emits `use serde_json::Value;`, so the
+# rust-to-rust barrel cannot compile without it, and serde_json replaces a
+# hand-written parser and serialiser. `preserve_order` is the CANONICAL
+# SERIALISATION LAW made mechanical: JSON objects keep their construction
+# order (an insertion-ordered map), so keys land in the schemas' literal
+# field order and byte-identity across Rust and JS is provable — the B0
+# law (`Records are constructed with literal keys in the schema's field
+# order`) at the Rust seam. tests/manifest_contract.rs pins the table to
+# exactly {serde_json}.
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }

@@ -73,6 +73,13 @@ if git ls-files | rg -v '^maelstrom|^study/|^formal/|\.github/' | xargs rg -n 'i
 	exit 1
 fi < /dev/null
 
+# The tape-to-timeline crate's lane (ticket 1664): its standalone
+# manifest means `cargo test -p` cannot reach it without a workspace the
+# tree does not have — --manifest-path is the equivalent lane — plus the
+# wasm build check, both with warnings denied by the exports above.
+cargo test --manifest-path uvr-timeline/Cargo.toml
+make wasm-timeline
+
 if [ "$lane" = "fast" ]; then
 	# The fast lane: the deterministic checks. The serde-feature test run
 	# carries the compliance corpus sync gate, so a branch push proves the

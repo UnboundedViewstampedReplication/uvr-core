@@ -94,6 +94,17 @@ wasm:
 	mkdir -p browser/wasm
 	cp target/wasm32-unknown-unknown/release/uvr.wasm browser/wasm/uvr.wasm
 
+# The tape-to-timeline transformer's browser artifact (design v2, 0.2):
+# the standalone crate's cdylib for wasm32, copied beside the core's —
+# generated output the pages and the browser batteries fetch, never
+# committed (browser/wasm/ is gitignored). Mirrors the `wasm:` recipe
+# exactly; the crate carries its own manifest, so --manifest-path names
+# it (`-p` would need a workspace this tree does not have).
+wasm-timeline:
+	cargo build --release --lib --target wasm32-unknown-unknown --manifest-path uvr-timeline/Cargo.toml
+	mkdir -p browser/wasm
+	cp uvr-timeline/target/wasm32-unknown-unknown/release/uvr_timeline.wasm browser/wasm/uvr-timeline.wasm
+
 # The browser gate: delegates to the browser tree's lane — the contract
 # codegen/verify, the syntax pass, the batteries under bun and the JSDoc
 # type check in one target (`browser/Makefile`). The same gate the release
@@ -147,6 +158,13 @@ check:
 	cargo test --features maelstrom
 	# The browser/WASM seam and its C ABI contract tests.
 	cargo test --features wasm
+	# The tape-to-timeline crate's own lane and its wasm build check
+	# (the 1664 amendment): standalone manifest, warnings denied by the
+	# pre-push environment, walls reported for the record.
+	@echo "== uvr-timeline: crate tests =="
+	@start=$$(date +%s); cargo test --manifest-path uvr-timeline/Cargo.toml; end=$$(date +%s); echo "uvr-timeline tests: $$((end-start))s"
+	@echo "== uvr-timeline: wasm build check =="
+	@start=$$(date +%s); $(MAKE) wasm-timeline; end=$$(date +%s); echo "wasm-timeline build: $$((end-start))s"
 
 # The lanes run the node's volatile default: no state dir, no file I/O.
 # Persistence is opt-in — `MAELSTROM_UVR_STATE_DIR`, set per invocation.
