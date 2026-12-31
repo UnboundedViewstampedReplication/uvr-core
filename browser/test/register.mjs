@@ -12,6 +12,8 @@ import { registerManifestTests } from "./manifest.mjs";
 import { registerMarshallerTests } from "./marshaller.mjs";
 import { registerMiddleTests } from "./middle.mjs";
 import { registerMiddleEdgesTests } from "./middle-edges.mjs";
+import { registerMiddleStrandTests } from "./middle-strand.mjs";
+import { registerNetworkTests } from "./network.mjs";
 import { registerRefusalTests } from "./refusals.mjs";
 import { registerSchedulerTests } from "./scheduler.mjs";
 import { registerScenarioTests } from "./scenarios.mjs";
@@ -33,7 +35,9 @@ export async function registerAll() {
   registerClusterRunTests();
   registerMiddleTests();
   registerMiddleEdgesTests();
+  registerMiddleStrandTests();
   registerClusterMiddleTests();
+  registerNetworkTests();
   if (typeof document !== "undefined") {
     const { registerPageTests } = await import("./pages.mjs");
     registerPageTests();

@@ -11,18 +11,16 @@
  * queue, no timers of its own.
  */
 import { SIM_CONFIG } from "./config.mjs";
-import {
-  INPUT_KIND,
-  LAYOUT,
-  alloc,
-  free,
-  freeInput,
-  readEffect,
-  readId,
-  readProgress,
-  writeInput,
-} from "./marshaller.mjs";
+import { INPUT_KIND } from "./marshaller.mjs";
 import { provisionReplica } from "./replica.mjs";
+import {
+  drainEffects,
+  lastRefusalOf,
+  readJournal,
+  readPrimaryOf,
+  readProgressOf,
+  stepInput,
+} from "./seam.mjs";
 
 /**
  * A Web-Storage-shaped journal substrate: `localStorage` in the page, a
@@ -159,6 +157,8 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
   const timeout = primaryTimeout ?? SIM_CONFIG.primaryTimeoutTicks * SIM_CONFIG.tickMeanMs;
   const seam = provisionReplica({ module, own, roster, primaryTimeout: timeout });
   const exports = module.exports;
+  /** The seam handle the shared orchestration in `./seam.mjs` drives. */
+  const abi = { exports, handle: seam.handle };
   const host = hex32(seam.own);
   const key = `${SIM_CONFIG.runNamespace}:${run}:${host}`;
   const store = storage ?? inMemoryStore();
@@ -178,67 +178,28 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
     rows.push(Object.freeze(entry));
   };
 
-  /** Why the last seam step refused, read and released exactly once. */
-  const refusalText = () => {
-    const textPtr = exports.uvr_replica_last_refusal(seam.handle);
-    if (textPtr === 0) {
-      return null;
-    }
+  /**
+   * The write-through barrier: published state lands before effects
+   * release — and a barrier that throws AFTER the seam step already
+   * published must not let that step's effects out (they were never
+   * persisted) and must not leave them queued, where a later step would
+   * silently re-attribute them. On a fault the queued effects are taken
+   * and released here, the fault is named on the node's log at the
+   * input's own logical time, and the fault is thrown by name.
+   *
+   * @param {number} at the faulted input's logical time
+   * @param {number} inputKind the faulted input's kind
+   * @returns {void}
+   */
+  const barrier = (at, inputKind) => {
     try {
-      const bytes = new Uint8Array(exports.memory.buffer);
-      let end = textPtr;
-      while (bytes[end] !== 0) {
-        end += 1;
-      }
-      return new TextDecoder().decode(bytes.slice(textPtr, end));
-    } finally {
-      exports.uvr_string_free(textPtr);
-    }
-  };
-
-  /** The packed journal, copied out before the seam's buffer is freed. */
-  const journalBytes = () => {
-    const bytesPtr = exports.uvr_replica_journal(seam.handle);
-    if (bytesPtr === 0) {
-      return new Uint8Array(0);
-    }
-    try {
-      const view = new DataView(new Uint8Array(exports.memory.buffer).buffer);
-      const data = view.getUint32(bytesPtr, true);
-      const length = view.getUint32(bytesPtr + 4, true);
-      return length > 0
-        ? new Uint8Array(exports.memory.buffer).slice(data, data + length)
-        : new Uint8Array(0);
-    } finally {
-      exports.uvr_journal_free(bytesPtr);
-    }
-  };
-
-  /** The write-through barrier: published state lands before effects release. */
-  const persist = () => {
-    store.set(key, toHex(journalBytes()));
-  };
-
-  /** One raw seam step: struct in, call, struct out. No bookkeeping. */
-  const rawStep = (/** @type {import("./marshaller.mjs").InputSpec} */ input) => {
-    const borrowed = writeInput(exports, input);
-    try {
-      return exports.uvr_replica_step(seam.handle, borrowed.structPtr);
-    } finally {
-      freeInput(exports, borrowed);
-    }
-  };
-
-  /** Drains every queued effect, each read and released exactly once. */
-  const drain = () => {
-    /** @type {import("./marshaller.mjs").CopiedEffect[]} */
-    const out = [];
-    for (;;) {
-      const effectPtr = exports.uvr_replica_next_effect(seam.handle);
-      if (effectPtr === 0) {
-        return out;
-      }
-      out.push(readEffect(exports, effectPtr));
+      store.set(key, toHex(readJournal(abi)));
+    } catch (cause) {
+      drainEffects(abi);
+      const detail = cause instanceof Error ? cause.message : String(cause);
+      const reason = `the journal write-through failed: ${detail}`;
+      row({ row: "refuse", at, input: inputKind, reason });
+      throw new Error(`${reason} (${host})`);
     }
   };
 
@@ -255,17 +216,17 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
   const step = (input) => {
     assertLive("step");
     const at = input.tick ?? 0;
-    const code = rawStep(input);
+    const code = stepInput(abi, input);
     if (code !== 0) {
       row({
         row: "refuse",
         at,
         input: input.kind,
-        reason: refusalText() ?? `the step refused with code ${code}`,
+        reason: lastRefusalOf(abi) ?? `the step refused with code ${code}`,
       });
       return { code, effects: [] };
     }
-    persist();
+    barrier(at, input.kind);
     if (input.kind === INPUT_KIND.TICK) {
       row({ row: "tick", at });
     } else if (input.kind === INPUT_KIND.PEER) {
@@ -273,7 +234,7 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
     }
     /** @type {import("./marshaller.mjs").CopiedEffect[]} */
     const out = [];
-    let pending = drain();
+    let pending = drainEffects(abi);
     while (pending.length > 0) {
       const effect = pending.shift();
       if (effect === undefined) {
@@ -294,18 +255,11 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
       out.push(effect);
       // The cascade: UVR_APPLY feeds UVR_APPLIED back, and what that step
       // releases joins the route immediately (route()'s push-front law).
-      const cascade = rawStep({ kind: INPUT_KIND.APPLIED, tick: at, slot: effect.slot });
-      if (cascade === 0) {
-        persist();
-        pending = [...drain(), ...pending];
-      } else {
-        row({
-          row: "refuse",
-          at,
-          input: INPUT_KIND.APPLIED,
-          reason: refusalText() ?? `the applied acknowledgement refused with code ${cascade}`,
-        });
-      }
+      // The wrapper feeds the core its own just-released slot, so the core
+      // cannot refuse the acknowledgement — there is no refusal branch.
+      stepInput(abi, { kind: INPUT_KIND.APPLIED, tick: at, slot: effect.slot });
+      barrier(at, INPUT_KIND.APPLIED);
+      pending = [...drainEffects(abi), ...pending];
     }
     return { code, effects: out };
   };
@@ -316,7 +270,7 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
     step,
     journal: () => {
       assertLive("journal");
-      return journalBytes();
+      return readJournal(abi);
     },
     journalKey: () => key,
     ballot: () => {
@@ -325,13 +279,7 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
     },
     primary: () => {
       assertLive("primary");
-      const outPtr = alloc(exports, LAYOUT.CId.size);
-      try {
-        exports.uvr_replica_primary(outPtr, seam.handle);
-        return readId(new Uint8Array(exports.memory.buffer), outPtr);
-      } finally {
-        free(exports, outPtr, LAYOUT.CId.size);
-      }
+      return readPrimaryOf(abi);
     },
     isPrimary: () => {
       assertLive("isPrimary");
@@ -343,11 +291,11 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
     },
     progress: () => {
       assertLive("progress");
-      return readProgress(exports, seam.handle);
+      return readProgressOf(abi);
     },
     lastRefusal: () => {
       assertLive("lastRefusal");
-      return refusalText();
+      return lastRefusalOf(abi);
     },
     log: () => rows.slice(),
     free: () => {

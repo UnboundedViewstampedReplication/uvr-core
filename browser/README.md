@@ -45,6 +45,22 @@ three-node cluster size, the network's latency and jitter, and the run
 namespace; every module that drives the emulation reads those constants, and
 the freeze means nothing can rewrite them under the running page.
 
+The transport itself is `web/network.mjs`, the fictional network — mechanics
+only: one-way latency, jitter and partition bookkeeping. `createNetwork({
+rng, config })` draws each delivery delay as `latencyBaseMs` plus uniform
+jitter in `±latencyJitterMs`, floored at 1 ms, from an injected seeded `rng`,
+so a run's latencies replay draw for draw. Partitions are bookkeeping over
+unordered pairs: `cut(a, b)` equals `cut(b, a)`, `heal(a, b)` restores that
+pair, `healAll()` clears them all, and `deliverable(from, to)` is false
+exactly when {from, to} is cut — a replica sending to itself never reaches
+the network, because the host routes it locally. A crossing send dropped at
+emission is booked against the `dropped` counter and surfaced as a frozen
+`drop` row by `dropRow(from, to)` for the page log. The simulated logical
+latency and jitter stay — no real latency or loss ever enters — and the
+layer stays mechanics-only: bookkeeping, never an adversarial rig (no chaos,
+no long-haul stress); hold-and-release and duplication are future knobs,
+neither built.
+
 ## Replicas
 
 The compiled module bytes are fetched once. Each replica is one stamped-out
