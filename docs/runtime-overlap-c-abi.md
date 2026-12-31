@@ -1,5 +1,21 @@
 # The runtime-overlap C API
 
+## Abstract pivot, concrete overlap kernel
+
+Solver, fold and pivot are the three abstract capabilities. Here the
+Planner expresses the solver, the Reducer expresses the fold, and the
+runtime-overlap kernel expresses the pivot. The pivot is the leader's
+runtime crossing of an era boundary, including evidence admission, the
+deferred self-promise, the casting vote and certified resumption. Overlap
+names this concrete kernel and the quorum relationship it checks.
+
+The Planner checks candidates through the Reducer before returning a plan.
+During execution the leader drives the pivot through `uvr_overlap_*`;
+after reconfiguration commits, each replica's host uses `uvr_fold` at the
+upcall to compute the committed configuration and counters. The
+[component diagram](solver-c-abi.md#the-pivots-c-api-and-its-place-in-execution)
+shows these separate C API surfaces and their order in the demonstration.
+
 The runtime-overlap kernel (`solver-verus/src/overlap.rs`, described in
 `solver-verus/README.md`) is the leader's collector across one era boundary: it
 admits the planned phase-one evidence, detects readiness, performs the one

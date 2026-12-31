@@ -170,3 +170,43 @@ cite them.
     is 80% of the buffered window; the worst case is two slabs. All are
     tunable. Do not over-engineer the refill — a scrub-to-end that refills is
     accepted — and MEASURE how long a slab takes to generate during testing.
+
+27. **One mathematical architecture, interchangeable algorithm expressions.**
+    The abstract capabilities are **solver**, **fold** and **pivot**. In the
+    current concrete expression they are the **Planner**, **Reducer** and
+    **runtime-overlap kernel**. The Planner checks its candidate plans with
+    the Reducer; at a committed reconfiguration upcall the host invokes the
+    Reducer; during execution the leader invokes the overlap kernel to perform
+    the pivot. These names describe roles in the mathematics and this
+    expression, not an application architecture. The C ABI is an embedding
+    seam for these algorithmic capabilities, not a requirement to expose host
+    obligations as algorithm APIs. Rust is the current preferred expression;
+    Zig, Java, Rattle or later languages may provide interchangeable
+    expressions without porting the host.
+
+28. **Harnesses make host boundaries visible.** The Python Maelstrom
+    experiment is a lightweight host and FFI harness. Python owns its
+    application and host obligations and selects the core implementation;
+    Rust or Zig supplies the algorithmic implementation behind the shared C
+    ABI. The browser is a separate host arrangement: JavaScript and WebAssembly
+    demonstrate the algorithm inside browser-provided host machinery. The
+    separate TigerBeetle-derived boot-fence example demonstrates heavier host
+    obligations and is not part of either lightweight host. No harness host
+    becomes part of the solver/fold/pivot mathematics merely because it is
+    written in the language used by one implementation.
+
+29. **Testing follows the onion across languages.** Every implementation
+    retains its own native proofs, exhaustive finite-domain checks and
+    property tests; C ABI parity does not replace evidence about a language's
+    internals. A Python black-box harness compares the implementations over
+    the shared C ABI domain. The Maelstrom host then exercises each selected
+    implementation in the slow randomized system harness. Browser checks
+    cover the separate JavaScript/WebAssembly host. Per-call C ABI operations
+    are stateless: pivot runtime bytes are returned and carried by the host
+    between calls, making the pivot a sequence of explicit state transitions.
+
+    > Implementation state at the ruling: the Rust implementation, native
+    > language test suites and Zig native suite exist. Zig has not yet
+    > exported the complete planner/reducer/pivot C ABI, and Python does not
+    > yet select a Zig core for the Maelstrom host. The ruling describes the
+    > target architecture; it does not record those unfinished seams as done.

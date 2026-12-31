@@ -1,6 +1,15 @@
 #!/usr/bin/env python3
 """The ctypes bindings for the replica's C ownership seam (`include/uvr.h`).
 
+The abstract capabilities are solver, fold and pivot. Their concrete
+expressions are the Planner, Reducer and runtime-overlap kernel, exposed
+through the solver and overlap C APIs. The Planner validates candidates
+with the Reducer; the leader drives the overlap pivot during execution;
+the host folds committed reconfiguration operations at the upcall. This
+module also wraps the replica seam and the experimental Rust host launcher:
+those additional exports do not make host obligations part of the three
+mathematical capabilities. See docs/solver-c-abi.md for the component diagram.
+
 Glue, and nothing more: the module loads the built `uvr` library, declares
 the replica seam's C surface exactly as `include/uvr.h` states it, and wraps
 each call thinly: NULL returns are translated into typed errors, buffer

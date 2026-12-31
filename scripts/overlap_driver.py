@@ -2,6 +2,14 @@
 """The ctypes bindings and driver for the runtime-overlap C API
 (`docs/runtime-overlap-c-abi.md`).
 
+Solver, fold and pivot are the abstract capabilities; Planner, Reducer and
+runtime-overlap kernel are their concrete expressions. This driver
+exercises the pivot's overlap C API directly, playing the leader's host
+during evidence collection, casting and certified resumption. Planning and
+the eventual commit-side fold are separate interactions, illustrated in
+docs/solver-c-abi.md. The Maelstrom Python host reaches this kernel through
+the selected core library's C ABI.
+
 Glue, and nothing more. The bindings load the built library and declare the
 eight `uvr_overlap_*` calls. The driver then plays the host: it keeps the
 boundary and the runtime bytes exactly as a host would keep them, walks the

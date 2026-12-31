@@ -9,6 +9,16 @@ protocol can be watched working.
 
 ## The boundary
 
+The abstract algorithm provides solver, fold and pivot capabilities. The
+concrete components are the Planner, Reducer and runtime-overlap kernel;
+their roles and C API surfaces are shown in
+[the component diagram](../docs/solver-c-abi.md#the-pivots-c-api-and-its-place-in-execution).
+The browser's JavaScript and WebAssembly arrangement demonstrates embedding
+with host-provided clocks, transport and storage. The Python Maelstrom
+host supplies those responsibilities. The
+separate TigerBeetle-derived boot-fence example demonstrates heavier host
+machinery, outside these lightweight harnesses.
+
 The boundary is the C ABI seam (`include/uvr.h`; `docs/uvr-durability-model.md`
 §12). The host — plain `.mjs` modules in the page — owns time, transport,
 storage and naming. The core never sleeps, never sets a timer and never touches

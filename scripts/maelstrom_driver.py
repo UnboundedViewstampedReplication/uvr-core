@@ -1,6 +1,18 @@
 #!/usr/bin/env python3
 """The Maelstrom node as a Python line pump over the host launcher.
 
+Abstractly the algorithm provides a solver, a fold and a pivot. This
+instantiation expresses them as the Planner, Reducer and runtime-overlap
+kernel behind C APIs (docs/solver-c-abi.md). The Planner checks candidate
+plans with the Reducer; the leader uses overlap for the runtime pivot;
+at the committed reconfiguration upcall the host uses the Reducer again.
+This Python pump reaches those components through the Rust host launcher,
+rather than implementing their mathematics here. The launcher is one
+experimental host arrangement; browser JavaScript with WebAssembly is
+another. Transport, clocks, storage and the lin-kv workload are host work.
+The heavier TigerBeetle-derived boot-fence example is separate from these
+lightweight harnesses.
+
 This process succeeds the retired C99 launcher as the foreign-host
 demonstration of the C ABI: it owns nothing but stdin's bytes, newline
 framing and the hundred-millisecond polling clock, which is the host's TICK.

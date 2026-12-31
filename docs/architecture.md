@@ -3,6 +3,24 @@
 `uvr-core` is a SANS-I/O library with a C ABI, not a framework. It never tells the host
 what to do.
 
+## Mathematical capabilities and concrete components
+
+The abstract capabilities are solver, fold and pivot. This instantiation
+expresses them as the Planner, Reducer and runtime-overlap kernel. The
+Planner checks candidate plans through the Reducer before returning one.
+The leader runs the overlap kernel during the runtime pivot; at the
+eventual committed reconfiguration upcall, each replica's host runs the
+Reducer to compute the resulting configuration and counters. The C APIs
+make these components embeddable; their [component and execution
+diagram](solver-c-abi.md#the-pivots-c-api-and-its-place-in-execution)
+distinguishes the solver subsystem from the pivot kernel.
+
+Host obligations surround these capabilities. The Maelstrom harness is a
+Python host that selects a core library and drives its C ABI; browser
+JavaScript drives a WebAssembly core. Their transport, clocks, application
+state and storage are host arrangements. The separate TigerBeetle-derived
+boot-fence example demonstrates heavier host machinery.
+
 Section references are to `docs/uvr-durability-model.md`. Rulings are the decision
 record at the end of this document.
 

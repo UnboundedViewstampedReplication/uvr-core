@@ -3988,3 +3988,21 @@ the shape of one example, not a specification of UVR.
 - class: pragmatics; scope
 - meaning: Nobody selects a view or a primary: `primary(view)` is a ballot outcome derivable by the documented arithmetic (ℓ(v) = voters[v mod |voters|] over the era's positive-weight voters), so no component, host, solver, replica core or Planner, exercises a choice. The leader query answers the derivation read-only; the nomination that carries the assignment across a boundary is placed by the Planner and committed at its slot, and a membership change never moves the leader.
 - source: Coordinator ruling of 30 December 2026 (recorded pending)
+
+## T103
+- term: Pivot capability (abstract)
+- first: User terminology ruling, 31 December 2026
+- class: abstract mechanism; reconfiguration.
+- meaning: The mathematical capability that carries the leader's work across an era boundary while preserving the agreement invariants. The pivot accounts for phase-one promises under the crossing ballot, phase-two acceptances under the relevant instance eras, and the leader's casting vote. It composes with the contiguous-slot, ballot-order, promise-fence, quorum-intersection and value-selection laws; those are the algorithm's premises and guarantees, not extra conditions external to the argument.
+- relation: abstract capability expressed concretely by the runtime-overlap kernel; its evidence and atomic casting step are described by Runtime pivot (T89), Leader overlap (T90), Active witness (T91), Prospective witness (T92), Crossing ballot (T87) and Crossing slot (T88).
+- deps: abstract solver capability (E272); abstract fold over configuration structures (E273); adjacent-era quorum intersection (E05); phase-one and phase-two evidence (E35).
+- source: User terminology ruling, 31 December 2026; `docs/solver-c-abi.md`; `docs/runtime-overlap-c-abi.md`; `docs/uvr-durability-model.md` §8.7
+
+## T104
+- term: Experimental host arrangement
+- first: User architecture ruling, 31 December 2026
+- class: host obligation; scope.
+- meaning: A language-specific harness supplies transport, time, application state, persistence and other host obligations around an algorithm implementation. The Python Maelstrom harness and browser JavaScript/WebAssembly demonstration are separate arrangements chosen to make embedding visible; neither arrangement is part of the solver, fold or pivot mathematics. The C ABI is the shared embedding seam for the algorithmic capabilities, and a host may choose among implementations without changing its own obligations.
+- relation: Python Maelstrom host selects an algorithm implementation through FFI; browser JavaScript supplies a distinct WebAssembly host; TigerBeetle-derived boot-fence work is a separate, heavier host-obligation example.
+- deps: solver (E272); fold (E273); pivot capability (T103); host (T20)
+- source: User architecture ruling, 31 December 2026; `docs/decision-log.md` rulings 27–29

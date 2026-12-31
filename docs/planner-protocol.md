@@ -1,5 +1,13 @@
 # The Planner protocol
 
+The abstract capabilities are solver, fold and pivot, expressed here by the
+Planner, Reducer and runtime-overlap kernel. This document describes the
+solver/fold interaction. The leader's runtime pivot has its own
+[overlap C API](runtime-overlap-c-abi.md); the [component
+diagram](solver-c-abi.md#the-pivots-c-api-and-its-place-in-execution) places
+that interaction before the eventual committed reconfiguration upcall and
+fold.
+
 The protocol between a host and the solver. The paper's Solver is abstract: it makes a
 solution and its fold consumes that solution at runtime. This document states the protocol
 in the generic sense, then the concrete Planner this repository embeds, whose

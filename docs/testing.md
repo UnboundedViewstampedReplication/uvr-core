@@ -33,6 +33,39 @@ nature. It is therefore off by default in the battery.
 
 ## The three styles
 
+## Multiple expressions of the algorithm
+
+Each language expression owns native evidence for its own implementation.
+The Java/OpenJML, Rust/Verus and Zig suites exercise the language-level
+operations, contracts, invariants and finite domains directly. A foreign
+caller cannot replace that evidence: C ABI parity can show equal boundary
+answers, but it cannot show that a language's internal proof obligations or
+native exhaustive domains were exercised.
+
+The shared C ABI has a separate black-box role. A Python harness sends the
+same encoded requests to each implementation and compares statuses and
+response bytes across the complete shared finite domain. For the pivot this
+means complete transition sequences over valid and refused evidence, ballots,
+guards, casts, aborts and installs, with each next call receiving the exact
+runtime bytes returned by the preceding call. For the planner and reducer it
+means the specified candidate and fold domains, including refusals and
+counter boundaries. Domain bounds and enumeration counts are part of the
+recorded evidence; a choreography is illustrative and does not stand in for
+exhaustion.
+
+The pivot ABI is stateless per call: its request contains the explicit
+boundary or runtime bytes and its response returns the next runtime bytes and
+verdict. A host retains those bytes between calls, so the protocol is a
+sequence of pure transitions rather than hidden library state. The Python
+parity harness compares those transitions without taking over native tests.
+
+Maelstrom is the outer experiment: the same lightweight Python host runs
+against each selected core implementation and exercises the host/core
+boundary under the slow randomized workload. The Rust and Zig release runs
+are separate processes and may run in parallel. Browser JavaScript/WASM is a
+different host arrangement with its own host obligations and browser tests;
+it does not change the algorithmic parity boundary.
+
 **Manual choreographies.** Hand-scripted message choreographies
 (`tests/nonstop_overlap_protocol.rs`, `tests/view_change.rs`,
 `tests/reincarnation.rs`). Their job is to show the principle: the reader

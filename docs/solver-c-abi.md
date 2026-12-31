@@ -1,9 +1,10 @@
 # The solver's C API
 
-The replica core already has a C API: the seam in `src/c-abi-seam.rs` and the
-header `include/uvr.h` export the replica's step surface. The solver had no
-such surface. This document specifies it, the tests that hold it to its word,
-and the driver that exercises it.
+The mathematical capabilities are solver, fold and pivot. This document
+describes one concrete expression through C APIs: the Planner constructs a
+plan, the Reducer folds it, and the runtime-overlap kernel performs the
+leader's pivot across an era boundary. The replica's step surface and the
+demonstration host launcher are additional surfaces in `include/uvr.h`.
 
 The surface is a shim, not an architecture. The solver is a pure function; the
 C API exists so a host can call it without knowing which expression of the
@@ -12,18 +13,20 @@ expression. Nothing further sits behind it.
 
 Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
 
-The driver is a Python script. It loads the library through `ctypes`, declares
-the two calls and sends them requests. It is glue: it exists to exercise the
-surface, it is not a product, it is not a second expression of the
-mathematics, and no reader is required to use Python. The library takes no
-runtime dependency from it.
+The direct API drivers are Python scripts using `ctypes`; the Maelstrom
+experiment is a Python host. Python is experimental host and harness code,
+not another expression of the mathematics. The library takes no runtime
+dependency on Python.
 
 ## Abstract and concrete
 
-The paper speaks in the abstract. Its Solver makes a solution and its fold
-consumes that solution at runtime.
+The abstract Solver makes a solution, the fold consumes it, and the pivot
+crosses the era boundary while the leader accounts for the evidence and its
+casting vote. Planning and checking a fold can happen offline. The pivot
+uses evidence collected during execution; the commit-side fold computes
+the configuration and counters for the committed operations.
 
-This implementation is concrete, and it uses two names where the paper uses
+This implementation is concrete, and it uses three names for
 those roles. The split below, and the Planner's internal use of the fold, are
 implementation details of this example. They are not a specification of UVR.
 
@@ -32,6 +35,7 @@ implementation details of this example. They are not a specification of UVR.
 | Solver | the Planner, acting in the solver role | `uvr_solve` |
 | solution | the path of operations the Planner returns | the response of `uvr_solve` |
 | fold | the Reducer, acting in the fold role | `uvr_fold` |
+| pivot | the runtime-overlap kernel, acting in the pivot role | `uvr_overlap_*` |
 
 Together the Planner and the Reducer form the solver subsystem. The Planner
 does not decide legality on its own: every candidate it considers is checked
@@ -72,14 +76,18 @@ flowchart TB
             RD["Reducer: fold role"]
         end
     end
-    DRV["Python driver: ctypes glue"]
+    subgraph PIVOT["Runtime pivot"]
+        OV["Overlap kernel: pivot role"]
+    end
+    DRV["Python Maelstrom host and direct ctypes harnesses"]
     IT -- "target configuration" --> PL
     DS -- "committed operations" --> RD
     PL -- "check each candidate by the fold engine" --> RD
     PL -- "path: simulation, no side effects" --> IT
     RD -- "slots, eras, views and counters" --> DS
-    DRV -- "uvr_solve, uvr_fold" --> PL
-    DRV -- "uvr_solve, uvr_fold" --> RD
+    DRV -- "uvr_plan, uvr_solve" --> PL
+    DRV -- "uvr_fold" --> RD
+    DRV -- "leader: uvr_overlap_*" --> OV
     PL -. "native Rust or Verus-proved" .- RD
 ```
 
@@ -95,6 +103,52 @@ The host uses the subsystem twice, in two different moods.
   durable state.
 
 Both the Planner and the Reducer are exposed to the host, through one C API.
+
+## The pivot's C API and its place in execution
+
+The leader uses a separate [runtime-overlap C API](runtime-overlap-c-abi.md)
+for the pivot. It supplies the boundary and collected evidence, and the
+kernel admits or refuses receipts, checks readiness, performs the atomic
+casting vote with the deferred self-promise, and certifies resumption.
+This runtime work precedes the eventual commit-side upcall and fold.
+Each replica's host runs the Reducer at that upcall; only the leader runs
+this pivot collector.
+
+```mermaid
+flowchart TB
+    H["Demonstration host: intent, transport, clock and storage"]
+    subgraph S["Concrete solver subsystem"]
+        P["Planner: solver / uvr_plan, uvr_solve"]
+        R["Reducer: fold / uvr_fold"]
+        P -- "check candidates" --> R
+    end
+    subgraph K["Concrete pivot implementation"]
+        O["Runtime overlap / uvr_overlap_*"]
+    end
+    C["Replica protocol: replicate and commit"]
+    H -- "current configuration and intent" --> P
+    P -- "checked plan" --> H
+    H -- "leader: boundary and runtime evidence" --> O
+    O -- "admission, cast and resumption verdicts" --> H
+    H -- "drive the protocol" --> C
+    C -- "committed reconfiguration upcall" --> H
+    H -- "committed operations" --> R
+    R -- "configuration, slots, eras and views" --> H
+```
+
+The host applies the reported result to its own state; a returned fold does
+not itself advance a protocol frontier. The replica protocol advances its
+frontiers through its own transitions.
+
+Python `ctypes` drives the selected core implementation directly. The
+Maelstrom Python host owns its JSON protocol, lin-kv state, timers and
+persistence, and calls the selected library's replica, planner, reducer and
+overlap surfaces as required. Selecting Rust or Zig changes the core library,
+not the Python host. JavaScript hosts can drive a core compiled to WebAssembly
+in the browser. These lightweight experiments support the mathematical
+argument. The separate TigerBeetle-derived `tbio-core` boot-fence example
+demonstrates a heavier implementation of host obligations; it is not
+integrated into these lightweight harnesses.
 
 ## Sequence: the leader turns a rejoin into a plan
 
