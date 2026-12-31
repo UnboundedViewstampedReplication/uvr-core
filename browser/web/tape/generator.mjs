@@ -189,6 +189,10 @@ export async function createTapeGenerator({ bytes, storage, seed = DEFAULT_SEED,
     onFault: recordFault,
     onChange: () => {},
     rng,
+    // The run-clock's seam: every tick dispatch re-arms its chain and
+    // stamps `{host, next_due}` — without this sink the tick facts were
+    // silently lost between emitter and slab (the gap check's defect).
+    onEvent: collect,
   });
 
   return Object.freeze({
