@@ -106,3 +106,31 @@ protocol's timings.
 19. **Port licence.** ISC; the Stanford notice is carried VERBATIM in every
     derived file and in `browser/web/uvrscope/LICENSE.raftscope`; attribution
     is exact and never invented.
+
+## 2026-12-31 — the tape: the front-end/back-end contract (operator)
+
+20. **The deterministic universe.** One seeded PRNG draws everything random —
+    the nodes' timeout ticks and the message delays (variation stays; only its
+    draw source is pinned). The seed is an arbitrary string, hashed and
+    XOR-folded into the PRNG seed. No `Math.random` anywhere in the run: same
+    seed and topology produce a byte-identical tape.
+21. **The tape.** The simulation runs headless at full speed and everything
+    that happens becomes a typed tape event with its logical time: messages
+    sent, received (ignored or answered), ticks, journal writes, frontier
+    updates, applies, commits, memberships. The host-obligation seams emit the
+    events where the facts happen; the tape consumer never sees inside a
+    replica or the journal. Runs are generated in slabs of logical time (one
+    slab covers a full round: election and selection).
+22. **The contract is the tape.** Every event crosses as RFC 8927 JTD —
+    `_type` discriminators, barrel validators, parse, validate,
+    structuralFreeze, fail closed and name — for the tape, localStorage and
+    anything loaded. The UI holds a closed `_type` -> renderer dictionary.
+23. **The front end only renders the tape.** A pure function of (tape,
+    playhead): play, step, speed, scrub and roll back within the buffered
+    slabs, a time slider over the slab, and a seed element. Near the buffer's
+    end it asks the backend for the next slab; regeneration happens only on a
+    seed or topology change. This REVISES entry 17 (rewind and scrub return,
+    free as tape replay) and RESOLVES entry 16 (per-entry facts, view
+    included, are stamped at emission — no packed-journal decoder, no Rust
+    change). The lane split: backend and frontend are separate build lanes
+    over this one contract, with one test agent covering both.
