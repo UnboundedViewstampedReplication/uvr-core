@@ -1,7 +1,7 @@
 {
   "_type": "seal",
   "folder": "solver",
-  "seal": "a050d1ac6f521377368e0d704b7614c470d0612573affde1c5a1cd92bddcce0a",
+  "seal": "d5c1320a9d061fc6dc67c76b14735542cd0a96d4079f4d047e61d78617aacd39",
   "files": [
     {
       "path": ".gitignore",
@@ -17,7 +17,7 @@
     },
     {
       "path": "Makefile",
-      "sha256": "1ea456e958dd71d7de1e82506bc2a8e607254f839df3e2b2ebaeab6beee1460b"
+      "sha256": "6fa960f3f5231e67420cfa90282c31df7f232eaf2a5191403ff18a259c9f2d4c"
     },
     {
       "path": "ProofAccumulator.java",
@@ -52,6 +52,14 @@
       "sha256": "9bc58f7459bb577d7dda3c1fdeece17766e78d31dc097e078ca76a6c5f034928"
     },
     {
+      "path": "UvrOverlapExhaustiveTest.class",
+      "sha256": "e2d04ff166a3695da176e60c548b4360d30b45f8ed8c0ff77a85a4bb57e234ec"
+    },
+    {
+      "path": "UvrOverlapExhaustiveTest.java",
+      "sha256": "abecb970ae7d751f73ed50cfe635cfa5a63e3a7a4bd55125f20e5f6b30ff472f"
+    },
+    {
       "path": "UvrOverlapTest.java",
       "sha256": "69ad318dca3bbf914b9289d22d1de7ff145acf5feae2a946d855675d3ada051b"
     },
@@ -78,6 +86,10 @@
     {
       "path": "overlap-mutation-control.sh",
       "sha256": "021a34b327214c920b2e901b1f1b8038fe6c26745a3009d8ce5ff1818ca1de83"
+    },
+    {
+      "path": "runs/overlap-exhaustive.log",
+      "sha256": "c4856f7b0d5540277ea90fd3d365e168471d0900924b2f74286a3bb3a0921987"
     }
   ]
 }

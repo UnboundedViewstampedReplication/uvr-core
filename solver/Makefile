@@ -46,6 +46,7 @@ CMD_OVERLAP_ESC := $(TIME) $(BARE) $(OPENJML) --esc --prover=z3 $(OVERLAP_SRCS)
 CMD_OVERLAP_ESC_CVC5 := $(TIME) $(BARE) $(OPENJML) --esc --prover=cvc5 $(OVERLAP_SRCS)
 CMD_OVERLAP_RAC := $(TIME) $(BARE) $(OPENJML) --rac $(OVERLAP_TEST_SRCS) && $(TIME) $(BARE) $(OPENJML_JAVA) -ea -cp . UvrOverlapTest
 CMD_OVERLAP_TEST := $(TIME) $(BARE) $(JAVAC) $(OVERLAP_TEST_SRCS) && $(TIME) $(BARE) $(JAVA_RUN) -ea -cp . UvrOverlapTest
+CMD_OVERLAP_EXHAUSTIVE := $(TIME) $(BARE) $(JAVAC) $(OVERLAP_SRCS) UvrOverlapExhaustiveTest.java && $(TIME) $(BARE) $(JAVA_RUN) -ea -cp . UvrOverlapExhaustiveTest
 CMD_OVERLAP_MUTATION := $(BARE) bash overlap-mutation-all.sh
 
 # Run a command, tee everything to its record under runs/, and fail with the
@@ -113,10 +114,13 @@ overlap-rac: guard
 overlap-test: guard
 	$(call record,overlap-test,runs/overlap-test.log,$(CMD_OVERLAP_TEST))
 
+overlap-exhaustive: guard
+	$(call record,overlap-exhaustive,runs/overlap-exhaustive.log,$(CMD_OVERLAP_EXHAUSTIVE))
+
 overlap-mutation: guard
 	$(call record,overlap-mutation,runs/overlap-mutation.log,$(CMD_OVERLAP_MUTATION))
 
 clean:
 	rm -f -- $(MAIN).class $(MAIN)\$$*.class
 
-.PHONY: all guard check esc esc-cvc5 rac compile solver-check solver-esc test planner-check planner-esc planner-test bounds-bug overlap-check overlap-esc overlap-esc-cvc5 overlap-rac overlap-test overlap-mutation clean
+.PHONY: all guard check esc esc-cvc5 rac compile solver-check solver-esc test planner-check planner-esc planner-test bounds-bug overlap-check overlap-esc overlap-esc-cvc5 overlap-rac overlap-test overlap-exhaustive overlap-mutation clean
