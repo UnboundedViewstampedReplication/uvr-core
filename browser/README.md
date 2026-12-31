@@ -83,6 +83,17 @@ timers — effects and a named refusal out, plus the observation accessors.
 
 Journal records are written to `localStorage` under `uvr-sim:<run>:<host>`.
 
+The flight recorder persists per-node rows behind the same boundary: JTD
+records under `uvr-sim:<run>:<host>:row:<n>`, journal checkpoints under
+`uvr-sim:<run>:<host>:<seq>`, each parsed, validated and structurally frozen
+on read — and the read path fails closed on the first bad record, naming it
+and its error pairs. Its persistence policy at blindly-fast speed is a
+bounded ring per node: every append evicts the oldest records until the node
+is back inside its record-count and byte bounds, so a 10,000-event run holds
+a fixed footprint — neither the storage quota nor the write cost grows with
+run length — while the newest records, the ones the analysis view reads,
+always stand.
+
 The honesty note, stated plainly: the core runs `Stability::Volatile`. The
 journal is an observation of a volatile core, not a durability mechanism. The
 C ABI seam has provision but no resume or reincarnate, so a restart is a
@@ -104,9 +115,22 @@ Chrome's print dialog.
 
 ## Contracts
 
-RFC 8927 JTD is the contract at every trust boundary. Generated validators are
-committed and values are frozen after validation: nothing crosses from unknown
-into application state unchecked.
+RFC 8927 JTD is the contract at every trust boundary. The two boundary
+schemas live in `schemas/`: `sim-event.jtd.json` pins the flight-recorder
+record set as a closed `kind`-discriminated union — `tick`, `deliver`,
+`send`, `apply` (carrying the operation id for client correlation), `refuse`,
+`client`, `fault` and `drop` — and `journal-record.jtd.json` pins the
+persisted journal checkpoint (`{host, seq, applied_slot, saved_at,
+journal_b64}`), whose `applied_slot` is the state-sync accounting a paused
+run reports. The schemas compile through the pinned `jtd-codegen`
+`release/0.4.0` into `generated/*.mjs` (committed: `scripts/init.sh` fetches
+the generator into the gitignored `.bin/`, and `scripts/codegen.sh`
+regenerates when it is present and verifies the committed modules when it is
+not — a missing or malformed committed validator is a hard error), and
+`web/validators.mjs` re-exports each under one name: `validateSimEvent`,
+`validateJournalRecord`. Values are parsed, validated and structurally
+frozen after validation: nothing crosses from unknown into application
+state unchecked.
 
 ## Tooling
 

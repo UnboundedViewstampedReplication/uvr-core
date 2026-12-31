@@ -66,6 +66,13 @@
 
 日志记录写入 `localStorage`，键为 `uvr-sim:<run>:<host>`。
 
+飞行记录仪在同一边界之后持久化逐节点行：JTD 记录，行键为
+`uvr-sim:<run>:<host>:row:<n>`，日志检查点键为 `uvr-sim:<run>:<host>:<seq>`，
+读取时逐条解析、校验并结构性冻结——遇到第一条坏记录即失败关闭，并指名该记录
+及其错误对。盲目快速运行下的持久化策略是每节点有界环：每次追加都淘汰最旧的
+记录，直到该节点回到其记录数与字节上限之内，因此一万事件的运行占用固定足迹——
+配额与写入成本都不随运行长度增长——而分析视图要读的最新记录始终在。
+
 诚实说明，直白陈述：内核运行于 `Stability::Volatile`。日志是对易失内核的观察，
 不是持久性机制。C ABI 接缝只有置备，没有恢复或转世，因此重启是第一世的置备，
 而不是一次脏重开。
@@ -82,8 +89,17 @@
 
 ## 契约
 
-RFC 8927 JTD 是每个信任边界上的契约。生成的校验器被提交，值在校验后被冻结：
-任何东西都不会未经检查地从未知进入应用状态。
+RFC 8927 JTD 是每个信任边界上的契约。两个边界 schema 位于 `schemas/`：
+`sim-event.jtd.json` 把飞行记录仪的记录集钉死为封闭的 `kind` 判别联合——
+`tick`、`deliver`、`send`、`apply`（携带操作 id 供客户端关联）、`refuse`、
+`client`、`fault`、`drop`——而 `journal-record.jtd.json` 钉死持久化日志检查点
+（`{host, seq, applied_slot, saved_at, journal_b64}`），其 `applied_slot` 即
+暂停运行所报告的状态同步核算。schema 经钉定的 `jtd-codegen` `release/0.4.0`
+编译为 `generated/*.mjs`（提交入库：`scripts/init.sh` 把生成器取到被忽略的
+`.bin/`，`scripts/codegen.sh` 在其存在时重新生成、缺失时校验已提交模块——已
+提交校验器缺失或损坏即硬错误），`web/validators.mjs` 各以一个名字再导出：
+`validateSimEvent`、`validateJournalRecord`。取值在校验后解析、校验并结构性
+冻结：任何东西都不会未经检查地从未知进入应用状态。
 
 ## 工具链
 

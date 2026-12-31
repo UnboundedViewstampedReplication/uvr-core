@@ -1,0 +1,64 @@
+{
+  "discriminator": "kind",
+  "mapping": {
+    "tick": {
+      "properties": {
+        "host": { "type": "string" },
+        "at": { "type": "uint32" }
+      }
+    },
+    "deliver": {
+      "properties": {
+        "from": { "type": "string" },
+        "to": { "type": "string" },
+        "at": { "type": "uint32" }
+      }
+    },
+    "send": {
+      "properties": {
+        "host": { "type": "string" },
+        "to": { "type": "string" },
+        "at": { "type": "uint32" },
+        "bytes": { "type": "uint32" }
+      }
+    },
+    "apply": {
+      "properties": {
+        "host": { "type": "string" },
+        "slot": { "type": "uint32" },
+        "at": { "type": "uint32" },
+        "msb": { "type": "string" },
+        "lsb": { "type": "string" }
+      }
+    },
+    "refuse": {
+      "properties": {
+        "host": { "type": "string" },
+        "at": { "type": "uint32" },
+        "input": { "type": "uint32" },
+        "reason": { "type": "string" }
+      }
+    },
+    "client": {
+      "properties": {
+        "host": { "type": "string" },
+        "verb": { "type": "string" },
+        "at": { "type": "uint32" }
+      }
+    },
+    "fault": {
+      "properties": {
+        "host": { "type": "string" },
+        "action": { "type": "string" },
+        "at": { "type": "uint32" }
+      }
+    },
+    "drop": {
+      "properties": {
+        "from": { "type": "string" },
+        "to": { "type": "string" },
+        "at": { "type": "uint32" }
+      }
+    }
+  }
+}
