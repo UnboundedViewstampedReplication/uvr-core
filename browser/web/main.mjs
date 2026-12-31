@@ -429,6 +429,7 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
  * @typedef {object} Controller
  * @property {() => void} start begin the run (or resume from a pause)
  * @property {() => void} pause hold sim time and checkpoint the journals
+ * @property {() => void} step dispatch exactly one queued record and hold
  * @property {(speed: number) => void} setSpeed rebase the run's speed
  * @property {() => ReturnType<typeof deriveVerdict>} verdict the four-way verdict
  * @property {() => number} queueSize records left in the queue
@@ -455,10 +456,17 @@ export async function boot(root = document, options = {}) {
   const runId = options.runId ?? "demo";
   const bytes = await fetchUvr();
   const assembly = await assembleCluster({ bytes, storage, runId });
+  let clockWarp = 0;
   const clock = {
-    now: () => Date.now(),
+    now: () => Date.now() + clockWarp,
     sleep: (/** @type {number} */ ms, /** @type {() => void} */ fn) => setTimeout(fn, ms),
     cancel: (/** @type {unknown} */ id) => clearTimeout(/** @type {number} */ (id)),
+    // The run clock's one affordance beyond the scheduler: a signed
+    // offset on the wallclock reading, used to re-anchor a HELD clock at
+    // a stepped record's own logical time (never while the loop runs).
+    warp: (/** @type {number} */ delta) => {
+      clockWarp += delta;
+    },
   };
   const run = createRunClock({
     assembly,
@@ -471,6 +479,7 @@ export async function boot(root = document, options = {}) {
   return {
     start: run.start,
     pause: run.pause,
+    step: run.step,
     setSpeed: run.setSpeed,
     verdict: () => assembly.verdict(),
     queueSize: () => assembly.queue.size,

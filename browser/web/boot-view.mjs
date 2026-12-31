@@ -48,7 +48,7 @@ export function createBootView(root = document) {
   };
   const status = need("#status");
   const switcherElement = need("sim-switcher");
-  need("sim-controls");
+  const controlsElement = need("sim-controls");
   const clusterElement = need("sim-cluster");
   const replicasElement = need("sim-replicas");
   const logElement = need("sim-log");
@@ -60,6 +60,15 @@ export function createBootView(root = document) {
     ["logs", need("#view-logs")],
     ["analysis", need("#view-analysis")],
   ]);
+  /**
+   * What the last dispatch touched: the drained activity batch, held as
+   * the view's emphasis until the next dispatch replaces it — the node
+   * on the ring, its frontier row, the row it wrote in the logs (ticket
+   * 1626, requirement 2). `null` while the page is quiet.
+   *
+   * @type {{ hosts: string[], kind: string } | null}
+   */
+  let emphasis = null;
   /** @type {{ assembly: import("./main.mjs").Assembly, run: import("./run-clock.mjs").RunClock } | null} */
   let wired = null;
   let activeView = "run";
@@ -120,12 +129,31 @@ export function createBootView(root = document) {
       lastStoreRead = now;
     }
     const verdict = assembly.verdict();
+    // The dispatch footprint: drained each render, it becomes (and stays)
+    // the emphasis until the next dispatch replaces it — while a run
+    // drives at pace it is the frame's dispatches; after a step, the step's.
+    const activity = assembly.activitySince();
+    if (activity.length > 0) {
+      emphasis = {
+        hosts: Array.from(new Set(activity.map((entry) => entry.host))),
+        kind: Array.from(new Set(activity.map((entry) => entry.kind))).join("+"),
+      };
+    }
+    const labelOf = (/** @type {string} */ host) => {
+      const index = assembly.wrappers.findIndex((wrapper) => wrapper.host === host);
+      return index < 0 ? host.slice(0, 8) : `n${index + 1}`;
+    };
     let text = `${held.phase()} · t = ${Math.round(held.simNow())} ms · queue ${assembly.queue.size} · verdict: ${verdict}`;
+    if (emphasis !== null) {
+      text += ` · last: ${emphasis.kind} ${emphasis.hosts.map(labelOf).join(" ")}`;
+    }
     if (faults.length > 0) {
       text += ` · fault: ${faults[faults.length - 1]}`;
     }
     const statusElement = /** @type {import("./components/sim-status.mjs").SimStatus | null} */ (status);
     statusElement?.render({ text });
+    const controlsView = /** @type {import("./components/sim-controls.mjs").SimControls | null} */ (controlsElement);
+    controlsView?.render({ speed: held.speed() });
     const clusterView = /** @type {import("./components/sim-cluster.mjs").SimCluster | null} */ (clusterElement);
     clusterView?.render({
       nodes: assembly.wrappers.map((wrapper, index) => ({
@@ -134,7 +162,8 @@ export function createBootView(root = document) {
         leader: wrapper.isPrimary(),
         applied: wrapper.progress().applied.toString(),
       })),
-      activity: assembly.activitySince(),
+      activity,
+      emphasis,
     });
     const replicasView = /** @type {import("./components/sim-replicas.mjs").SimReplicas | null} */ (replicasElement);
     replicasView?.render({
@@ -148,6 +177,7 @@ export function createBootView(root = document) {
           applied: progress.applied.toString(),
         };
       }),
+      emphasis,
     });
     if (activeView === "logs" && storeRead) {
       const logView = /** @type {import("./components/sim-log.mjs").SimLog | null} */ (logElement);
@@ -169,6 +199,7 @@ export function createBootView(root = document) {
             };
           }
         }),
+        emphasis,
       });
     }
     if (activeView === "analysis" && storeRead) {
@@ -253,10 +284,15 @@ export function createBootView(root = document) {
       render(true);
       return;
     }
-    if (command.value !== 0.5 && command.value !== 1 && command.value !== 4) {
-      throw new Error(`sim:command refused: speed must be one of 0.5, 1, 4, got ${String(command.value)}`);
+    if (command.command === "step") {
+      held.step();
+      render(true);
+      return;
     }
-    held.setSpeed(command.value);
+    if (![0.1, 0.25, 0.5, 1, 4].includes(/** @type {number} */ (command.value))) {
+      throw new Error(`sim:command refused: speed must be one of 0.1, 0.25, 0.5, 1, 4, got ${String(command.value)}`);
+    }
+    held.setSpeed(/** @type {number} */ (command.value));
     render(true);
   };
 

@@ -222,6 +222,40 @@ export function registerPageTests() {
     }
   });
 
+  test("page.controls-mark-the-active-speed", async () => {
+    // The controls' documented contract: `render` keeps the speed
+    // buttons' `aria-pressed` in step with the run — state in the
+    // accessibility tree, never colour alone. A speed command must move
+    // the mark to the commanded button (and only that button).
+    const { boot } = await import("../web/main.mjs");
+    const response = await fetch("../lin-kv.html");
+    assert(response.ok, `lin-kv.html fetches (HTTP ${response.status})`);
+    const parsed = new DOMParser().parseFromString(await response.text(), "text/html");
+    const fixture = document.createElement("div");
+    for (const child of Array.from(parsed.body.children)) {
+      if (child.tagName === "SCRIPT") {
+        continue;
+      }
+      fixture.appendChild(child);
+    }
+    document.body.append(fixture);
+    const storage = pageStorage();
+    const controller = await boot(fixture, { storage, runId: "speedmark" });
+    try {
+      const { dispatchCommand } = await import("../web/components/events.mjs");
+      dispatchCommand(fixture, { command: "speed", value: 4 });
+      const marked = Array.from(
+        fixture.querySelectorAll('[data-command="speed"]'),
+        (button) => (button instanceof HTMLButtonElement && button.getAttribute("aria-pressed") === "true" ? button.value : null),
+      ).filter((value) => value !== null);
+      assertEqual(marked.length, 1, "exactly one speed button is marked pressed");
+      assertEqual(marked[0], "4", "the marked button is the run's active speed");
+    } finally {
+      controller.free();
+      fixture.remove();
+    }
+  });
+
   test("page.boot-refuses-missing-target", async () => {
     const { boot } = await import("../web/main.mjs");
     assert(typeof boot === "function", "main.mjs exports boot for the battery");

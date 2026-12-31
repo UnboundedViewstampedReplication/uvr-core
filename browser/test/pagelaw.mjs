@@ -21,8 +21,8 @@ import { assert, assertEqual, assertThrows, test } from "./harness.mjs";
  */
 const PAGE_SPEC = Object.freeze({
   views: ["run", "cluster", "logs", "analysis"],
-  commands: ["start", "pause", "speed"],
-  speeds: ["0.5", "1", "4"],
+  commands: ["start", "pause", "step"],
+  speeds: ["0.1", "0.25", "0.5", "1", "4"],
   components: [
     "sim-switcher",
     "sim-controls",
@@ -88,7 +88,13 @@ export function registerPageLawTests() {
     assertEqual(view.value, "logs", "the view value parses");
     assert(Object.isFrozen(view), "the parsed command is frozen");
     assertEqual(parseCommand({ command: "start" }).value, null, "start carries no value");
-    for (const speed of [0.5, 1, 4]) {
+    assertEqual(parseCommand({ command: "step" }).value, null, "step carries no value");
+    assertEqual(
+      parseCommand({ command: "step", value: null }).value,
+      null,
+      "step accepts the null shape its own dispatch manufactures",
+    );
+    for (const speed of [0.1, 0.25, 0.5, 1, 4]) {
       assertEqual(
         parseCommand({ command: "speed", value: speed }).value,
         speed,
@@ -113,9 +119,12 @@ export function registerPageLawTests() {
     refused({ command: "view", value: "nope" });
     refused({ command: "view" });
     refused({ command: "speed", value: 2 });
+    refused({ command: "speed", value: 0.75 });
     refused({ command: "speed", value: "4" });
     refused({ command: "start", extra: true });
     refused({ command: "start", value: 1 });
+    refused({ command: "step", value: 1 });
+    refused({ command: "step", extra: true });
     // The double-validation round trip: what `dispatchCommand` sends is
     // what the handler parses — every command's parse of its own output
     // is idempotent, or the second validation refuses the first's result.
@@ -123,6 +132,7 @@ export function registerPageLawTests() {
       { command: "view", value: "logs" },
       { command: "start" },
       { command: "pause" },
+      { command: "step" },
       { command: "speed", value: 4 },
     ]) {
       const once = parseCommand(detail);
@@ -186,5 +196,12 @@ export function registerPageLawTests() {
     }
     // The page boots through web/main.mjs.
     assert(html.includes("web/main.mjs"), "the page loads web/main.mjs");
+    // The page loads QUIET (decision-log entry 7's revision): the inline
+    // bootstrap assembles the run but never launches it — the operator
+    // presses run, so no `.start(` invocation ships in the page.
+    assert(
+      !/\.start\(/.test(html),
+      "the shipped page's bootstrap never auto-starts the run",
+    );
   });
 }

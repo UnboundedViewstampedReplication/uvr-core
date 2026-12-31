@@ -30,6 +30,7 @@ import { registerStoreTests } from "./store.mjs";
 import { registerStoreEdgesTests } from "./store-edges.mjs";
 import { registerWriteCadenceTests } from "./write-cadence.mjs";
 import { registerWriteCadenceEdgesTests } from "./write-cadence-edges.mjs";
+import { registerHumanPaceTests } from "./human-pace.mjs";
 
 /**
  * Registers every battery.
@@ -62,6 +63,7 @@ export async function registerAll() {
   registerClusterJournalTests();
   registerWriteCadenceTests();
   registerWriteCadenceEdgesTests();
+  registerHumanPaceTests();
   if (typeof document !== "undefined") {
     const { registerPageTests } = await import("./pages.mjs");
     registerPageTests();

@@ -112,6 +112,14 @@ first-life provision, not a dirty reopen.
 
 ## The pages
 
+The progressive concept prototypes are served by the same `make -C browser
+serve` command. Open `ui-concept/versions.html` for the review page, then use
+the numbered links to compare the three visual treatments directly:
+
+- `ui-concept/versions.html?v=2` — Orbit
+- `ui-concept/versions.html?v=3` — Night watch
+- `ui-concept/versions.html?v=4` — Signal lanes
+
 `lin-kv.html` is the page to open and run: a three-node cluster actually
 running, as one page with a view switcher (`docs/decision-log.md` entry 6) —
 four views over the same run. The page's boot composes the mechanics in
@@ -119,11 +127,11 @@ four views over the same run. The page's boot composes the mechanics in
 the clock chains in `web/run-clock.mjs` and the view wiring in
 `web/boot-view.mjs`:
 
-- **run** — start, pause and speed (0.5×, 1×, 4×) beside the cluster's
-  current state: three plain circles on a ring, the leader as the double
-  ring, and event dots for what just happened (the vocabulary
-  `ui-concept/index.html` reads from: nodes are plain circles, the leader
-  is the double ring).
+- **run** — run, pause, step and the slow speeds (0.1×, 0.25×, 0.5×, 1×,
+  4×) beside the cluster's current state: three plain circles on a ring,
+  the leader as the double ring, and event dots for what just happened
+  (the vocabulary `ui-concept/index.html` reads from: nodes are plain
+  circles, the leader is the double ring).
 - **cluster** — the three replicas: identity, role (leader or follower,
   stated in words, never colour alone) and their committed and applied
   frontiers.
@@ -137,6 +145,24 @@ the clock chains in `web/run-clock.mjs` and the view wiring in
   a bug` (the progress law, decision-log entry 5); a drained queue whose
   frontiers agree past zero is `converged`; drained, agreed and at zero is
   `committed nothing`.
+
+The demonstration loads quiet (`docs/decision-log.md` entry 7's
+revision): the cluster is provisioned and the four views are readable,
+but nothing dispatches until the operator presses run — boot never
+auto-starts. The run view offers three consumption modes of the one
+queue: a launch (run), a hold (pause), and event-by-event stepping — one
+step activation dispatches exactly the queue's `(due, seq)` head,
+re-anchors the held clock at that record's own logical time, and
+emphasises what it touched: the node on the ring, its frontier row, the
+row it wrote in the logs (static markers under `prefers-reduced-motion`).
+The slow speeds (0.1× and 0.25×) drive the same queue where each
+event is perceivable by eye — the message travel, the landing, the apply.
+All of this pacing lives in the view's consumption of the queue: the core
+loop stays blindly fast, and the logical times, the `(due, seq)` order and
+every protocol timing are exactly what the operator's pace did not touch.
+The spontaneous client rate is scheduled in sim time, so it scales with
+the pace — at 0.1× the gentle rate is one message every five real
+seconds.
 
 Client messages arise spontaneously at a gentle rate and broadcast to
 every replica: only the leader answers with effects — the followers record

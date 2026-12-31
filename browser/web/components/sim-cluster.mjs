@@ -4,9 +4,11 @@
  * roles stated in words, and an event pip for each recent dispatch on a
  * node (the dots drained from the assembly's activity buffer each
  * render). The vocabulary is `ui-concept/index.html`'s: nodes are plain
- * circles; the leader is the double ring. No animation: the dots are
- * redrawn per frame, so `prefers-reduced-motion` has nothing to reduce,
- * and the SVG carries a text summary for `role="img"`.
+ * circles; the leader is the double ring. `emphasis` marks the nodes the
+ * last dispatch touched — an accent stroke as the static marker plus a
+ * short flash under `prefers-reduced-motion: no-preference` (the page's
+ * reduced-motion rule removes the flash and the marker stands). The SVG
+ * carries a text summary for `role="img"`, last event included.
  */
 
 /** The three node positions on the ring, by node index. */
@@ -35,6 +37,7 @@ export class SimCluster extends HTMLElement {
    * @param {object} state
    * @param {ClusterNode[]} state.nodes the three nodes, in order
    * @param {{ host: string, kind: string }[]} state.activity the dispatches since the last render
+   * @param {{ hosts: string[], kind: string } | null} [state.emphasis] what the last dispatch touched
    * @returns {void}
    */
   render(state) {
@@ -48,6 +51,7 @@ export class SimCluster extends HTMLElement {
         list.push(event.kind);
       }
     }
+    const touched = new Set(state.emphasis?.hosts ?? []);
     let shapes = "";
     let summary = "";
     state.nodes.forEach((node, index) => {
@@ -55,7 +59,7 @@ export class SimCluster extends HTMLElement {
       const role = node.leader ? "leader" : "follower";
       summary += `${node.label} ${role}, applied ${node.applied}; `;
       shapes +=
-        `<g class="node">` +
+        `<g class="node"${touched.has(node.host) ? " data-emphasis" : ""}>` +
         `<circle cx="${at.x}" cy="${at.y}" r="26" fill="none" stroke="currentColor" stroke-width="${node.leader ? 2.4 : 1.4}"/>` +
         (node.leader
           ? `<circle cx="${at.x}" cy="${at.y}" r="15" fill="none" stroke="currentColor" stroke-width="1.2"/>`
@@ -70,8 +74,16 @@ export class SimCluster extends HTMLElement {
           `<title>${node.label}: ${kind}</title></circle>`;
       });
     });
+    const labels = state.nodes
+      .filter((node) => touched.has(node.host))
+      .map((node) => node.label)
+      .join(", ");
     this.innerHTML =
-      `<svg viewBox="0 0 320 230" role="img" aria-label="the cluster: ${summary}">` +
+      `<svg viewBox="0 0 320 230" role="img" aria-label="the cluster: ${summary}` +
+      (state.emphasis !== null && state.emphasis !== undefined && labels !== ""
+        ? `last event: ${state.emphasis.kind} at ${labels}; `
+        : "") +
+      `">` +
       shapes +
       `</svg>`;
   }

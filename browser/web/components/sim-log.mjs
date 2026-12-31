@@ -3,7 +3,9 @@
  * rows newest first, as text lines — the pinned record set read through
  * the storage seam's fail-closed `readAll`. A refusal from that read is
  * rendered as a named fault line (the row named in the message), never
- * a partial list presented as whole.
+ * a partial list presented as whole. `emphasis` marks the newest row of
+ * each node the last dispatch wrote to — the row it wrote — with the
+ * same static-marker-plus-flash treatment the other views take.
  */
 
 /** How many rows each node shows: the newest stand, the rest are counted. */
@@ -55,9 +57,11 @@ export class SimLog extends HTMLElement {
   /**
    * @param {object} state
    * @param {LogHost[]} state.hosts the three nodes, in order
+   * @param {{ hosts: string[], kind: string } | null} [state.emphasis] what the last dispatch touched
    * @returns {void}
    */
   render(state) {
+    const touched = new Set(state.emphasis?.hosts ?? []);
     const sections = state.hosts
       .map((entry) => {
         const head = `<h3>${entry.label} <code>${entry.host}</code></h3>`;
@@ -66,7 +70,10 @@ export class SimLog extends HTMLElement {
         }
         const newest = entry.rows.slice().reverse();
         const shown = newest.slice(0, PAGE_ROWS);
-        const lines = shown.map((row) => `<li>${rowLine(row)}</li>`).join("");
+        const mark = touched.has(entry.host);
+        const lines = shown
+          .map((row, index) => `<li${mark && index === 0 ? " data-emphasis" : ""}>${rowLine(row)}</li>`)
+          .join("");
         const count =
           entry.rows.length > shown.length
             ? `<p class="note">showing the newest ${shown.length} of ${entry.rows.length} rows</p>`

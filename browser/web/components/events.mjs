@@ -3,9 +3,10 @@
  * CustomEvent, `sim:command`, carrying plain-JSON detail from the
  * components to the page — validated before dispatch here and again
  * before handling in `web/main.mjs` (comment 2709's double-validation
- * law). The alphabet is closed: a view change, start, pause and the
- * three speeds. A detail outside it is refused by name, never
- * dispatched, never handled.
+ * law). The alphabet is closed: a view change, start, pause, step and
+ * the five speeds — the slow range included, the pacing modes of
+ * decision-log entry 7's revision. A detail outside it is refused by
+ * name, never dispatched, never handled.
  *
  * The JTD schemas pin the cross-boundary record sets; this bus is the
  * page's inner seam, and its closed guard is the same discipline in
@@ -24,17 +25,17 @@ const refuseCommand = (why) => {
 /** The closed view alphabet: the four views of the one page. */
 const VIEWS = Object.freeze(["run", "cluster", "logs", "analysis"]);
 
-/** The closed speed alphabet (the page's three speed buttons). */
-const SPEEDS = Object.freeze([0.5, 1, 4]);
+/** The closed speed alphabet: the slow range through the fast one, as the page's speed buttons offer them. */
+const SPEEDS = Object.freeze([0.1, 0.25, 0.5, 1, 4]);
 
 /** The closed command alphabet. */
-const COMMANDS = Object.freeze(["view", "start", "pause", "speed"]);
+const COMMANDS = Object.freeze(["view", "start", "pause", "step", "speed"]);
 
 /**
  * One validated command.
  *
  * @typedef {object} Command
- * @property {"view" | "start" | "pause" | "speed"} command the closed verb
+ * @property {"view" | "start" | "pause" | "step" | "speed"} command the closed verb
  * @property {string | number | null} value the closed value, null where the verb carries none
  */
 
@@ -56,7 +57,7 @@ export function parseCommand(detail) {
   if (typeof command !== "string" || !COMMANDS.includes(command)) {
     refuseCommand(`unknown command ${JSON.stringify(command)}`);
   }
-  if (command === "start" || command === "pause") {
+  if (command === "start" || command === "pause" || command === "step") {
     // The command's own output carries `value: null`, and the second
     // validation must accept what the first produced: exactly `command`,
     // or `command` with an explicit null. Anything else is a value or an

@@ -41,7 +41,26 @@
         color: var(--ink);
         cursor: pointer;
       }
-      button[data-command="start"] { min-height: 44px; }
+      button[data-command="start"],
+      button[data-command="step"] { min-height: 44px; }
+      /* Event emphasis (ticket 1626): the static marker always stands —
+         accent outline on rows, accent stroke on the touched node — and
+         only the flash is motion, so `prefers-reduced-motion` degrades
+         the emphasis to its marker. */
+      @keyframes emphasis-flash {
+        from { background-color: rgba(26, 86, 160, 0.25); }
+        to { background-color: transparent; }
+      }
+      @keyframes emphasis-ring {
+        from { opacity: 0.3; }
+        to { opacity: 1; }
+      }
+      [data-emphasis] { outline: 1px solid var(--accent); outline-offset: 1px; }
+      svg g[data-emphasis] > circle { stroke: var(--accent); }
+      @media (prefers-reduced-motion: no-preference) {
+        li[data-emphasis], tr[data-emphasis] { animation: emphasis-flash 700ms ease-out; }
+        svg g[data-emphasis] { animation: emphasis-ring 700ms ease-out; }
+      }
       button[aria-current="true"],
       button[aria-pressed="true"] {
         border-color: var(--accent);
@@ -108,7 +127,10 @@
         <sim-controls>
           <button type="button" data-command="start">Start</button>
           <button type="button" data-command="pause">Pause</button>
+          <button type="button" data-command="step">Step</button>
           <span role="group" aria-label="speed">
+            <button type="button" data-command="speed" value="0.1" aria-pressed="false">0.1&times;</button>
+            <button type="button" data-command="speed" value="0.25" aria-pressed="false">0.25&times;</button>
             <button type="button" data-command="speed" value="0.5" aria-pressed="false">0.5&times;</button>
             <button type="button" data-command="speed" value="1" aria-pressed="true">1&times;</button>
             <button type="button" data-command="speed" value="4" aria-pressed="false">4&times;</button>
@@ -136,9 +158,10 @@
       import "./web/components/sim-analysis.mjs";
       import { boot } from "./web/main.mjs";
 
-      boot()
-        .then((controller) => controller.start())
-        .catch((error) => {
+      // The page loads QUIET (docs/decision-log.md entry 7's revision):
+      // boot assembles and wires the run but never launches it — the
+      // operator presses run, steps, or picks a slow pace.
+      boot().catch((error) => {
           const status = document.querySelector("#status");
           const message = error instanceof Error ? error.message : String(error);
           if (status !== null) {

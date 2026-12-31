@@ -1,6 +1,6 @@
 /**
- * The run controls (`browser/README.md`, The pages): start, pause and the
- * three speeds as ordinary buttons in the light DOM. Clicks go out
+ * The run controls (`browser/README.md`, The pages): run, pause, step and
+ * the five speeds as ordinary buttons in the light DOM. Clicks go out
  * through the validated `sim:command` bus; `render` keeps the speed
  * buttons' `aria-pressed` in step with the run — state in the
  * accessibility tree, never colour alone.
