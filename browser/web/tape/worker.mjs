@@ -1,22 +1,34 @@
 /**
  * The Worker bootstrap (decision-log entry 24: slab generation runs in a
  * Web Worker from day one; entry 22: the Worker's `postMessage` frames
- * are the SAME JTD contract, validated both directions — so the render
- * loop never blocks). One service per worker: `tape_open` and
- * `tape_next` frames arrive, `slab` and `tape_refusal` frames leave,
- * every one of them validated by the service on the way through.
+ * are the SAME JTD contract, validated both directions). One service per
+ * worker: `tape_open` and `tape_next` frames arrive, `slab` and
+ * `tape_refusal` frames leave, every one validated by the service on the
+ * way through.
+ *
+ * THE COLD-BOOT LAW (ticket 1673): this module's evaluation must attach
+ * the message handler BEFORE anything warms — it carries NO static
+ * imports, because a handler sitting behind the whole engine graph is a
+ * handler that can miss the frame: a `tape_open` posted at spawn is
+ * dispatched as soon as the runtime can run a listener, and round 6
+ * proved that posting into a warming worker loses the one open the page
+ * never retries. The graph loads on demand BEHIND the attachment and the
+ * first frame's `await` shares the warm-up promise, so the cold path
+ * costs one small module fetch, not the world.
  *
  * The compiled core is fetched at the SITE ROOT: `fetchUvr`'s
  * `"wasm/uvr.wasm"` path is document-relative and would resolve against
- * THIS script (`/web/tape/`), so the worker anchors the same artifact at
+ * this script (`/web/tape/`), so the worker anchors the same artifact at
  * the root with the same fail-closed contract — a file URL under bun, an
  * HTTP URL in the page lane.
  *
- * The substrate is in-memory: a Worker has no `localStorage` (entry 24's
- * world). The journals are the engine's observation channel, not the
- * tape's — every fact the tape carries is stamped at emission.
+ * The substrate is in-memory: a Worker has no `localStorage` (entry
+ * 24's world). The journals are the engine's observation channel, not
+ * the tape's — every fact the tape carries is stamped at emission.
  */
-import { createTapeBackend } from "./backend.mjs";
+
+/** @type {Promise<import("./backend.mjs").TapeBackend> | null} */
+let servicePromise = null;
 
 /**
  * An in-memory Web-Storage fake: the page's storage surface exactly as
@@ -59,23 +71,27 @@ async function fetchCoreAtRoot() {
   return new Uint8Array(await response.arrayBuffer());
 }
 
-/** The one service behind this worker, created on the first frame. */
-/** @type {Promise<import("./backend.mjs").TapeBackend> | null} */
-let servicePromise = null;
-
 /**
  * The service, created once and shared by every frame — the universes
- * live behind the `run_id`s across messages.
+ * live behind the `run_id`s across messages. The engine graph arrives
+ * through a DYNAMIC import so this script's own evaluation stays a
+ * handful of declarations: the handler attaches first, the world warms
+ * behind it, and the first frame's await joins the same promise.
  *
  * @returns {Promise<import("./backend.mjs").TapeBackend>}
  */
 function service() {
   if (servicePromise === null) {
-    servicePromise = createTapeBackend({ storage: memoryStorage(), fetchBytes: fetchCoreAtRoot });
+    servicePromise = (async () => {
+      const { createTapeBackend } = await import("./backend.mjs");
+      return createTapeBackend({ storage: memoryStorage(), fetchBytes: fetchCoreAtRoot });
+    })();
   }
   return servicePromise;
 }
 
+/** THE ATTACHMENT: the first statement that can run once this script
+ * parses — before any graph, any fetch, any await (the cold-boot law). */
 self.onmessage = async (event) => {
   /** @type {import("./backend.mjs").TapeResponse} */
   let response;
@@ -90,3 +106,9 @@ self.onmessage = async (event) => {
   }
   self.postMessage(response);
 };
+
+// Warm the service the moment the handler is attached: the first
+// frame's await lands on an already-running promise. The catch keeps an
+// unwelcome cold failure from becoming an orphan rejection — the frames
+// still hear it through `service()`'s own await.
+void service().catch(() => {});
