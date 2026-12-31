@@ -59,8 +59,7 @@ pub struct CopyState {
     pub marker: Marker,
 }
 
-/// The four superblock copies a restart reads (§2). Exactly four, as the
-/// vendored TigerBeetle store's `superblock_copies`.
+/// The four superblock copies a restart reads (§2).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SuperblockCopies {
     /// The four copies, in their on-disk order.

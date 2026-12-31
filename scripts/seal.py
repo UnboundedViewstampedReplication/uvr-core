@@ -25,6 +25,9 @@ configuration, not a sealed input. A named exclude that
 matches nothing matches nothing and is not an error. The record file named
 by `--record` or `--check` never enters the listing when it lives inside
 the folder: a record is not an input of the seal it records.
+An optional `.seal.inputs` names repository-relative `file PATH` or
+`record PATH` inputs. A record input must itself still hold before this
+seal can be checked or recorded.
 
 `--check` holds (exit 0) while the listing and the seal are unchanged, and
 mismatches (exit 1) with `+` added, `-` removed and `~` changed per path
@@ -140,6 +143,55 @@ def listing(folder: Path, record_path: Path | None) -> list[str]:
     return entries
 
 
+def external_inputs(folder: Path) -> list[tuple[str, Path, bool]]:
+    """Repository-relative files and checked records named by .seal.inputs."""
+    config = folder / ".seal.inputs"
+    if not config.exists():
+        return []
+    root = Path(__file__).resolve().parents[1]
+    result = []
+    for line in config.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        kind, sep, name = line.partition(" ")
+        if not sep or kind not in ("file", "record") or not name:
+            fail(f"bad input in {config}: {line}")
+        path = (root / name).resolve()
+        if not path.is_relative_to(root) or not path.is_file():
+            fail(f"missing repository input: {name}")
+        result.append((name, path, kind == "record"))
+    return result
+
+
+def checked_inputs(folder: Path, visited: frozenset[Path] = frozenset()) -> list[tuple[str, str]]:
+    folder = folder.resolve()
+    if folder in visited:
+        fail(f"cyclic seal dependency at {folder}")
+    result = []
+    for name, path, is_record in external_inputs(folder):
+        if is_record:
+            parent = path.parent
+            entries = listing(parent, path)
+            expected, files = parse_record(path)
+            actual = {rel: file_hash(parent / rel) for rel in entries}
+            dependencies = checked_inputs(parent, visited | {folder})
+            actual.update(dependencies)
+            if expected != digest_of(parent, entries, dependencies) or files != actual:
+                fail(f"dependent record is stale: {name}")
+        result.append((f"@{name}", file_hash(path)))
+    return result
+
+
+def digest_of(folder: Path, entries: list[str], inputs: list[tuple[str, str]]) -> str:
+    digest = hashlib.sha256()
+    for rel in entries:
+        digest.update(f"{file_hash(folder / rel)}  {rel}\n".encode())
+    for name, value in sorted(inputs):
+        digest.update(f"{value}  {name}\n".encode())
+    return digest.hexdigest()
+
+
 def seal_of(folder: Path, entries: list[str]) -> str:
     digest = hashlib.sha256()
     for rel in entries:
@@ -186,6 +238,7 @@ def main() -> int:
         fail(f"{folder} is not a directory")
     record = args.record if args.record is not None else args.check
     entries = listing(folder, record)
+    inputs = checked_inputs(folder)
 
     if args.suggest:
         listed = subprocess.run(
@@ -200,7 +253,7 @@ def main() -> int:
                 print(rel)
         return 0
 
-    seal = seal_of(folder, entries)
+    seal = digest_of(folder, entries, inputs)
 
     if args.list:
         for rel in entries:
@@ -217,13 +270,14 @@ def main() -> int:
             "files": [
                 {"path": rel, "sha256": file_hash(folder / rel)}
                 for rel in entries
-            ],
+            ] + [{"path": name, "sha256": value} for name, value in sorted(inputs)],
         }, indent=2) + "\n")
         return 0
 
     if args.check is not None:
         recorded_seal, recorded = parse_record(args.check)
         current = {rel: file_hash(folder / rel) for rel in entries}
+        current.update(inputs)
         if recorded == current and recorded_seal == seal:
             print(f"holds: {len(entries)} files, seal {seal}")
             return 0

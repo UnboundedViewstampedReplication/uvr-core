@@ -22,25 +22,7 @@ RATE       ?= 20
 INTERVAL   ?= 10
 WORKLOAD   ?= lin-kv
 
-.PHONY: help build wasm browser-check check test corpus-export test-clean test-rust maelstrom-python test-partition test-kill test-resurrect test-all test-rust solver-driver replica-self-check serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
-
-zig-bootstrap:
-	@bash zig/bootstrap.sh
-
-zig: zig-bootstrap
-	@bash zig/build.sh
-
-zig-test: zig-bootstrap
-	@set -euo pipefail; \
-	T=""; \
-	if [[ "$$(uname -s)" == "Darwin" ]]; then \
-	  A="$$(uname -m)"; [[ "$$A" == "arm64" ]] && A="aarch64"; \
-	  T="-target $$A-macos.14.0"; \
-	fi; \
-	.zig/tb-0.17.9/zig/zig/zig test -lc $$T --dep stdx -Mroot=zig/root.zig -Mstdx=zig/stdx/stdx.zig
-
-demo: zig-bootstrap
-	@bash examples/uvr-reincarnation/build.sh
+.PHONY: help build wasm browser-check check test corpus-export test-clean test-rust maelstrom-python test-partition test-kill test-resurrect test-all test-rust solver-driver replica-self-check serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph
 
 help:
 	@echo "make test            - the Rust test suite"
@@ -64,10 +46,6 @@ help:
 	@echo "make docs            - regenerate the site, all six paper artefacts and the committed lab book, and report the gates"
 	@echo "make callgraph       - regenerate .tmp/callgraph.json and .tmp/callgraph.dot (requires cargo-callgraph)"
 	@echo "make e2e             - Docker: build image and run all Maelstrom tests"
-	@echo "make zig             - bootstrap the pinned Zig 0.14.1 under .zig/ and build + test the vendored lib"
-	@echo "make zig-bootstrap   - fetch the pinned TigerBeetle tree and Zig toolchain into .zig/"
-	@echo "make zig-test        - run the vendored Zig suite only"
-	@echo "make demo            - build and run the uvr-reincarnation demo driver"
 	@echo "make tla             - Docker: model-check the TLA+ safety models"
 	@echo "make tla-even        - Docker: exhaustively check the even-split transition"
 	@echo "make tla-deep        - Docker: fixed-seed crash/overlap simulations"

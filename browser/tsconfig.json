@@ -11,5 +11,5 @@
     "types": [],
     "skipLibCheck": true
   },
-  "include": ["web/**/*.mjs", "test/**/*.mjs", "generated/**/*.mjs"]
+  "include": ["web/**/*.mjs", "test/**/*.mjs", "generated/**/*.mjs", "ui-concept/**/*.mjs"]
 }

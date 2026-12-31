@@ -5,10 +5,13 @@
 # `git config core.hooksPath .githooks`). Bypassing with --no-verify is a
 # deliberate act reserved for the user's hand.
 #
-# The FAST lane, a branch push: the deterministic checks only — fmt, the
-# default-feature clippy and test lanes, the record checks. It completes in
-# about a minute on a warm tree. The full correctness suite — the
-# all-features maelstrom run, the doc gates — is the
+# The FAST lane, a branch push: the deterministic checks always — fmt, the
+# clippy lanes, the fast deterministic test suites for every module — and
+# the conditional per-module work: a module whose committed seal still
+# holds is not re-tested (the record is already the evidence for exactly
+# those bytes), a module whose seal is broken reruns its lane. The seal is
+# never licence to skip the unconditional fast tests: cargo's own lanes
+# always run, and the slow nondeterministic Maelstrom lanes are the
 # RELEASE lane's work. Remote push verification uses these same lanes.
 #
 # The RELEASE lane, a tag push: the full gate, exactly as the CI lanes run
@@ -31,7 +34,9 @@ export RUSTDOCFLAGS="-D warnings"
 # the release lane, a branch alone is the fast lane, and a deletion alone
 # is nothing at all.
 lane=none
-while read -r local_ref local_sha remote_ref remote_sha; do
+# local_ref and remote_sha are part of git's protocol line but unused here;
+# deliberate, read as _ to satisfy shellcheck without renaming the record.
+while read -r _local_ref local_sha remote_ref _remote_sha; do
 	# A deletion pushes no tree: there is nothing to verify.
 	if [ "$local_sha" = "0000000000000000000000000000000000000000" ]; then
 		continue
@@ -54,6 +59,23 @@ if [ "$lane" = "none" ]; then
 fi
 
 echo "pre-push: the $lane lane runs before anything reaches the remote"
+
+# A module's seal conditionality: `seal_is_broken FOLDER` names one module
+# and no other. It exits 0 (work required) only if the module's committed
+# seal record is stale — a changed input, a missing record, or a stale
+# record the seal depends on. A missing record is a break, never an
+# excuse: a module cannot silently skip its own test because nobody ever
+# recorded its evidence.
+seal_is_broken() {
+	if [ ! -f "$1/seal.json" ]; then
+		echo "pre-push: no seal record for $1 — run its lane, then seal it" >&2
+		return 0
+	fi
+	if python3 scripts/seal.py "$1" --check "$1/seal.json" >/dev/null; then
+		return 1
+	fi
+	return 0
+}
 
 cargo fmt --check
 
@@ -90,6 +112,21 @@ if [ "$lane" = "fast" ]; then
 	cargo clippy --all-targets -- -D warnings
 	cargo test --lib --bins --tests --features serde
 	cargo check --all-targets --features tbio-lifecycle
+	# The conditional module suites. Each seal names one module, so the
+	# module's broken-ness is read off its own record, never off a
+	# hard-coded list of lanes the hook guesses at. The Java proof lane is
+	# the OpenJML check + execution tests under solver/Makefile; its pass
+	# refreshes its own record. The Verus mirror lane likewise. The Zig
+	# translation is not a module with a lane yet: no checked-in generated
+	# Zig seal exists, so no conditional step is invented for it here.
+	if seal_is_broken solver; then
+		( cd solver && make test solver-test planner-test overlap-test ) \
+			&& python3 scripts/seal.py solver --record solver/seal.json
+	fi
+	if seal_is_broken solver-verus/src; then
+		( cd solver-verus && cargo test --lib --bins --tests ) \
+			&& python3 scripts/seal.py solver-verus/src --record solver-verus/src/seal.json
+	fi
 	echo "pre-push: the gate is green, the push proceeds"
 	exit 0
 fi

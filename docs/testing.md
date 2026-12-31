@@ -163,6 +163,10 @@ file, plus the record itself when it lives inside the folder — both
 configuration and record, never sealed inputs), files sorted by path
 bytes, each file hashed streamed, and the seal is one SHA-256 over the
 `sha256sum`-shaped lines `{file-sha256}  {path}` in that order. A check
+can also consume repository-relative inputs declared in `.seal.inputs` as
+`file PATH` or `record PATH`. A dependent record must still hold, including
+its own declared inputs; cycles and missing inputs fail closed. These inputs
+are folded into the same digest as `@PATH` entries. A check
 is run by its caller, and the record is written only when the caller
 chained it behind success — `complex-stuff && scripts/seal.py <folder>
 --record <record.json>` — so a record exists only for bytes whose check

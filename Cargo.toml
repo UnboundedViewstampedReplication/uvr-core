@@ -60,16 +60,6 @@ path = "src/bin/uvr-solve/main.rs"
 name = "timeout-policy"
 path = "src/bin/timeout-policy/main.rs"
 
-# The TigerBeetle-superblock durability demo (examples/uvr-reincarnation/).
-# It links the static library extracted from TigerBeetle's own superblock
-# source, which build.sh in that directory compiles with TigerBeetle's pinned
-# Zig. Feature-gated so the default build, `make check`, and consumers never
-# need the Zig toolchain; it carries no dependencies.
-[[example]]
-name = "uvr-reincarnation"
-path = "examples/uvr-reincarnation/main.rs"
-required-features = ["uvr"]
-
 # Every entry is optional, so a consumer's non-optional dependency set is empty
 # and `default-features = false` pulls in zero transitive crates. Enforced by
 # tests/manifest_contract.rs, which is a gate rather than a smoke test.
@@ -88,8 +78,6 @@ solver-verus = { path = "solver-verus", optional = true }
 # Maelstrom node binary. The `serde` lane also carries the plan codec: the
 # JSONL plan artefact the leader's admin ingress accepts.
 [features]
-# Gates examples/uvr-reincarnation only; no dependencies behind it.
-uvr = []
 # The tbio-lifecycle boot-fence example (src/lifecycle/): the boot fence's
 # contract ([`BootFence`], with its [`FenceWord`]) and the least
 # implementation of both (FileBootFence over the Disk seam). No

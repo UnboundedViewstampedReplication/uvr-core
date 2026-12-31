@@ -315,7 +315,7 @@ makes it clean is that the wire is closed before the state is declared final.
 
 The lifecycle below is stated in marker-agnostic terms; the deployed marker
 transition machine (the boot-gate chapter §2; the code twins:
-`src/lifecycle-seam.rs`, `zig/vsr/superblock.zig`) implements it with the
+`src/lifecycle-seam.rs`) implements it with the
 ordered states `Stopping → Stopped` on shutdown. `Stopping` is advisory
 observability. The mandatory shutdown write is the post-flush `Stopped`
 marker, and `stopped` means the flushed state under it — the marker vouches

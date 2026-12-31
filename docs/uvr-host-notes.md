@@ -196,6 +196,3 @@ answer is proposed.
   a corrupt record, never a name. Identity needs no such rule: it is uuid
   bits with no reserved value, and what rules it is that a boot which
   cannot resume a record mints a fresh one.
-- The worked example is the TigerBeetle-superblock demo
-  (`examples/uvr-reincarnation/`), whose own README states what it
-  demonstrates; nothing here is kept current.

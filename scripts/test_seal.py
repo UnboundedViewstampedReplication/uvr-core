@@ -118,6 +118,16 @@ class TestListingAndSeal(unittest.TestCase):
         self.assertIn(".hidden", rels)
         self.assertIn("no-extension", rels)
 
+    def test_external_input_changes_the_seal(self):
+        folder = make_tree(self.base, ORDERS["first"])
+        (folder / ".seal.inputs").write_text("file scripts/seal.py\n")
+        recorded = run_seal(str(folder), "--record", str(folder / "seal.json"))
+        self.assertEqual(recorded.returncode, 0, recorded.stderr)
+        checked = run_seal(str(folder), "--check", str(folder / "seal.json"))
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        record = json.loads((folder / "seal.json").read_text())
+        self.assertIn("@scripts/seal.py", [item["path"] for item in record["files"]])
+
 
 class TestSealChanges(unittest.TestCase):
     def setUp(self):

@@ -24,8 +24,7 @@
 //!   time, each commit a distinct era (§5), every step gated by the same
 //!   closed gates any host-proposed operation passes.
 //! * **The marker transition machine** (`docs/uvr-io-obligations.md`, the boot-gate chapter §2;
-//!   the machine itself is [`crate::lifecycle`], the pure Rust twin of the
-//!   vendored TigerBeetle store `zig/uvr/store.zig`): mandated versus
+//!   the machine itself is [`crate::lifecycle`]): mandated versus
 //!   advisory. The only read that makes a decision is the boot's
 //!   resilient read returning 2-of-4, which allows for two failed
 //!   writes: copies agreeing on one identity form a cohort, the cohort
