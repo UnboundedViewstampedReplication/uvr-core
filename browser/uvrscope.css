@@ -191,6 +191,7 @@ svg .server .arc-note {
   fill: var(--muted);
   font-size: 11px;
   text-anchor: middle;
+  dominant-baseline: central;
 }
 
 svg .lead-arc {

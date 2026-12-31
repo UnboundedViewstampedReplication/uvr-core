@@ -36,6 +36,7 @@ import {
   SVG_HEIGHT,
   SVG_WIDTH,
   arcSpec,
+  clamp,
   logCellSpec,
   logIndexSpec,
   logRowSpec,
@@ -78,6 +79,8 @@ const MARKER_PATH = "M 5.77,0.0 L -2.88,5.0 L -2.88,-5.0 L 5.77,0.0 z";
  * @property {string} viewClass the epoch's tint class (identity, not status)
  * @property {string | null} arc the tick-lead arc's path, null when unarmed
  * @property {string} arcWords the arc's window, spoken in words
+ * @property {number} arcNoteX the lead sentence's clamped x anchor
+ * @property {number} arcNoteY the lead sentence's y anchor, clear of the label band
  */
 
 /**
@@ -123,6 +126,25 @@ const MARKER_PATH = "M 5.77,0.0 L -2.88,5.0 L -2.88,-5.0 L 5.77,0.0 z";
  * @property {string} status the status line, words only
  */
 
+/** How far below its circle the lead sentence hangs (clear of the label band). */
+const ARC_NOTE_GAP = 30;
+
+/** The lead sentence's half-canvas safety clamp (its longest plausible width). */
+const ARC_NOTE_MIN_X = 104;
+
+/**
+ * A SPOKEN millisecond value: bounded to three decimals and trimmed,
+ * so a paced playhead's residue never reaches the screen — "89.913",
+ * "2500", "0" — the words read clean at a glance, RaftScope-shaped.
+ *
+ * @param {number} value
+ * @returns {string}
+ */
+function spokenMs(value) {
+  const bounded = Math.max(0, value).toFixed(3);
+  return bounded.includes(".") ? bounded.replace(/0+$/, "").replace(/\.$/, "") : bounded;
+}
+
 /**
  * Logical ms as seconds with millisecond precision — the status
  * line's unit.
@@ -156,7 +178,7 @@ export function statusText(scene, viewState) {
   for (const server of scene.servers) {
     if (server.tick !== null) {
       parts.push(
-        `${server.label} lead ${String(Math.max(0, server.tick.leadMs))} ms of window ${String(scene.tickWindowMs)} ms`,
+        `${server.label} lead ${spokenMs(server.tick.leadMs)} ms of window ${spokenMs(scene.tickWindowMs)} ms`,
       );
     }
   }
@@ -209,7 +231,13 @@ export function renderPlan(scene, viewState) {
       arcWords:
         server.tick === null
           ? ""
-          : `lead ${String(Math.max(0, server.tick.leadMs))} ms · window ${String(scene.tickWindowMs)} ms`,
+          : `lead ${spokenMs(server.tick.leadMs)} ms · window ${spokenMs(scene.tickWindowMs)} ms`,
+      // The note's anchor lives in the PLAN (testable headlessly):
+      // below its circle by ARC_NOTE_GAP — vertically clear of the
+      // label band at any window value's sentence width — and clamped
+      // inside the canvas so a long decimal lead can never clip.
+      arcNoteX: clamp(circle.cx, ARC_NOTE_MIN_X, SVG_WIDTH - ARC_NOTE_MIN_X),
+      arcNoteY: circle.cy + circle.r + ARC_NOTE_GAP,
     };
   });
 
@@ -507,7 +535,7 @@ export function applyPlan(root, plan) {
     label.appendChild(document.createTextNode(server.label));
     group.appendChild(label);
     if (server.arcWords !== "") {
-      const note = svgElement("text", { class: "arc-note", x: server.cx, y: server.cy + server.r + 16 });
+      const note = svgElement("text", { class: "arc-note", x: server.arcNoteX, y: server.arcNoteY });
       note.appendChild(document.createTextNode(server.arcWords));
       group.appendChild(note);
     }

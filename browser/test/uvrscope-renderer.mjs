@@ -53,6 +53,8 @@ function syntheticTape() {
     events: /** @type {any} */ ([
       { _type: "membership", at: 0, seq: 0, members },
       { _type: "tick", at: 10, seq: 1, host: N1, next_due: 1_260 },
+      { _type: "tick", at: 15, seq: 8, host: N2, next_due: 700 },
+      { _type: "tick", at: 25, seq: 9, host: N3, next_due: 980 },
       { _type: "msg_send", at: 20, seq: 2, id: 1, from: N2, to: N3, sent: 20, arrive: 500, bytes: 29 },
       { _type: "msg_drop", at: 250, seq: 3, id: 2, from: N1, to: N2, bytes: 29 },
       { _type: "frontier", at: 30, seq: 4, host: N1, era: 1, view: 2, retained_era: 1, retained_view: 2,
@@ -125,6 +127,71 @@ export function registerUvrscopeRendererTests() {
     const status = statusText(scene, { paused: true });
     assert(/window 2500 ms/.test(status), `the status speaks the window, got: ${status}`);
     assert(/lead \d+ ms/.test(status), `the status speaks the remaining lead, got: ${status}`);
+  });
+
+  test("uvrscope.renderer.spoken-lead-words-are-bounded-not-float-noise", () => {
+    // The T0 ring critique: a paced playhead gives the lead a long
+    // fractional residue ("89.91299999999998 ms") — spoken words must
+    // read clean at a glance: at most three decimals, consistent ms
+    // units, RaftScope-shaped.
+    const fractional = 1_170.0870000000003;
+    const scene = fold(syntheticTape(), fractional);
+    const plan = renderPlan(scene, { paused: true });
+    const n1 = plan.servers.find((server) => server.label.startsWith("n1"));
+    if (n1 === undefined) {
+      throw new Error("n1 is not in the plan");
+    }
+    assert(n1.arcWords.length > 0, "n1 speaks its lead words");
+    assert(
+      !/\d+\.\d{4,}/.test(n1.arcWords),
+      `the arc's words carry no float residue, got: ${n1.arcWords}`,
+    );
+    assert(
+      !/\d+\.\d{4,}/.test(plan.status),
+      `the status line carries no float residue, got: ${plan.status}`,
+    );
+    for (const token of n1.arcWords.match(/\d+(?:\.\d+)?/g) ?? []) {
+      const decimals = token.split(".")[1]?.length ?? 0;
+      assert(decimals <= 3, `every spoken number is bounded to 3 decimals: ${token}`);
+    }
+    assert(/lead .+ ms · window .+ ms/.test(n1.arcWords), `the sentence keeps its shape, got: ${n1.arcWords}`);
+    assert(/lead .+ ms of window .+ ms/.test(plan.status), `the status keeps its shape, got: ${plan.status.slice(0, 120)}`);
+  });
+
+  test("uvrscope.renderer.lead-words-never-collide-with-the-labels", () => {
+    // The T0 ring critique: at the ring's bottom the lower servers'
+    // lead sentences collided with the follower labels. The plan now
+    // carries an explicit note anchor — below the circle, pushed clear
+    // of the label band, clamped inside the canvas for any window
+    // value's sentence width.
+    const plan = renderPlan(fold(syntheticTape(), 400), { paused: true });
+    assertEqual(plan.servers.length, 3, "the real roster's three servers");
+    for (const server of plan.servers) {
+      assert(
+        typeof server.arcNoteX === "number" && typeof server.arcNoteY === "number",
+        `${server.label}: the plan carries the lead-words anchor`,
+      );
+      if (server.arcWords === "") {
+        continue;
+      }
+      // Labels sit on the central baseline (font 14) and the note on
+      // its own central baseline (font 11): disjoint bands need the
+      // anchors at least 16 px apart wherever the horizontal spans
+      // could overlap — asserted unconditionally for the real roster.
+      const separation = Math.abs(server.arcNoteY - server.labelY);
+      assert(
+        separation >= 16,
+        `${server.label}: the lead words stand clear of the label band (|Δy| = ${String(separation)})`,
+      );
+      assert(
+        server.arcNoteX >= 104 && server.arcNoteX <= 745 - 104,
+        `${server.label}: the lead-words anchor is clamped inside the canvas, got x = ${String(server.arcNoteX)}`,
+      );
+      assert(
+        server.arcNoteY - server.cy >= server.r,
+        `${server.label}: the lead words sit outside the server circle`,
+      );
+    }
   });
 
   test("uvrscope.renderer.status-carries-words-not-colour-alone", () => {
