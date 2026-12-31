@@ -3,7 +3,17 @@
 The operator's rulings, recorded as given. Entries are dated evidence, not
 narrative: each records a decision and its scope.
 
-## 2026-12-31 — clarification of entry 7
+## 2026-12-31 — revision of entry 7 (operator)
+
+The demonstration must be COMPREHENSIBLE TO A HUMAN ON LOAD, like the Raft
+animations. Human pacing is pulled forward from the target state and is
+required now: the page does NOT auto-start (the operator presses run),
+event-by-event stepping exists, and the visible pace slows each event to
+perceivable motion. The speed doctrine's substance is unchanged — the core
+loop stays unpaced and blindly fast; pacing lives in the view's consumption
+(launches, steps and slow-motion drives of the same queue), never in the
+protocol's timings.
+
 
 "No latency, no loss" means NO REAL latency and no real loss: the messages
 are tiny and in memory. The fictional network keeps its simulated logical
@@ -11,6 +21,21 @@ latency and jitter — a message or a timeout enters the global sorted queue
 with a future logical delivery time ("this is going to happen in 300
 milliseconds" is the operator's own example). The network step's scope is
 unchanged.
+
+## 2026-12-31 — the graft rehearsal and the incarnation keyspace
+
+13. **The graft rehearsal (integration path).** Once the demonstration runs
+    and the visual work settles, take a CUT of the real machinery (scheduler,
+    replica wrapper, fictional network) into the visual prototype's page to
+    see it working against live events — the rehearsal before it folds into
+    `lin-kv.html`'s view switcher. Until then the visual surface belongs to
+    the operator's own tooling.
+14. **The journal keyspace becomes incarnation-aware.** The reload
+    observations proved the keyspace era-blind: a reloaded boot overwrites the
+    dead era's checkpoint under the same run key. The crash-stop
+    reincarnation work (glossary F0137/F0170) makes the keyspace carry the
+    incarnation, and the state-sync accounting lands with it so "how much
+    state did the restart fetch" is answerable per era.
 
 
 1. **Purpose.** The browser demonstration is educational content: a micro
