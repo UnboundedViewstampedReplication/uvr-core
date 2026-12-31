@@ -216,4 +216,131 @@ export function registerSchedulerTests() {
     });
     assertEqual(clock.pendingDelays().length, 0, "an empty queue arms no timer");
   });
+
+  // Reproduction: a decision taken outside the handler pass, due long before
+  // the armed head, must dispatch at its own due time — the queue's `(due,
+  // seq)` order is the law, not the armed sleep.
+  test("scheduler.out-of-band-schedule-dispatches-at-its-own-logical-time", () => {
+    const clock = fakeClock();
+    const queue = createEventQueue();
+    queue.schedule({ kind: "armed-head" }, 1000);
+    /** @type {string[]} */
+    const seen = [];
+    createScheduler({
+      queue,
+      clock,
+      speed: 1,
+      handler: (event) => {
+        seen.push(`${event.kind}@${clock.now()}`);
+      },
+    });
+    queue.schedule({ kind: "early" }, 10);
+    clock.advance(10);
+    assertEqual(seen.join(","), "early@10", "the early decision dispatches at its own due time");
+    clock.advance(990);
+    assertEqual(
+      seen.join(","),
+      "early@10,armed-head@1000",
+      "the armed head still dispatches at its own due time",
+    );
+  });
+
+  // Reproduction: a decision scheduled into an idle loop must wake it.
+  test("scheduler.schedule-into-idle-wakes-the-loop", () => {
+    const clock = fakeClock();
+    const queue = createEventQueue();
+    /** @type {string[]} */
+    const seen = [];
+    createScheduler({
+      queue,
+      clock,
+      speed: 1,
+      handler: (event) => {
+        seen.push(event.kind);
+      },
+    });
+    assertEqual(clock.pendingDelays().length, 0, "an empty queue starts idle");
+    queue.schedule({ kind: "solo" }, 5);
+    clock.advance(5);
+    assertEqual(seen.join(","), "solo", "the loop wakes for the decision");
+  });
+
+  // Reproduction: a decision taken during a dispatch and due before a queued
+  // one dispatches first — the global `(due, seq)` order holds across the
+  // whole drain, not within one pop. The multi-event batch is forced by
+  // stamping dues inside a drain window wider than one due gap (the shape a
+  // late wake or a fast run produces routinely).
+  test("scheduler.mid-dispatch-decision-joins-the-global-order", () => {
+    const clock = fakeClock();
+    const queue = createEventQueue();
+    queue.schedule({ kind: "root" }, 250);
+    /** @type {string[]} */
+    const seen = [];
+    createScheduler({
+      queue,
+      clock,
+      speed: 1,
+      handler: (event) => {
+        seen.push(event.kind);
+        if (event.kind === "root") {
+          queue.schedule({ kind: "early" }, 100);
+          queue.schedule({ kind: "late" }, 200);
+        }
+        if (event.kind === "early") {
+          queue.schedule({ kind: "middle" }, 150);
+        }
+      },
+    });
+    clock.advance(250);
+    assertEqual(
+      seen.join(","),
+      "root,early,middle,late",
+      "a decision due at 150 dispatches before one due at 200",
+    );
+  });
+
+  // Contract F4: the handler receives the event's LOGICAL time — its own
+  // `due` — so the dispatcher stamps the decision (`TimedInput.at`) with
+  // the decision's time, never the wallclock moment of the wake. The late
+  // record below dispatches at simNow 250 and must still carry 200.
+  test("scheduler.handler-receives-the-logical-time", () => {
+    const clock = fakeClock();
+    const queue = createEventQueue();
+    queue.schedule({ kind: "root" }, 250);
+    /** @type {string[]} */
+    const seen = [];
+    createScheduler({
+      queue,
+      clock,
+      speed: 1,
+      handler: (event, at) => {
+        seen.push(`${event.kind}@${at}`);
+        if (event.kind === "root") {
+          queue.schedule({ kind: "late" }, 200);
+        }
+      },
+    });
+    clock.advance(250);
+    assertEqual(
+      seen.join(","),
+      "root@250,late@200",
+      "the stamp is the decision's own logical time, not the wake's moment",
+    );
+  });
+
+  // New machinery, red first: popNext removes and returns exactly the head,
+  // carrying its due — the pop-one drain law the wake re-peeks between.
+  test("scheduler.queue-pop-next-takes-exactly-the-head", () => {
+    const queue = createEventQueue();
+    assertEqual(queue.popNext(), null, "an empty queue pops nothing");
+    queue.schedule({ kind: "a" }, 20);
+    queue.schedule({ kind: "b" }, 10);
+    const first = queue.popNext();
+    assertEqual(first?.event.kind, "b", "the earliest due goes first");
+    assertEqual(first?.due, 10, "the popped record carries its due");
+    assertEqual(queue.size, 1, "exactly one left");
+    const second = queue.popNext();
+    assertEqual(second?.event.kind, "a", "then the next");
+    assertEqual(queue.popNext(), null, "drained, pops nothing");
+  });
 }

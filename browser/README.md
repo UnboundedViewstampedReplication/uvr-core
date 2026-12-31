@@ -27,8 +27,8 @@ seam returns is freed with the seam's own free function.
 One global queue of events ordered by `(due, seq)`.
 
 - A timeout is an event. Each replica's local clock ticks at a randomised
-  duration; the loop enqueues that replica's tick at the drawn duration plus
-  small jitter.
+  duration; the loop enqueues that replica's tick at that drawn duration —
+  one draw, mean ± jitter.
 - A message is an event carrying fictional-network latency plus jitter.
 
 The main loop peeks the head of the queue, sleeps the wallclock difference with

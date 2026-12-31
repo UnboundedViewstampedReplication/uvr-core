@@ -1,36 +1,65 @@
 /**
  * The emulation machinery: one event queue ordered by `(due, seq)` and the
- * wallclock-paced loop that drains it through an injected clock
+ * wallclock-paced loop that dispatches it through an injected clock
  * (`browser/README.md`, "The emulation"). A timeout is an event, a message
- * is an event: the queue orders them, the handler consumes them. The page
- * passes `setTimeout` wrappers as its clock and the batteries pass a fake,
- * so the same module runs both ways. Pure — no WASM, no DOM.
+ * is an event: the queue orders them, the handler consumes each with its
+ * logical time — the record's own `due`, never the wallclock moment of the
+ * wake. The page passes `setTimeout` wrappers as its clock and the
+ * batteries pass a fake, so the same module runs both ways. Pure — no WASM,
+ * no DOM.
+ *
+ * The machinery is generic over the event record (`AnyEvent`): the queue
+ * and the loop order records without owning their alphabet. The emulation
+ * pins the CLOSED set `SimEvent` at its dispatch boundary
+ * (`docs/decision-log.md` entries 3 and 5; vanilla-pod-js §6).
  */
 
 /**
- * One emulated event. `kind` is what the handler dispatches on; every
- * other field is the kind's own payload, opaque to the queue, which
- * orders by `(due, seq)` alone.
+ * The closed decision alphabet: a timeout is a `tick`, a message arrival a
+ * `deliver`, a spontaneous client message a `client` — exactly the kinds
+ * that enter the global sorted queue. Extend the union only by editing it
+ * here, and dispatch it exhaustively with a throwing default; never accept
+ * a free string at the boundary.
  *
- * @typedef {{ kind: string } & Record<string, unknown>} SimEvent
+ * @typedef {"tick" | "deliver" | "client"} DecisionKind
  */
 
 /**
- * One queued event with its position in the order.
+ * One emulated decision: a member of the closed alphabet. Annotate the
+ * demo's queue as `EventQueue<SimEvent>` and the closed set flows into
+ * schedule and handler; the machinery itself stays generic.
  *
+ * @typedef {{ kind: DecisionKind }} SimEvent
+ */
+
+/**
+ * The machinery's own view of a record: `kind` is all the queue and the
+ * loop read; every other field travels untouched.
+ *
+ * @typedef {{ kind: string }} AnyEvent
+ */
+
+/**
+ * One queued record with its position in the order.
+ *
+ * @template {AnyEvent} E
  * @typedef {object} QueuedEvent
- * @property {SimEvent} event the event itself
- * @property {number} due the sim time, in ms, it becomes due
+ * @property {E} event the record itself
+ * @property {number} due the logical time, in ms, it becomes due
  * @property {number} seq the monotone schedule order: the tie-break at equal dues
  */
 
 /**
- * The event queue: schedule, peek, drain what is due, report the size.
+ * The event queue: schedule (subscribers hear every schedule), peek,
+ * drain what is due, pop exactly the head, report the size.
  *
+ * @template {AnyEvent} E
  * @typedef {object} EventQueue
- * @property {(event: SimEvent, due: number) => void} schedule enqueue at `due`, assigning the next `seq`
- * @property {() => QueuedEvent | null} peek the head, or null when empty
- * @property {(now: number) => SimEvent[]} popDue every event with `due <= now`, in `(due, seq)` order
+ * @property {(event: E, due: number) => void} schedule enqueue at `due`, assigning the next `seq`, then notify subscribers
+ * @property {(listener: () => void) => void} subscribe hear each schedule — how an out-of-band decision re-arms the loop
+ * @property {() => QueuedEvent<E> | null} peek the head, or null when empty
+ * @property {(now: number) => E[]} popDue every record with `due <= now`, in `(due, seq)` order
+ * @property {() => QueuedEvent<E> | null} popNext remove and return exactly the head — the pop-one drain law
  * @property {number} size the queued count
  */
 
@@ -58,18 +87,23 @@
 /**
  * The queue: one list kept ordered by `(due, seq)`. `seq` is assigned
  * here, monotone per queue, so equal dues drain in insertion order and a
- * re-scheduled event can never overtake one already queued at the same
- * due time.
+ * re-scheduled record can never overtake one already queued at the same
+ * due time. Every schedule notifies the subscribers, which is how a
+ * decision taken outside a dispatch (a spontaneous client message) re-arms
+ * a loop that is already running — or wakes one that idled.
  *
- * @returns {EventQueue}
+ * @template {AnyEvent} E
+ * @returns {EventQueue<E>}
  */
 export function createEventQueue() {
-  /** @type {QueuedEvent[]} */
+  /** @type {QueuedEvent<E>[]} */
   const entries = [];
+  /** @type {Array<() => void>} */
+  const listeners = [];
   let nextSeq = 0;
   return {
     schedule(event, due) {
-      /** @type {QueuedEvent} */
+      /** @type {QueuedEvent<E>} */
       const entry = { event, due, seq: nextSeq };
       nextSeq += 1;
       let index = entries.length;
@@ -77,18 +111,32 @@ export function createEventQueue() {
         index -= 1;
       }
       entries.splice(index, 0, entry);
+      for (const listener of listeners) {
+        listener();
+      }
+    },
+    subscribe(listener) {
+      listeners.push(listener);
     },
     peek() {
       return entries.length > 0 ? entries[0] : null;
     },
     popDue(now) {
-      /** @type {SimEvent[]} */
+      /** @type {E[]} */
       const out = [];
       while (entries.length > 0 && entries[0].due <= now) {
         out.push(entries[0].event);
         entries.shift();
       }
       return out;
+    },
+    popNext() {
+      if (entries.length === 0) {
+        return null;
+      }
+      const head = entries[0];
+      entries.shift();
+      return head;
     },
     get size() {
       return entries.length;
@@ -111,25 +159,28 @@ function requireSpeed(value) {
 
 /**
  * The wallclock-paced loop. Construction arms it: peek the head, sleep
- * `max(0, (due - simNow) / speed)` real ms, and on wake drain every due
- * event through the handler in `(due, seq)` order — including anything
- * the handler schedules that is already due, which joins the same pass —
- * then re-arm. An empty queue idles with no timer.
+ * `max(0, (due - simNow) / speed)` real ms, and on wake dispatch — ONE
+ * record at a time: pop the head, hand it to the handler with its logical
+ * time (`at = the record's own due`), re-peek, repeat while the head is
+ * due, then re-arm. Popping one at a time is the global `(due, seq)` law:
+ * a record the handler schedules mid-dispatch, due before a still-queued
+ * sibling, dispatches before that sibling. An empty queue idles with no
+ * timer; a schedule heard while idle or between dispatches cancels the
+ * stale sleep and re-arms at once, so an out-of-band decision always waits
+ * only for its own logical time. A schedule heard DURING a dispatch leaves
+ * the drain's own re-arm to cover it; while paused, `resume` arms.
  *
  * Sim time runs from two epochs: `simNow() = epochSim + (now() -
  * epochReal) * speed`. `setSpeed` moves both epochs together so sim time
  * is continuous across the change; `pause` holds sim time at the pause and
  * cancels the timer; `resume` rebases at the hold and re-arms.
  *
- * Everything outside the handler pass schedules into an armed loop, so the
- * boot's first events belong in the queue before construction; later
- * events arrive through the handler, whose drain re-arms.
- *
+ * @template {AnyEvent} E
  * @param {object} spec
- * @param {EventQueue} spec.queue the queue to drain
+ * @param {EventQueue<E>} spec.queue the queue to dispatch
  * @param {SimClock} spec.clock real time and a cancelable sleep
  * @param {number} spec.speed sim ms per real ms; greater than 0
- * @param {(event: SimEvent) => void} spec.handler consumes each drained event
+ * @param {(event: E, at: number) => void} spec.handler consumes each dispatched record with its logical time
  * @returns {Scheduler}
  */
 export function createScheduler({ queue, clock, speed: initialSpeed, handler }) {
@@ -139,6 +190,7 @@ export function createScheduler({ queue, clock, speed: initialSpeed, handler }) 
   let epochSim = 0;
   let paused = false;
   let pausedAt = 0;
+  let draining = false;
   /** @type {unknown} */
   let timerId = undefined;
 
@@ -161,15 +213,19 @@ export function createScheduler({ queue, clock, speed: initialSpeed, handler }) 
 
   function wake() {
     timerId = undefined;
+    draining = true;
     for (;;) {
-      const batch = queue.popDue(simNow());
-      if (batch.length === 0) {
+      const head = queue.peek();
+      if (head === null || head.due > simNow()) {
         break;
       }
-      for (const event of batch) {
-        handler(event);
+      const popped = queue.popNext();
+      if (popped === null) {
+        break;
       }
+      handler(popped.event, popped.due);
     }
+    draining = false;
     arm();
   }
 
@@ -219,6 +275,20 @@ export function createScheduler({ queue, clock, speed: initialSpeed, handler }) 
     epochReal = clock.now();
     arm();
   }
+
+  // An out-of-band decision: cancel the stale sleep and re-arm at the new
+  // head. During a dispatch the drain re-arms at its end; while paused,
+  // resume does.
+  queue.subscribe(() => {
+    if (draining || paused) {
+      return;
+    }
+    if (timerId !== undefined) {
+      clock.cancel(timerId);
+      timerId = undefined;
+    }
+    arm();
+  });
 
   arm();
   return { simNow, setSpeed, pause, resume };
