@@ -11,9 +11,19 @@ import { wireCommandButtons } from "./events.mjs";
  * The controls: one delegated listener over the page's static buttons.
  */
 export class SimControls extends HTMLElement {
-  /** Wires the delegated click listener once connected. */
+  /** The active delegated listener's unsubscribe, while connected. */
+  #unwire = /** @type {(() => void) | null} */ (null);
+
+  /** Wires exactly one delegated click listener while connected. */
   connectedCallback() {
-    wireCommandButtons(this);
+    this.#unwire?.();
+    this.#unwire = wireCommandButtons(this);
+  }
+
+  /** Unsubscribes on disconnect: one listener per connection (1624). */
+  disconnectedCallback() {
+    this.#unwire?.();
+    this.#unwire = null;
   }
 
   /**

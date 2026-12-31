@@ -10,6 +10,15 @@
  * orchestration over the codec family in `./marshaller.mjs`; no DOM, no
  * queue, no timers of its own.
  */
+
+/**
+ * The write-through cadence's floor (`browser/README.md`, Replicas): a
+ * wrapper's first eight persisted writes land unconditionally; from then
+ * on a write lands only when the packed journal's bytes diverge from the
+ * stored copy (ticket 1622's bound — `test/write-cadence.mjs` states the
+ * same number as the law it pins).
+ */
+const WRITE_CADENCE_FLOOR = 8;
 import { SIM_CONFIG } from "./config.mjs";
 import { INPUT_KIND } from "./marshaller.mjs";
 import { provisionReplica } from "./replica.mjs";
@@ -178,6 +187,12 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
     rows.push(Object.freeze(entry));
   };
 
+  /** The packed journal's hex as last written through: the cadence's memory. */
+  /** @type {string | null} */
+  let persisted = null;
+  /** How many writes have landed: the floor counts down the fresh-wrapper era. */
+  let landed = 0;
+
   /**
    * The write-through barrier: published state lands before effects
    * release — and a barrier that throws AFTER the seam step already
@@ -187,13 +202,28 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
    * and released here, the fault is named on the node's log at the
    * input's own logical time, and the fault is thrown by name.
    *
+   * The cadence (`browser/README.md`, Replicas): the wrapper's first
+   * `WRITE_CADENCE_FLOOR` writes land unconditionally — first
+   * persistence, poison overwrite, every pinned count and fault index —
+   * and from then on a write lands only when the packed journal's bytes
+   * diverge from the stored copy. A skip is not a lag: it means storage
+   * already holds the live journal exactly, so no effect ever releases
+   * unpersisted and stored ≡ live holds after every barrier, while a
+   * blindly-fast run stops rewriting identical bytes (ticket 1622).
+   *
    * @param {number} at the faulted input's logical time
    * @param {number} inputKind the faulted input's kind
    * @returns {void}
    */
   const barrier = (at, inputKind) => {
     try {
-      store.set(key, toHex(readJournal(abi)));
+      const packed = toHex(readJournal(abi));
+      if (landed >= WRITE_CADENCE_FLOOR && packed === persisted) {
+        return;
+      }
+      store.set(key, packed);
+      persisted = packed;
+      landed += 1;
     } catch (cause) {
       drainEffects(abi);
       const detail = cause instanceof Error ? cause.message : String(cause);

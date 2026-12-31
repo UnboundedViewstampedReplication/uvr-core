@@ -407,4 +407,94 @@ export function registerStoreTests() {
     );
     named(new Error(lengthFault), "the key enumeration");
   });
+
+  test("store.clear-and-eviction-faults-name-themselves", () => {
+    // Suspect 3 of the naming law (ticket 1624): `clear()` and the ring's
+    // eviction propagate substrate faults raw, where the read and write
+    // paths name theirs. The shape is the family's:
+    // `[class] <subject>: storage refused <op>: <detail>`.
+    const named = (/** @type {Error} */ fault, /** @type {string} */ op) => {
+      assert(
+        fault.message.includes("[sim-event]") || fault.message.includes("[journal-record]"),
+        `the fault names its class: ${fault.message}`,
+      );
+      assert(
+        fault.message.includes(`storage refused ${op}`),
+        `the fault names the operation: ${fault.message}`,
+      );
+      assert(
+        fault.message.includes("the substrate is broken"),
+        `the fault carries the detail: ${fault.message}`,
+      );
+    };
+
+    // (a) clear(): a throwing removeItem names the key it was removing.
+    const removeStorage = fakeStorage();
+    removeStorage.setItem(`${NS}:clr1:${HOST_1}:1`, "{}");
+    removeStorage.setItem(`${NS}:clr1:${HOST_1}:row:1`, "{}");
+    const removeJournal = createJournal({ storage: removeStorage, runId: "clr1" });
+    removeStorage.removeItem = () => {
+      throw new Error("the substrate is broken");
+    };
+    const removeFault = assertThrows(
+      () => removeJournal.clear(),
+      "a crashing removeItem fails the clear closed by name",
+    );
+    named(new Error(removeFault), "the clear");
+    assert(
+      removeFault.includes(`${NS}:clr1:`),
+      `the fault names the subject key: ${removeFault}`,
+    );
+
+    // (b) clear(): a throwing key() enumeration names the enumeration.
+    const enumStorage = fakeStorage();
+    enumStorage.setItem(`${NS}:clr2:${HOST_1}:1`, "{}");
+    const enumRows = createRowLog({ storage: enumStorage, runId: "clr2" });
+    enumStorage.key = () => {
+      throw new Error("the substrate is broken");
+    };
+    const enumFault = assertThrows(
+      () => enumRows.clear(),
+      "a crashing enumeration fails the clear closed by name",
+    );
+    named(new Error(enumFault), "the clear");
+    assert(
+      enumFault.includes("the key enumeration"),
+      `the fault names the enumeration: ${enumFault}`,
+    );
+
+    // (c) clear(): a throwing length getter, the enumeration's first read.
+    const lenStorage = fakeStorage();
+    lenStorage.setItem(`${NS}:clr3:${HOST_1}:1`, "{}");
+    const lenRows = createRowLog({ storage: lenStorage, runId: "clr3" });
+    Object.defineProperty(lenStorage, "length", {
+      get() {
+        throw new Error("the substrate is broken");
+      },
+    });
+    const lenFault = assertThrows(
+      () => lenRows.clear(),
+      "a throwing length fails the clear closed by name",
+    );
+    named(new Error(lenFault), "the clear");
+
+    // (d) the ring's eviction: append past the bound with a crashing
+    // removeItem — the eviction names the key it could not drop.
+    const evictStorage = fakeStorage();
+    const rows = createRowLog({ storage: evictStorage, runId: "evictf", maxRecords: 2, byteBudget: 1_000_000 });
+    rows.append(HOST_1, rowAt(1));
+    rows.append(HOST_1, rowAt(2));
+    evictStorage.removeItem = () => {
+      throw new Error("the substrate is broken");
+    };
+    const evictFault = assertThrows(
+      () => rows.append(HOST_1, rowAt(3)),
+      "a crashing eviction is named instead of propagating raw",
+    );
+    named(new Error(evictFault), "the eviction");
+    assert(
+      evictFault.includes(`${NS}:evictf:${HOST_1}:row:1`),
+      `the fault names the evicted key: ${evictFault}`,
+    );
+  });
 }

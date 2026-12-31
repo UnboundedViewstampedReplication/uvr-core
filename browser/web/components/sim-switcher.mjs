@@ -12,9 +12,19 @@ import { wireCommandButtons } from "./events.mjs";
  * listener, no shadow root.
  */
 export class SimSwitcher extends HTMLElement {
-  /** Wires the delegated click listener once connected. */
+  /** The active delegated listener's unsubscribe, while connected. */
+  #unwire = /** @type {(() => void) | null} */ (null);
+
+  /** Wires exactly one delegated click listener while connected. */
   connectedCallback() {
-    wireCommandButtons(this);
+    this.#unwire?.();
+    this.#unwire = wireCommandButtons(this);
+  }
+
+  /** Unsubscribes on disconnect: one listener per connection (1624). */
+  disconnectedCallback() {
+    this.#unwire?.();
+    this.#unwire = null;
   }
 
   /**

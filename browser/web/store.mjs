@@ -185,6 +185,21 @@ function createBoundedStore({
   let ready = false;
 
   /**
+   * Names a substrate fault with the family's shape:
+   * `[class] <subject>: storage refused <op>: <detail>` — the read, the
+   * write, the clear and the eviction all speak it.
+   *
+   * @param {string} op the operation that refused (`the read`, `the write`, `the clear`, `the eviction`)
+   * @param {string} subject what refused: the key, or `the key enumeration`
+   * @param {unknown} cause the substrate's own fault
+   * @returns {Error}
+   */
+  const substrateFault = (op, subject, cause) => {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    return new Error(`[${label}] ${subject}: storage refused ${op}: ${detail}`);
+  };
+
+  /**
    * Names a substrate fault on the read path with the write path's
    * naming law (`storage refused the write` ↔ `storage refused the read`).
    *
@@ -192,10 +207,7 @@ function createBoundedStore({
    * @param {unknown} cause the substrate's own fault
    * @returns {Error}
    */
-  const readFault = (subject, cause) => {
-    const detail = cause instanceof Error ? cause.message : String(cause);
-    return new Error(`[${label}] ${subject}: storage refused the read: ${detail}`);
-  };
+  const readFault = (subject, cause) => substrateFault("the read", subject, cause);
 
   /** The substrate's key count; a throwing enumeration is named. */
   const keyCount = () => {
@@ -286,7 +298,11 @@ function createBoundedStore({
     ) {
       const oldest = list.shift();
       if (oldest !== undefined) {
-        storage.removeItem(oldest.key);
+        try {
+          storage.removeItem(oldest.key);
+        } catch (cause) {
+          throw substrateFault("the eviction", oldest.key, cause);
+        }
       }
     }
   };
@@ -378,10 +394,27 @@ function createBoundedStore({
     clear() {
       // Every key of the run — this class, the sibling class, and the
       // wrapper's bare write-through key — and nothing outside the run.
-      for (let position = storage.length - 1; position >= 0; position -= 1) {
-        const key = storage.key(position);
+      // Every substrate call on the way names its fault, like the read
+      // and write paths do.
+      let count;
+      try {
+        count = storage.length;
+      } catch (cause) {
+        throw substrateFault("the clear", "the key enumeration", cause);
+      }
+      for (let position = count - 1; position >= 0; position -= 1) {
+        let key;
+        try {
+          key = storage.key(position);
+        } catch (cause) {
+          throw substrateFault("the clear", "the key enumeration", cause);
+        }
         if (key !== null && key.startsWith(prefix)) {
-          storage.removeItem(key);
+          try {
+            storage.removeItem(key);
+          } catch (cause) {
+            throw substrateFault("the clear", key, cause);
+          }
         }
       }
       index = new Map();

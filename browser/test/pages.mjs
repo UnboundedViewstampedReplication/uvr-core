@@ -135,6 +135,55 @@ export function registerPageTests() {
     assertEqual(status.textContent, "running", "the status line renders");
   });
 
+  test("page.components-dispatch-once-through-mount-move-unmount", () => {
+    // The one-listener law of the event contract (ticket 1624): a
+    // component wires ONE delegated listener while connected, removes it
+    // on disconnect, and re-wires on reconnect — so a mount→move→click
+    // cycle dispatches exactly one `sim:command` per click, and a click
+    // while disconnected dispatches nothing.
+    /** @type {[string, string, string][]} */
+    const cases = [
+      ["sim-switcher", "view", "logs"],
+      ["sim-controls", "speed", "4"],
+    ];
+    for (const [tag, command, value] of cases) {
+      const host = document.createElement(tag);
+      const button = document.createElement("button");
+      button.setAttribute("data-command", command);
+      button.setAttribute("value", value);
+      host.append(button);
+      const dock = document.createElement("nav");
+      document.body.append(dock);
+      dock.append(host);
+      let count = 0;
+      host.addEventListener("sim:command", () => {
+        count += 1;
+      });
+      button.click();
+      assertEqual(count, 1, `the freshly mounted ${tag} dispatches once per click`);
+      // A move: remove + reappend re-runs connectedCallback.
+      host.remove();
+      dock.append(host);
+      const afterMove = count;
+      button.click();
+      assertEqual(
+        count - afterMove,
+        1,
+        `after a move the ${tag} still dispatches exactly once per click`,
+      );
+      // Unmount: the listener is gone with the disconnect.
+      host.remove();
+      const whileDisconnected = count;
+      button.click();
+      assertEqual(
+        count,
+        whileDisconnected,
+        `a disconnected ${tag} dispatches nothing`,
+      );
+      dock.remove();
+    }
+  });
+
   test("page.boot-assembles-without-starting", async () => {
     const { boot } = await import("../web/main.mjs");
     // The real page structure: the boot battery runs against the very

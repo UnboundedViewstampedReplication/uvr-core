@@ -125,11 +125,17 @@ export function dispatchCommand(target, detail) {
  * click — the page's controls are static and drift-pinned, so this is a
  * programming error, not runtime input.
  *
+ * The unsubscribe law: this returns an unsubscribe function, and the
+ * owning component calls it from `disconnectedCallback` — one listener
+ * per connection, so a mount→move→click cycle dispatches exactly once
+ * (ticket 1624's green).
+ *
  * @param {HTMLElement} host the component owning the buttons
- * @returns {void}
+ * @returns {() => void} the unsubscribe: removes the delegated listener
  */
 export function wireCommandButtons(host) {
-  host.addEventListener("click", (event) => {
+  /** @param {MouseEvent} event */
+  const onClick = (event) => {
     const from = event.target;
     if (!(from instanceof Element)) {
       return;
@@ -148,5 +154,9 @@ export function wireCommandButtons(host) {
       return;
     }
     dispatchCommand(host, { command });
-  });
+  };
+  host.addEventListener("click", onClick);
+  return () => {
+    host.removeEventListener("click", onClick);
+  };
 }
