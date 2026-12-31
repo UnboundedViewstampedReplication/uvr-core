@@ -1,0 +1,7 @@
+# The Java sources the translation came from and the record under which
+# their exhaustive suites proved. A change to either breaks this record
+# and forces the Zig lane to rerun and record a fresh one.
+record solver/seal.json
+file solver/UvrOverlap.java
+file solver/UvrSolver.java
+file solver/UvrPlanner.java

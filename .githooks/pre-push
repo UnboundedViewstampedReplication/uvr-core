@@ -131,6 +131,11 @@ if [ "$lane" = "fast" ]; then
 		( cd solver-verus && cargo test --lib --bins --tests ) \
 			&& python3 scripts/seal.py solver-verus/src --record solver-verus/src/seal.json
 	fi
+	if seal_is_broken zig; then
+		make zig-test \
+			&& make build-abi-parity \
+			&& python3 scripts/seal.py zig --record zig/seal.json
+	fi
 	echo "pre-push: the gate is green, the push proceeds"
 	exit 0
 fi
