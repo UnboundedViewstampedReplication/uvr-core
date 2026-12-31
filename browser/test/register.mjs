@@ -5,6 +5,7 @@
  * drift. The browser-only batteries (the junit table and the page's boot)
  * register only where there is a DOM to run them against.
  */
+import { registerAssemblyTests } from "./assembly.mjs";
 import { registerClusterRunTests } from "./cluster-run.mjs";
 import { registerClusterMiddleTests } from "./cluster-middle.mjs";
 import { registerClusterNetworkTests } from "./cluster-network.mjs";
@@ -18,6 +19,7 @@ import { registerMiddleTests } from "./middle.mjs";
 import { registerMiddleEdgesTests } from "./middle-edges.mjs";
 import { registerMiddleStrandTests } from "./middle-strand.mjs";
 import { registerNetworkTests } from "./network.mjs";
+import { registerPageLawTests } from "./pagelaw.mjs";
 import { registerRefusalTests } from "./refusals.mjs";
 import { registerSchedulerTests } from "./scheduler.mjs";
 import { registerScenarioTests } from "./scenarios.mjs";
@@ -31,6 +33,7 @@ import { registerStoreEdgesTests } from "./store-edges.mjs";
  * @returns {Promise<void>}
  */
 export async function registerAll() {
+  registerAssemblyTests();
   registerMarshallerTests();
   registerRefusalTests();
   registerScenarioTests();
@@ -44,6 +47,7 @@ export async function registerAll() {
   registerMiddleStrandTests();
   registerClusterMiddleTests();
   registerNetworkTests();
+  registerPageLawTests();
   registerClusterNetworkTests();
   registerContractsTests();
   registerStoreTests();

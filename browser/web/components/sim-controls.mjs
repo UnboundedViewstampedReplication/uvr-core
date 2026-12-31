@@ -1,0 +1,33 @@
+/**
+ * The run controls (`browser/README.md`, The pages): start, pause and the
+ * three speeds as ordinary buttons in the light DOM. Clicks go out
+ * through the validated `sim:command` bus; `render` keeps the speed
+ * buttons' `aria-pressed` in step with the run — state in the
+ * accessibility tree, never colour alone.
+ */
+import { wireCommandButtons } from "./events.mjs";
+
+/**
+ * The controls: one delegated listener over the page's static buttons.
+ */
+export class SimControls extends HTMLElement {
+  /** Wires the delegated click listener once connected. */
+  connectedCallback() {
+    wireCommandButtons(this);
+  }
+
+  /**
+   * @param {object} state
+   * @param {number} state.speed the run's current speed
+   * @returns {void}
+   */
+  render(state) {
+    for (const button of this.querySelectorAll('[data-command="speed"]')) {
+      if (button instanceof HTMLButtonElement) {
+        button.setAttribute("aria-pressed", String(Number(button.value) === state.speed));
+      }
+    }
+  }
+}
+
+customElements.define("sim-controls", SimControls);

@@ -316,4 +316,95 @@ export function registerStoreTests() {
     assertEqual(solo.length, 1, "a single oversized record stands alone");
     assertEqual(solo[0]?.seq, 1, "the oversized record is the observation itself");
   });
+
+  test("store.vanished-record-fails-closed-naming-the-row", () => {
+    // Suspect 1 (the read path's naming gap): a record the scan listed is
+    // gone by the get — a concurrent writer (another tab shares the
+    // substrate) removed it. The read is the authority; it may not report
+    // a partial truth silently.
+    const storage = fakeStorage();
+    const rows = createRowLog({ storage, runId: "vanish" });
+    rows.append(HOST_1, rowAt(10));
+    rows.append(HOST_1, rowAt(20));
+    const victim = `${NS}:vanish:${HOST_1}:row:1`;
+    const get = storage.getItem.bind(storage);
+    storage.getItem = (key) => (key === victim ? null : get(key));
+    const refusal = assertThrows(
+      () => rows.readAll(HOST_1),
+      "the vanished record fails the read closed instead of being skipped",
+    );
+    assert(
+      refusal.includes(victim),
+      `the refusal names the vanished row: ${refusal}`,
+    );
+    assert(
+      refusal.includes("vanished"),
+      `the refusal says what happened: ${refusal}`,
+    );
+  });
+
+  test("store.crashing-substrate-is-named-on-the-read-path", () => {
+    // Suspect 2 (the read path's naming gap): a substrate fault on the
+    // read path surfaces with the write path's naming law —
+    // `[class] <subject>: storage refused the read: <detail>` mirroring
+    // `[class] <key>: storage refused the write: <detail>` — never as a
+    // raw exception.
+    const named = (/** @type {Error} */ fault, /** @type {string} */ subject) => {
+      assert(fault.message.includes("[sim-event]"), `the fault names its class: ${fault.message}`);
+      assert(
+        fault.message.includes("storage refused the read"),
+        `the fault matches the write path's naming law: ${fault.message}`,
+      );
+      assert(fault.message.includes(subject), `the fault names what refused: ${fault.message}`);
+      assert(
+        fault.message.includes("the substrate is broken"),
+        `the fault carries the detail: ${fault.message}`,
+      );
+    };
+
+    // (a) a throwing getItem.
+    const getStorage = fakeStorage();
+    const getRows = createRowLog({ storage: getStorage, runId: "crashget" });
+    getRows.append(HOST_1, rowAt(10));
+    const rowKey = `${NS}:crashget:${HOST_1}:row:1`;
+    getStorage.getItem = (key) => {
+      if (key === rowKey) {
+        throw new Error("the substrate is broken");
+      }
+      return null;
+    };
+    const getFault = assertThrows(
+      () => getRows.readAll(HOST_1),
+      "a throwing get fails the read closed by name",
+    );
+    named(new Error(getFault), rowKey);
+
+    // (b) a throwing key() enumeration.
+    const keyStorage = fakeStorage();
+    const keyRows = createRowLog({ storage: keyStorage, runId: "crashkey" });
+    keyRows.append(HOST_1, rowAt(10));
+    keyStorage.key = () => {
+      throw new Error("the substrate is broken");
+    };
+    const keyFault = assertThrows(
+      () => keyRows.readAll(HOST_1),
+      "a throwing enumeration fails the read closed by name",
+    );
+    named(new Error(keyFault), "the key enumeration");
+
+    // (c) a throwing length enumeration.
+    const lengthStorage = fakeStorage();
+    const lengthRows = createRowLog({ storage: lengthStorage, runId: "crashlen" });
+    lengthRows.append(HOST_1, rowAt(10));
+    Object.defineProperty(lengthStorage, "length", {
+      get() {
+        throw new Error("the substrate is broken");
+      },
+    });
+    const lengthFault = assertThrows(
+      () => lengthRows.readAll(HOST_1),
+      "a throwing length fails the read closed by name",
+    );
+    named(new Error(lengthFault), "the key enumeration");
+  });
 }

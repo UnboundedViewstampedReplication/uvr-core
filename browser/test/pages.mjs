@@ -1,10 +1,23 @@
 /**
- * The browser-only batteries: the junit table itself and the page's
- * fail-closed boot paths. They register only where there is a DOM; under
- * bun the registration module skips them.
+ * The browser-only batteries: the junit table itself, the page's
+ * fail-closed boot paths, and the light-DOM components (they need a real
+ * DOM: definition, the ring's vocabulary, and a click going out over the
+ * validated `sim:command` bus). They register only where there is a DOM;
+ * under bun the registration module skips them.
  */
 import { assert, assertEqual, assertRejects, test } from "./harness.mjs";
 import { renderJUnitTable } from "./table.mjs";
+
+/** The seven light-DOM components the page is built from. */
+const COMPONENTS = Object.freeze([
+  "sim-switcher",
+  "sim-controls",
+  "sim-status",
+  "sim-cluster",
+  "sim-replicas",
+  "sim-log",
+  "sim-analysis",
+]);
 
 /**
  * Registers the browser-only batteries.
@@ -53,16 +66,124 @@ export function registerPageTests() {
     );
   });
 
-  test("page.boot-provisions-hello", async () => {
-    const { boot } = await import("../web/main.mjs");
-    assert(typeof boot === "function", "main.mjs exports boot for the battery");
-    const sink = document.createElement("p");
-    await boot(sink);
-    assertEqual(
-      sink.textContent,
-      "hello, 00000000000000000000000000000001",
-      "boot renders the provisioned identity into the given target",
+  test("page.components-define-and-render", async () => {
+    // Every component module defines its element (the page's inline
+    // bootstrap imports them the same way).
+    for (const component of COMPONENTS) {
+      await import(`../web/components/${component}.mjs`);
+      assert(
+        customElements.get(component) !== undefined,
+        `${component} is defined`,
+      );
+    }
+    // The ring's vocabulary: three plain circles, the leader double
+    // ringed, an event pip per recent dispatch, roles in words.
+    const cluster = /** @type {import("../web/components/sim-cluster.mjs").SimCluster} */ (
+      /** @type {unknown} */ (document.createElement("sim-cluster"))
     );
+    document.body.append(cluster);
+    const nodes = [
+      { label: "n1", host: "00000000000000000000000000000001", leader: true, applied: "4" },
+      { label: "n2", host: "00000000000000000000000000000002", leader: false, applied: "4" },
+      { label: "n3", host: "00000000000000000000000000000003", leader: false, applied: "4" },
+    ];
+    cluster.render({
+      nodes,
+      activity: [{ host: nodes[0].host, kind: "tick" }],
+    });
+    const svg = cluster.querySelector("svg");
+    if (svg === null) {
+      throw new Error("the ring renders an svg");
+    }
+    assertEqual(
+      svg.querySelectorAll("circle:not(.pip)").length,
+      4,
+      "three node circles and the leader's inner ring",
+    );
+    assertEqual(svg.querySelectorAll("circle.pip").length, 1, "one pip for the recent dispatch");
+    assert(
+      (svg.getAttribute("aria-label") ?? "").includes("leader"),
+      "the svg carries a text summary",
+    );
+    assert(cluster.textContent !== null && cluster.textContent.includes("n1 leader"), "roles are words");
+    cluster.remove();
+    // A click goes out through the validated bus: the dispatched detail
+    // parsed (validation before dispatch), with the speed as a number.
+    const controls = document.createElement("sim-controls");
+    const speed = document.createElement("button");
+    speed.setAttribute("data-command", "speed");
+    speed.setAttribute("value", "4");
+    controls.append(speed);
+    document.body.append(controls);
+    /** @type {unknown} */
+    let seen = null;
+    controls.addEventListener("sim:command", (event) => {
+      seen = /** @type {CustomEvent} */ (event).detail;
+    });
+    speed.click();
+    assertEqual(
+      JSON.stringify(seen),
+      JSON.stringify({ command: "speed", value: 4 }),
+      "the click dispatched a parsed, frozen command",
+    );
+    controls.remove();
+    // The status line renders text into the live region.
+    const status = /** @type {import("../web/components/sim-status.mjs").SimStatus} */ (
+      /** @type {unknown} */ (document.createElement("sim-status"))
+    );
+    status.render({ text: "running" });
+    assertEqual(status.textContent, "running", "the status line renders");
+  });
+
+  test("page.boot-assembles-without-starting", async () => {
+    const { boot } = await import("../web/main.mjs");
+    // The real page structure: the boot battery runs against the very
+    // body lin-kv.html ships — every piece boot requires, minus only the
+    // module script — so fixture and page cannot drift.
+    const response = await fetch("../lin-kv.html");
+    assert(response.ok, `lin-kv.html fetches (HTTP ${response.status})`);
+    const parsed = new DOMParser().parseFromString(await response.text(), "text/html");
+    const fixture = document.createElement("div");
+    for (const child of Array.from(parsed.body.children)) {
+      if (child.tagName === "SCRIPT") {
+        continue;
+      }
+      fixture.appendChild(child);
+    }
+    document.body.append(fixture);
+    // An in-memory substrate: the page's storage is injected, so this
+    // battery writes nothing to the real localStorage.
+    /** @type {Map<string, string>} */
+    const raw = new Map();
+    const storage = {
+      get length() {
+        return raw.size;
+      },
+      key: (/** @type {number} */ index) => [...raw.keys()][index] ?? null,
+      getItem: (/** @type {string} */ key) => raw.get(key) ?? null,
+      setItem: (/** @type {string} */ key, /** @type {string} */ value) => {
+        raw.set(key, value);
+      },
+      removeItem: (/** @type {string} */ key) => {
+        raw.delete(key);
+      },
+    };
+    const controller = await boot(fixture, { storage, runId: "bootprobe" });
+    try {
+      assertEqual(controller.queueSize(), 0, "boot assembles without starting");
+      assertEqual(
+        controller.verdict(),
+        "committed nothing",
+        "a fresh run at its genesis frontier has committed nothing",
+      );
+      const status = fixture.querySelector("#status");
+      const text = status === null ? "" : (status.textContent ?? "");
+      assert(text.includes("assembled"), `the status line reports the assembly: ${text}`);
+      assert(text.includes("committed nothing"), `the status line carries the verdict: ${text}`);
+    } finally {
+      controller.free();
+      fixture.remove();
+    }
   });
 
   test("page.boot-refuses-missing-target", async () => {

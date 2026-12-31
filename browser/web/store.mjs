@@ -12,6 +12,13 @@
  *   `uvr-sim:<run>:<host>:row:<n>` with a store-assigned `n`, over the
  *   record set pinned by `schemas/sim-event.jtd.json`.
  *
+ * The read path carries the write path's naming law: every substrate
+ * fault surfaces as `[class] <subject>: storage refused the read:
+ * <detail>` — never a raw exception — and a record the scan listed but
+ * the get no longer finds fails the read closed by name rather than being
+ * silently omitted (the read is the authority; a partial truth may not
+ * stand unnamed).
+ *
  * Persistence policy at blindly-fast speed (ticket 1619): a bounded RING
  * per node. Every append evicts the oldest records until the node is back
  * inside its record-count and byte bounds, so a 10,000-event run holds a
@@ -177,12 +184,52 @@ function createBoundedStore({
   let index = new Map();
   let ready = false;
 
+  /**
+   * Names a substrate fault on the read path with the write path's
+   * naming law (`storage refused the write` ↔ `storage refused the read`).
+   *
+   * @param {string} subject what refused: the key, or `the key enumeration`
+   * @param {unknown} cause the substrate's own fault
+   * @returns {Error}
+   */
+  const readFault = (subject, cause) => {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    return new Error(`[${label}] ${subject}: storage refused the read: ${detail}`);
+  };
+
+  /** The substrate's key count; a throwing enumeration is named. */
+  const keyCount = () => {
+    try {
+      return storage.length;
+    } catch (cause) {
+      throw readFault("the key enumeration", cause);
+    }
+  };
+
+  /** The key at an enumeration index; a throwing enumeration is named. */
+  const keyAt = (/** @type {number} */ index) => {
+    try {
+      return storage.key(index);
+    } catch (cause) {
+      throw readFault("the key enumeration", cause);
+    }
+  };
+
+  /** One key's value; a throwing get is named with its key. */
+  const valueOf = (/** @type {string} */ key) => {
+    try {
+      return storage.getItem(key);
+    } catch (cause) {
+      throw readFault(key, cause);
+    }
+  };
+
   /** Scans the substrate, rebuilding the index for this record class. */
   const scan = () => {
     /** @type {Map<string, Entry[]>} */
     const next = new Map();
-    for (let position = 0; position < storage.length; position += 1) {
-      const key = storage.key(position);
+    for (let position = 0; position < keyCount(); position += 1) {
+      const key = keyAt(position);
       if (key === null) {
         continue;
       }
@@ -190,7 +237,7 @@ function createBoundedStore({
       if (slot === null) {
         continue;
       }
-      const value = storage.getItem(key) ?? "";
+      const value = valueOf(key) ?? "";
       const entry = { key, seq: slot.seq, bytes: key.length + value.length };
       const list = next.get(slot.host);
       if (list === undefined) {
@@ -305,9 +352,12 @@ function createBoundedStore({
       /** @type {unknown[]} */
       const records = [];
       for (const entry of list) {
-        const raw = storage.getItem(entry.key);
+        const raw = valueOf(entry.key);
         if (raw === null) {
-          continue;
+          // The scan listed this key; the get no longer finds it (a
+          // concurrent writer shares the substrate). The authority does
+          // not report a partial truth silently: fail closed, named.
+          throw new Error(`[${label}] ${entry.key}: vanished between the scan and the read`);
         }
         let instance;
         try {

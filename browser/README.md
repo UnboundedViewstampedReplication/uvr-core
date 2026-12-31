@@ -101,11 +101,39 @@ first-life provision, not a dirty reopen.
 
 ## The pages
 
-`lin-kv.html` is the page to open and run: one canvas with trivial rendering
-(nodes as dots, events as flashes), minimal controls (start and pause, speed,
-partition a pair, kill and restart a replica) and a small key-value client
-workload (read, write, cas) driving the cluster. The hello-world status line
-renders in this page.
+`lin-kv.html` is the page to open and run: a three-node cluster actually
+running, as one page with a view switcher (`docs/decision-log.md` entry 6) —
+four views over the same run:
+
+- **run** — start, pause and speed (0.5×, 1×, 4×) beside the cluster's
+  current state: three plain circles on a ring, the leader as the double
+  ring, and event dots for what just happened (the vocabulary
+  `ui-concept/index.html` reads from: nodes are plain circles, the leader
+  is the double ring).
+- **cluster** — the three replicas: identity, role (leader or follower,
+  stated in words, never colour alone) and their committed and applied
+  frontiers.
+- **logs** — the flight recorder: each node's rows newest first, read
+  through the storage seam's fail-closed `readAll`, so a bad row is
+  reported by its name instead of rendered.
+- **analysis** — the four-way verdict, derived from the queue, the
+  outstanding client operations and the replicas' frontiers: while the
+  queue holds records it is `still running`; a drained queue with an
+  operation outstanding, or with frontiers that disagree, is `locked up —
+  a bug` (the progress law, decision-log entry 5); a drained queue whose
+  frontiers agree past zero is `converged`; drained, agreed and at zero is
+  `committed nothing`.
+
+Client messages arise spontaneously at a gentle rate and broadcast to
+every replica: only the leader answers with effects — the followers record
+the refusal — and the operation completes on the first apply carrying its
+operation id. The page is light-DOM Web Components over namespaced
+`sim:command` CustomEvents whose plain-JSON detail is validated before
+dispatch and again before handling. Its accessibility posture is WCAG 2.2
+AA: one `h1`, landmarks, a skip link, visible focus, 24px targets (44px
+primary), status never by colour alone, polite live regions, reduced-motion
+and forced-colours support, reflow at 320px. A battery pins the page's
+structure against this specification and fails when they drift.
 
 `unittests.html` is the in-browser diagnostic battery page: the same battery
 modules the command line runs. The page renders one junit-style table of the
@@ -159,7 +187,10 @@ never committed.
 
 In `browser/`:
 
-- `make check` runs the battery modules under bun, then `bunx tsc --noEmit`.
+- `make check` runs the contract codegen step first — regenerating the JTD
+  validators from `schemas/` when the pinned generator is present in
+  `.bin/`, verifying the committed ones when it is not — then the battery
+  modules under bun, then `bunx tsc --noEmit`.
 - `make serve` serves the pages at `http://localhost:8271`.
 
 The battery modules run in both runners — under bun on the command line and in
