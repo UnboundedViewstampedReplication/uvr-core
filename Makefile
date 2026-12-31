@@ -234,12 +234,6 @@ check-abi-parity: build-abi-parity
 	cargo test --features c-abi --test overlap_cross_abi_differential
 	diff .tmp/abi-driver-zig.txt tests/compliance/zig-abi-golden.txt
 
-build-abi-parity:
-	@test -x "$(ZIG)" || { echo "build-abi-parity: no $(ZIG); install the pinned toolchain into .zig/" >&2; exit 2; }
-	@mkdir -p .tmp
-	$(ZIG) build-exe -lc -target $$(uname -m | sed s/arm64/aarch64/)-macos.14.0 --dep capi -Mroot=zig/uvr/driver/main.zig -Mcapi=zig/uvr/capi_overlap.zig -femit-bin=.tmp/abi_driver
-	./.tmp/abi_driver > .tmp/abi-driver-zig.txt
-
 test-partition: build
 	$(call run_maelstrom,--nemesis partition --nemesis-interval $(INTERVAL))
 
