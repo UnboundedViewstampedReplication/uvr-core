@@ -55,7 +55,7 @@ pair, `healAll()` clears them all, and `deliverable(from, to)` is false
 exactly when {from, to} is cut — a replica sending to itself never reaches
 the network, because the host routes it locally. A crossing send dropped at
 emission is booked against the `dropped` counter and surfaced as a frozen
-`drop` row by `dropRow(from, to)` for the page log. The simulated logical
+`drop` row by `dropRow(from, to)` for the flight recorder. The simulated logical
 latency and jitter stay — no real latency or loss ever enters — and the
 layer stays mechanics-only: bookkeeping, never an adversarial rig (no chaos,
 no long-haul stress); hold-and-release and duplication are future knobs,
@@ -98,8 +98,7 @@ and its error pairs. Its persistence policy at blindly-fast speed is a
 bounded ring per node: every append evicts the oldest records until the node
 is back inside its record-count and byte bounds, so a 10,000-event run holds
 a fixed footprint — neither the storage quota nor the write cost grows with
-run length — while the newest records, the ones the analysis view reads,
-always stand.
+run length — while the newest records always stand.
 
 The cadence's skip trusts the wrapper's own last written copy: an
 externally erased key stays stale until the next real divergence writes
@@ -119,61 +118,6 @@ the numbered links to compare the three visual treatments directly:
 - `ui-concept/versions.html?v=2` — Orbit
 - `ui-concept/versions.html?v=3` — Night watch
 - `ui-concept/versions.html?v=4` — Signal lanes
-
-`lin-kv.html` is the page to open and run: a three-node cluster actually
-running, as one page with a view switcher (`docs/decision-log.md` entry 6) —
-four views over the same run. The page's boot composes the mechanics in
-`web/main.mjs` (the assembly and the verdict) with the demo's stagecraft:
-the clock chains in `web/run-clock.mjs` and the view wiring in
-`web/boot-view.mjs`:
-
-- **run** — run, pause, step and the slow speeds (0.1×, 0.25×, 0.5×, 1×,
-  4×) beside the cluster's current state: three plain circles on a ring,
-  the leader as the double ring, and event dots for what just happened
-  (the vocabulary `ui-concept/index.html` reads from: nodes are plain
-  circles, the leader is the double ring).
-- **cluster** — the three replicas: identity, role (leader or follower,
-  stated in words, never colour alone) and their committed and applied
-  frontiers.
-- **logs** — the flight recorder: each node's rows newest first, read
-  through the storage seam's fail-closed `readAll`, so a bad row is
-  reported by its name instead of rendered.
-- **analysis** — the four-way verdict, derived from the queue, the
-  outstanding client operations and the replicas' frontiers: while the
-  queue holds records it is `still running`; a drained queue with an
-  operation outstanding, or with frontiers that disagree, is `locked up —
-  a bug` (the progress law, decision-log entry 5); a drained queue whose
-  frontiers agree past zero is `converged`; drained, agreed and at zero is
-  `committed nothing`.
-
-The demonstration loads quiet (`docs/decision-log.md` entry 7's
-revision): the cluster is provisioned and the four views are readable,
-but nothing dispatches until the operator presses run — boot never
-auto-starts. The run view offers three consumption modes of the one
-queue: a launch (run), a hold (pause), and event-by-event stepping — one
-step activation dispatches exactly the queue's `(due, seq)` head,
-re-anchors the held clock at that record's own logical time, and
-emphasises what it touched: the node on the ring, its frontier row, the
-row it wrote in the logs (static markers under `prefers-reduced-motion`).
-The slow speeds (0.1× and 0.25×) drive the same queue where each
-event is perceivable by eye — the message travel, the landing, the apply.
-All of this pacing lives in the view's consumption of the queue: the core
-loop stays blindly fast, and the logical times, the `(due, seq)` order and
-every protocol timing are exactly what the operator's pace did not touch.
-The spontaneous client rate is scheduled in sim time, so it scales with
-the pace — at 0.1× the gentle rate is one message every five real
-seconds.
-
-Client messages arise spontaneously at a gentle rate and broadcast to
-every replica: only the leader answers with effects — the followers record
-the refusal — and the operation completes on the first apply carrying its
-operation id. The page is light-DOM Web Components over namespaced
-`sim:command` CustomEvents whose plain-JSON detail is validated before
-dispatch and again before handling. Its accessibility posture is WCAG 2.2
-AA: one `h1`, landmarks, a skip link, visible focus, 24px targets (44px
-primary), status never by colour alone, polite live regions, reduced-motion
-and forced-colours support, reflow at 320px. A battery pins the page's
-structure against this specification and fails when they drift.
 
 `unittests.html` is the in-browser diagnostic battery page: the same battery
 modules the command line runs. The page renders one junit-style table of the

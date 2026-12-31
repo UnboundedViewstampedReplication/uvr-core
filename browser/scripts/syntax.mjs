@@ -13,7 +13,7 @@ const transpiler = new Bun.Transpiler({ loader: "js" });
 const { readdirSync, statSync, readFileSync } = await import("fs");
 
 /** The walk roots, the tsconfig's module set. */
-const ROOTS = ["web", "web/components", "test", "generated"];
+const ROOTS = ["web", "test", "generated"];
 
 let count = 0;
 const walk = (dir) => {
