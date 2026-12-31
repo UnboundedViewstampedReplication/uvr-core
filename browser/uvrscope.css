@@ -1,0 +1,406 @@
+/*
+ * The page and the ported SVG visual language: RaftScope's layout and
+ * scene structure with this project's colour discipline (decision-log
+ * entry 18) — paper and ink carry everything, the single blue accent
+ * marks what is in flight, red appears only on faults, and status is
+ * never carried by colour alone (the words in the status line and the
+ * labels are the truth). No gradients, no shadows, no easing: a
+ * position is a linear function of the logical clock.
+ *
+ * The SVG rules ported from RaftScope,
+ * <https://github.com/ongardie/raftscope> (style.css): ring and logs
+ * background, server strokes, centred text, the message stroke, the
+ * entry rect and its dasharray law, the pause glyph, the log cells.
+ *
+ * Copyright (c) 2014 Stanford University
+ *
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR(S) DISCLAIM ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL AUTHORS BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+:root {
+  --paper: #f5f2ea;
+  --surface: #fffdf7;
+  --ink: #252822;
+  --muted: #5f645a;
+  --line: #e2ded3;
+  --track: #d5d4c8;
+  --accent: #254fba;
+  --fault: #a63e41;
+  /* The six epoch tints: identity for the stamped view, never status. */
+  --view-0: #e3efe8;
+  --view-1: #f6e7d8;
+  --view-2: #e6eaf4;
+  --view-3: #f3e5ec;
+  --view-4: #eef1da;
+  --view-5: #e2eff2;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  padding: 0 1rem 2rem;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 2px solid var(--accent);
+  z-index: 10;
+}
+
+.skip-link:focus {
+  left: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.page-header,
+.page-footer,
+main {
+  max-width: 52rem;
+  margin: 0 auto;
+}
+
+.page-header {
+  padding: 1.5rem 0 0.5rem;
+}
+
+h1 {
+  margin: 0 0 0.25rem;
+  font-size: 1.75rem;
+  letter-spacing: 0.01em;
+}
+
+h2 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.1rem;
+}
+
+.page-header p,
+.page-footer p {
+  margin: 0.25rem 0;
+  color: var(--muted);
+}
+
+.page-footer {
+  padding-top: 1.5rem;
+  font-size: 0.9rem;
+}
+
+.page-footer a {
+  color: var(--accent);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The scene: the ported 745 × 400 canvas, reflowed to the page. */
+
+.scene {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+svg #ring,
+svg #logsbg {
+  fill: var(--line);
+}
+
+svg .server .background {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+svg .server.follower .background {
+  stroke: var(--muted);
+}
+
+svg .server.down .background {
+  fill: var(--track);
+}
+
+svg .server .ring-outer {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+svg .server text {
+  text-anchor: middle;
+  dominant-baseline: central;
+  text-align: center;
+}
+
+svg .server .serverid {
+  fill: var(--ink);
+  font-size: 14px;
+}
+
+svg .server.primary .serverid {
+  font-weight: 700;
+}
+
+svg .server .view {
+  fill: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+svg .server .arc-note {
+  fill: var(--muted);
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+svg .lead-arc {
+  fill: none;
+  stroke: var(--ink);
+}
+
+svg .message.in-flight circle {
+  fill: var(--accent);
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+svg .message.dropped circle {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 3;
+  stroke-dasharray: 4 3;
+}
+
+svg .message .drop-cross {
+  fill: none;
+  stroke: var(--fault);
+  stroke-width: 3;
+}
+
+svg .message-direction {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+svg .message-arrow {
+  fill: var(--accent);
+}
+
+svg .logs text {
+  text-anchor: middle;
+  text-align: center;
+}
+
+svg .logs .serverid {
+  dominant-baseline: central;
+  fill: var(--ink);
+  font-size: 14px;
+}
+
+svg .logs .serverid.faulted {
+  fill: var(--fault);
+  font-style: italic;
+}
+
+svg .log-index {
+  dominant-baseline: central;
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+svg .log {
+  fill: none;
+  stroke: var(--track);
+}
+
+svg .entry rect {
+  fill: var(--surface);
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+
+svg .entry.view-0 rect { fill: var(--view-0); }
+svg .entry.view-1 rect { fill: var(--view-1); }
+svg .entry.view-2 rect { fill: var(--view-2); }
+svg .entry.view-3 rect { fill: var(--view-3); }
+svg .entry.view-4 rect { fill: var(--view-4); }
+svg .entry.view-5 rect { fill: var(--view-5); }
+
+svg .entry text {
+  text-anchor: middle;
+  dominant-baseline: central;
+  text-align: center;
+  fill: var(--ink);
+  font-size: 12px;
+}
+
+svg .entry .caret {
+  fill: var(--accent);
+  font-size: 10px;
+}
+
+svg .server .background.view-0 { fill: var(--view-0); }
+svg .server .background.view-1 { fill: var(--view-1); }
+svg .server .background.view-2 { fill: var(--view-2); }
+svg .server .background.view-3 { fill: var(--view-3); }
+svg .server .background.view-4 { fill: var(--view-4); }
+svg .server .background.view-5 { fill: var(--view-5); }
+
+svg #pause.playing {
+  fill: none;
+}
+
+svg #pause.paused {
+  fill: var(--surface);
+  stroke: var(--ink);
+  stroke-width: 0.5;
+}
+
+/* The status line: the words that carry every fact colour cannot. */
+
+.status-line {
+  margin: 0.75rem 0 0;
+  padding: 0.6rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+/* The player: native controls, 44-pixel targets, nothing auto-starts. */
+
+.player-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.player-bar button,
+.player-bar select,
+.player-bar input[type="text"] {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.player-bar button {
+  cursor: pointer;
+}
+
+.player-bar button:hover {
+  border-color: var(--accent);
+}
+
+.player-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.player-bar .time-label {
+  flex: 1 1 18rem;
+}
+
+.player-bar input[type="range"] {
+  flex: 1 1 12rem;
+  min-height: 44px;
+  accent-color: var(--accent);
+}
+
+.player-bar output.time-output {
+  min-width: 10rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .scene .background,
+  .scene .entry rect {
+    forced-color-adjust: none;
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+
+  .player-bar button,
+  .player-bar select,
+  .player-bar input {
+    border: 1px solid ButtonText;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 0 0.5rem 1.5rem;
+  }
+
+  .player-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .player-bar .time-label {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
