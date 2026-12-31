@@ -6,7 +6,7 @@
  */
 import { registerUvrscopeProvenanceTests } from "./uvrscope-provenance.mjs";
 import { registerUvrscopeGeometryTests } from "./uvrscope-geometry.mjs";
-import { registerUvrscopeFoldTests } from "./uvrscope-fold.mjs";
+import { registerUvrscopeTimelineTests } from "./uvrscope-timeline.mjs";
 import { registerUvrscopeRendererTests } from "./uvrscope-renderer.mjs";
 import { registerUvrscopePlayerTests } from "./uvrscope-player.mjs";
 import { registerUvrscopeTransportTests } from "./uvrscope-transport.mjs";
@@ -19,7 +19,7 @@ import { registerUvrscopeTransportTests } from "./uvrscope-transport.mjs";
 export function registerUvrscopeTests() {
   registerUvrscopeProvenanceTests();
   registerUvrscopeGeometryTests();
-  registerUvrscopeFoldTests();
+  registerUvrscopeTimelineTests();
   registerUvrscopeRendererTests();
   registerUvrscopePlayerTests();
   registerUvrscopeTransportTests();

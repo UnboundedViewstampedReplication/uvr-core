@@ -1,16 +1,34 @@
 /**
- * The SVG renderer in RaftScope's look with the demo's colour
- * discipline (decision-log entry 18): `renderPlan` is the pure,
- * deterministic plan — the same scene always plans byte-identical
- * bytes, which is what makes scrub-back replay visible — and
- * `applyPlan` walks that plan into `createElementNS` DOM. Status never
- * rests on colour alone: every role, phase, fault and window is spoken
- * in words by `statusText`, and the tick-lead arc carries its window
- * in words beside it.
+ * The timeline renderer: the front end consumes ROWS (design v2
+ * §2/§4/§7 — `.tmp/report-design-timeline.md`). Two halves:
  *
- * The SVG renderer ported from RaftScope, <https://github.com/ongardie/raftscope>
- * (script.js's render structure and style.css's visual language),
- * re-pointed at the fold's tape-derived scene.
+ * 1. THE RESOLVER — a pure, headless walk of `rows <= t` into a
+ *    display map keyed by subject (`server:2`, `lead:2`, `ball:41`,
+ *    `drop:7`, `cell:2:7`, `words`): `put` upserts a subject's draw
+ *    state IN PLACE (the entry object is mutated, never replaced —
+ *    identity is the DOM's upsert key), `take` removes it, `move` parks
+ *    its keys (I5: linear between keys), and `tick` changes NOTHING
+ *    (I4). Forward sweeps advance a cursor — O(new rows), never the
+ *    per-frame buffer replay that flickered (Q6-A/B/C die here); a
+ *    backward seek resets and replays, so scrub and roll-back are
+ *    byte-identical (I6) by construction.
+ *
+ * 2. THE DOM UPSERT — persistent elements per subject, patched on
+ *    every frame: NO group teardown, no serialised signature gate. The
+ *    only removals are semantic takes (and cells that leave the moved
+ *    log window). The key lerp runs per frame for every moving
+ *    subject: balls ride their chord 0->1, leads drain 1->0, exactly
+ *    linear (the measured easing: "no easing of any kind").
+ *
+ * Geometry, the ported visual language and the ISC carriage are
+ * unchanged (design §8): the ring, chords, arcs and log grid come from
+ * `geometry.mjs`; `uvrscope.css` styles what this file draws. Spoken
+ * words arrive READY-FORMATTED from `words` rows — the status line is
+ * a subject, not a computation (Q6-B's playhead embedding is gone).
+ *
+ * The SVG renderer ported from RaftScope,
+ * <https://github.com/ongardie/raftscope> (script.js's render structure
+ * and style.css's visual language), now re-pointed at resolved rows.
  *
  * Copyright (c) 2014 Stanford University
  *
@@ -26,7 +44,6 @@
  * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
-import { structuralFreeze } from "../structural-freeze.mjs";
 import {
   ARC_WIDTH,
   LOGS,
@@ -36,7 +53,6 @@ import {
   SVG_HEIGHT,
   SVG_WIDTH,
   arcSpec,
-  clamp,
   logCellSpec,
   logIndexSpec,
   logRowSpec,
@@ -50,316 +66,283 @@ import {
 /** The SVG namespace every element here is created in. */
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-/** The one direction marker the plan names (index.html's ported head). */
+/** The one direction marker the paused arrows use (ported head). */
 const MARKER_PATH = "M 5.77,0.0 L -2.88,5.0 L -2.88,-5.0 L 5.77,0.0 z";
 
 /**
- * The renderer's view state: playback is NOT part of the scene (the
- * scene is a pure function of tape and playhead) — the pause glyph and
- * the arrow mode ride alongside.
+ * One row of the draft union, as the resolver consumes it.
  *
- * @typedef {{ paused: boolean }} ViewState
+ * @typedef {import("./timeline-contract.mjs").TimelineRow} TimelineRow
  */
 
 /**
- * One planned server group.
+ * One row kind's handler: the closed four-case dictionary. A handler
+ * map missing a case is a compile error (proved with `@ts-expect-error`
+ * in the battery) and a runtime refusal that names the miss.
  *
- * @typedef {object} PlannedServer
- * @property {string} id the stable element id
- * @property {string} label the worded label: `n1 primary`, never colour alone
- * @property {"primary" | "follower"} role
- * @property {boolean} down
- * @property {"double" | "single"} ring the primary double-rings
- * @property {number} cx
- * @property {number} cy
- * @property {number} r
- * @property {string} viewText the view number inside the circle
- * @property {number} labelX
- * @property {number} labelY
- * @property {string} viewClass the epoch's tint class (identity, not status)
- * @property {string | null} arc the tick-lead arc's path, null when unarmed
- * @property {string} arcWords the arc's window, spoken in words
- * @property {number} arcNoteX the lead sentence's clamped x anchor
- * @property {number} arcNoteY the lead sentence's y anchor, clear of the label band
+ * @typedef {object} TimelineRowHandlers
+ * @property {(row: any) => unknown} tick
+ * @property {(row: any) => unknown} put
+ * @property {(row: any) => unknown} take
+ * @property {(row: any) => unknown} move
  */
 
 /**
- * One planned message dot.
+ * Calls one case by name, refusing loudly when a map (built without the
+ * type checker's help) misses it.
  *
- * @typedef {object} PlannedMessage
- * @property {string} id the stable element id
- * @property {number} cx
- * @property {number} cy
- * @property {number} r
- * @property {boolean} dropped the grey, crossed glyph
- * @property {string} arrow the direction shaft (empty while playing)
+ * @param {string} name the variant's tag
+ * @param {unknown} handler the map's case
+ * @param {TimelineRow} row the row being resolved
+ * @returns {unknown}
  */
-
-/**
- * One planned log cell.
- *
- * @typedef {object} PlannedCell
- * @property {number} slot
- * @property {number} column the one-based grid column
- * @property {number} x
- * @property {number} y
- * @property {number} width
- * @property {number} height
- * @property {string} viewText the stamped view, the cell's text
- * @property {string} viewClass the epoch's tint class (identity, not status)
- * @property {boolean} committed the ported dasharray law
- * @property {boolean} applied the applied caret
- */
-
-/**
- * The full plan: JSON-safe, frozen, deterministic.
- *
- * @typedef {object} RenderPlan
- * @property {number} width
- * @property {number} height
- * @property {{ id: string, path: string }} marker
- * @property {{ cx: number, cy: number, r: number }} ring
- * @property {{ transform: string, paused: boolean }} pause
- * @property {PlannedServer[]} servers
- * @property {PlannedMessage[]} messages
- * @property {{ bg: { x: number, y: number, width: number, height: number }, indexes: Array<{ column: number, slot: number, x: number, y: number }>, rows: Array<{ id: string, label: string, labelX: number, labelY: number, grid: Array<{ x: number, y: number, width: number, height: number }>, cells: PlannedCell[] }> }} logs
- * @property {string} status the status line, words only
- */
-
-/** How far below its circle the lead sentence hangs (clear of the label band). */
-const ARC_NOTE_GAP = 30;
-
-/** The lead sentence's half-canvas safety clamp (its longest plausible width). */
-const ARC_NOTE_MIN_X = 104;
-
-/**
- * A SPOKEN millisecond value: bounded to three decimals and trimmed,
- * so a paced playhead's residue never reaches the screen — "89.913",
- * "2500", "0" — the words read clean at a glance, RaftScope-shaped.
- *
- * @param {number} value
- * @returns {string}
- */
-function spokenMs(value) {
-  const bounded = Math.max(0, value).toFixed(3);
-  return bounded.includes(".") ? bounded.replace(/0+$/, "").replace(/\.$/, "") : bounded;
+function runCase(name, handler, row) {
+  if (typeof handler !== "function") {
+    throw new Error(`the timeline row dictionary misses the ${name} case: ${JSON.stringify(row._type)}`);
+  }
+  const apply = /** @type {(row: TimelineRow) => unknown} */ (handler);
+  return apply(row);
 }
 
 /**
- * Logical ms as seconds with millisecond precision — the status
- * line's unit.
+ * The exhaustive dispatch over the four row kinds: a switch, a
+ * throwing default, each row narrowed into its typed case.
  *
- * @param {number} ms
- * @returns {string}
+ * @param {TimelineRow} row one timeline row
+ * @param {TimelineRowHandlers} handlers the exhaustive map
+ * @returns {unknown} the selected case's result
  */
-function seconds(ms) {
-  return (ms / 1000).toFixed(3);
+export function dispatchRow(row, handlers) {
+  switch (row._type) {
+    case "tick":
+      return runCase("tick", handlers.tick, row);
+    case "put":
+      return runCase("put", handlers.put, row);
+    case "take":
+      return runCase("take", handlers.take, row);
+    case "move":
+      return runCase("move", handlers.move, row);
+    default:
+      throw new Error(`unknown timeline row _type: ${JSON.stringify(/** @type {{ _type: string }} */ (row)._type)}`);
+  }
 }
 
 /**
- * The status line: every fact the scene carries that an operator needs
- *, in words. Colour carries nothing here.
+ * One resolved subject: the resolver's mutable working entry. Identity
+ * is preserved across rows — `put` replaces `draw` on THIS object.
  *
- * @param {import("./fold.mjs").Scene} scene
- * @param {ViewState} viewState
- * @returns {string}
+ * @typedef {object} DisplayEntry
+ * @property {string} subject
+ * @property {import("./timeline-contract.mjs").TimelineDraw | null} draw the current draw state, null until the first put
+ * @property {Array<{ at: number, v: number }> | null} keys the motion keys, null when still
  */
-export function statusText(scene, viewState) {
-  const parts = [];
-  parts.push(viewState.paused ? "paused" : "playing");
-  parts.push(
-    `playhead ${seconds(scene.playheadMs)} s of ${seconds(scene.window.from)}–${seconds(scene.window.to)} s buffered`,
-  );
-  for (const server of scene.servers) {
-    parts.push(
-      `${server.label} ${server.role}${server.down ? " faulted" : ""} view ${String(server.view)} era ${String(server.era)}`,
-    );
+
+/**
+ * The display map: subject -> entry, insertion order = row order.
+ *
+ * @typedef {Map<string, DisplayEntry>} Display
+ */
+
+/**
+ * Linear interpolation across a row's keys (I5): clamped at the ends,
+ * exact at every key, null when there is no motion.
+ *
+ * @param {Array<{ at: number, v: number }>} keys
+ * @param {number} at
+ * @returns {number | null}
+ */
+export function lerpKeys(keys, at) {
+  if (keys.length === 0) {
+    return null;
   }
-  for (const server of scene.servers) {
-    if (server.tick !== null) {
-      parts.push(
-        `${server.label} lead ${spokenMs(server.tick.leadMs)} ms of window ${spokenMs(scene.tickWindowMs)} ms`,
-      );
+  const first = keys[0];
+  if (first === undefined) {
+    return null;
+  }
+  if (at <= first.at) {
+    return first.v;
+  }
+  const last = keys[keys.length - 1];
+  if (last === undefined) {
+    return null;
+  }
+  if (at >= last.at) {
+    return last.v;
+  }
+  for (let index = 1; index < keys.length; index += 1) {
+    const right = keys[index];
+    const left = keys[index - 1];
+    if (right === undefined || left === undefined) {
+      continue;
+    }
+    if (at <= right.at) {
+      if (right.at === left.at) {
+        return right.v;
+      }
+      const fraction = (at - left.at) / (right.at - left.at);
+      return left.v + (right.v - left.v) * fraction;
     }
   }
-  for (const server of scene.servers) {
-    if (server.refusal !== null) {
-      parts.push(`${server.label} refused at ${seconds(server.refusal.at)} s: ${server.refusal.reason}`);
-    }
-  }
-  if (scene.lastClient !== null) {
-    parts.push(`last client ${scene.lastClient.verb} at ${seconds(scene.lastClient.at)} s`);
-  }
-  return parts.join(" · ");
+  return last.v;
 }
 
 /**
- * Plans the scene: RaftScope's groups, positions and glyphs, computed
- * fresh from the frozen scene every time. Pure — no DOM, no mutation,
- * byte-identical output for identical input.
+ * Resolves the display at one playhead: a cursor over `rows <= t`.
+ * Forward sweeps apply only the newly-crossed rows (entries mutated in
+ * place); a BACKWARD seek resets and replays from row zero, so every
+ * path to t lands on the same bytes (I6).
  *
- * @param {import("./fold.mjs").Scene} scene
- * @param {ViewState} viewState
- * @returns {RenderPlan}
+ * @param {TimelineRow[]} rows the buffer's row stream, (at, seq)-ordered
+ * @returns {{ at: (t: number) => Display, rows: () => number }}
  */
-export function renderPlan(scene, viewState) {
-  const count = scene.servers.length;
-  if (count < 1) {
-    throw new Error("renderPlan: the scene carries no servers");
-  }
+export function createRowResolver(rows) {
+  /** @type {Display} */
+  let display = new Map();
+  let cursor = 0;
+  let lastT = Number.NEGATIVE_INFINITY;
 
-  /** @type {PlannedServer[]} */
-  const servers = scene.servers.map((server) => {
-    const id = server.index + 1;
-    const circle = serverSpec(id, count);
-    const label = serverLabelSpec(id, count);
-    const words = `${server.label} ${server.role}${server.down ? " (faulted)" : ""}`;
-    return {
-      id: `server-${String(id)}`,
-      label: words,
-      role: server.role,
-      down: server.down,
-      ring: /** @type {"double" | "single"} */ (server.role === "primary" ? "double" : "single"),
-      cx: circle.cx,
-      cy: circle.cy,
-      r: circle.r,
-      viewText: String(server.view),
-      labelX: label.x,
-      labelY: label.y,
-      viewClass: `view-${String(((server.view % 6) + 6) % 6)}`,
-      arc: server.tick === null ? null : arcSpec(circle, server.tick.fraction),
-      arcWords:
-        server.tick === null
-          ? ""
-          : `lead ${spokenMs(server.tick.leadMs)} ms · window ${spokenMs(scene.tickWindowMs)} ms`,
-      // The note's anchor lives in the PLAN (testable headlessly):
-      // below its circle by ARC_NOTE_GAP — vertically clear of the
-      // label band at any window value's sentence width — and clamped
-      // inside the canvas so a long decimal lead can never clip.
-      arcNoteX: clamp(circle.cx, ARC_NOTE_MIN_X, SVG_WIDTH - ARC_NOTE_MIN_X),
-      arcNoteY: circle.cy + circle.r + ARC_NOTE_GAP,
-    };
-  });
-
-  /** @type {PlannedMessage[]} */
-  const messages = [];
-  for (const flight of scene.flights) {
-    const fromIndex = scene.servers.findIndex((server) => server.node === flight.from);
-    const toIndex = scene.servers.findIndex((server) => server.node === flight.to);
-    const from = scene.servers[fromIndex];
-    const to = scene.servers[toIndex];
-    if (from === undefined || to === undefined) {
-      throw new Error(`renderPlan: flight ${String(flight.id)} travels between strangers`);
-    }
-    const dot = messageSpec(serverSpec(from.index + 1, count), serverSpec(to.index + 1, count), flight.fraction);
-    messages.push({
-      id: `message-${String(flight.id)}`,
-      cx: dot.cx,
-      cy: dot.cy,
-      r: dot.r,
-      dropped: false,
-      arrow:
-        viewState.paused
-          ? messageArrowSpec(serverSpec(from.index + 1, count), serverSpec(to.index + 1, count), flight.fraction)
-          : "",
+  /**
+   * Applies one row: the four cases, no others.
+   *
+   * @param {TimelineRow} row
+   * @returns {void}
+   */
+  const applyRow = (row) => {
+    dispatchRow(row, {
+      tick: () => undefined, // I4: a tick changes nothing
+      put: (put) => {
+        let entry = display.get(put.subject);
+        if (entry === undefined) {
+          entry = { subject: put.subject, draw: null, keys: null };
+          display.set(put.subject, entry);
+        }
+        entry.draw = put.draw; // IN PLACE: identity survives every re-put
+      },
+      take: (take) => {
+        display.delete(take.subject);
+      },
+      move: (move) => {
+        let entry = display.get(move.subject);
+        if (entry === undefined) {
+          entry = { subject: move.subject, draw: null, keys: null };
+          display.set(move.subject, entry);
+        }
+        entry.keys = move.keys; // IN PLACE
+      },
     });
-  }
-  for (const drop of scene.drops) {
-    const fromIndex = scene.servers.findIndex((server) => server.node === drop.from);
-    const toIndex = scene.servers.findIndex((server) => server.node === drop.to);
-    const from = scene.servers[fromIndex];
-    const to = scene.servers[toIndex];
-    if (from === undefined || to === undefined) {
-      throw new Error(`renderPlan: drop ${String(drop.id)} cuts between strangers`);
-    }
-    const dot = messageSpec(serverSpec(from.index + 1, count), serverSpec(to.index + 1, count), 0);
-    messages.push({
-      id: `drop-${String(drop.id)}`,
-      cx: dot.cx,
-      cy: dot.cy,
-      r: dot.r,
-      dropped: true,
-      arrow: "",
-    });
-  }
-
-  const frame = logsFrameSpec(count);
-  const anchorRow = {
-    x: frame.gridX,
-    y: LOGS.y + (2 * frame.rowHeight) / 6,
-    width: frame.gridWidth,
-    height: (2 * frame.rowHeight) / 3,
   };
-  /** @type {Array<{ column: number, slot: number, x: number, y: number }>} */
-  const indexes = [];
-  for (let column = 1; column <= LOG_COLUMNS; column += 1) {
-    const spec = logIndexSpec(anchorRow, column);
-    indexes.push({
-      column,
-      slot: scene.logWindow.firstSlot + column - 1,
-      x: spec.x,
-      y: anchorRow.y,
-    });
-  }
 
-  /** @type {RenderPlan["logs"]["rows"]} */
-  const rows = scene.servers.map((server) => {
-    const row = logRowSpec(frame, server.index + 1);
-    /** @type {Array<{ x: number, y: number, width: number, height: number }>} */
-    const grid = [];
-    for (let column = 1; column <= LOG_COLUMNS; column += 1) {
-      grid.push(logCellSpec(row, column));
-    }
-    /** @type {PlannedCell[]} */
-    const cells = server.cells.map((cell) => {
-      const column = cell.slot - scene.logWindow.firstSlot + 1;
-      const rect = logCellSpec(row, column);
-      return {
-        slot: cell.slot,
-        column,
-        x: rect.x,
-        y: rect.y,
-        width: rect.width,
-        height: rect.height,
-        viewText: String(cell.view),
-        viewClass: `view-${String(cell.view % 6)}`,
-        committed: cell.committed,
-        applied: cell.applied,
-      };
-    });
-    return {
-      id: `log-${server.label}`,
-      label: `${server.label}${server.down ? " (faulted)" : ""}`,
-      labelX: row.x - (LOG_LABEL_WIDTH * 4) / 5,
-      labelY: row.y + row.height / 2,
-      grid,
-      cells,
-    };
-  });
-
-  return structuralFreeze({
-    width: SVG_WIDTH,
-    height: SVG_HEIGHT,
-    marker: { id: "TriangleOutS", path: MARKER_PATH },
-    ring: { cx: RING.cx, cy: RING.cy, r: RING.r },
-    pause: {
-      transform: `translate(${String(RING.cx)}, ${String(RING.cy)}) scale(${String(RING.r / 3.5)})`,
-      paused: viewState.paused,
+  return {
+    at: (t) => {
+      if (!Number.isFinite(t) || t < 0) {
+        throw new Error(`resolver: the playhead must be finite and at least 0, got ${String(t)}`);
+      }
+      if (t < lastT) {
+        display = new Map();
+        cursor = 0;
+        lastT = Number.NEGATIVE_INFINITY;
+      }
+      while (cursor < rows.length) {
+        const row = rows[cursor];
+        if (row === undefined || row.at > t) {
+          break;
+        }
+        applyRow(row);
+        cursor += 1;
+      }
+      lastT = t;
+      return display;
     },
-    servers,
-    messages,
-    logs: {
-      bg: { x: LOGS.x, y: LOGS.y, width: LOGS.width, height: LOGS.height },
-      indexes,
-      rows,
-    },
-    status: statusText(scene, viewState),
-  });
+    rows: () => cursor,
+  };
 }
 
 /**
- * Creates one SVG element with plain attributes.
+ * The stateless resolve: a fresh resolver over the rows — what the
+ * goldens pin.
  *
+ * @param {TimelineRow[]} rows
+ * @param {number} t
+ * @returns {Display}
+ */
+export function resolveDisplay(rows, t) {
+  return createRowResolver(rows).at(t);
+}
+
+/**
+ * The display's bytes: subject -> {draw, keys} in row order — the
+ * scrub/roll-back identity law made comparable (I6).
+ *
+ * @param {Display} display
+ * @returns {string}
+ */
+export function displayBytes(display) {
+  return JSON.stringify([...display]);
+}
+
+/**
+ * Parsed subject ids: the renderer's upsert keys read back into their
+ * parts; an unknown prefix or a malformed ordinal fails closed and is
+ * named.
+ *
+ * @param {string} subject
+ * @returns {{ kind: "server" | "lead" | "ball" | "drop" | "cell" | "words", node?: number, id?: number, slot?: number }}
+ */
+export function parseSubject(subject) {
+  if (subject === "words") {
+    return { kind: "words" };
+  }
+  const split = subject.split(":");
+  const prefix = split[0] ?? "";
+  const ordinals = split.slice(1).map((part) => Number(part));
+  const want = prefix === "cell" ? 2 : 1;
+  if (!["server", "lead", "ball", "drop", "cell"].includes(prefix) || split.length - 1 !== want) {
+    throw new Error(`unknown or malformed subject: ${JSON.stringify(subject)}`);
+  }
+  if (ordinals.some((value) => !Number.isInteger(value) || value < 0)) {
+    throw new Error(`subject carries a malformed ordinal: ${JSON.stringify(subject)}`);
+  }
+  if (prefix === "cell") {
+    return { kind: "cell", node: ordinals[0] ?? 0, slot: ordinals[1] ?? 0 };
+  }
+  if (prefix === "server") {
+    return { kind: "server", node: ordinals[0] ?? 0 };
+  }
+  if (prefix === "lead") {
+    return { kind: "lead", node: ordinals[0] ?? 0 };
+  }
+  if (prefix === "ball") {
+    return { kind: "ball", id: ordinals[0] ?? 0 };
+  }
+  return { kind: "drop", id: ordinals[0] ?? 0 };
+}
+
+/**
+ * A ball's centre at fraction v along its rim-to-rim chord — the
+ * ported `messageSpec`, re-pointed at the lerp's output.
+ *
+ * @param {{ cx: number, cy: number, r: number }} from the sender's circle
+ * @param {{ cx: number, cy: number, r: number }} to the target's circle
+ * @param {number} v the movement parameter, 0..1
+ * @returns {{ cx: number, cy: number, r: number }}
+ */
+export function ballPosition(from, to, v) {
+  return messageSpec(from, to, v);
+}
+
+/**
+ * A lead's draining arc at fraction v — the ported `arcSpec`
+ * (half-turn split included), re-pointed at the lerp's output.
+ *
+ * @param {{ cx: number, cy: number, r: number }} circle the server's circle
+ * @param {number} v the drain fraction, 1 (full) .. 0 (spent)
+ * @returns {string} the path's `d`
+ */
+export function leadArcPath(circle, v) {
+  return arcSpec(circle, v);
+}
+
+/**
  * @param {string} tag
  * @param {Record<string, string | number | boolean>} attributes
  * @returns {SVGElement}
@@ -373,246 +356,382 @@ function svgElement(tag, attributes) {
 }
 
 /**
- * Empties one group's children.
+ * Sets a node's text only when it differs (updates without churn).
  *
- * @param {Element} group
+ * @param {Element} node
+ * @param {string} text
  * @returns {void}
  */
-function clear(group) {
-  while (group.firstChild !== null) {
-    group.removeChild(group.firstChild);
+function setText(node, text) {
+  if (node.textContent !== text) {
+    node.textContent = text;
   }
 }
 
 /**
- * Resolves (creating when absent) one child group by id.
- *
- * @param {SVGSVGElement} root
- * @param {string} id
- * @param {number} order the sibling index to settle at
- * @returns {SVGGElement}
- */
-function ensureGroup(root, id, order) {
-  const existing = root.querySelector(`#${id}`);
-  if (existing !== null) {
-    return /** @type {SVGGElement} */ (existing);
-  }
-  const group = /** @type {SVGGElement} */ (svgElement("g", { id }));
-  root.insertBefore(group, root.children.item(order));
-  return group;
-}
-
-/**
- * Applies one plan to the page's SVG root: the ported scene skeleton
- * (`#ring`, `#pause`, `#messages`, `#servers`, `.logs`) filled from
- * the plan, deterministically. The page owns the root; this function
- * owns its contents.
+ * The page-facing renderer: persistent elements per subject, patched
+ * in place every frame — zero teardown, no signature gate (Q6-B and
+ * Q6-C are dead by construction). The only removals are semantic
+ * `take`s and cells that leave the moved log window. `viewState.t` is
+ * the frame's playhead — the lerp reads it; `viewState.paused` drives
+ * the pause glyph and the paused direction arrows.
  *
  * @param {SVGSVGElement} root the scene's SVG element
- * @param {RenderPlan} plan the frozen plan
- * @returns {void}
+ * @returns {{ apply: (display: Display, viewState: { paused: boolean, t: number }) => { created: number, updated: number, removed: number, drawn: number } }}
  */
-export function applyPlan(root, plan) {
-  root.setAttribute("viewBox", `0 0 ${String(plan.width)} ${String(plan.height)}`);
-  root.setAttribute("width", String(plan.width));
-  root.setAttribute("height", String(plan.height));
+export function createTimelineRenderer(root) {
+  /** The persistent subject -> element cache: the identity law lives here. */
+  /** @type {Map<string, SVGElement>} */
+  const elements = new Map();
 
-  // <defs>: the one ported direction marker.
-  let defs = root.querySelector("defs");
-  if (defs === null) {
-    defs = /** @type {SVGDefsElement} */ (svgElement("defs", {}));
-    root.insertBefore(defs, root.firstChild);
-  }
-  clear(defs);
+  root.setAttribute("viewBox", `0 0 ${String(SVG_WIDTH)} ${String(SVG_HEIGHT)}`);
+  root.setAttribute("width", String(SVG_WIDTH));
+  root.setAttribute("height", String(SVG_HEIGHT));
+
+  // The skeleton, created exactly once (never torn down).
+  const defs = /** @type {SVGElement} */ (svgElement("defs", {}));
   const marker = svgElement("marker", {
-    id: plan.marker.id,
-    orient: "auto",
-    refX: 0,
-    refY: 0,
-    style: "overflow:visible",
+    id: "TriangleOutS", orient: "auto", refX: 0, refY: 0, style: "overflow:visible",
   });
-  marker.appendChild(svgElement("path", { d: plan.marker.path, transform: "scale(0.3)", class: "message-arrow" }));
+  marker.appendChild(svgElement("path", { d: MARKER_PATH, transform: "scale(0.3)", class: "message-arrow" }));
   defs.appendChild(marker);
-
-  // #ring
-  let ring = root.querySelector("#ring");
-  if (ring === null) {
-    ring = svgElement("circle", { id: "ring" });
-    root.insertBefore(ring, root.firstChild);
-  }
-  ring.setAttribute("cx", String(plan.ring.cx));
-  ring.setAttribute("cy", String(plan.ring.cy));
-  ring.setAttribute("r", String(plan.ring.r));
-
-  // #pause — the ported glyph, classed by phase.
-  const pause = ensureGroup(root, "pause", 2);
-  clear(pause);
-  pause.setAttribute("transform", plan.pause.transform);
-  pause.setAttribute("class", plan.pause.paused ? "paused" : "playing");
+  root.appendChild(defs);
+  root.appendChild(svgElement("circle", { id: "ring", cx: RING.cx, cy: RING.cy, r: RING.r }));
+  const pause = svgElement("g", { id: "pause" });
   pause.appendChild(svgElement("rect", { width: 1, height: 3, x: -1.25, y: -1.5 }));
   pause.appendChild(svgElement("rect", { width: 1, height: 3, x: 0.25, y: -1.5 }));
+  root.appendChild(pause);
+  const messagesGroup = /** @type {SVGGElement} */ (svgElement("g", { id: "messages" }));
+  root.appendChild(messagesGroup);
+  const serversGroup = /** @type {SVGGElement} */ (svgElement("g", { id: "servers" }));
+  root.appendChild(serversGroup);
+  const logsGroup = /** @type {SVGGElement} */ (svgElement("g", { class: "logs" }));
+  logsGroup.appendChild(svgElement("rect", { id: "logsbg", x: LOGS.x, y: LOGS.y, width: LOGS.width, height: LOGS.height }));
+  const indexGroup = /** @type {SVGGElement} */ (svgElement("g", { id: "log-indexes" }));
+  logsGroup.appendChild(indexGroup);
+  root.appendChild(logsGroup);
 
-  // #messages
-  const messages = ensureGroup(root, "messages", 3);
-  clear(messages);
-  for (const message of plan.messages) {
-    const group = svgElement("g", {
-      id: message.id,
-      class: message.dropped ? "message dropped" : "message in-flight",
-    });
-    group.appendChild(svgElement("circle", { cx: message.cx, cy: message.cy, r: message.r }));
-    if (message.dropped) {
-      group.appendChild(
-        svgElement("path", {
-          class: "drop-cross",
-          d: [
-            "M",
-            message.cx - message.r,
-            ",",
-            message.cy - message.r,
-            "L",
-            message.cx + message.r,
-            ",",
-            message.cy + message.r,
-            "M",
-            message.cx + message.r,
-            ",",
-            message.cy - message.r,
-            "L",
-            message.cx - message.r,
-            ",",
-            message.cy + message.r,
-          ].join(" "),
-        }),
-      );
-    } else if (message.arrow !== "") {
-      group.appendChild(
-        svgElement("path", {
-          class: "message-direction",
-          d: message.arrow,
-          "marker-end": `url(#${plan.marker.id})`,
-        }),
-      );
-    }
-    messages.appendChild(group);
-  }
+  let lastLogFirstSlot = -1;
 
-  // #servers
-  const servers = ensureGroup(root, "servers", 4);
-  clear(servers);
-  for (const server of plan.servers) {
-    const group = svgElement("g", {
-      id: server.id,
-      class: `server ${server.role}${server.down ? " down" : ""}${server.ring === "double" ? " primary-ring" : ""}`,
-    });
-    if (server.ring === "double") {
-      group.appendChild(
-        svgElement("circle", {
-          class: "ring-outer",
-          cx: server.cx,
-          cy: server.cy,
-          r: server.r + 5,
-        }),
-      );
+  /**
+   * The ported log window: anchored on the furthest displayed cell, so
+   * the columns line up and the index row reads one truth (pure over
+   * the display; labels rebuilt only when the WINDOW moves — never a
+   * frame teardown).
+   *
+   * @param {Display} display
+   * @returns {number} the window's first slot
+   */
+  const logWindowFirstSlot = (display) => {
+    let maxSlot = 0;
+    for (const entry of display.values()) {
+      if (entry.draw !== null && entry.draw.kind === "cell") {
+        maxSlot = Math.max(maxSlot, entry.draw.slot);
+      }
     }
-    group.appendChild(
-      svgElement("circle", {
-        class: `background ${server.viewClass}`,
-        cx: server.cx,
-        cy: server.cy,
-        r: server.r,
-      }),
-    );
-    if (server.arc !== null) {
-      group.appendChild(
-        svgElement("path", { class: "lead-arc", d: server.arc, style: `stroke-width: ${String(ARC_WIDTH)}` }),
-      );
-    }
-    const view = svgElement("text", { class: "view", x: server.cx, y: server.cy });
-    view.appendChild(document.createTextNode(server.viewText));
-    group.appendChild(view);
-    const label = svgElement("text", { class: "serverid", x: server.labelX, y: server.labelY });
-    label.appendChild(document.createTextNode(server.label));
-    group.appendChild(label);
-    if (server.arcWords !== "") {
-      const note = svgElement("text", { class: "arc-note", x: server.arcNoteX, y: server.arcNoteY });
-      note.appendChild(document.createTextNode(server.arcWords));
-      group.appendChild(note);
-    }
-    servers.appendChild(group);
-  }
+    return maxSlot > LOG_COLUMNS ? maxSlot - LOG_COLUMNS + 1 : 1;
+  };
 
-  // .logs
-  const logs = ensureGroup(root, "logs", 5);
-  logs.setAttribute("class", "logs");
-  clear(logs);
-  logs.appendChild(svgElement("rect", { id: "logsbg", ...plan.logs.bg }));
-  const indexes = svgElement("g", { id: "log-indexes" });
-  for (const index of plan.logs.indexes) {
-    const text = svgElement("text", { class: "log-index", x: index.x, y: index.y });
-    text.appendChild(document.createTextNode(String(index.slot)));
-    indexes.appendChild(text);
-  }
-  logs.appendChild(indexes);
-  for (const rowSpec of plan.logs.rows) {
-    const row = svgElement("g", { id: rowSpec.id });
-    const label = svgElement("text", { class: "serverid", x: rowSpec.labelX, y: rowSpec.labelY });
-    label.appendChild(document.createTextNode(rowSpec.label));
-    row.appendChild(label);
-    for (const cell of rowSpec.grid) {
-      row.appendChild(svgElement("rect", { class: "log", ...cell }));
-    }
-    for (const cell of rowSpec.cells) {
-      const group = svgElement("g", {
-        class: `entry ${cell.committed ? "committed" : "uncommitted"} ${cell.viewClass}`,
-      });
-      const rect = svgElement("rect", {
-        x: cell.x,
-        y: cell.y,
-        width: cell.width,
-        height: cell.height,
-        "stroke-dasharray": cell.committed ? "1 0" : "5 5",
-      });
-      group.appendChild(rect);
-      const text = svgElement("text", { x: cell.x + cell.width / 2, y: cell.y + cell.height / 2 });
-      text.appendChild(document.createTextNode(cell.viewText));
-      group.appendChild(text);
-      if (cell.applied) {
-        const caret = svgElement("text", {
-          class: "caret",
-          x: cell.x + cell.width / 2,
-          y: cell.y + cell.height * 0.85,
-        });
+  /**
+   * Creates one subject's element once; every later frame patches it.
+   *
+   * @param {string} subject
+   * @param {string} kind
+   * @param {Display} display
+   * @param {number} serverCount
+   * @param {number} firstSlot
+   * @returns {SVGElement}
+   */
+  const createSubjectElement = (subject, kind, display, serverCount, firstSlot) => {
+    /** @type {SVGElement} */
+    let element;
+    switch (kind) {
+      case "server": {
+        element = svgElement("g", { id: subject.replace(":", "-"), class: "server", "data-kind": "server" });
+        element.appendChild(svgElement("circle", { class: "ring-outer", cx: 0, cy: 0, r: 0, display: "none" }));
+        element.appendChild(svgElement("circle", { class: "background", cx: 0, cy: 0, r: 0 }));
+        const view = svgElement("text", { class: "view", x: 0, y: 0 });
+        view.appendChild(document.createTextNode(""));
+        element.appendChild(view);
+        const label = svgElement("text", { class: "serverid", x: 0, y: 0 });
+        label.appendChild(document.createTextNode(""));
+        element.appendChild(label);
+        serversGroup.appendChild(element);
+        break;
+      }
+      case "lead": {
+        element = svgElement("path", { id: subject.replace(":", "-"), class: "lead-arc", d: "", style: `stroke-width: ${String(ARC_WIDTH)}`, "data-kind": "lead" });
+        serversGroup.appendChild(element);
+        break;
+      }
+      case "ball": {
+        element = svgElement("g", { id: subject.replace(":", "-"), class: "message in-flight", "data-kind": "ball" });
+        element.appendChild(svgElement("circle", { cx: 0, cy: 0, r: 0 }));
+        element.appendChild(svgElement("path", { class: "message-direction", d: "" }));
+        messagesGroup.appendChild(element);
+        break;
+      }
+      case "drop": {
+        element = svgElement("g", { id: subject.replace(":", "-"), class: "message dropped", "data-kind": "drop" });
+        element.appendChild(svgElement("circle", { cx: 0, cy: 0, r: 0 }));
+        element.appendChild(svgElement("path", { class: "drop-cross", d: "" }));
+        messagesGroup.appendChild(element);
+        break;
+      }
+      case "cell": {
+        element = svgElement("g", { id: subject.replace(/:/g, "-"), class: "entry", "data-kind": "cell" });
+        element.appendChild(svgElement("rect", { x: 0, y: 0, width: 0, height: 0, "stroke-dasharray": "5 5" }));
+        const text = svgElement("text", { x: 0, y: 0 });
+        text.appendChild(document.createTextNode(""));
+        element.appendChild(text);
+        const caret = svgElement("text", { class: "caret", x: 0, y: 0, display: "none" });
         caret.appendChild(document.createTextNode("✓"));
-        group.appendChild(caret);
+        element.appendChild(caret);
+        logsGroup.appendChild(element);
+        break;
       }
-      row.appendChild(group);
+      default: {
+        throw new Error(`the renderer cannot draw subject kind: ${JSON.stringify(kind)}`);
+      }
     }
-    logs.appendChild(row);
-  }
-}
+    return element;
+  };
 
-/**
- * The page-facing renderer: plans the scene, skips the DOM entirely
- * when the plan has not changed (RaftScope's own same-check, ported),
- * and applies it when it has. The plan always comes back so the page
- * can speak the status line even on a skipped frame.
- *
- * @param {SVGSVGElement} root the scene's SVG element
- * @returns {{ render: (scene: import("./fold.mjs").Scene, viewState: ViewState) => { plan: RenderPlan, applied: boolean } }}
- */
-export function createRenderer(root) {
-  let lastSignature = "";
-  return {
-    render: (scene, viewState) => {
-      const plan = renderPlan(scene, viewState);
-      const signature = JSON.stringify(plan);
-      if (signature === lastSignature) {
-        return { plan, applied: false };
+  /**
+   * Patches one subject's element IN PLACE — attributes and text only,
+   * never replaced (the identity law).
+   *
+   * @param {SVGElement} element
+   * @param {string} kind
+   * @param {DisplayEntry} entry
+   * @param {number} serverCount
+   * @param {{ paused: boolean, t: number }} viewState
+   * @param {number} firstSlot
+   * @returns {void}
+   */
+  const patchSubjectElement = (element, kind, entry, serverCount, viewState, firstSlot) => {
+    const draw = entry.draw;
+    if (draw === null) {
+      return;
+    }
+    const v = entry.keys === null ? null : lerpKeys(entry.keys, viewState.t);
+    if (kind === "server" && draw.kind === "server") {
+      const count = Math.max(serverCount, draw.node);
+      const circle = serverSpec(draw.node, count);
+      const label = serverLabelSpec(draw.node, count);
+      element.setAttribute("class", `server ${draw.role}${draw.down ? " down" : ""}`);
+      const background = element.querySelector("circle.background");
+      if (background !== null) {
+        background.setAttribute("cx", String(circle.cx));
+        background.setAttribute("cy", String(circle.cy));
+        background.setAttribute("r", String(circle.r));
+        background.setAttribute("class", `background view-${String(draw.tint % 6)}`);
       }
-      lastSignature = signature;
-      applyPlan(root, plan);
-      return { plan, applied: true };
+      const outer = element.querySelector("circle.ring-outer");
+      if (outer !== null) {
+        if (draw.role === "primary") {
+          outer.setAttribute("cx", String(circle.cx));
+          outer.setAttribute("cy", String(circle.cy));
+          outer.setAttribute("r", String(circle.r + 5));
+          outer.removeAttribute("display");
+        } else {
+          outer.setAttribute("display", "none");
+        }
+      }
+      const viewText = element.querySelector("text.view");
+      if (viewText !== null) {
+        viewText.setAttribute("x", String(circle.cx));
+        viewText.setAttribute("y", String(circle.cy));
+        setText(viewText, String(draw.view));
+      }
+      const labelText = element.querySelector("text.serverid");
+      if (labelText !== null) {
+        labelText.setAttribute("x", String(label.x));
+        labelText.setAttribute("y", String(label.y));
+        setText(labelText, draw.label);
+      }
+      return;
+    }
+    if (kind === "lead" && draw.kind === "lead") {
+      const count = Math.max(serverCount, draw.node);
+      element.setAttribute("d", leadArcPath(serverSpec(draw.node, count), v ?? 1));
+      return;
+    }
+    if (kind === "ball" && draw.kind === "ball") {
+      const count = Math.max(serverCount, Math.max(draw.from, draw.to));
+      const position = ballPosition(serverSpec(draw.from, count), serverSpec(draw.to, count), v ?? 0);
+      const circle = element.querySelector("circle");
+      if (circle !== null) {
+        circle.setAttribute("cx", String(position.cx));
+        circle.setAttribute("cy", String(position.cy));
+        circle.setAttribute("r", String(position.r));
+      }
+      const arrow = element.querySelector("path.message-direction");
+      if (arrow !== null) {
+        if (viewState.paused) {
+          arrow.setAttribute(
+            "d",
+            messageArrowSpec(serverSpec(draw.from, count), serverSpec(draw.to, count), v ?? 0),
+          );
+          arrow.setAttribute("marker-end", "url(#TriangleOutS)");
+        } else {
+          arrow.setAttribute("d", "");
+          arrow.removeAttribute("marker-end");
+        }
+      }
+      return;
+    }
+    if (kind === "drop" && draw.kind === "drop") {
+      const count = Math.max(serverCount, Math.max(draw.from, draw.to));
+      const position = ballPosition(serverSpec(draw.from, count), serverSpec(draw.to, count), 0);
+      const circle = element.querySelector("circle");
+      if (circle !== null) {
+        circle.setAttribute("cx", String(position.cx));
+        circle.setAttribute("cy", String(position.cy));
+        circle.setAttribute("r", String(position.r));
+      }
+      const cross = element.querySelector("path.drop-cross");
+      if (cross !== null) {
+        const r = position.r;
+        cross.setAttribute(
+          "d",
+          [
+            "M", position.cx - r, ",", position.cy - r,
+            "L", position.cx + r, ",", position.cy + r,
+            "M", position.cx + r, ",", position.cy - r,
+            "L", position.cx - r, ",", position.cy + r,
+          ].join(" "),
+        );
+      }
+      return;
+    }
+    if (kind === "cell" && draw.kind === "cell" && serverCount > 0) {
+      const column = draw.slot - firstSlot + 1;
+      if (column < 1 || column > LOG_COLUMNS) {
+        return;
+      }
+      const row = logRowSpec(logsFrameSpec(serverCount), draw.node);
+      const cell = logCellSpec(row, column);
+      element.setAttribute("class", `entry ${draw.committed ? "committed" : "uncommitted"} view-${String(draw.tint % 6)}`);
+      const rect = element.querySelector("rect");
+      if (rect !== null) {
+        rect.setAttribute("x", String(cell.x));
+        rect.setAttribute("y", String(cell.y));
+        rect.setAttribute("width", String(cell.width));
+        rect.setAttribute("height", String(cell.height));
+        rect.setAttribute("stroke-dasharray", draw.committed ? "1 0" : "5 5");
+      }
+      const texts = element.querySelectorAll("text");
+      const text = texts.item(0);
+      if (text !== null) {
+        text.setAttribute("x", String(cell.x + cell.width / 2));
+        text.setAttribute("y", String(cell.y + cell.height / 2));
+        setText(text, String(draw.view));
+      }
+      const caret = texts.item(1);
+      if (caret !== null) {
+        caret.setAttribute("x", String(cell.x + cell.width / 2));
+        caret.setAttribute("y", String(cell.y + cell.height * 0.85));
+        if (draw.applied) {
+          caret.removeAttribute("display");
+        } else {
+          caret.setAttribute("display", "none");
+        }
+      }
+    }
+  };
+
+  return {
+    apply: (display, viewState) => {
+      /** @type {{ created: number, updated: number, removed: number, drawn: number }} */
+      const stats = { created: 0, updated: 0, removed: 0, drawn: 0 };
+
+      // Servers give the ring its count; ordinals place everything else.
+      let serverCount = 0;
+      for (const entry of display.values()) {
+        if (entry.draw !== null && entry.draw.kind === "server") {
+          serverCount += 1;
+        }
+      }
+
+      pause.setAttribute("transform", `translate(${String(RING.cx)}, ${String(RING.cy)}) scale(${String(RING.r / 3.5)})`);
+      pause.setAttribute("class", viewState.paused ? "paused" : "playing");
+
+      /** @type {Set<string>} */
+      const live = new Set();
+      const firstSlot = logWindowFirstSlot(display);
+      if (firstSlot !== lastLogFirstSlot && serverCount > 0) {
+        while (indexGroup.firstChild !== null) {
+          indexGroup.removeChild(indexGroup.firstChild);
+        }
+        const frame = logsFrameSpec(serverCount);
+        const anchorRow = {
+          x: frame.gridX,
+          y: LOGS.y + (2 * frame.rowHeight) / 6,
+          width: frame.gridWidth,
+          height: (2 * frame.rowHeight) / 3,
+        };
+        for (let column = 1; column <= LOG_COLUMNS; column += 1) {
+          const spec = logIndexSpec(anchorRow, column);
+          const text = svgElement("text", { class: "log-index", x: spec.x, y: anchorRow.y });
+          text.appendChild(document.createTextNode(String(firstSlot + column - 1)));
+          indexGroup.appendChild(text);
+        }
+        lastLogFirstSlot = firstSlot;
+      }
+
+      for (const [subject, entry] of display) {
+        if (entry.draw === null) {
+          continue; // a move before its put: nothing to draw yet
+        }
+        const kind = entry.draw.kind;
+        if (kind === "words") {
+          live.add(subject);
+          continue; // the status line is the page's live region
+        }
+
+        // Cells that left the moved window are a semantic take.
+        if (kind === "cell") {
+          const column = entry.draw.slot - firstSlot + 1;
+          if (column < 1 || column > LOG_COLUMNS) {
+            const stale = elements.get(subject);
+            if (stale !== undefined) {
+              stale.remove();
+              elements.delete(subject);
+              stats.removed += 1;
+            }
+            continue;
+          }
+        }
+        live.add(subject);
+
+        let element = elements.get(subject);
+        if (element !== undefined && element.getAttribute("data-kind") !== kind) {
+          element.remove(); // a subject may not change its draw kind
+          elements.delete(subject);
+          stats.removed += 1;
+          element = undefined;
+        }
+        if (element === undefined) {
+          element = createSubjectElement(subject, kind, display, serverCount, firstSlot);
+          elements.set(subject, element);
+          stats.created += 1;
+        }
+        patchSubjectElement(element, kind, entry, serverCount, viewState, firstSlot);
+        stats.updated += 1;
+        stats.drawn += 1;
+      }
+
+      // Semantic removals: every cached subject the display no longer
+      // holds (a `take`), plus cells that fell out of the window.
+      for (const [subject, element] of elements) {
+        if (!live.has(subject)) {
+          element.remove();
+          elements.delete(subject);
+          stats.removed += 1;
+        }
+      }
+      return stats;
     },
   };
 }

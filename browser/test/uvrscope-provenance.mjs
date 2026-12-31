@@ -47,11 +47,12 @@ const LICENCE_SHA256 = "eb3561074272c6dc1e502951fddd4c31fa29ea82bb24dc31e9ab52a8
 const DERIVED_FILES = Object.freeze([
   "../web/uvrscope/LICENSE.raftscope",
   "../web/uvrscope/geometry.mjs",
-  "../web/uvrscope/fold.mjs",
   "../web/uvrscope/renderer.mjs",
   "../web/uvrscope/player.mjs",
   "../web/uvrscope/transport.mjs",
   "../web/uvrscope/page.mjs",
+  "../web/uvrscope/timeline-contract.mjs",
+  "../web/uvrscope/transform-seam.mjs",
   "../uvrscope.html",
   "../uvrscope.css",
 ]);

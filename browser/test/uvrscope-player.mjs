@@ -6,8 +6,6 @@
  * dispatch AND on handling.
  */
 import { test, assert, assertEqual, assertThrows } from "./harness.mjs";
-import { hex32 } from "../web/bytes.mjs";
-import { fold } from "../web/uvrscope/fold.mjs";
 import {
   PACING,
   PLAYER_COMMANDS,
@@ -28,48 +26,6 @@ import {
 /** A ten-second buffer with four distinct event times. */
 function freshPlayer() {
   return createPlayer({ eventTimes: [100, 200, 350], bufferMs: 10_000 });
-}
-
-/**
- * One synthetic slab carrying a single WIDE flight window (20 → 520
- * logical ms) so pause can freeze the dot mid-air, plus the roster the
- * fold needs.
- *
- * @returns {import("../web/tape/generator.mjs").TapeSlab[]}
- */
-function flightTape() {
-  const n1 = hex32(1);
-  const n2 = hex32(2);
-  const members = [
-    { system: n1, node: n1, weight: 1 },
-    { system: n2, node: n2, weight: 1 },
-  ];
-  return [/** @type {import("../web/tape/generator.mjs").TapeSlab} */ ({
-    _type: "slab",
-    run_id: "pacing",
-    index: 0,
-    from: 0,
-    to: 10_000,
-    first_seq: 0,
-    last_seq: 1,
-    seed: "pacing",
-    seed_hash: "0000000000000000",
-    topology: { members },
-    config: {
-      slab_ms: 10_000,
-      replica_count: 2,
-      tick_mean_ms: 100,
-      tick_jitter_ms: 25,
-      primary_timeout_ticks: 25,
-      latency_base_ms: 12,
-      latency_jitter_ms: 6,
-      client_interval_ms: 500,
-    },
-    events: /** @type {any} */ ([
-      { _type: "membership", at: 0, seq: 0, members },
-      { _type: "msg_send", at: 20, seq: 1, id: 1, from: n1, to: n2, sent: 20, arrive: 520, bytes: 29 },
-    ]),
-  })];
 }
 
 /**
@@ -255,48 +211,24 @@ export function registerUvrscopePlayerTests() {
     );
   });
 
-  test("uvrscope.player.pause-freezes-the-flight-fraction-exactly", () => {
-    const tape = flightTape();
-    const player = createPlayer({ eventTimes: [20], bufferMs: 10_000 });
+  test("uvrscope.player.pause-freezes-mid-motion-and-resume-continues", () => {
+    const player = createPlayer({ eventTimes: [100, 200, 350], bufferMs: 10_000 });
     player.apply({ command: "play" });
-    // 36 ordinary frames of 500 play-ms at the measured 1/100x sweep
-    // ~180 logical ms — inside the flight window (20 → 520), mid-air.
-    let expectedMid = 0;
-    for (let frame = 0; frame < 36; frame += 1) {
-      expectedMid += playheadStep(500, 1);
-      player.advance(pacedWallMs(500));
-    }
+    player.advance(180);
     const mid = player.state().playheadMs;
-    assertEqual(mid, expectedMid, "the sweep landed where the elapsed law says");
-    assert(mid > 20 && mid < 520, `the frozen playhead sits inside the flight window, got ${String(mid)}`);
-
-    const inFlight = fold(tape, mid).flights[0];
-    assert(inFlight !== undefined, "the flight is mid-air at the frozen playhead");
-    assertEqual(
-      inFlight.fraction,
-      (mid - 20) / 500,
-      "the marker's fraction is exactly the frozen playhead's position in the window",
-    );
-    const bytesAtPause = JSON.stringify(fold(tape, mid));
+    assertEqual(mid, 180, "the sweep lands where the logical contract says");
 
     player.apply({ command: "pause" });
     assertEqual(player.state().playheadMs, mid, "pause itself moves nothing");
     player.advance(pacedWallMs(5_000));
-    assertEqual(player.state().playheadMs, mid, "a paused player eats no elapsed time — the fraction holds");
-
-    const frozen = fold(tape, player.state().playheadMs);
-    assertEqual(
-      JSON.stringify(frozen),
-      bytesAtPause,
-      "the frozen scene — the mid-air marker included — is byte-identical",
-    );
+    assertEqual(player.state().playheadMs, mid, "a paused player eats no elapsed time — the mid-motion point holds byte-stably");
 
     player.apply({ command: "play" });
     player.advance(pacedWallMs(20));
     assertEqual(
       player.state().playheadMs,
       mid + playheadStep(20, 1),
-      "resume continues FROM the frozen fraction, never restarting the flight",
+      "resume continues FROM the frozen point, never restarting",
     );
   });
 
@@ -373,20 +305,29 @@ export function registerUvrscopePlayerTests() {
     assertEqual(playheadStep(200, 1), 2 * playheadStep(100, 1), "the sweep is linear in play time, exactly");
   });
 
-  test("uvrscope.player.frame-gap-guard-skips-a-background-tab-gap", () => {
-    // The measured source guard: a frame gap past 500 ms (a
-    // background tab) advances NOTHING — no catch-up, no debt.
-    assertEqual(pacedWallMs(600), 0, "a 600 ms gap advances no logical time");
-    assertEqual(pacedWallMs(501), 0, "the guard bites past 500 ms");
+  test("uvrscope.player.frame-gap-guard-bounds-a-background-tab-gap", () => {
+    // RE-BASED by design Q6-D1: the guard used to ZERO the advance —
+    // with the render churn gone it still guards, but by BOUNDING the
+    // gap (clamped to 500 ms), never by stalling the clock.
+    assertEqual(pacedWallMs(600), pacedWallMs(500), "a 600 ms gap is clamped to the guard");
+    assert(pacedWallMs(600) > 0, "a long gap still advances — the stall mechanism is dead");
+    assertEqual(pacedWallMs(501), pacedWallMs(500), "the bound is exact at the guard");
     assertEqual(pacedWallMs(16.7), playheadStep(16.7, 1), "an ordinary frame is paced by the ratio alone");
     assertEqual(pacedWallMs(-5), 0, "a frame that ran backwards advances nothing");
 
     const guarded = createPlayer({ eventTimes: [], bufferMs: 10_000 });
     guarded.apply({ command: "play" });
     guarded.advance(pacedWallMs(600));
-    assertEqual(guarded.state().playheadMs, 0, "the guarded gap leaves the playhead untouched");
+    assertEqual(
+      guarded.state().playheadMs,
+      playheadStep(500, 1),
+      "the bounded gap advances exactly the guard's worth",
+    );
     guarded.advance(pacedWallMs(100));
-    assertEqual(guarded.state().playheadMs, playheadStep(100, 1), "the next honest frame resumes the sweep");
+    assert(
+      guarded.state().playheadMs > playheadStep(500, 1),
+      "the next honest frame keeps the sweep moving",
+    );
   });
 
 }

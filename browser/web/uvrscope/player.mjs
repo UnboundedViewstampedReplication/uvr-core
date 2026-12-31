@@ -109,20 +109,24 @@ export function pacingRatio(pacing = PACING) {
 
 /**
  * One FRAME's wall time to the logical window it may sweep — the
- * guard included: a gap past `frameGapGuardMs` (the measured 500 ms
- * background-tab guard) advances NOTHING, so a hidden tab resumes
- * with no catch-up and no debt; a frame that ran backwards advances
- * nothing either.
+ * guard included, as a BOUND: a gap past `frameGapGuardMs` (the
+ * measured 500 ms background-tab guard) advances exactly the guard's
+ * worth — never nothing. Design Q6-D1 killed the old zeroing guard
+ * (once frames churned past 500 ms the playhead froze forever); with
+ * the churn mechanisms (A/B/C) dead the bound is a pure safety net:
+ * bounded catch-up, no teleport past 500 ms of play time, and no
+ * stall possible. A frame that ran backwards still advances nothing.
  *
  * @param {number} wallMs the frame's elapsed wall time
  * @param {Readonly<{ logicalMsPerPlayMs: number, frameGapGuardMs: number }>} [pacing]
  * @returns {number} the logical window to hand the state machine
  */
 export function pacedWallMs(wallMs, pacing = PACING) {
-  if (!(wallMs > 0) || wallMs > pacing.frameGapGuardMs) {
+  if (!(wallMs > 0)) {
     return 0;
   }
-  return wallMs * pacingRatio(pacing);
+  const bounded = Math.min(wallMs, pacing.frameGapGuardMs);
+  return bounded * pacingRatio(pacing);
 }
 
 /**
@@ -430,6 +434,7 @@ function mergeTimes(existing, added) {
  *   takeRefill: () => number | null,
  *   noteRefill: (arrived: { eventTimes: readonly number[], bufferMs: number }) => void,
  *   noteExhausted: () => void,
+ *   noteRefillFailed: () => void,
  *   eventTimes: () => readonly number[],
  * }}
  */
@@ -497,6 +502,13 @@ export function createPlayer({ eventTimes, bufferMs }) {
 
     noteExhausted: () => {
       state = structuralState({ ...state, awaitingRefill: false, exhausted: true });
+    },
+
+    noteRefillFailed: () => {
+      // Q6-D2: a REJECTED refill must release the latch — otherwise
+      // one transport failure parks `awaitingRefill` forever and no
+      // refill ever fires again (the observed stall).
+      state = structuralState({ ...state, awaitingRefill: false });
     },
 
     eventTimes: () => times,

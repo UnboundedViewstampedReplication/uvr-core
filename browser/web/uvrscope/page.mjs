@@ -1,25 +1,25 @@
 /**
- * The page: ONE module bootstrap that wires the transport, the fold,
- * the renderer and the player together (decision-log entries 23–26).
- * THE SWAP IS DONE: the page runs the REAL Worker service
- * (`web/tape/worker.mjs`, READ-ONLY) behind `transport.mjs`'s one seam
- * — `{ send, close }` over `tape_open` / `tape_next` frames, every
- * reply re-checked by `acceptTapeReply` — while the fixture mock stays
- * injectable through `options.transport` for batteries and DOM tests.
+ * The page: ONE module bootstrap over the TIMELINE pipeline (design v2
+ * §5/§8): transport (tape) -> transform seam (timeline rows) -> the
+ * player and the upsert renderer. NO FOLD ON ANY PATH — `fold.mjs`
+ * retires with this rewrite; per-frame work is the resolver's cursor
+ * over newly-crossed rows plus the key lerp (Q6-A/B/C dead by
+ * construction), and the refill latch releases on a rejected send
+ * (Q6-D2).
  *
- * R3 — the pre-open roster and seed: "until a Worker handshake
- * exists, the page derives the roster from the genesis law it already
- * renders (`SIM_CONFIG.replicaCount` → hex32 identities, weight 1) and
- * the seed from the seed element (`DEFAULT_SEED` initially); reading
- * the fixture envelope is the mock's shortcut. The backend validates
- * either way and refuses by name."
+ * THIS ROUND'S DEFAULTS RUN FULLY OFF THE COMMITTED FIXTURES: the tape
+ * fixture feeds `createFixtureTransport`, the timeline fixture feeds
+ * `createFixtureTransform` — no backend, no transformer, no WASM. At
+ * the merge the two seams swap behind `options.transport` /
+ * `options.transform` (the Worker and the `uvr-timeline.wasm` loader)
+ * and this file does not change: same `{ send }` and `{ transform }`
+ * shapes, same splice, same controls.
  *
- * R2 — the buffer's end never waits on a refusal: the REAL service
- * generates forever, the player holds at the buffered window's end by
- * its own clamp, `onBufferEnd: "loop"` re-opens explicitly, and the
- * fixture mock's hold line (fixture-only) merely stops the asking.
- * Quiet load stands: one paint at playhead zero, no dispatch, until
- * the operator presses a control.
+ * R3 still stands: the pre-open roster is the derived genesis law and
+ * the seed comes from the seed element (`DEFAULT_SEED` initially).
+ * `onBufferEnd: "hold"` (default) holds by the player's own clamp;
+ * `"loop"` re-opens explicitly. Quiet load: one paint at playhead zero,
+ * no dispatch, until the operator presses a control.
  *
  * Carried under the RaftScope port's ISC carriage law (decision-log
  * entry 19), <https://github.com/ongardie/raftscope>: the SVG skeleton
@@ -40,7 +40,6 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 import { DEFAULT_SEED } from "../tape/rng.mjs";
-import { fold } from "./fold.mjs";
 import {
   COMMAND_EVENT,
   PLAYHEAD_EVENT,
@@ -48,19 +47,26 @@ import {
   createPlayer,
   subscribePlayerEvent,
 } from "./player.mjs";
-import { createRenderer } from "./renderer.mjs";
+import { createRowResolver, createTimelineRenderer } from "./renderer.mjs";
 import {
   acceptTapeReply,
-  createWorkerTransport,
+  createFixtureTransport,
   genesisMembers,
+  readFixtureSlabs,
 } from "./transport.mjs";
+import { factRowTimes, readTimelineBlocks } from "./timeline-contract.mjs";
+import { createFixtureTransform } from "./transform-seam.mjs";
+
+/** The committed tape fixture: the mock transport's blocks. */
+const TAPE_FIXTURE_URL = new URL("fixtures/tape-fixture-uvr-default.json", import.meta.url);
+
+/** The committed timeline fixture: the seam's pre-recorded rows. */
+const TIMELINE_FIXTURE_URL = new URL("fixtures/timeline-fixture-uvr-default.json", import.meta.url);
 
 /**
  * What happens at the buffer's end: `hold` keeps the playhead at the
- * window's end BY THE PLAYER'S OWN CLAMP (no refusal needed — the real
- * service never refuses past an end), `loop` re-opens explicitly and
- * restarts the world at t=0. The fixture mock's hold refusal is
- * fixture-only bookkeeping that merely stops the asking.
+ * window's end BY THE PLAYER'S OWN CLAMP (no refusal needed), `loop`
+ * re-opens explicitly and restarts the world at t=0.
  *
  * @typedef {"hold" | "loop"} BufferEnd
  */
@@ -72,44 +78,34 @@ import {
  * @typedef {object} UvrscopePage
  * @property {() => number} playhead the current playhead, logical ms
  * @property {BufferEnd} bufferEnd the end law this page runs
- * @property {() => void} stop detach every subscription and close the transport
+ * @property {() => void} stop detach every subscription and close the seams
  */
 
 /**
- * The distinct event times of one slab, ascending — what the player's
- * step walks.
+ * Fetches a committed fixture array and runs it through its
+ * perimeter (parse, validate, freeze, fail closed and name).
  *
- * @param {import("../tape/generator.mjs").TapeSlab} slab
- * @returns {number[]}
+ * @param {URL} url
+ * @param {(parsed: unknown) => any[]} read the perimeter for this fixture kind
+ * @returns {Promise<any[]>}
  */
-function slabTimes(slab) {
-  return [...new Set(slab.events.map((event) => event.at))].sort((left, right) => left - right);
+async function loadFixture(url, read) {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`fixture missing at ${url.pathname} (HTTP ${String(response.status)})`);
+  }
+  return read(await response.json());
 }
 
 /**
- * The default transport: the REAL Worker, module type, its URL
- * resolved against the page (the Worker itself anchors the wasm at the
- * site root — R5's path split).
- *
- * @param {Document} doc
- * @returns {import("./transport.mjs").TapeTransport}
- */
-function workerTransport(doc) {
-  const worker = new Worker(new URL("web/tape/worker.mjs", doc.baseURI), { type: "module" });
-  return createWorkerTransport({
-    worker: /** @type {import("./transport.mjs").WorkerLike} */ (worker),
-  });
-}
-
-/**
- * Boots the page: transport open (the Worker's, or an injected mock),
- * subscriptions wired, one paint at playhead zero, then quiet.
+ * Bootstraps the page over the timeline pipeline, quiet.
  *
  * @param {Document} [doc] the page document (injectable for the browser lane)
  * @param {object} [options]
- * @param {import("./transport.mjs").TapeTransport} [options.transport] the seam to run — the Worker by default, the fixture mock injectable for batteries
+ * @param {import("./transport.mjs").TapeTransport} [options.transport] the tape seam — the fixture mock by default, the Worker injectable at the merge
+ * @param {{ transform: (tapeBlocks: unknown[]) => import("./timeline-contract.mjs").TimelineBlock[] }} [options.transform] the transform seam — the fixture mock by default, the WASM loader injectable at the merge
  * @param {BufferEnd} [options.onBufferEnd] hold (by clamp) or loop (re-open) at the buffer's end
- * @param {string} [options.seed] the seed element's initial string (DEFAULT_SEED initially)
+ * @param {string} [options.seed] the seed element's initial string
  * @returns {Promise<UvrscopePage>}
  */
 export async function bootUvrscope(doc = document, options = {}) {
@@ -123,38 +119,94 @@ export async function bootUvrscope(doc = document, options = {}) {
     throw new Error("uvrscope.html is missing its #scene, #status or uvrscope-player");
   }
 
-  const transport = options.transport ?? workerTransport(doc);
-  const renderer = createRenderer(svg);
+  const tapeSlabs = await loadFixture(TAPE_FIXTURE_URL, readFixtureSlabs);
+  const timelineBlocks = await loadFixture(TIMELINE_FIXTURE_URL, readTimelineBlocks);
+  const transport = options.transport ?? createFixtureTransport({ slabs: tapeSlabs });
+  const seam = options.transform ?? createFixtureTransform({ blocks: timelineBlocks });
+  const renderer = createTimelineRenderer(svg);
   const topology = { members: genesisMembers() };
 
   /** @type {import("../tape/generator.mjs").TapeSlab[]} */
-  let buffer = [];
+  let tapeBuffer = [];
   let runId = "";
+  /** @type {import("./timeline-contract.mjs").TimelineBlock[]} */
+  let blocks = [];
+  /** @type {import("./renderer.mjs").TimelineRow[]} */
+  let rows = [];
+  let resolver = createEmptyResolver();
   /** @type {ReturnType<typeof createPlayer>} */
   let player = createPlayer({ eventTimes: [], bufferMs: 1 });
   let refillPending = false;
 
   /**
-   * Folds the buffer to a playhead, plans it, paints it, and speaks
-   * the status line.
+   * A resolver over no rows — boot placeholder (quiet load paints once
+   * the first open lands).
+   *
+   * @returns {{ at: (t: number) => import("./renderer.mjs").Display, rows: () => number }}
+   */
+  function createEmptyResolver() {
+    return { at: () => new Map(), rows: () => 0 };
+  }
+
+  /**
+   * Installs a resolved TIMELINE: blocks, the flat row stream, the
+   * resolver over them. Blocks only — the PLAYER is grown through
+   * `noteRefill` on refill (recreating it would leave the component
+   * bound to a stale instance: the observed clamp/max staleness), and
+   * created fresh only by an OPEN.
+   *
+   * @param {import("./timeline-contract.mjs").TimelineBlock[]} nextBlocks
+   * @returns {void}
+   */
+  const installTimeline = (nextBlocks) => {
+    blocks = nextBlocks;
+    rows = /** @type {import("./timeline-contract.mjs").TimelineRow[]} */ (
+      blocks.flatMap((block) => block.rows)
+    );
+    resolver = createRowResolver(rows);
+  };
+
+  /**
+   * An OPEN creates the player over the fresh buffer: FACT-row
+   * instants (ticks are never stepped) and the buffer end at the last
+   * block's `to`.
+   *
+   * @returns {void}
+   */
+  const installPlayer = () => {
+    const last = blocks[blocks.length - 1];
+    player = createPlayer({
+      eventTimes: factRowTimes(blocks),
+      bufferMs: last === undefined ? 1 : last.to,
+    });
+  };
+
+  /**
+   * Folds nothing: resolves the display at the playhead, upserts it
+   * into the DOM (identity-preserving), and speaks the `words` subject
+   * into the live region.
    *
    * @param {number} playheadMs
    * @param {"playing" | "paused"} phase
    * @returns {void}
    */
   const draw = (playheadMs, phase) => {
-    if (buffer.length === 0) {
+    if (blocks.length === 0) {
       return;
     }
-    const scene = fold(buffer, playheadMs);
-    const { plan } = renderer.render(scene, { paused: phase !== "playing" });
-    status.textContent = plan.status;
+    const display = resolver.at(playheadMs);
+    renderer.apply(display, { paused: phase !== "playing", t: playheadMs });
+    const wordsEntry = display.get("words");
+    const wordsDraw = wordsEntry === undefined ? null : wordsEntry.draw;
+    if (wordsDraw !== null && wordsDraw.kind === "words") {
+      status.textContent = wordsDraw.text;
+    }
   };
 
   /**
    * Opens (or re-opens) the world at t=0 with the derived genesis
-   * roster and the seed element's string, and resets the player over
-   * the fresh buffer.
+   * roster and the seed element's string, transforms the tape once,
+   * and resets the player over the fresh timeline.
    *
    * @param {string} requestedSeed the seed element's committed string
    * @returns {Promise<void>}
@@ -167,19 +219,22 @@ export async function bootUvrscope(doc = document, options = {}) {
       const refusal = /** @type {import("./transport.mjs").TapeRefusal} */ (reply);
       throw new Error(`tape_open was refused: ${refusal.reason}`);
     }
-    buffer = [reply];
+    tapeBuffer = [reply];
     runId = reply.run_id;
-    refillPending = false;
-    player = createPlayer({ eventTimes: slabTimes(reply), bufferMs: reply.to });
+    installTimeline(seam.transform(tapeBuffer));
+    installPlayer();
     host.attach(player, { seed: requestedSeed });
     draw(player.state().playheadMs, player.state().phase);
   };
 
   /**
-   * The refill law: at 80 % of the buffered window, ask for the next
-   * slab exactly once until it arrives. The real service generates
-   * forever (no end to hold on); the fixture mock's fixture-only hold
-   * line stops the asking, `loop` re-opens explicitly.
+   * The refill law: at 80 % of the buffered window ask for the next
+   * TAPE block, transform the whole buffer ONCE (I7), and splice the
+   * new timeline blocks on — the prefix never moves because the seam
+   * serves the same frozen objects. The latch releases in `finally`
+   * and a rejected send releases the player's latch too (Q6-D2); the
+   * real service generates forever, and the fixture mock's named
+   * refusal marks the tape exhausted (design §5).
    *
    * @returns {Promise<void>}
    */
@@ -192,18 +247,32 @@ export async function bootUvrscope(doc = document, options = {}) {
       return;
     }
     refillPending = true;
-    const reply = acceptTapeReply(await transport.send({ _type: "tape_next", run_id: runId, index }));
-    refillPending = false;
-    if (reply._type === "slab") {
-      buffer.push(reply);
-      player.noteRefill({ eventTimes: slabTimes(reply), bufferMs: reply.to });
+    try {
+      const reply = acceptTapeReply(await transport.send({ _type: "tape_next", run_id: runId, index }));
+      if (reply._type !== "slab") {
+        player.noteExhausted();
+        if (onBufferEnd === "loop") {
+          await open(seed);
+        }
+        return;
+      }
+      const prefixLength = blocks.length;
+      tapeBuffer.push(reply);
+      const grown = seam.transform(tapeBuffer);
+      const spliced = grown.slice(prefixLength);
+      installTimeline(grown); // the prefix's rows are the same objects (I7)
+      player.noteRefill({
+        eventTimes: factRowTimes(spliced),
+        bufferMs: grown[grown.length - 1]?.to ?? player.state().bufferMs,
+      });
       host.sync();
       draw(player.state().playheadMs, player.state().phase);
-      return;
-    }
-    player.noteExhausted();
-    if (onBufferEnd === "loop") {
-      await open(seed);
+    } catch (fault) {
+      // Q6-D2: never leave either latch set on a rejected send.
+      player.noteRefillFailed();
+      console.error("refill rejected", fault);
+    } finally {
+      refillPending = false;
     }
   };
 
