@@ -83,3 +83,26 @@ protocol's timings.
     reincarnation work (glossary F0137/F0170) makes the keyspace carry the
     incarnation, and the state-sync accounting lands with it so "how much
     state did the restart fetch" is answerable per era.
+
+## 2026-12-31 — the UVRScope port (operator)
+
+15. **The UVRScope port (entry 13 grown into a lift-and-shift).** RaftScope's
+    SVG rendering (<https://github.com/ongardie/raftscope>, ISC) is ported over
+    our own WASM replicas as an adaptor/shim in NEW files
+    (`browser/web/uvrscope/`, `browser/uvrscope.html`): the rendering slice
+    only — no jQuery, Bootstrap or plugins (entry 2's zero-dependency law).
+    ADDITIVE LAW: `browser/lin-kv.html` and `browser/unittests.html` stay
+    byte-identical and every existing battery row stays green.
+16. **A journal decoder lands first.** Log cells carry per-entry view numbers:
+    a pure JS decoder over the packed journal (the Rust encode path is the
+    source of truth) lands BEFORE the rendering slices (the operator's ruling
+    on the plan's question 1).
+17. **Scope rulings on the plan.** The tick-lead arc IS drawn (the draining
+    timeout ring, its window spoken in words); click-to-inspect is deferred to
+    a later light-DOM detail-panel ticket; playback is forward-only with pause
+    and step — no rewind or scrub, `state.js` is not ported.
+18. **Hybrid visuals.** RaftScope's layout and scene structure with the demo's
+    colour discipline; status is never carried by colour alone.
+19. **Port licence.** ISC; the Stanford notice is carried VERBATIM in every
+    derived file and in `browser/web/uvrscope/LICENSE.raftscope`; attribution
+    is exact and never invented.
