@@ -26,22 +26,8 @@ import { EFFECT_KIND, INPUT_KIND } from "../web/marshaller.mjs";
 import { stampOut } from "../web/middle.mjs";
 import { loadUvr } from "../web/replica.mjs";
 import { uvrWasmBytes } from "./artifact.mjs";
+import { hex32, toHex } from "./wrapper-driver.mjs";
 import { assert, assertEqual, assertThrows, test } from "./harness.mjs";
-
-/**
- * Hex-encodes bytes: the wrapper's storage form of a journal, as the
- * write-through writes it.
- *
- * @param {Uint8Array} bytes
- * @returns {string}
- */
-function hexOf(bytes) {
-  let text = "";
-  for (const byte of bytes) {
-    text += byte.toString(16).padStart(2, "0");
-  }
-  return text;
-}
 
 /**
  * A recording substrate: every write recorded in order, the live entries
@@ -103,14 +89,6 @@ function deliver(wrapper, at, from, message) {
 }
 
 /**
- * The 32-hex text of an identity.
- *
- * @param {number | bigint} value
- * @returns {string}
- */
-const hex32 = (value) => BigInt(value).toString(16).padStart(32, "0");
-
-/**
  * Asserts the substrate holds exactly the wrapper's live journal, as hex.
  *
  * @param {import("../web/middle.mjs").HostStore} store
@@ -121,7 +99,7 @@ const hex32 = (value) => BigInt(value).toString(16).padStart(32, "0");
 function assertWrittenThrough(store, wrapper, label) {
   assertEqual(
     store.get(wrapper.journalKey()),
-    hexOf(wrapper.journal()),
+    toHex(wrapper.journal()),
     `the journal is written through at ${label}`,
   );
 }
@@ -569,7 +547,7 @@ export function registerMiddleEdgesTests() {
       // The next successful barrier catches the store up.
       assertEqual(
         faultStore.get(faultKey),
-        hexOf(faultedLeader.journal()),
+        toHex(faultedLeader.journal()),
         "the successful barrier after the fault writes the live journal through",
       );
     } finally {

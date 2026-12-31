@@ -23,24 +23,10 @@ import { SIM_CONFIG } from "../web/config.mjs";
 import { assembleCluster } from "../web/main.mjs";
 import { uvrWasmBytes } from "./artifact.mjs";
 import { runToQuiescence } from "./pump.mjs";
+import { journalEntryCount, toHex } from "./wrapper-driver.mjs";
 import { assert, assertEqual, test } from "./harness.mjs";
 
 const NS = SIM_CONFIG.runNamespace;
-
-/**
- * Hex-encodes bytes: the wrapper's storage form of a journal, as the
- * write-through writes it.
- *
- * @param {Uint8Array} bytes
- * @returns {string}
- */
-function hexOf(bytes) {
-  let text = "";
-  for (const byte of bytes) {
-    text += byte.toString(16).padStart(2, "0");
-  }
-  return text;
-}
 
 /**
  * The cadence's floor, as the README states it: the first writes per
@@ -77,35 +63,6 @@ function recordingStorage() {
     },
     writesOf: (key) => writes.get(key) ?? 0,
   };
-}
-
-/**
- * The journal's entry count: the length-prefixed tiling, u32 BIG-endian
- * frame then that many bytes, to the end, no slack — the frame law
- * `test/middle.mjs`'s `journalParses` states.
- *
- * @param {Uint8Array} bytes
- * @returns {number}
- */
-function entryCount(bytes) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let offset = 0;
-  let count = 0;
-  while (offset < bytes.length) {
-    if (offset + 4 > bytes.length) {
-      throw new Error(`the journal frame runs past its end at ${offset}`);
-    }
-    const length = view.getUint32(offset, false);
-    if (length < 1 || offset + 4 + length > bytes.length) {
-      throw new Error(`the journal frame at ${offset} is malformed (${length})`);
-    }
-    offset += 4 + length;
-    count += 1;
-  }
-  if (offset !== bytes.length) {
-    throw new Error(`the journal tiling left slack: ${offset} != ${bytes.length}`);
-  }
-  return count;
 }
 
 /**
@@ -148,7 +105,7 @@ export function registerWriteCadenceTests() {
       for (const wrapper of wrappers) {
         const key = wrapper.journalKey();
         const writes = storage.writesOf(key);
-        const entries = entryCount(wrapper.journal());
+        const entries = journalEntryCount(wrapper.journal());
         assert(
           writes <= WRITE_CADENCE_FLOOR + entries,
           `the write count obeys the cadence (${wrapper.host}): ` +
@@ -162,7 +119,7 @@ export function registerWriteCadenceTests() {
         // unconditionally under the cadence.
         assertEqual(
           storage.getItem(key),
-          hexOf(wrapper.journal()),
+          toHex(wrapper.journal()),
           `stored ≡ live at quiescence (${wrapper.host})`,
         );
       }

@@ -72,72 +72,46 @@ export const LAYOUT = Object.freeze({
 });
 
 /**
- * The record's word names, in `include/uvr.h` order: what a mismatch names.
+ * One word of the ABI layout record: its `include/uvr.h` name — what a
+ * mismatch names — beside the frozen value the host expects.
+ *
+ * @typedef {readonly [name: string, value: number]} RecordWord
  */
-const WORD_NAMES = Object.freeze([
-  "version",
-  "sizeof uvr_id",
-  "sizeof uvr_operation_id",
-  "sizeof uvr_bytes",
-  "offsetof uvr_bytes.data",
-  "offsetof uvr_bytes.len",
-  "sizeof uvr_member",
-  "offsetof uvr_member.system",
-  "offsetof uvr_member.node",
-  "offsetof uvr_member.weight",
-  "sizeof uvr_input",
-  "offsetof uvr_input.kind",
-  "offsetof uvr_input.tick",
-  "offsetof uvr_input.from",
-  "offsetof uvr_input.operation_id",
-  "offsetof uvr_input.payload",
-  "offsetof uvr_input.slot",
-  "offsetof uvr_input.ballot",
-  "sizeof uvr_effect",
-  "offsetof uvr_effect.kind",
-  "offsetof uvr_effect.to",
-  "offsetof uvr_effect.message",
-  "offsetof uvr_effect.slot",
-  "offsetof uvr_effect.operation_id",
-  "offsetof uvr_effect.payload",
-]);
 
 /**
- * The expected record: the frozen constants in `include/uvr.h` word order.
- * This is the only place the record's shape lives on the host side.
+ * The expected record: the frozen constants of {@link LAYOUT} in
+ * `include/uvr.h` word order, name and value adjacent. This is the only
+ * place the record's shape is enumerated on the host side.
  *
- * @returns {number[]}
+ * @type {readonly RecordWord[]}
  */
-function expectedWords() {
-  const { version, CBytes, CId, COperationId, CMember, CInput, CEffect } = LAYOUT;
-  return [
-    version,
-    CId.size,
-    COperationId.size,
-    CBytes.size,
-    CBytes.data,
-    CBytes.len,
-    CMember.size,
-    CMember.system,
-    CMember.node,
-    CMember.weight,
-    CInput.size,
-    CInput.kind,
-    CInput.tick,
-    CInput.from,
-    CInput.operation_id,
-    CInput.payload,
-    CInput.slot,
-    CInput.ballot,
-    CEffect.size,
-    CEffect.kind,
-    CEffect.to,
-    CEffect.message,
-    CEffect.slot,
-    CEffect.operation_id,
-    CEffect.payload,
-  ];
-}
+const RECORD_WORDS = Object.freeze([
+  ["version", LAYOUT.version],
+  ["sizeof uvr_id", LAYOUT.CId.size],
+  ["sizeof uvr_operation_id", LAYOUT.COperationId.size],
+  ["sizeof uvr_bytes", LAYOUT.CBytes.size],
+  ["offsetof uvr_bytes.data", LAYOUT.CBytes.data],
+  ["offsetof uvr_bytes.len", LAYOUT.CBytes.len],
+  ["sizeof uvr_member", LAYOUT.CMember.size],
+  ["offsetof uvr_member.system", LAYOUT.CMember.system],
+  ["offsetof uvr_member.node", LAYOUT.CMember.node],
+  ["offsetof uvr_member.weight", LAYOUT.CMember.weight],
+  ["sizeof uvr_input", LAYOUT.CInput.size],
+  ["offsetof uvr_input.kind", LAYOUT.CInput.kind],
+  ["offsetof uvr_input.tick", LAYOUT.CInput.tick],
+  ["offsetof uvr_input.from", LAYOUT.CInput.from],
+  ["offsetof uvr_input.operation_id", LAYOUT.CInput.operation_id],
+  ["offsetof uvr_input.payload", LAYOUT.CInput.payload],
+  ["offsetof uvr_input.slot", LAYOUT.CInput.slot],
+  ["offsetof uvr_input.ballot", LAYOUT.CInput.ballot],
+  ["sizeof uvr_effect", LAYOUT.CEffect.size],
+  ["offsetof uvr_effect.kind", LAYOUT.CEffect.kind],
+  ["offsetof uvr_effect.to", LAYOUT.CEffect.to],
+  ["offsetof uvr_effect.message", LAYOUT.CEffect.message],
+  ["offsetof uvr_effect.slot", LAYOUT.CEffect.slot],
+  ["offsetof uvr_effect.operation_id", LAYOUT.CEffect.operation_id],
+  ["offsetof uvr_effect.payload", LAYOUT.CEffect.payload],
+]);
 
 /**
  * Checks the module's ABI layout record against the frozen constants and
@@ -148,17 +122,17 @@ function expectedWords() {
  * @returns {void}
  */
 export function checkLayout(words) {
-  const expected = expectedWords();
-  if (words.length !== expected.length) {
+  if (words.length !== RECORD_WORDS.length) {
     throw new Error(
-      `ABI layout mismatch: the record has ${words.length} words, the host expects ${expected.length}`,
+      `ABI layout mismatch: the record has ${words.length} words, the host expects ${RECORD_WORDS.length}`,
     );
   }
-  for (let index = 0; index < expected.length; index += 1) {
-    if (words[index] !== expected[index]) {
+  for (let index = 0; index < RECORD_WORDS.length; index += 1) {
+    const [name, expected] = RECORD_WORDS[index];
+    if (words[index] !== expected) {
       throw new Error(
-        `ABI layout mismatch at word ${index} (${WORD_NAMES[index]}): ` +
-          `host ${expected[index]}, module ${words[index]}`,
+        `ABI layout mismatch at word ${index} (${name}): ` +
+          `host ${expected}, module ${words[index]}`,
       );
     }
   }
@@ -198,7 +172,7 @@ export function free(exports, data, len) {
  * @returns {Uint32Array}
  */
 export function readLayoutWords(exports) {
-  const count = expectedWords().length;
+  const count = RECORD_WORDS.length;
   const ptr = alloc(exports, count * 4);
   try {
     const written = exports.uvr_abi_layout(ptr, count);

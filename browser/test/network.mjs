@@ -21,32 +21,8 @@
  */
 import { SIM_CONFIG } from "../web/config.mjs";
 import { createNetwork } from "../web/network.mjs";
+import { hex32, seeded } from "./wrapper-driver.mjs";
 import { assert, assertEqual, assertThrows, test } from "./harness.mjs";
-
-/**
- * A mulberry32-seeded `Math.random`-shaped draw: deterministic, in [0, 1).
- *
- * @param {number} seed
- * @returns {() => number}
- */
-function seeded(seed) {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/**
- * The 32-hex text of an identity, the row form.
- *
- * @param {number | bigint} value
- * @returns {string}
- */
-const hex32 = (value) => BigInt(value).toString(16).padStart(32, "0");
 
 /**
  * Registers the fictional-network batteries.

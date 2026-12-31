@@ -77,8 +77,8 @@ wrapper's first eight writes land unconditionally (the fresh-wrapper
 era: first persistence, poison overwrite), and from then on a write lands
 only when the packed journal's bytes diverge from the stored copy. A skip
 is not a lag: it means storage already holds the live journal exactly, so
-no effect ever releases unpersisted and stored ≡ live holds at every
-quiescence, while a blindly-fast run stops hammering the seam with
+no effect ever releases unpersisted and stored ≡ live holds after every
+barrier, while a blindly-fast run stops hammering the seam with
 identical bytes; each `UVR_APPLY` it sees feeds `UVR_APPLIED` back without
 the page ever hearing, and its per-node log records the five row kinds the
 flight recorder reads. The page touches only the message-passing
@@ -101,6 +101,10 @@ a fixed footprint — neither the storage quota nor the write cost grows with
 run length — while the newest records, the ones the analysis view reads,
 always stand.
 
+The cadence's skip trusts the wrapper's own last written copy: an
+externally erased key stays stale until the next real divergence writes
+it — nothing in the page writes that bare key mid-run.
+
 The honesty note, stated plainly: the core runs `Stability::Volatile`. The
 journal is an observation of a volatile core, not a durability mechanism. The
 C ABI seam has provision but no resume or reincarnate, so a restart is a
@@ -110,7 +114,10 @@ first-life provision, not a dirty reopen.
 
 `lin-kv.html` is the page to open and run: a three-node cluster actually
 running, as one page with a view switcher (`docs/decision-log.md` entry 6) —
-four views over the same run:
+four views over the same run. The page's boot composes the mechanics in
+`web/main.mjs` (the assembly and the verdict) with the demo's stagecraft:
+the clock chains in `web/run-clock.mjs` and the view wiring in
+`web/boot-view.mjs`:
 
 - **run** — start, pause and speed (0.5×, 1×, 4×) beside the cluster's
   current state: three plain circles on a ring, the leader as the double

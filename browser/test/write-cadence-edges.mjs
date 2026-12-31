@@ -19,50 +19,8 @@
  */
 import { assembleCluster } from "../web/main.mjs";
 import { uvrWasmBytes } from "./artifact.mjs";
+import { pageStorage, toHex } from "./wrapper-driver.mjs";
 import { assert, assertEqual, test } from "./harness.mjs";
-
-/**
- * A Web-Storage-shaped in-memory fake with raw access, the assembled
- * run's substrate.
- *
- * @returns {import("../web/store.mjs").HostStorage & { raw: Map<string, string> }}
- */
-function pageStorage() {
-  const raw = new Map();
-  return {
-    get length() {
-      return raw.size;
-    },
-    key(index) {
-      return [...raw.keys()][index] ?? null;
-    },
-    getItem(key) {
-      return raw.get(key) ?? null;
-    },
-    setItem(key, value) {
-      raw.set(key, value);
-    },
-    removeItem(key) {
-      raw.delete(key);
-    },
-    raw,
-  };
-}
-
-/**
- * Hex-encodes bytes: the wrapper's storage form of a journal, as the
- * write-through writes it.
- *
- * @param {Uint8Array} bytes
- * @returns {string}
- */
-function hexOf(bytes) {
-  let text = "";
-  for (const byte of bytes) {
-    text += byte.toString(16).padStart(2, "0");
-  }
-  return text;
-}
 
 /**
  * Registers the write-cadence edge batteries.
@@ -100,7 +58,7 @@ export function registerWriteCadenceEdgesTests() {
         for (let index = 0; index < wrappers.length; index += 1) {
           const wrapper = wrappers[index];
           const stored = storage.getItem(wrapper.journalKey());
-          const live = hexOf(wrapper.journal());
+          const live = toHex(wrapper.journal());
           if (written[index] && stored !== live) {
             divergences.push(
               `${wrapper.host} after ${popped.event.kind} @ ${String(popped.event.at)}`,
@@ -166,7 +124,7 @@ export function registerWriteCadenceEdgesTests() {
         assert(stored !== null, `the wrapper's journal key survived the eviction (${wrapper.host})`);
         assertEqual(
           stored,
-          hexOf(wrapper.journal()),
+          toHex(wrapper.journal()),
           `stored ≡ live through the eviction (${wrapper.host})`,
         );
       }

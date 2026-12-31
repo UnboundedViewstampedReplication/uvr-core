@@ -14,6 +14,7 @@ import { EFFECT_KIND, INPUT_KIND } from "../web/marshaller.mjs";
 import { nextTickDelay, stampOut } from "../web/middle.mjs";
 import { loadUvr } from "../web/replica.mjs";
 import { uvrWasmBytes } from "./artifact.mjs";
+import { hex32, journalParses } from "./wrapper-driver.mjs";
 import { assert, assertEqual, assertThrows, test } from "./harness.mjs";
 
 /** The wrapper's pinned row set (the record-set pin: the wrapper's rows). */
@@ -64,17 +65,6 @@ async function stampThree(bytes, run, storage) {
  */
 function byHost(wrappers) {
   return new Map(wrappers.map((wrapper) => [wrapper.host, wrapper]));
-}
-
-/**
- * The 32-hex text of an identity: the key form (`browser/README.md`, the
- * storage seam) and the row form.
- *
- * @param {bigint} identity
- * @returns {string}
- */
-function bigintHex(identity) {
-  return identity.toString(16).padStart(32, "0");
 }
 
 /**
@@ -142,7 +132,7 @@ function proposeWalk(wrappers, msb, lsb, payload) {
     if (item === undefined) {
       return false;
     }
-    const target = hosts.get(bigintHex(item.send.to));
+    const target = hosts.get(hex32(item.send.to));
     if (target === undefined) {
       return true;
     }
@@ -191,29 +181,6 @@ function proposeWalk(wrappers, msb, lsb, payload) {
     `every wrapper released the apply within the budget (saw ${applies.size} of ${wrappers.length})`,
   );
   return applies;
-}
-
-/**
- * Whether the packed journal is an exact length-prefixed tiling: big-endian
- * u32 length, then that many bytes, to the end, no slack.
- *
- * @param {Uint8Array} bytes
- * @returns {boolean}
- */
-function journalParses(bytes) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let offset = 0;
-  while (offset < bytes.length) {
-    if (offset + 4 > bytes.length) {
-      return false;
-    }
-    const length = view.getUint32(offset, false);
-    if (length < 1 || offset + 4 + length > bytes.length) {
-      return false;
-    }
-    offset += 4 + length;
-  }
-  return offset === bytes.length;
 }
 
 /**

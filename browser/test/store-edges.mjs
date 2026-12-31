@@ -25,39 +25,12 @@
  */
 import { SIM_CONFIG } from "../web/config.mjs";
 import { createJournal, createRowLog } from "../web/store.mjs";
+import { pageStorage } from "./wrapper-driver.mjs";
 import { assert, assertEqual, test } from "./harness.mjs";
 
 const NS = SIM_CONFIG.runNamespace;
 const HOST = "00000000000000000000000000000001";
 const HOST2 = "00000000000000000000000000000002";
-
-/**
- * A plain in-memory Web-Storage fake with direct access for third-party
- * tampering.
- *
- * @returns {import("../web/store.mjs").HostStorage & { raw: Map<string, string> }}
- */
-function pageStorage() {
-  const raw = new Map();
-  return {
-    get length() {
-      return raw.size;
-    },
-    key(index) {
-      return [...raw.keys()][index] ?? null;
-    },
-    getItem(key) {
-      return raw.get(key) ?? null;
-    },
-    setItem(key, value) {
-      raw.set(key, value);
-    },
-    removeItem(key) {
-      raw.delete(key);
-    },
-    raw,
-  };
-}
 
 /**
  * One schema-conforming journal checkpoint.

@@ -3,8 +3,7 @@
  * cluster actually running, assembled from what exists — three middle
  * wrappers (1610) over one roster, the one global queue and scheduler
  * (1609), the fictional network (1611), and the storage seam (1612/1619)
- * — driven by one main loop, with the four-view switcher's wiring
- * (decision-log entry 6, comment 2717).
+ * — driven by one main loop (decision-log entry 6, comment 2717).
  *
  * Two seams, both headless-testable:
  *
@@ -25,23 +24,23 @@
  *   agreeing run past its genesis frontier is `converged`; a drained run
  *   sitting at genesis is `committed nothing`.
  *
- * `boot(root, options)` is the page half: it refuses by name when a page
- * piece is missing, assembles, wires the components through the validated
- * `sim:command` bus, and returns a controller (`start`, `pause`,
- * `setSpeed`, `verdict`, `queueSize`, `free`). The page's policies live
- * here: each replica's tick chains at `nextTickDelay`, client messages
- * broadcast at a gentle rate, a paused run checkpoints its journals (the
- * state-sync accounting a paused run reports), and a fault from the
- * barrier is named on the status line instead of killing the loop. It
- * never auto-starts; the page's inline bootstrap calls `start()`.
+ * `boot(root, options)` is the page half: it assembles and composes the
+ * demo's two stagecraft modules — `./run-clock.mjs`, the clock chains
+ * (tick and client scheduling, pause and its journal checkpoints, speed),
+ * and `./boot-view.mjs`, the view wiring (the render tree, the switcher,
+ * the validated `sim:command` bus) — and returns a controller (`start`,
+ * `pause`, `setSpeed`, `verdict`, `queueSize`, `free`). The stagecraft
+ * refuses by name when a page piece is missing; boot never auto-starts —
+ * the page's inline bootstrap calls `start()`.
  */
+import { createBootView } from "./boot-view.mjs";
 import { SIM_CONFIG } from "./config.mjs";
-import { SIM_COMMAND, parseCommand } from "./components/events.mjs";
 import { createNetwork } from "./network.mjs";
 import { EFFECT_KIND, INPUT_KIND, checkLayout, readLayoutWords } from "./marshaller.mjs";
-import { nextTickDelay, stampOut } from "./middle.mjs";
+import { stampOut } from "./middle.mjs";
 import { loadUvr } from "./replica.mjs";
-import { createEventQueue, createScheduler } from "./scheduler.mjs";
+import { createRunClock } from "./run-clock.mjs";
+import { createEventQueue } from "./scheduler.mjs";
 import { createJournal, createRowLog } from "./store.mjs";
 
 /**
@@ -57,9 +56,6 @@ import { createJournal, createRowLog } from "./store.mjs";
 
 /** The one client this demonstration runs: its id is the operation id's high word. */
 const CLIENT_ID = 1;
-
-/** The gentle client rate: one spontaneous message every this many sim ms. */
-const CLIENT_INTERVAL_MS = 500;
 
 /**
  * The four-way analysis verdict, a pure derivation over the queue, the
@@ -440,11 +436,11 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
  */
 
 /**
- * The page's boot: require every piece by name, assemble the cluster,
- * wire the components through the validated `sim:command` bus, and pace
- * the queue with the scheduler against `setTimeout`. It refuses, with the
- * missing piece's name, when the page lacks what it needs; it never
- * auto-starts — the caller (the page's bootstrap, or a battery) decides.
+ * The page's boot: assemble the cluster, compose the demo's stagecraft
+ * over it — the clock chains and the view wiring — and return the
+ * controller. It refuses, with the missing piece's name, before anything
+ * is assembled, and it never auto-starts — the caller (the page's
+ * bootstrap, or a battery) decides.
  *
  * @param {Document | Element | null} [root=document] the page root to require pieces from
  * @param {object} [options]
@@ -454,367 +450,34 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
  * @returns {Promise<Controller>}
  */
 export async function boot(root = document, options = {}) {
-  if (root === null || root === undefined || typeof root.querySelector !== "function") {
-    throw new Error("the page needs a document root to find its pieces");
-  }
-  /**
-   * Requires one page piece by selector, refusing with its name. Every
-   * piece is an element in the light DOM.
-   *
-   * @param {string} selector
-   * @returns {HTMLElement}
-   */
-  const need = (selector) => {
-    const element = root.querySelector(selector);
-    if (element === null) {
-      throw new Error(`the page is missing ${selector}`);
-    }
-    return /** @type {HTMLElement} */ (element);
-  };
-  const status = need("#status");
-  const switcherElement = need("sim-switcher");
-  need("sim-controls");
-  const clusterElement = need("sim-cluster");
-  const replicasElement = need("sim-replicas");
-  const logElement = need("sim-log");
-  const analysisElement = need("sim-analysis");
-  /** @type {Map<string, HTMLElement>} */
-  const views = new Map([
-    ["run", need("#view-run")],
-    ["cluster", need("#view-cluster")],
-    ["logs", need("#view-logs")],
-    ["analysis", need("#view-analysis")],
-  ]);
+  const stage = createBootView(root);
   const storage = options.storage ?? globalThis.localStorage;
   const runId = options.runId ?? "demo";
   const bytes = await fetchUvr();
   const assembly = await assembleCluster({ bytes, storage, runId });
-
   const clock = {
     now: () => Date.now(),
     sleep: (/** @type {number} */ ms, /** @type {() => void} */ fn) => setTimeout(fn, ms),
     cancel: (/** @type {unknown} */ id) => clearTimeout(/** @type {number} */ (id)),
   };
-
-  let started = false;
-  let paused = false;
-  let speed = options.speed ?? 1;
-  let activeView = "run";
-  let checkpointSeq = 0;
-  /** @type {string[]} */
-  const faults = [];
-  let renderQueued = false;
-  let lastStoreRead = 0;
-
-  /**
-   * Names a fault for the status line; the loop survives it (the
-   * barrier already logged the node's refuse row).
-   *
-   * @param {unknown} fault
-   * @returns {void}
-   */
-  const nameFault = (fault) => {
-    const message = fault instanceof Error ? fault.message : String(fault);
-    faults.push(message);
-    if (faults.length > 3) {
-      faults.shift();
-    }
-  };
-
-  const scheduler = createScheduler({
-    queue: assembly.queue,
+  const run = createRunClock({
+    assembly,
     clock,
-    speed,
-    handler: (event, at) => {
-      try {
-        assembly.handle(event, at);
-      } catch (fault) {
-        nameFault(fault);
-      } finally {
-        // The page's chains: every dispatched tick arms its replica's
-        // next tick at one drawn delay; every dispatched client arms the
-        // next spontaneous message at the gentle rate. While paused no
-        // record dispatches, so both chains hold their sim time.
-        if (event.kind === "tick") {
-          const due = at + nextTickDelay();
-          assembly.queue.schedule({ kind: "tick", at: due, wrapper: event.wrapper }, due);
-        } else if (event.kind === "client") {
-          const due = at + CLIENT_INTERVAL_MS;
-          assembly.queue.schedule({ kind: "client", at: due, verb: "write" }, due);
-        }
-        markDirty();
-      }
-    },
+    onFault: (fault) => stage.nameFault(fault),
+    onChange: () => stage.markDirty(),
+    speed: options.speed,
   });
-
-  /** Asks for a render on the next frame, at most one per frame. */
-  const markDirty = () => {
-    if (renderQueued) {
-      return;
-    }
-    renderQueued = true;
-    requestAnimationFrame(() => {
-      renderQueued = false;
-      render(false);
-    });
-  };
-
-  /**
-   * Renders the active views from live state: the status line, the
-   * ring's nodes and event dots, and the frontier table always; the
-   * store-reading views (logs, analysis) when active, their reads
-   * throttled unless forced (a view switch, a command).
-   *
-   * @param {boolean} force read the store now, not on the throttle
-   * @returns {void}
-   */
-  const render = (force) => {
-    const now = Date.now();
-    const storeRead = force || now - lastStoreRead > 500;
-    if (storeRead) {
-      lastStoreRead = now;
-    }
-    const verdict = assembly.verdict();
-    const label = !started ? "assembled" : paused ? "paused" : "running";
-    let text = `${label} · t = ${Math.round(scheduler.simNow())} ms · queue ${assembly.queue.size} · verdict: ${verdict}`;
-    if (faults.length > 0) {
-      text += ` · fault: ${faults[faults.length - 1]}`;
-    }
-    const statusElement = /** @type {import("./components/sim-status.mjs").SimStatus | null} */ (status);
-    statusElement?.render({ text });
-    const clusterView = /** @type {import("./components/sim-cluster.mjs").SimCluster | null} */ (clusterElement);
-    clusterView?.render({
-      nodes: assembly.wrappers.map((wrapper, index) => ({
-        label: `n${index + 1}`,
-        host: wrapper.host,
-        leader: wrapper.isPrimary(),
-        applied: wrapper.progress().applied.toString(),
-      })),
-      activity: assembly.activitySince(),
-    });
-    const replicasView = /** @type {import("./components/sim-replicas.mjs").SimReplicas | null} */ (replicasElement);
-    replicasView?.render({
-      rows: assembly.wrappers.map((wrapper, index) => {
-        const progress = wrapper.progress();
-        return {
-          label: `n${index + 1}`,
-          host: wrapper.host,
-          role: wrapper.isPrimary() ? "leader" : "follower",
-          committed: progress.committed.toString(),
-          applied: progress.applied.toString(),
-        };
-      }),
-    });
-    if (activeView === "logs" && storeRead) {
-      const logView = /** @type {import("./components/sim-log.mjs").SimLog | null} */ (logElement);
-      logView?.render({
-        hosts: assembly.wrappers.map((wrapper, index) => {
-          try {
-            return {
-              label: `n${index + 1}`,
-              host: wrapper.host,
-              rows: assembly.rowLog.readAll(wrapper.host),
-              fault: /** @type {string | null} */ (null),
-            };
-          } catch (refusal) {
-            return {
-              label: `n${index + 1}`,
-              host: wrapper.host,
-              rows: [],
-              fault: refusal instanceof Error ? refusal.message : String(refusal),
-            };
-          }
-        }),
-      });
-    }
-    if (activeView === "analysis" && storeRead) {
-      const analysisView = /** @type {import("./components/sim-analysis.mjs").SimAnalysis | null} */ (analysisElement);
-      analysisView?.render({
-        verdict,
-        queueSize: assembly.queue.size,
-        outstanding: assembly.outstandingCount(),
-        speed,
-        nodes: assembly.wrappers.map((wrapper, index) => {
-          let checkpoint = /** @type {string | null} */ (null);
-          let fault = /** @type {string | null} */ (null);
-          try {
-            const records = assembly.journal.readAll(wrapper.host);
-            const last = records[records.length - 1];
-            checkpoint =
-              last === undefined
-                ? "no checkpoint yet"
-                : `slot ${last.applied_slot} at t = ${last.saved_at} ms (seq ${last.seq})`;
-          } catch (refusal) {
-            fault = refusal instanceof Error ? refusal.message : String(refusal);
-          }
-          return {
-            label: `n${index + 1}`,
-            host: wrapper.host,
-            applied: wrapper.progress().applied.toString(),
-            checkpoint,
-            fault,
-          };
-        }),
-      });
-    }
-  };
-
-  /**
-   * Switches the active view: hide the others, mark the switcher's
-   * control, and restore focus into the newly shown view (its section
-   * takes focus, so keyboard and screen-reader users land with it).
-   *
-   * @param {string} view one of the four views, re-checked here
-   * @returns {void}
-   */
-  const switchView = (view) => {
-    const section = views.get(view);
-    if (section === undefined) {
-      throw new Error(`sim:command refused: unknown view ${JSON.stringify(view)}`);
-    }
-    activeView = view;
-    for (const [name, element] of views) {
-      element.hidden = name !== view;
-    }
-    const switcher = /** @type {import("./components/sim-switcher.mjs").SimSwitcher | null} */ (switcherElement);
-    switcher?.setActive(view);
-    const target = /** @type {HTMLElement | null} */ (section);
-    target?.focus();
-    render(true);
-  };
-
-  /**
-   * Handles one validated command — re-validated against the closed
-   * alphabet at the point of use (the second of the two validations).
-   *
-   * @param {import("./components/events.mjs").Command} command
-   * @returns {void}
-   */
-  const applyCommand = (command) => {
-    if (command.command === "view") {
-      if (typeof command.value !== "string") {
-        throw new Error("sim:command refused: view needs a string value");
-      }
-      switchView(command.value);
-      return;
-    }
-    if (command.command === "start") {
-      start();
-      render(true);
-      return;
-    }
-    if (command.command === "pause") {
-      pause();
-      render(true);
-      return;
-    }
-    if (command.value !== 0.5 && command.value !== 1 && command.value !== 4) {
-      throw new Error(`sim:command refused: speed must be one of 0.5, 1, 4, got ${String(command.value)}`);
-    }
-    speed = command.value;
-    scheduler.setSpeed(speed);
-    render(true);
-  };
-
-  root.addEventListener(SIM_COMMAND, (event) => {
-    try {
-      const custom = /** @type {CustomEvent} */ (event);
-      applyCommand(parseCommand(custom.detail));
-    } catch (refusal) {
-      nameFault(refusal);
-      render(true);
-    }
-  });
-
-  /**
-   * The first start schedules each replica's first tick (the genesis
-   * primary's first, so its promotion leads) and the first client
-   * message; a later start resumes a paused run.
-   *
-   * @returns {void}
-   */
-  function start() {
-    if (started) {
-      scheduler.resume();
-      paused = false;
-      return;
-    }
-    started = true;
-    paused = false;
-    const base = scheduler.simNow();
-    for (const wrapper of assembly.wrappers) {
-      const due = base + 1;
-      assembly.queue.schedule({ kind: "tick", at: due, wrapper }, due);
-    }
-    const firstClient = base + CLIENT_INTERVAL_MS;
-    assembly.queue.schedule({ kind: "client", at: firstClient, verb: "write" }, firstClient);
-  }
-
-  /**
-   * Pausing holds sim time (speed zero is not a speed), and each paused
-   * run checkpoints its journals: the state-sync accounting a paused run
-   * reports (`browser/README.md`, the storage seam).
-   *
-   * @returns {void}
-   */
-  function pause() {
-    if (!started || paused) {
-      return;
-    }
-    scheduler.pause();
-    paused = true;
-    checkpointSeq += 1;
-    const savedAt = Math.round(scheduler.simNow());
-    for (const wrapper of assembly.wrappers) {
-      try {
-        assembly.journal.append(wrapper.host, {
-          host: wrapper.host,
-          seq: checkpointSeq,
-          applied_slot: Number(wrapper.progress().applied),
-          saved_at: savedAt,
-          journal_b64: journalB64(wrapper.journal()),
-        });
-      } catch (fault) {
-        nameFault(fault);
-      }
-    }
-  }
-
-  // The initial view: only the run view shows.
-  for (const [, element] of views) {
-    element.hidden = element.id !== "view-run";
-  }
-  render(true);
-
+  stage.wire({ assembly, run });
   return {
-    start,
-    pause,
-    setSpeed: (next) => {
-      speed = next;
-      scheduler.setSpeed(next);
-    },
+    start: run.start,
+    pause: run.pause,
+    setSpeed: run.setSpeed,
     verdict: () => assembly.verdict(),
     queueSize: () => assembly.queue.size,
     free: () => {
-      scheduler.pause();
+      run.stop();
       assembly.free();
     },
   };
 }
 
-/**
- * The run's journals as base64 — the checkpoint digest, in chunks so no
- * call-site hits the engine's argument-count ceiling (`btoa` exists in
- * the page and in the batteries' browsers alike).
- *
- * @param {Uint8Array} bytes the journal bytes to encode
- * @returns {string} the base64 of the bytes
- */
-function journalB64(bytes) {
-  let text = "";
-  for (let index = 0; index < bytes.length; index += 0x8000) {
-    const chunk = bytes.subarray(index, index + 0x8000);
-    text += String.fromCharCode(...chunk);
-  }
-  return btoa(text);
-}

@@ -84,6 +84,29 @@ function exportsOf(instance) {
 }
 
 /**
+ * Writes the provision buffers in place — `own` at `ownPtr`, the roster at
+ * `rosterPtr` — fetching the memory view only after every allocation of
+ * the call: the module's allocator may grow its memory, which detaches
+ * every earlier view of the buffer.
+ *
+ * @param {import("./marshaller.mjs").UvrExports} exports
+ * @param {object} spec
+ * @param {number} spec.ownPtr the identity buffer, inside module memory
+ * @param {number} spec.rosterPtr the roster buffer, inside module memory
+ * @param {number | bigint} spec.own the replica's identity
+ * @param {import("./marshaller.mjs").MemberSpec[]} spec.roster the genesis roster
+ * @returns {void}
+ */
+function writeProvisionBuffers(exports, { ownPtr, rosterPtr, own, roster }) {
+  const memory = new Uint8Array(exports.memory.buffer);
+  writeId(memory, ownPtr, own);
+  const memberSize = LAYOUT.CMember.size;
+  for (let index = 0; index < roster.length; index += 1) {
+    writeMember(memory, rosterPtr + index * memberSize, roster[index]);
+  }
+}
+
+/**
  * Provisions one replica (`uvr_replica_provision`) and stamps out its
  * identity (`uvr_replica_own`). A refusal comes back as an error naming the
  * seam's own reason.
@@ -110,13 +133,7 @@ export function provisionReplica({ module, own, roster, primaryTimeout }) {
   const errorPtr = alloc(exports, errorSize);
   const outPtr = alloc(exports, ownSize);
   try {
-    {
-      const memory = new Uint8Array(exports.memory.buffer);
-      writeId(memory, ownPtr, own);
-      for (let index = 0; index < roster.length; index += 1) {
-        writeMember(memory, rosterPtr + index * memberSize, roster[index]);
-      }
-    }
+    writeProvisionBuffers(exports, { ownPtr, rosterPtr, own, roster });
     const handle = exports.uvr_replica_provision(
       ownPtr,
       rosterPtr,

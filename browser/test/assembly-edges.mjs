@@ -15,35 +15,8 @@
 import { assembleCluster } from "../web/main.mjs";
 import { uvrWasmBytes } from "./artifact.mjs";
 import { runToQuiescence } from "./pump.mjs";
+import { pageStorage } from "./wrapper-driver.mjs";
 import { assert, assertEqual, test } from "./harness.mjs";
-
-/**
- * A Web-Storage-shaped in-memory fake, the substrate the assembled run
- * writes through.
- *
- * @returns {import("../web/store.mjs").HostStorage & { raw: Map<string, string> }}
- */
-function pageStorage() {
-  const raw = new Map();
-  return {
-    get length() {
-      return raw.size;
-    },
-    key(index) {
-      return [...raw.keys()][index] ?? null;
-    },
-    getItem(key) {
-      return raw.get(key) ?? null;
-    },
-    setItem(key, value) {
-      raw.set(key, value);
-    },
-    removeItem(key) {
-      raw.delete(key);
-    },
-    raw,
-  };
-}
 
 /**
  * Registers the assembled-cluster's verdict edge batteries.

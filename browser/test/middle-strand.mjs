@@ -25,6 +25,7 @@ import { INPUT_KIND } from "../web/marshaller.mjs";
 import { stampOut } from "../web/middle.mjs";
 import { loadUvr } from "../web/replica.mjs";
 import { uvrWasmBytes } from "./artifact.mjs";
+import { toHex } from "./wrapper-driver.mjs";
 import { assert, assertEqual, assertThrows, test } from "./harness.mjs";
 
 /**
@@ -65,21 +66,6 @@ function healthyStore() {
       entries.set(key, value);
     },
   };
-}
-
-/**
- * Hex-encodes bytes: the wrapper's storage form of a journal, as the
- * write-through writes it.
- *
- * @param {Uint8Array} bytes
- * @returns {string}
- */
-function hexOf(bytes) {
-  let text = "";
-  for (const byte of bytes) {
-    text += byte.toString(16).padStart(2, "0");
-  }
-  return text;
 }
 
 /**
@@ -199,7 +185,7 @@ export function registerMiddleStrandTests() {
       assertEqual(leader.step({ kind: INPUT_KIND.TICK, tick: 30 }).code, 0, "the next step succeeds");
       assertEqual(
         store.get(leader.journalKey()),
-        hexOf(leader.journal()),
+        toHex(leader.journal()),
         "the next successful barrier catches the store up to the live journal",
       );
     } finally {
@@ -255,7 +241,7 @@ export function registerMiddleStrandTests() {
       // The faulted run's store catches up on the successful step.
       assertEqual(
         faultStore.get(faulted.journalKey()),
-        hexOf(faulted.journal()),
+        toHex(faulted.journal()),
         "the successful barrier after the fault writes the live journal through",
       );
     } finally {

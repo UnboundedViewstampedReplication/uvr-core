@@ -12,6 +12,7 @@
  * Hold-and-release and duplication are future knobs: named here, built
  * never.
  */
+import { hex32 } from "./bytes.mjs";
 import { SIM_CONFIG } from "./config.mjs";
 
 /**
@@ -59,16 +60,6 @@ function pairKey(a, b) {
   const left = BigInt(a);
   const right = BigInt(b);
   return left <= right ? `${left},${right}` : `${right},${left}`;
-}
-
-/**
- * The 32-hex text of an identity, the row form.
- *
- * @param {number | bigint} value
- * @returns {string}
- */
-function hex32(value) {
-  return BigInt(value).toString(16).padStart(32, "0");
 }
 
 /**

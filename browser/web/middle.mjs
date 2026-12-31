@@ -11,14 +11,7 @@
  * queue, no timers of its own.
  */
 
-/**
- * The write-through cadence's floor (`browser/README.md`, Replicas): a
- * wrapper's first eight persisted writes land unconditionally; from then
- * on a write lands only when the packed journal's bytes diverge from the
- * stored copy (ticket 1622's bound — `test/write-cadence.mjs` states the
- * same number as the law it pins).
- */
-const WRITE_CADENCE_FLOOR = 8;
+import { hex32, toHex } from "./bytes.mjs";
 import { SIM_CONFIG } from "./config.mjs";
 import { INPUT_KIND } from "./marshaller.mjs";
 import { provisionReplica } from "./replica.mjs";
@@ -30,6 +23,15 @@ import {
   readProgressOf,
   stepInput,
 } from "./seam.mjs";
+
+/**
+ * The write-through cadence's floor (`browser/README.md`, Replicas): a
+ * wrapper's first eight persisted writes land unconditionally; from then
+ * on a write lands only when the packed journal's bytes diverge from the
+ * stored copy (ticket 1622's bound — `test/write-cadence.mjs` states the
+ * same number as the law it pins).
+ */
+const WRITE_CADENCE_FLOOR = 8;
 
 /**
  * A Web-Storage-shaped journal substrate: `localStorage` in the page, a
@@ -89,38 +91,13 @@ import {
  */
 
 /**
- * The 32-hex text of an identity.
- *
- * @param {number | bigint} value
- * @returns {string}
- */
-function hex32(value) {
-  return BigInt(value).toString(16).padStart(32, "0");
-}
-
-/**
- * Hex-encodes bytes: the journal's storage form (JSON-safe, no ambient
- * API, identical under bun and the browser).
- *
- * @param {Uint8Array} bytes
- * @returns {string}
- */
-function toHex(bytes) {
-  let text = "";
-  for (const byte of bytes) {
-    text += byte.toString(16).padStart(2, "0");
-  }
-  return text;
-}
-
-/**
  * An in-memory substrate for runs that name no storage: the write-through
  * law still runs; nothing claims durability (`browser/README.md`, the
  * storage seam's honesty note).
  *
  * @returns {HostStore}
  */
-function inMemoryStore() {
+export function inMemoryStore() {
   const map = new Map();
   return {
     get: (key) => map.get(key) ?? null,
@@ -199,8 +176,9 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
    * published must not let that step's effects out (they were never
    * persisted) and must not leave them queued, where a later step would
    * silently re-attribute them. On a fault the queued effects are taken
-   * and released here, the fault is named on the node's log at the
-   * input's own logical time, and the fault is thrown by name.
+   * and dropped here — the caller gets the throw, never the effects —
+   * the fault is named on the node's log at the input's own logical time,
+   * and the fault is thrown by name.
    *
    * The cadence (`browser/README.md`, Replicas): the wrapper's first
    * `WRITE_CADENCE_FLOOR` writes land unconditionally — first

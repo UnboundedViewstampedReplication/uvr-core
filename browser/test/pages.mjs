@@ -7,6 +7,7 @@
  */
 import { assert, assertEqual, assertRejects, test } from "./harness.mjs";
 import { renderJUnitTable } from "./table.mjs";
+import { pageStorage } from "./wrapper-driver.mjs";
 
 /** The seven light-DOM components the page is built from. */
 const COMPONENTS = Object.freeze([
@@ -202,21 +203,7 @@ export function registerPageTests() {
     document.body.append(fixture);
     // An in-memory substrate: the page's storage is injected, so this
     // battery writes nothing to the real localStorage.
-    /** @type {Map<string, string>} */
-    const raw = new Map();
-    const storage = {
-      get length() {
-        return raw.size;
-      },
-      key: (/** @type {number} */ index) => [...raw.keys()][index] ?? null,
-      getItem: (/** @type {string} */ key) => raw.get(key) ?? null,
-      setItem: (/** @type {string} */ key, /** @type {string} */ value) => {
-        raw.set(key, value);
-      },
-      removeItem: (/** @type {string} */ key) => {
-        raw.delete(key);
-      },
-    };
+    const storage = pageStorage();
     const controller = await boot(fixture, { storage, runId: "bootprobe" });
     try {
       assertEqual(controller.queueSize(), 0, "boot assembles without starting");

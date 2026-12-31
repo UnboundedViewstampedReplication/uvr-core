@@ -1,47 +1,96 @@
 /**
  * The wrapper-level driver: the test-side glue between the middle module's
- * isolated wrappers and the assembled-run ring. `stampedCluster` composes
- * `stampOut` over `SIM_CONFIG.replicaCount` fresh module instances — one
- * isolated wrapper per replica, id 1..n over a one-weight roster — and
- * returns the wrappers with the journal substrate they write through, so a
- * battery can pin the assembled ring's obligations. `toHex` is the
- * journal's storage form (the hex encoding the wrapper writes), kept here
- * because the batteries compare stored bytes against live journals.
+ * isolated wrappers and the assembled-run ring, and the shared helpers the
+ * batteries otherwise re-state — the Web-Storage fake (`pageStorage`), the
+ * journal's and identities' text forms (`hex32`, `toHex`, `journalB64`,
+ * re-exported from `../web/bytes.mjs`) and the journal's length-prefixed
+ * frame walk.
+ * `stampedCluster` composes `stampOut` over `SIM_CONFIG.replicaCount` fresh
+ * module instances — one isolated wrapper per replica, id 1..n over a
+ * one-weight roster — and returns the wrappers with the journal substrate
+ * they write through, so a battery can pin the assembled ring's
+ * obligations.
  */
+export { hex32, journalB64, toHex } from "../web/bytes.mjs";
 import { SIM_CONFIG } from "../web/config.mjs";
+import { inMemoryStore, stampOut } from "../web/middle.mjs";
 import { createNetwork } from "../web/network.mjs";
-import { stampOut } from "../web/middle.mjs";
 import { loadUvr } from "../web/replica.mjs";
 
 /**
- * Hex-encodes bytes: the wrapper's storage form of a journal.
+ * A plain in-memory Web-Storage fake with direct access for third-party
+ * tampering: the page's storage surface (`length`, `key`, `getItem`,
+ * `setItem`, `removeItem`) exactly as `web/store.mjs` consumes it.
  *
- * @param {Uint8Array} bytes the packed journal bytes
- * @returns {string}
+ * @returns {import("../web/store.mjs").HostStorage & { raw: Map<string, string> }}
  */
-export function toHex(bytes) {
-  let text = "";
-  for (const byte of bytes) {
-    text += byte.toString(16).padStart(2, "0");
-  }
-  return text;
+export function pageStorage() {
+  const raw = new Map();
+  return {
+    get length() {
+      return raw.size;
+    },
+    key(index) {
+      return [...raw.keys()][index] ?? null;
+    },
+    getItem(key) {
+      return raw.get(key) ?? null;
+    },
+    setItem(key, value) {
+      raw.set(key, value);
+    },
+    removeItem(key) {
+      raw.delete(key);
+    },
+    raw,
+  };
 }
 
 /**
- * An in-memory substrate the cluster writes through, as the wrapper holds
- * the default it names none — the write-through law runs; nothing claims
- * durability (`browser/README.md`, the storage seam's honesty note).
+ * The number of length-prefixed entries in the packed journal: the walk
+ * of its exact tiling — big-endian u32 length, then that many bytes, to
+ * the very end, no slack (the frame law `web/seam.mjs`'s `readJournal`
+ * states). A malformed tiling is refused by name at the frame that breaks
+ * it.
  *
- * @returns {import("../web/middle.mjs").HostStore}
+ * @param {Uint8Array} bytes
+ * @returns {number}
  */
-function inMemoryStore() {
-  const map = new Map();
-  return {
-    get: (key) => map.get(key) ?? null,
-    set: (key, value) => {
-      map.set(key, value);
-    },
-  };
+export function journalEntryCount(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 0;
+  let count = 0;
+  while (offset < bytes.length) {
+    if (offset + 4 > bytes.length) {
+      throw new Error(`the journal frame runs past its end at ${offset}`);
+    }
+    const length = view.getUint32(offset, false);
+    if (length < 1 || offset + 4 + length > bytes.length) {
+      throw new Error(`the journal frame at ${offset} is malformed (${length})`);
+    }
+    offset += 4 + length;
+    count += 1;
+  }
+  if (offset !== bytes.length) {
+    throw new Error(`the journal tiling left slack: ${offset} != ${bytes.length}`);
+  }
+  return count;
+}
+
+/**
+ * Whether the packed journal is an exact length-prefixed tiling
+ * (`journalEntryCount`, whose named refusal reads as `false` here).
+ *
+ * @param {Uint8Array} bytes
+ * @returns {boolean}
+ */
+export function journalParses(bytes) {
+  try {
+    journalEntryCount(bytes);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -87,8 +136,7 @@ export async function stampedCluster(bytes, spec = {}) {
 
 /**
  * A mulberry32-seeded `Math.random`-shaped draw: deterministic in [0, 1),
- * the replay seed the network and any clock draw ride. The same generator
- * `test/network.mjs` holds locally; the composed ring needs one too.
+ * the replay seed the network and any clock draw ride.
  *
  * @param {number} seed
  * @returns {() => number}
@@ -121,24 +169,6 @@ export async function stampedNetwork(bytes, spec = {}) {
   const stamped = await stampedCluster(bytes, { size: spec.size, run: spec.run ?? "default" });
   const network = createNetwork({ rng: seeded(spec.seed ?? 0) });
   return { wrappers: stamped.wrappers, store: stamped.store, network };
-}
-
-/**
- * The run's journals as base64: the portable digest the reload battery
- * checkpoints through the storage seam (`journal_b64`). `btoa` exists in
- * both runners; the bytes cross in chunks so no call-site hits the engine's
- * argument-count ceiling.
- *
- * @param {Uint8Array} bytes the journal bytes to encode
- * @returns {string} the base64 of the bytes
- */
-export function journalB64(bytes) {
-  let text = "";
-  for (let index = 0; index < bytes.length; index += 0x8000) {
-    const chunk = bytes.subarray(index, index + 0x8000);
-    text += String.fromCharCode(...chunk);
-  }
-  return btoa(text);
 }
 
 /**

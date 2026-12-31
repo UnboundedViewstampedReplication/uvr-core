@@ -31,41 +31,13 @@ import { createJournal, createRowLog } from "../web/store.mjs";
 import { SIM_CONFIG } from "../web/config.mjs";
 import { uvrWasmBytes } from "./artifact.mjs";
 import { runToQuiescence } from "./pump.mjs";
-import { journalB64, stampedNetwork } from "./wrapper-driver.mjs";
+import { journalB64, pageStorage, stampedNetwork } from "./wrapper-driver.mjs";
 import { assert, assertEqual, assertThrows, test } from "./harness.mjs";
 
 const HOST_1 = "00000000000000000000000000000001";
 const HOST_2 = "00000000000000000000000000000002";
 const NS = SIM_CONFIG.runNamespace;
 const SAVE_AT = 60;
-
-/**
- * The page's Web-Storage surface, in-memory: the substrate the recorder
- * and the journal own for the length of the run.
- *
- * @returns {import("../web/store.mjs").HostStorage & { raw: Map<string, string> }}
- */
-function pageStorage() {
-  const raw = new Map();
-  return {
-    get length() {
-      return raw.size;
-    },
-    key(index) {
-      return [...raw.keys()][index] ?? null;
-    },
-    getItem(key) {
-      return raw.get(key) ?? null;
-    },
-    setItem(key, value) {
-      raw.set(key, value);
-    },
-    removeItem(key) {
-      raw.delete(key);
-    },
-    raw,
-  };
-}
 
 /**
  * One composed run over its recorder. The script rides the network's wire
