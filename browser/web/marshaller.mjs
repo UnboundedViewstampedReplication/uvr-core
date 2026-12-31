@@ -8,10 +8,6 @@
  */
 
 /**
- * The exports the host marshals (`include/uvr.h`, "Host memory and layout").
- * `uvr_replica_own` returns its `uvr_id` through `out`, the wasm32 C ABI's
- * struct return.
- *
  * @typedef {object} UvrExports
  * @property {WebAssembly.Memory} memory
  * @property {(len: number) => number} uvr_alloc
@@ -20,6 +16,18 @@
  * @property {(own: number, members: number, memberCount: number, primaryTimeout: bigint, error: number, errorSize: number) => number} uvr_replica_provision
  * @property {(out: number, replica: number) => void} uvr_replica_own
  * @property {(replica: number) => void} uvr_replica_free
+ * @property {(replica: number, input: number) => number} uvr_replica_step
+ * @property {(replica: number) => number} uvr_replica_next_effect
+ * @property {(effect: number) => void} uvr_effect_free
+ * @property {(replica: number) => number} uvr_replica_is_primary
+ * @property {(replica: number) => bigint} uvr_replica_ballot
+ * @property {(out: number, replica: number) => void} uvr_replica_primary
+ * @property {(replica: number) => number} uvr_replica_status
+ * @property {(out: number, replica: number) => void} uvr_replica_progress
+ * @property {(replica: number) => number} uvr_replica_last_refusal
+ * @property {(text: number) => void} uvr_string_free
+ * @property {(replica: number) => number} uvr_replica_journal
+ * @property {(bytes: number) => void} uvr_journal_free
  */
 
 /**
@@ -273,4 +281,228 @@ export function writeMember(bytes, offset, member) {
     member.weight,
     true,
   );
+}
+
+/**
+ * The input kinds of the C ABI (`uvr_input_kind`, `include/uvr.h`).
+ */
+export const INPUT_KIND = Object.freeze({
+  TICK: 0,
+  PROPOSE: 1,
+  PEER: 2,
+  APPLIED: 3,
+  FORCE_VIEW: 4,
+  CHECKPOINTED: 5,
+  REINCARNATE: 6,
+  RECONFIGURE: 7,
+});
+
+/**
+ * The effect kinds of the C ABI (`uvr_effect_kind`, `include/uvr.h`).
+ */
+export const EFFECT_KIND = Object.freeze({
+  SEND: 0,
+  APPLY: 1,
+});
+
+/**
+ * One step input, as the host states it. Identities are numbers or
+ * bigints; a `payload` is copied into module memory for the call (the C
+ * ABI borrows slices for the duration of the call only). The fields a kind
+ * does not carry are zero.
+ *
+ * @typedef {object} InputSpec
+ * @property {number} kind an INPUT_KIND
+ * @property {number} [tick] the logical time stamp of the input
+ * @property {number | bigint} [from] the sender's identity (PEER)
+ * @property {number | bigint} [msb] the operation identity's high word
+ * @property {number | bigint} [lsb] the operation identity's low word
+ * @property {Uint8Array} [payload] the message bytes (PEER) or the operation payload (PROPOSE)
+ * @property {number | bigint} [slot]
+ * @property {number | bigint} [ballot]
+ */
+
+/**
+ * @typedef {object} HostInput
+ * @property {number} structPtr the input struct, inside module memory
+ * @property {number} payloadPtr the payload's position, or 0 when empty
+ * @property {number} payloadLen the payload's length in bytes
+ */
+
+/**
+ * @typedef {object} CopiedEffect
+ * @property {number} kind an EFFECT_KIND
+ * @property {bigint} to the target's identity (SEND), or 0 (APPLY)
+ * @property {Uint8Array} message the packed message bytes (SEND)
+ * @property {bigint} slot
+ * @property {{ msb: bigint, lsb: bigint }} operationId
+ * @property {Uint8Array} payload the applied operation's payload (APPLY)
+ */
+
+/**
+ * @typedef {object} ProgressSnapshot
+ * @property {number} era
+ * @property {number} view
+ * @property {number} retainedEra
+ * @property {number} retainedView
+ * @property {number} status
+ * @property {number} faulted 0 or 1, read as one byte
+ * @property {bigint} accepted
+ * @property {bigint} committed
+ * @property {bigint} applied
+ * @property {bigint} checkpoint
+ * @property {bigint} revision
+ */
+
+/**
+ * The progress snapshot's structure constants: the C layout of
+ * `ProgressSnapshot` behind `uvr_replica_progress`'s by-value return
+ * (wasm32 ABI: out pointer first). There is no seam record for this
+ * struct, so the ring-3 battery cross-checks these offsets against the
+ * ballot accessors instead (seam.progress-ballot-agrees-with-progress-struct).
+ */
+export const CProgress = Object.freeze({
+  size: 64,
+  era: 0,
+  view: 4,
+  retainedEra: 8,
+  retainedView: 12,
+  status: 16,
+  faulted: 20,
+  accepted: 24,
+  committed: 32,
+  applied: 40,
+  checkpoint: 48,
+  revision: 56,
+});
+
+/**
+ * Writes one input struct (and its payload, if any) into module memory and
+ * returns their positions. The input is borrowed for one call: the caller
+ * releases the pair with {@link freeInput} after the step. A field a kind
+ * does not carry stays zero; an out-of-range field is refused before any
+ * struct is written.
+ *
+ * @param {UvrExports} exports
+ * @param {InputSpec} spec
+ * @returns {HostInput}
+ */
+export function writeInput(exports, spec) {
+  const payload = spec.payload ?? new Uint8Array(0);
+  const payloadPtr = payload.length > 0 ? alloc(exports, payload.length) : 0;
+  const structPtr = alloc(exports, LAYOUT.CInput.size);
+  // The allocator may grow the module's memory, which detaches earlier
+  // views: fetch the view only after every allocation of this call.
+  const memory = new Uint8Array(exports.memory.buffer);
+  const view = new DataView(memory.buffer);
+  if (payload.length > 0) {
+    memory.set(payload, payloadPtr);
+  }
+  const u64 = (/** @type {string} */ name, /** @type {number | bigint | undefined} */ value) => {
+    const big = BigInt(value ?? 0);
+    if (big < 0n || big > 0xffff_ffff_ffff_ffffn) {
+      throw new Error(`${name} ${big} does not fit eight bytes`);
+    }
+    return big;
+  };
+  try {
+    view.setUint32(structPtr + LAYOUT.CInput.kind, spec.kind, true);
+    view.setBigUint64(structPtr + LAYOUT.CInput.tick, u64("tick", spec.tick), true);
+    writeId(memory, structPtr + LAYOUT.CInput.from, spec.from ?? 0);
+    view.setBigUint64(structPtr + LAYOUT.CInput.operation_id, u64("msb", spec.msb), true);
+    view.setBigUint64(structPtr + LAYOUT.CInput.operation_id + 8, u64("lsb", spec.lsb), true);
+    view.setUint32(structPtr + LAYOUT.CInput.payload, payloadPtr, true);
+    view.setUint32(structPtr + LAYOUT.CInput.payload + 4, payload.length, true);
+    view.setBigUint64(structPtr + LAYOUT.CInput.slot, u64("slot", spec.slot), true);
+    view.setBigUint64(structPtr + LAYOUT.CInput.ballot, u64("ballot", spec.ballot), true);
+    return { structPtr, payloadPtr, payloadLen: payload.length };
+  } catch (error) {
+    freeInput(exports, { structPtr, payloadPtr, payloadLen: payload.length });
+    throw error;
+  }
+}
+
+/**
+ * Releases the buffers {@link writeInput} returned: the struct always, the
+ * payload when one was allocated. The C ABI borrows both for one call.
+ *
+ * @param {UvrExports} exports
+ * @param {HostInput} input
+ * @returns {void}
+ */
+export function freeInput(exports, input) {
+  free(exports, input.structPtr, LAYOUT.CInput.size);
+  if (input.payloadLen > 0) {
+    free(exports, input.payloadPtr, input.payloadLen);
+  }
+}
+
+/**
+ * Reads and copies one owned effect out of module memory and releases the
+ * seam's effect exactly once with `uvr_effect_free`, whatever the read does.
+ *
+ * @param {UvrExports} exports
+ * @param {number} effectPtr
+ * @returns {CopiedEffect}
+ */
+export function readEffect(exports, effectPtr) {
+  try {
+    const memory = new Uint8Array(exports.memory.buffer);
+    const view = new DataView(memory.buffer);
+    const kind = view.getUint32(effectPtr + LAYOUT.CEffect.kind, true);
+    const to = readId(memory, effectPtr + LAYOUT.CEffect.to);
+    const messageData = view.getUint32(effectPtr + LAYOUT.CEffect.message, true);
+    const messageLen = view.getUint32(effectPtr + LAYOUT.CEffect.message + 4, true);
+    const slot = view.getBigUint64(effectPtr + LAYOUT.CEffect.slot, true);
+    const operationId = {
+      msb: view.getBigUint64(effectPtr + LAYOUT.CEffect.operation_id, true),
+      lsb: view.getBigUint64(effectPtr + LAYOUT.CEffect.operation_id + 8, true),
+    };
+    const payloadData = view.getUint32(effectPtr + LAYOUT.CEffect.payload, true);
+    const payloadLen = view.getUint32(effectPtr + LAYOUT.CEffect.payload + 4, true);
+    return {
+      kind,
+      to,
+      slot,
+      operationId,
+      message: memory.slice(messageData, messageData + messageLen),
+      payload: memory.slice(payloadData, payloadData + payloadLen),
+    };
+  } finally {
+    exports.uvr_effect_free(effectPtr);
+  }
+}
+
+/**
+ * Reads the replica's full progress snapshot (`uvr_replica_progress`), the
+ * out-pointer convention of a struct returned by value, through the
+ * structure constants {@link CProgress}.
+ *
+ * @param {UvrExports} exports
+ * @param {number} handle
+ * @returns {ProgressSnapshot}
+ */
+export function readProgress(exports, handle) {
+  const outPtr = alloc(exports, CProgress.size);
+  try {
+    exports.uvr_replica_progress(outPtr, handle);
+    const view = new DataView(new Uint8Array(exports.memory.buffer).buffer);
+    const u32 = (/** @type {number} */ offset) => view.getUint32(outPtr + offset, true);
+    const u64 = (/** @type {number} */ offset) => view.getBigUint64(outPtr + offset, true);
+    return {
+      era: u32(CProgress.era),
+      view: u32(CProgress.view),
+      retainedEra: u32(CProgress.retainedEra),
+      retainedView: u32(CProgress.retainedView),
+      status: u32(CProgress.status),
+      faulted: view.getUint8(outPtr + CProgress.faulted),
+      accepted: u64(CProgress.accepted),
+      committed: u64(CProgress.committed),
+      applied: u64(CProgress.applied),
+      checkpoint: u64(CProgress.checkpoint),
+      revision: u64(CProgress.revision),
+    };
+  } finally {
+    free(exports, outPtr, CProgress.size);
+  }
 }
