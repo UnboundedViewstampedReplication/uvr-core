@@ -30,10 +30,16 @@ const GOLDEN = Object.freeze([
 const LATTICE = 4294967296;
 
 /**
- * Every shipped module under `web/tape/` — the import scan's coverage
- * list. Name each new tape module here as it lands.
+ * Every shipped module under `web/tape/` — the ONE canonical import
+ * scan's coverage list: no tape source may sit outside it (a new tape
+ * module joins this list as it lands, or the ban scan has a hole).
  */
-const TAPE_SOURCES = Object.freeze(["rng.mjs"]);
+export const TAPE_SOURCES = Object.freeze([
+  "backend.mjs",
+  "generator.mjs",
+  "rng.mjs",
+  "worker.mjs",
+]);
 
 /**
  * Registers the seeded-stream batteries.

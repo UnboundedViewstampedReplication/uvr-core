@@ -66,7 +66,7 @@ const CLIENT_ID = 1;
  *
  * @returns {Promise<Uint8Array<ArrayBuffer>>}
  */
-async function fetchUvr() {
+export async function fetchUvr() {
   const response = await fetch("wasm/uvr.wasm");
   if (!response.ok) {
     throw new Error(
