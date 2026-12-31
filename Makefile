@@ -22,7 +22,7 @@ RATE       ?= 20
 INTERVAL   ?= 10
 WORKLOAD   ?= lin-kv
 
-.PHONY: help build wasm check test corpus-export test-clean test-rust maelstrom-python test-partition test-kill test-resurrect test-all test-rust solver-driver replica-self-check serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
+.PHONY: help build wasm browser-check check test corpus-export test-clean test-rust maelstrom-python test-partition test-kill test-resurrect test-all test-rust solver-driver replica-self-check serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
 
 zig-bootstrap:
 	@bash zig/bootstrap.sh
@@ -48,6 +48,7 @@ help:
 	@echo "make check           - fmt, clippy and the Rust test suite"
 	@echo "make build           - release-build the cdylib and the Maelstrom node"
 	@echo "make wasm            - build the browser wasm32 cdylib into browser/wasm/uvr.wasm"
+	@echo "make browser-check   - the browser gate: codegen/verify, syntax, batteries, tsc"
 	@echo "make test-clean      - lin-kv, no faults (plumbing + baseline linearizability)"
 	@echo "make test-rust       - the pure-Rust Maelstrom host"
 	@echo "make maelstrom-python - lin-kv through the Python line pump over the C ABI"
@@ -92,6 +93,13 @@ wasm:
 	cargo build --release --lib --target wasm32-unknown-unknown --no-default-features --features wasm
 	mkdir -p browser/wasm
 	cp target/wasm32-unknown-unknown/release/uvr.wasm browser/wasm/uvr.wasm
+
+# The browser gate: delegates to the browser tree's lane — the contract
+# codegen/verify, the syntax pass, the batteries under bun and the JSDoc
+# type check in one target (`browser/Makefile`). The same gate the release
+# runs over the page set, callable from the root.
+browser-check:
+	$(MAKE) -C browser check
 
 test:
 	# The Maelstrom adapter binary is feature-gated; the lane must build it.
