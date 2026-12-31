@@ -577,6 +577,11 @@ export class UvrscopePlayer extends elementBase {
     this.seed = settings?.seed ?? this.seed;
     this.render();
     this.wire();
+    if (this.seedInput !== null && settings?.seed !== undefined) {
+      // The seed element shows what the page opened — the operator's
+      // same-seed / new-seed restart verbs start from what is true.
+      this.seedInput.value = settings.seed;
+    }
     this.sync();
   }
 

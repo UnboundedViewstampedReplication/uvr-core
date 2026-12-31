@@ -72,6 +72,43 @@ import { validateTapeRequest, validateTapeSlab } from "../validators.mjs";
  */
 
 /**
+ * The SCENARIO an open frame may carry (the nemesis script's three
+ * instants — the backend's story channel): ordered `cut_at <=
+ * fault_arm_at <= heal_at` by the service's semantic law.
+ *
+ * @typedef {{ cut_at: number, fault_arm_at: number, heal_at: number }} TapeScenario
+ */
+
+/**
+ * One `tape_open` frame: seed + genesis roster, plus — on the live
+ * story pipe — the scenario the backend spools THE story from. The
+ * scenario is optional in the schema, so the fixture corpora open
+ * without it; BOTH transports validate the same shape through the
+ * barrel request validator (the mock gains this shape for free).
+ *
+ * @typedef {{ _type: "tape_open", seed: string, topology: { members: Array<{ system: string, node: string, weight: number }> }, scenario?: TapeScenario }} TapeOpenFrame
+ */
+
+/**
+ * Builds one `tape_open` frame — the page's open law in ONE place, so
+ * the page and the batteries cannot drift on the shape.
+ *
+ * @param {object} spec
+ * @param {string} spec.seed the universe's seed
+ * @param {{ members: Array<{ system: string, node: string, weight: number }> }} spec.topology the genesis roster
+ * @param {TapeScenario} [spec.scenario] the scripted nemesis — the live story pipe only
+ * @returns {TapeOpenFrame}
+ */
+export function tapeOpenFrame({ seed, topology, scenario }) {
+  /** @type {TapeOpenFrame} */
+  const frame = { _type: "tape_open", seed, topology };
+  if (scenario !== undefined) {
+    frame.scenario = scenario;
+  }
+  return frame;
+}
+
+/**
  * The mocked adapter: one universe over the committed fixture slabs,
  * forward-only, holding by name past the last one.
  *

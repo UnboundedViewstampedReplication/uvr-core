@@ -11,11 +11,23 @@ import { hex32 } from "../web/bytes.mjs";
 import { SIM_CONFIG } from "../web/config.mjs";
 import { loadFixtureSlabs } from "./uvrscope-fixtures.mjs";
 import { FIXTURE_SEED } from "./uvrscope-fixtures.mjs";
+import { createTapeBackend } from "../web/tape/backend.mjs";
+import { uvrWasmBytes } from "./artifact.mjs";
+import { pageStorage } from "./wrapper-driver.mjs";
+import { displayBytes, resolveDisplay } from "../web/uvrscope/renderer.mjs";
+import { createTimelineTransform } from "../web/uvrscope/transform-seam.mjs";
+import {
+  DEFAULT_PIPELINE,
+  defaultOpenFrame,
+  scenarioForPipeline,
+  seedForPipeline,
+} from "../web/uvrscope/page.mjs";
 import {
   createFixtureTransport,
   createWorkerTransport,
   acceptTapeReply,
   genesisMembers,
+  tapeOpenFrame,
 } from "../web/uvrscope/transport.mjs";
 
 /**
@@ -90,6 +102,44 @@ async function opened() {
   const reply = await transport.send({ _type: "tape_open", seed: FIXTURE_SEED, topology: first.topology });
   assertEqual(reply._type, "slab", "tape_open answers slab zero");
   return { transport, slabs };
+}
+
+/** The committed story tape — the golden request's bytes (read-only). */
+const STORY_TAPE_URL = new URL("../web/tape/story-tape-uvr-default.json", import.meta.url);
+
+/** How many slabs the recorded story spans. */
+const STORY_SLAB_COUNT = 8;
+
+/**
+ * One open + the seven next frames through the REAL service — the
+ * golden's own path — from any `tape_open` frame.
+ *
+ * @param {import("../web/uvrscope/transport.mjs").TapeOpenFrame} frame
+ * @returns {Promise<Array<Record<string, unknown>>>} the eight spooled slabs
+ */
+async function spoolViaService(frame) {
+  const bytes = await uvrWasmBytes();
+  const backend = await createTapeBackend({ bytes, storage: pageStorage() });
+  try {
+    /** @type {Array<Record<string, unknown>>} */
+    const frames = [];
+    const first = await backend.handle(frame);
+    if (first._type !== "slab") {
+      throw new Error(`tape_open refused: ${JSON.stringify(first)}`);
+    }
+    frames.push(/** @type {any} */ (first));
+    const runId = String(first.run_id);
+    for (let index = 1; index < STORY_SLAB_COUNT; index += 1) {
+      const next = await backend.handle({ _type: "tape_next", run_id: runId, index });
+      if (next._type !== "slab") {
+        throw new Error(`tape_next ${String(index)} refused: ${JSON.stringify(next)}`);
+      }
+      frames.push(/** @type {any} */ (next));
+    }
+    return frames;
+  } finally {
+    backend.close();
+  }
 }
 
 /**
@@ -291,6 +341,186 @@ export function registerUvrscopeTransportTests() {
     const next = asSlab(acceptTapeReply(await transport.send({ _type: "tape_next", run_id: runId, index: 1 })));
     assertEqual(next.index, 1, "the walk starts over after the restart");
     await transport.close();
+  });
+
+  test("uvrscope.transport.the-default-open-frame-carries-the-golden-scenario", async () => {
+    // THE DEFAULT FLIPS: a plain load opens the LIVE story pipe, and
+    // that open frame IS the golden request — seed, roster and the
+    // three scenario instants — proven byte-for-byte through the real
+    // service, and the fixture path opens WITHOUT a scenario.
+    const topology = { members: genesisMembers() };
+    const frame = defaultOpenFrame(topology);
+    assertEqual(validateTapeRequest(frame).length, 0, "the default open frame passes the barrel request validator");
+    assertEqual(frame.seed, "story-tape", "the default open carries THE recorded story's seed");
+    if (frame.scenario === undefined) {
+      throw new Error(`the default open frame carries the scenario (default pipeline: ${DEFAULT_PIPELINE})`);
+    }
+    const scenario = frame.scenario;
+    assert(
+      Number.isInteger(scenario.cut_at)
+        && Number.isInteger(scenario.fault_arm_at)
+        && Number.isInteger(scenario.heal_at)
+        && scenario.cut_at <= scenario.fault_arm_at
+        && scenario.fault_arm_at <= scenario.heal_at,
+      "the scenario is three ordered integer instants (the service's semantic law)",
+    );
+
+    // THE GOLDEN: this frame spools the committed story tape
+    // byte-for-byte (the service path — the Worker path is R3's).
+    const committed = await (await fetch(STORY_TAPE_URL)).text();
+    const spooled = await spoolViaService(frame);
+    assertEqual(
+      JSON.stringify(spooled, null, 1),
+      committed,
+      "the default open frame IS the golden request — byte-for-byte through the real service",
+    );
+
+    // The fixture path stays fixture: no scenario rides it, and the
+    // page threads the policy on EVERY open (the restart keeps it).
+    assertEqual(
+      scenarioForPipeline("fixture"),
+      undefined,
+      "the fixture path carries no scenario",
+    );
+    assertEqual(seedForPipeline("fixture"), FIXTURE_SEED, "the fixture path opens the engine's default seed");
+    const fixtureFrame = tapeOpenFrame({
+      seed: seedForPipeline("fixture"),
+      topology,
+      scenario: scenarioForPipeline("fixture"),
+    });
+    assert(!("scenario" in fixtureFrame), "the fixture open frame carries no scenario key");
+    assertEqual(validateTapeRequest(fixtureFrame).length, 0, "the fixture frame passes the barrel");
+
+    // The mock gains the same shape: a scenario-carrying frame is a
+    // contract-valid request at the fixture transport too.
+    const slabs = await loadFixtureSlabs();
+    const mock = createFixtureTransport({ slabs });
+    const firstSlab = slabs[0];
+    assert(firstSlab !== undefined, "the fixture tape carries slab zero");
+    const answered = await mock.send(tapeOpenFrame({
+      seed: FIXTURE_SEED,
+      topology: firstSlab.topology,
+      scenario: scenarioForPipeline("real"),
+    }));
+    assertEqual(answered._type, "slab", "the mock answers a scenario-carrying open (same shape, same barrel)");
+
+    const pageSource = await (await fetch(new URL("../web/uvrscope/page.mjs", import.meta.url))).text();
+    assert(/tapeOpenFrame\(/.test(pageSource), "the page builds open frames through the seam's builder");
+    assert(
+      /scenarioForPipeline\(pipeline\)/.test(pageSource),
+      "every open threads the pipeline's scenario — the restart keeps it",
+    );
+  });
+
+  test("uvrscope.transport.a-new-seed-restart-keeps-the-scenario-and-tells-a-fresh-story", async () => {
+    // THE RESTART SEMANTICS (the DoD): a NEW seed re-opens from
+    // genesis with the SAME scenario — a fresh universe, a fresh
+    // story; the row mints the seed the operator would type.
+    const topology = { members: genesisMembers() };
+    const freshSeed = `fresh-universe-${String(Date.now())}`;
+    const freshFrame = tapeOpenFrame({
+      seed: freshSeed,
+      topology,
+      scenario: scenarioForPipeline(DEFAULT_PIPELINE),
+    });
+    assertEqual(validateTapeRequest(freshFrame).length, 0, "the fresh open frame passes the barrel");
+    if (freshFrame.scenario === undefined) {
+      throw new Error(`the new-seed restart keeps the scenario (default pipeline: ${DEFAULT_PIPELINE})`);
+    }
+    assertEqual(freshFrame.seed, freshSeed, "the restart carries the freshly minted seed");
+
+    const defaultFrame = defaultOpenFrame(topology);
+    if (defaultFrame.scenario === undefined) {
+      throw new Error(`the default frame carries the scenario (default pipeline: ${DEFAULT_PIPELINE})`);
+    }
+    assertEqual(
+      JSON.stringify(freshFrame.scenario),
+      JSON.stringify(defaultFrame.scenario),
+      "the scenario rides the fresh-seed open unchanged — same script, fresh universe",
+    );
+
+    // Through the REAL service: the fresh seed tells a DIFFERENT
+    // story (the events differ — not just the seed field), while both
+    // opens answer valid slabs.
+    const story = await spoolViaService(defaultFrame);
+    const fresh = await spoolViaService(freshFrame);
+    /** @type {Array<[string, Array<Record<string, unknown>>]>} */
+    const sweeps = [["default", story], ["fresh", fresh]];
+    for (const [label, frames] of sweeps) {
+      for (const [index, frame] of frames.entries()) {
+        assertEqual(
+          validateTapeSlab(frame).length,
+          0,
+          `${label} frame ${String(index)} is a contract-valid slab`,
+        );
+      }
+    }
+    assertEqual(fresh[0]?.seed, freshSeed, "the fresh universe opens with the minted seed");
+    assert(
+      JSON.stringify(fresh.map((frame) => frame.events)) !== JSON.stringify(story.map((frame) => frame.events)),
+      "the fresh seed tells a DIFFERENT story than the recorded one (same scenario, fresh draws)",
+    );
+  });
+
+  test("uvrscope.transport.the-same-seed-restart-replays-byte-identically", async () => {
+    // THE RESTART SEMANTICS (the roll-back law): the SAME-seed
+    // restart re-opens at t=0 through the REAL Worker and replays
+    // byte-identically — slabs, timeline blocks and display bytes.
+    const committed = await (await fetch(STORY_TAPE_URL)).text();
+    const worker = new Worker(new URL("../web/tape/worker.mjs", import.meta.url), { type: "module" });
+    const transport = createWorkerTransport({ worker });
+    try {
+      /** @returns {Promise<Array<import("../web/tape/generator.mjs").TapeSlab>>} */
+      const walk = async () => {
+        /** @type {Array<import("../web/tape/generator.mjs").TapeSlab>} */
+        const frames = [];
+        const first = acceptTapeReply(await transport.send(defaultOpenFrame({ members: genesisMembers() })));
+        if (first._type !== "slab") {
+          throw new Error(`the default open was refused: ${JSON.stringify(first)}`);
+        }
+        frames.push(first);
+        for (let index = 1; index < STORY_SLAB_COUNT; index += 1) {
+          const next = acceptTapeReply(await transport.send({ _type: "tape_next", run_id: first.run_id, index }));
+          if (next._type !== "slab") {
+            throw new Error(`tape_next ${String(index)} was refused: ${JSON.stringify(next)}`);
+          }
+          frames.push(next);
+        }
+        return frames;
+      };
+      const first = await walk();
+      assertEqual(
+        JSON.stringify(first, null, 1),
+        committed,
+        "the default pipe's walk IS the committed story — byte-for-byte through the real Worker",
+      );
+      const second = await walk(); // the same-seed restart: tape_open again
+      assertEqual(
+        JSON.stringify(second, null, 1),
+        JSON.stringify(first, null, 1),
+        "the same-seed restart spools byte-identical slabs",
+      );
+
+      const seam = await createTimelineTransform();
+      const blocksA = seam.transform(first);
+      const blocksB = seam.transform(second);
+      assertEqual(
+        JSON.stringify(blocksB),
+        JSON.stringify(blocksA),
+        "the replayed timeline blocks are byte-identical through the real wasm seam",
+      );
+      const rowsA = /** @type {Array<any>} */ (blocksA.flatMap((block) => block.rows));
+      const rowsB = /** @type {Array<any>} */ (blocksB.flatMap((block) => block.rows));
+      for (const playhead of [0, 520, 2_000, 3_050, 8_800, 15_000, 36_600, 45_000, 61_040, 119_279]) {
+        assertEqual(
+          displayBytes(resolveDisplay(rowsB, playhead)),
+          displayBytes(resolveDisplay(rowsA, playhead)),
+          `the replay at display ${String(playhead)} ms is byte-identical`,
+        );
+      }
+    } finally {
+      transport.close();
+    }
   });
 
 }

@@ -7,21 +7,21 @@
  * construction), and the refill latch releases on a rejected send
  * (Q6-D2).
  *
- * THE DEFAULT IS THE STORY, END TO END (run 3): `pipeline: "story"`
- * serves the backend lane's pre-recorded story tape
- * (`web/tape/story-tape-uvr-default.json`, read-only) slab-by-slab
- * through the fixture transport, and runs EVERY slab through the REAL
- * `uvr-timeline.wasm` transform (ABI 2, cursor threaded) — tape slabs
- * -> wasm -> timeline -> the upserted renderer. The scripted nemesis
- * rides the TAPE itself, so this path needs no Worker scenario
- * channel. The CONFORMANCE fixture (`pipeline: "conformance"`) stays
- * the rendering corpus behind the fixture transform; `pipeline: "real"`
- * is the live Worker + wasm path. Any `{ transport }` / `{
+ * THE DEFAULT IS THE LIVE STORY PIPE: a plain load boots the REAL
+ * Worker transport and the REAL `uvr-timeline.wasm` transform (ABI 2,
+ * cursor threaded), and the open frame carries the STORY seed, the
+ * genesis roster and the SCENARIO (the nemesis instants — cut, arm,
+ * heal — the golden request uses): the backend spools THE story live,
+ * byte-reproducible, and a fresh seed with the same scenario tells a
+ * fresh story. `pipeline: "fixture"` keeps the rendering corpus behind
+ * the fixture seams; `pipeline: "story"` keeps the pre-recorded story
+ * tape through the real wasm seam. Any `{ transport }` / `{
  * transform }` injection overrides the pipeline: same shapes either
  * way — page, player and renderer cannot tell.
  *
  * R3 still stands: the pre-open roster is the derived genesis law and
- * the seed comes from the seed element (`DEFAULT_SEED` initially).
+ * the seed comes from the seed element (the recorded story's seed on
+ * the live pipe initially; `DEFAULT_SEED` on the fixture corpora).
  * `onBufferEnd: "hold"` (default) holds by the player's own clamp;
  * `"loop"` re-opens explicitly. Quiet load: one paint at playhead zero,
  * no dispatch, until the operator presses a control.
@@ -59,6 +59,7 @@ import {
   createWorkerTransport,
   genesisMembers,
   readFixtureSlabs,
+  tapeOpenFrame,
 } from "./transport.mjs";
 import { displayEnd, factRowTimes, readTimelineBlocks } from "./timeline-contract.mjs";
 import { createFixtureTransform, createTimelineTransform } from "./transform-seam.mjs";
@@ -66,7 +67,7 @@ import { createFixtureTransform, createTimelineTransform } from "./transform-sea
 /** The committed tape fixture: the mock transport's blocks. */
 const TAPE_FIXTURE_URL = new URL("fixtures/tape-fixture-uvr-default.json", import.meta.url);
 
-/** The committed conformance fixture: the rendering corpus's rows. */
+/** The committed rendering-corpus fixture: the fixture pipeline's rows. */
 const TIMELINE_FIXTURE_URL = new URL("fixtures/timeline-fixture-uvr-default.json", import.meta.url);
 
 /** The backend lane's pre-recorded STORY tape: run 3's default corpus (read-only). */
@@ -121,6 +122,53 @@ function workerTransport(doc) {
   });
 }
 
+/** The recorded story's seed (the golden request's law). */
+export const STORY_SEED = "story-tape";
+
+/** The nemesis script as it rides the open frame: cut, arm, heal. */
+export const STORY_SCENARIO = Object.freeze({ cut_at: 1_800, fault_arm_at: 4_300, heal_at: 8_000 });
+
+/** The pipeline a plain page load runs: the LIVE story pipe. */
+export const DEFAULT_PIPELINE = "real";
+
+/**
+ * The scenario policy: the LIVE story pipe's opens carry the scripted
+ * nemesis (the backend spools THE story from it); the fixture corpora
+ * open without one.
+ *
+ * @param {string} pipeline
+ * @returns {import("./transport.mjs").TapeScenario | undefined}
+ */
+export function scenarioForPipeline(pipeline) {
+  return pipeline === "real" ? STORY_SCENARIO : undefined;
+}
+
+/**
+ * The seed policy: the live story pipe opens THE recorded story's
+ * seed; the fixture corpora open the engine's default seed.
+ *
+ * @param {string} pipeline
+ * @returns {string}
+ */
+export function seedForPipeline(pipeline) {
+  return pipeline === "real" ? STORY_SEED : DEFAULT_SEED;
+}
+
+/**
+ * The plain-load open frame: the DEFAULT pipe's seed, genesis roster
+ * and scenario — the frame the batteries pin to the golden.
+ *
+ * @param {{ members: Array<{ system: string, node: string, weight: number }> }} topology
+ * @returns {import("./transport.mjs").TapeOpenFrame}
+ */
+export function defaultOpenFrame(topology) {
+  return tapeOpenFrame({
+    seed: seedForPipeline(DEFAULT_PIPELINE),
+    topology,
+    scenario: scenarioForPipeline(DEFAULT_PIPELINE),
+  });
+}
+
 /**
  * Bootstraps the page over the timeline pipeline, quiet.
  *
@@ -128,15 +176,14 @@ function workerTransport(doc) {
  * @param {object} [options]
  * @param {import("./transport.mjs").TapeTransport} [options.transport] the tape seam — the real Worker by default, the fixture mock injectable
  * @param {{ transform: (tapeBlocks: unknown[]) => import("./timeline-contract.mjs").TimelineBlock[] }} [options.transform] the transform seam — the real wasm seam by default, the fixture mock injectable
- * @param {"story" | "conformance" | "real"} [options.pipeline] which corpus/seams to run — "story" (default) plays the pre-recorded story tape slab-by-slab through the REAL wasm seam; "conformance" runs the rendering corpus behind the fixture seam; "real" runs the live Worker + wasm
- * @param {boolean} [options.useFixtures] deprecated alias for `pipeline: "conformance"`
+ * @param {"story" | "fixture" | "real"} [options.pipeline] which corpus/seams to run — "real" (default) runs the LIVE story pipe: Worker + real wasm, the open frame carrying the story seed and the scenario; "fixture" runs the rendering corpus behind the fixture seams; "story" plays the pre-recorded story tape through the real wasm seam
+ * @param {boolean} [options.useFixtures] deprecated alias for `pipeline: "fixture"`
  * @param {BufferEnd} [options.onBufferEnd] hold (by clamp) or loop (re-open) at the buffer's end
  * @param {string} [options.seed] the seed element's initial string
  * @returns {Promise<UvrscopePage>}
  */
 export async function bootUvrscope(doc = document, options = {}) {
   const onBufferEnd = options.onBufferEnd ?? "hold";
-  const seed = options.seed ?? DEFAULT_SEED;
 
   const svg = doc.querySelector("svg#scene");
   const status = doc.querySelector("#status");
@@ -145,12 +192,13 @@ export async function bootUvrscope(doc = document, options = {}) {
     throw new Error("uvrscope.html is missing its #scene, #status or uvrscope-player");
   }
 
-  // THE DEFAULT IS THE STORY, END TO END: the pre-recorded story
-  // tape's slabs through the fixture transport and the REAL wasm
-  // transform. `pipeline: "real"` swaps the transport for the live
-  // Worker; `pipeline: "conformance"` keeps the rendering corpus; any
-  // injection wins — the shapes never differ.
-  const pipeline = options.pipeline ?? (options.useFixtures === true ? "conformance" : "story");
+  // THE DEFAULT IS THE LIVE STORY PIPE: the real Worker (which spools
+  // THE story from the scenario channel) and the REAL wasm transform.
+  // `pipeline: "story"` keeps the pre-recorded tape, `pipeline:
+  // "fixture"` the rendering corpus; any injection wins — the shapes
+  // never differ.
+  const pipeline = options.pipeline ?? (options.useFixtures === true ? "fixture" : DEFAULT_PIPELINE);
+  const seed = options.seed ?? seedForPipeline(pipeline);
   /** @type {import("./transport.mjs").TapeTransport} */
   let transport;
   if (options.transport !== undefined) {
@@ -167,11 +215,11 @@ export async function bootUvrscope(doc = document, options = {}) {
   let seam;
   if (options.transform !== undefined) {
     seam = options.transform;
-  } else if (pipeline === "conformance") {
+  } else if (pipeline === "fixture") {
     seam = createFixtureTransform({ blocks: await loadFixture(TIMELINE_FIXTURE_URL, readTimelineBlocks) });
   } else {
-    // "story" (default) and "real": the REAL wasm seam — the story's
-    // slabs are warped live, cursor threaded through the whole buffer.
+    // "real" (default) and "story": the REAL wasm seam — the slabs
+    // are warped live, cursor threaded through the whole buffer.
     seam = await createTimelineTransform();
   }
   const renderer = createTimelineRenderer(svg);
@@ -264,7 +312,11 @@ export async function bootUvrscope(doc = document, options = {}) {
    */
   const open = async (requestedSeed) => {
     const reply = acceptTapeReply(
-      await transport.send({ _type: "tape_open", seed: requestedSeed, topology }),
+      await transport.send(tapeOpenFrame({
+        seed: requestedSeed,
+        topology,
+        scenario: scenarioForPipeline(pipeline),
+      })),
     );
     if (reply._type !== "slab") {
       const refusal = /** @type {import("./transport.mjs").TapeRefusal} */ (reply);
