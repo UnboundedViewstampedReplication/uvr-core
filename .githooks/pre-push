@@ -78,6 +78,7 @@ fi < /dev/null
 # tree does not have — --manifest-path is the equivalent lane — plus the
 # wasm build check, both with warnings denied by the exports above.
 cargo test --manifest-path uvr-timeline/Cargo.toml
+cargo test --locked --manifest-path solver-verus/Cargo.toml
 make wasm-timeline
 
 if [ "$lane" = "fast" ]; then
@@ -89,6 +90,9 @@ if [ "$lane" = "fast" ]; then
 	# module that rots fails here too.
 	cargo clippy --all-targets -- -D warnings
 	cargo test --lib --bins --tests --features serde
+	# The shipped C ABI: the solver, planner, overlap and replica seams
+	# are exercised on every push, not only at the PR or release lanes.
+	cargo test --lib --bins --tests --features c-abi
 	cargo check --all-targets --features tbio-lifecycle
 	echo "pre-push: the gate is green, the push proceeds"
 	exit 0

@@ -22,25 +22,29 @@ RATE       ?= 20
 INTERVAL   ?= 10
 WORKLOAD   ?= lin-kv
 
-.PHONY: help build wasm browser-check check test corpus-export test-clean test-rust maelstrom-python test-partition test-kill test-resurrect test-all test-rust solver-driver replica-self-check serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-bootstrap zig zig-test demo
+.PHONY: help build wasm browser-check check test corpus-export test-clean test-rust maelstrom-python test-partition test-kill test-resurrect test-all test-rust solver-driver replica-self-check check-abi-parity build-abi-parity serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-test
 
-zig-bootstrap:
-	@bash zig/bootstrap.sh
+ZIG ?= .zig/tb-0.17.9/zig/zig/zig
+ZIG_TEST_TARGETS := zig/uvr/overlap.zig zig/uvr/planner.zig zig/uvr/solver.zig zig/uvr/capi_overlap.zig
 
-zig: zig-bootstrap
-	@bash zig/build.sh
-
-zig-test: zig-bootstrap
-	@set -euo pipefail; \
+# The translated kernel's lane. No bootstrap and no vendored tree: the tool
+# comes from the ignored .zig/ directory a one-time tooling install puts
+# there, and the lane fails plainly if it is missing.
+zig-test:
+	@test -x "$(ZIG)" || { echo "zig-test: no $(ZIG); install the pinned toolchain into .zig/ (no fetcher in this tree)" >&2; exit 2; }
+	@set -e; \
 	T=""; \
-	if [[ "$$(uname -s)" == "Darwin" ]]; then \
-	  A="$$(uname -m)"; [[ "$$A" == "arm64" ]] && A="aarch64"; \
+	if [ "$$(uname -s)" = "Darwin" ]; then \
+	  A="$$(uname -m)"; [ "$$A" = "arm64" ] && A="aarch64"; \
 	  T="-target $$A-macos.14.0"; \
 	fi; \
-	.zig/tb-0.17.9/zig/zig/zig test -lc $$T --dep stdx -Mroot=zig/root.zig -Mstdx=zig/stdx/stdx.zig
+	for t in $(ZIG_TEST_TARGETS); do $(ZIG) test -lc $$T "$$t"; done
 
-demo: zig-bootstrap
-	@bash examples/uvr-reincarnation/build.sh
+build-abi-parity:
+	@test -x "$(ZIG)" || { echo "build-abi-parity: no $(ZIG); install the pinned toolchain into .zig/" >&2; exit 2; }
+	@mkdir -p .tmp
+	$(ZIG) build-exe -lc -target $$(uname -m | sed s/arm64/aarch64/)-macos.14.0 --dep capi -Mroot=zig/uvr/driver/main.zig -Mcapi=zig/uvr/capi_overlap.zig -femit-bin=.tmp/abi_driver
+	./.tmp/abi_driver > .tmp/abi-driver-zig.txt
 
 help:
 	@echo "make test            - the Rust test suite"
@@ -64,10 +68,7 @@ help:
 	@echo "make docs            - regenerate the site, all six paper artefacts and the committed lab book, and report the gates"
 	@echo "make callgraph       - regenerate .tmp/callgraph.json and .tmp/callgraph.dot (requires cargo-callgraph)"
 	@echo "make e2e             - Docker: build image and run all Maelstrom tests"
-	@echo "make zig             - bootstrap the pinned Zig 0.14.1 under .zig/ and build + test the vendored lib"
-	@echo "make zig-bootstrap   - fetch the pinned TigerBeetle tree and Zig toolchain into .zig/"
-	@echo "make zig-test        - run the vendored Zig suite only"
-	@echo "make demo            - build and run the uvr-reincarnation demo driver"
+	@echo "make zig-test        - the translated kernel's Zig test suite"
 	@echo "make tla             - Docker: model-check the TLA+ safety models"
 	@echo "make tla-even        - Docker: exhaustively check the even-split transition"
 	@echo "make tla-deep        - Docker: fixed-seed crash/overlap simulations"
@@ -224,6 +225,20 @@ planner-tests:
 replica-self-check:
 	cargo build --features c-abi,maelstrom
 	python3 scripts/uvr_replica_ffi.py --self-check
+
+# Cross-implementation ABI parity: the Rust shim and the Zig ABI answer the
+# same nine-step choreography byte for byte. The golden half lives in
+# tests/compliance/zig-abi-golden.txt and the Rust test regenerates the same
+# lines; the diff is the gate.
+check-abi-parity: build-abi-parity
+	cargo test --features c-abi --test overlap_cross_abi_differential
+	diff .tmp/abi-driver-zig.txt tests/compliance/zig-abi-golden.txt
+
+build-abi-parity:
+	@test -x "$(ZIG)" || { echo "build-abi-parity: no $(ZIG); install the pinned toolchain into .zig/" >&2; exit 2; }
+	@mkdir -p .tmp
+	$(ZIG) build-exe -lc -target $$(uname -m | sed s/arm64/aarch64/)-macos.14.0 --dep capi -Mroot=zig/uvr/driver/main.zig -Mcapi=zig/uvr/capi_overlap.zig -femit-bin=.tmp/abi_driver
+	./.tmp/abi_driver > .tmp/abi-driver-zig.txt
 
 test-partition: build
 	$(call run_maelstrom,--nemesis partition --nemesis-interval $(INTERVAL))
