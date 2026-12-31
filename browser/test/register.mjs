@@ -10,6 +10,7 @@ import { registerClusterRunTests } from "./cluster-run.mjs";
 import { registerClusterMiddleTests } from "./cluster-middle.mjs";
 import { registerClusterNetworkTests } from "./cluster-network.mjs";
 import { registerClusterJournalTests } from "./cluster-journal.mjs";
+import { registerAssemblyEdgesTests } from "./assembly-edges.mjs";
 import { registerContractsTests } from "./contracts.mjs";
 import { registerContractsEdgesTests } from "./contracts-edges.mjs";
 import { registerEventQueueTests } from "./event-queue.mjs";
@@ -20,6 +21,7 @@ import { registerMiddleEdgesTests } from "./middle-edges.mjs";
 import { registerMiddleStrandTests } from "./middle-strand.mjs";
 import { registerNetworkTests } from "./network.mjs";
 import { registerPageLawTests } from "./pagelaw.mjs";
+import { registerPageLawEdgesTests } from "./pagelaw-edges.mjs";
 import { registerRefusalTests } from "./refusals.mjs";
 import { registerSchedulerTests } from "./scheduler.mjs";
 import { registerScenarioTests } from "./scenarios.mjs";
@@ -34,6 +36,7 @@ import { registerStoreEdgesTests } from "./store-edges.mjs";
  */
 export async function registerAll() {
   registerAssemblyTests();
+  registerAssemblyEdgesTests();
   registerMarshallerTests();
   registerRefusalTests();
   registerScenarioTests();
@@ -48,6 +51,7 @@ export async function registerAll() {
   registerClusterMiddleTests();
   registerNetworkTests();
   registerPageLawTests();
+  registerPageLawEdgesTests();
   registerClusterNetworkTests();
   registerContractsTests();
   registerStoreTests();
