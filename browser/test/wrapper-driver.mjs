@@ -9,6 +9,7 @@
  * because the batteries compare stored bytes against live journals.
  */
 import { SIM_CONFIG } from "../web/config.mjs";
+import { createNetwork } from "../web/network.mjs";
 import { stampOut } from "../web/middle.mjs";
 import { loadUvr } from "../web/replica.mjs";
 
@@ -82,4 +83,52 @@ export async function stampedCluster(bytes, spec = {}) {
  * @typedef {object} StampedCluster
  * @property {import("../web/middle.mjs").ReplicaWrapper[]} wrappers
  * @property {import("../web/middle.mjs").HostStore} store
+ */
+
+/**
+ * A mulberry32-seeded `Math.random`-shaped draw: deterministic in [0, 1),
+ * the replay seed the network and any clock draw ride. The same generator
+ * `test/network.mjs` holds locally; the composed ring needs one too.
+ *
+ * @param {number} seed
+ * @returns {() => number}
+ */
+export function seeded(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Composes the cluster with its fiction network: `size` wrappers on one
+ * in-memory substrate plus one `createNetwork` over the seeded rng, so its
+ * deliveryDelay draws are replayable. The wrappers come back in identity
+ * order; `wrappers[0]` is the initial view's leader.
+ *
+ * @param {Uint8Array<ArrayBuffer>} bytes the compiled module bytes
+ * @param {object} [spec]
+ * @param {number} [spec.size] the cluster's size; defaults to the frozen config's count
+ * @param {string} [spec.run] the run id inside the storage keys
+ * @param {number} [spec.seed] the replay seed of the network's draws
+ * @returns {Promise<StampedNetwork>}
+ */
+export async function stampedNetwork(bytes, spec = {}) {
+  const stamped = await stampedCluster(bytes, { size: spec.size, run: spec.run ?? "default" });
+  const network = createNetwork({ rng: seeded(spec.seed ?? 0) });
+  return { wrappers: stamped.wrappers, store: stamped.store, network };
+}
+
+/**
+ * One stamped cluster with its fiction network: the wrappers in identity
+ * order, the journal substrate, and the seeded network the wire rides.
+ *
+ * @typedef {object} StampedNetwork
+ * @property {import("../web/middle.mjs").ReplicaWrapper[]} wrappers
+ * @property {import("../web/middle.mjs").HostStore} store
+ * @property {import("../web/network.mjs").Network} network
  */

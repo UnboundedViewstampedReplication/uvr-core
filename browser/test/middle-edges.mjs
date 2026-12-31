@@ -127,6 +127,33 @@ function assertWrittenThrough(store, wrapper, label) {
 }
 
 /**
+ * A substrate that throws at the `atCount`-th write of exactly `failKey`
+ * and works otherwise — the cascade barrier's fault, injected at one
+ * wrapper's write-through without disturbing the cluster's other keys.
+ *
+ * @param {string} failKey the key whose writes count for the fault
+ * @param {number} atCount the one-based write index that throws
+ * @returns {import("../web/middle.mjs").HostStore & { entries: Map<string, string> }}
+ */
+function failingStoreOnKey(failKey, atCount) {
+  const entries = new Map();
+  let seen = 0;
+  return {
+    entries,
+    get: (key) => entries.get(key) ?? null,
+    set: (key, value) => {
+      if (key === failKey) {
+        seen += 1;
+        if (seen === atCount) {
+          throw new Error("storage quota exceeded");
+        }
+      }
+      entries.set(key, value);
+    },
+  };
+}
+
+/**
  * Registers the wrapper's edge batteries.
  *
  * @returns {void}
@@ -390,6 +417,166 @@ export function registerMiddleEdgesTests() {
       assert(seen.apply > 0, "the script logged an apply row");
     } finally {
       for (const wrapper of wrappers) {
+        wrapper.free();
+      }
+    }
+  });
+
+  test("middle.store-fault-at-the-cascade-barrier", async () => {
+    const bytes = await uvrWasmBytes();
+    // The control: the identical script on a healthy substrate — what a
+    // clean landing routes, releases and logs, as the no-re-attribution
+    // discriminator.
+    const control = await stamped(bytes, 3, recordingStore(), "control2");
+    // The faulted run: the leader's write #4 — the cascade's
+    // acknowledgement persist, the SECOND barrier site — throws. The key
+    // is the wrapper's own (`uvr-sim:<run>:<host32>`), knowable before the
+    // stamp, so the fault is scoped to the leader's key while the
+    // cluster's other journals write through untouched.
+    const faultKey = `uvr-sim:relay:${hex32(1)}`;
+    const faultStore = failingStoreOnKey(faultKey, 4);
+    const faulted = await stamped(bytes, 3, faultStore, "relay");
+    try {
+      /**
+       * The common script to the held acceptances, per cluster: tick, then
+       * propose, then both peers' accepts. The leader's own writes so far:
+       * #1 the tick's persist, #2 the propose's persist.
+       *
+       * @param {import("../web/middle.mjs").ReplicaWrapper[]} clusterWrappers the cluster in identity order
+       * @returns {{ from: import("../web/middle.mjs").ReplicaWrapper, message: Uint8Array }[]} the peer acceptances to the leader
+       */
+      const driveToAcceptances = (clusterWrappers) => {
+        const [leader, peer2, peer3] = clusterWrappers;
+        assertEqual(leader.step({ kind: INPUT_KIND.TICK, tick: 10 }).code, 0, "the tick publishes");
+        const proposed = leader.step({
+          kind: INPUT_KIND.PROPOSE,
+          tick: 20,
+          msb: 7,
+          lsb: 9,
+          payload: new TextEncoder().encode("hello"),
+        });
+        assertEqual(proposed.code, 0, "the propose publishes");
+        const acceptances = [];
+        for (const send of proposed.effects.filter((effect) => effect.kind === EFFECT_KIND.SEND)) {
+          const target = send.to === peer2.own ? peer2 : peer3;
+          const arrival = deliver(target, 25, leader.own, send.message);
+          assertEqual(arrival.code, 0, "the accept publishes at its peer");
+          for (const reply of arrival.effects.filter(
+            (effect) => effect.kind === EFFECT_KIND.SEND && effect.to === leader.own,
+          )) {
+            acceptances.push({ from: target, message: reply.message });
+          }
+        }
+        assertEqual(acceptances.length, 2, "both acceptances came back");
+        return acceptances;
+      };
+      const controlLandingFrom = driveToAcceptances(control)[0];
+      const controlLanding = deliver(control[0], 30, controlLandingFrom.from.own, controlLandingFrom.message);
+      assertEqual(controlLanding.code, 0, "the control's landing publishes through both barriers");
+      assertEqual(
+        controlLanding.effects.map((effect) => effect.kind).join(","),
+        `${EFFECT_KIND.APPLY},${EFFECT_KIND.SEND},${EFFECT_KIND.SEND}`,
+        "the control's landing releases the apply and its re-broadcasts",
+      );
+      const controlLeader = control[0];
+      assert(
+        controlLeader.progress().applied > 2n,
+        `the control's landing cascaded to the acknowledgement (${controlLeader.progress().applied})`,
+      );
+
+      // The faulted run, same script: the landing's own persist is the
+      // leader's write #3 and succeeds; the acknowledgement's persist is
+      // write #4 and faults — with the landing's two re-broadcasts
+      // pending — so the step throws, named.
+      const faultedLandingFrom = driveToAcceptances(faulted)[0];
+      const faultedLeader = faulted[0];
+      const beforeFault = faultedLeader.progress().committed;
+      let thrown = null;
+      try {
+        deliver(faultedLeader, 30, faultedLandingFrom.from.own, faultedLandingFrom.message);
+      } catch (error) {
+        thrown = error instanceof Error ? error : new Error(String(error));
+      }
+      if (thrown === null) {
+        throw new Error("the cascading step's barrier must throw");
+      }
+      assert(
+        thrown.message.includes("write-through"),
+        `the thrown fault names the write-through: ${thrown.message}`,
+      );
+      assert(thrown.message.includes(faultedLeader.host), `the thrown fault names the host: ${thrown.message}`);
+      // The fault is recorded as its own refuse row at the input's logical
+      // time, naming the cascaded acknowledgement.
+      const faultRows = faultedLeader.log();
+      const faultRow = faultRows[faultRows.length - 1];
+      assertEqual(faultRow.row, "refuse", "the fault is recorded as a refuse row");
+      assertEqual(faultRow.at, 30, "the row carries the faulted input's logical time");
+      assertEqual(faultRow.input, INPUT_KIND.APPLIED, "the row names the cascaded input kind");
+      assert(
+        typeof faultRow.reason === "string" && faultRow.reason.includes("write-through"),
+        `the row's reason names the write-through: ${String(faultRow.reason)}`,
+      );
+      assertEqual(faultedLeader.lastRefusal(), null, "the seam's own refusal channel stays clean");
+      // The landing still published: the acknowledgement's raw step landed
+      // before its barrier faulted — the same frontier the control reached.
+      const controlFrontier = `${controlLeader.progress().accepted},${controlLeader.progress().committed},${controlLeader.progress().applied}`;
+      assertEqual(
+        `${faultedLeader.progress().accepted},${faultedLeader.progress().committed},${faultedLeader.progress().applied}`,
+        controlFrontier,
+        "the fault left the core's frontiers exactly as the control's",
+      );
+      const pendingSiblingsBeforeFault = faultRows.filter((row) => row.row === "send" && row.at === 30).length;
+      assertEqual(
+        pendingSiblingsBeforeFault,
+        0,
+        "the pending re-broadcasts never surfaced as rows — not even at their own step",
+      );
+      // Neither stranded effect ever re-attributes: both runs' next bare
+      // tick releases exactly its own effects and logs exactly its own row.
+      const controlNext = controlLeader.step({ kind: INPUT_KIND.TICK, tick: 40 });
+      const faultedNext = faultedLeader.step({ kind: INPUT_KIND.TICK, tick: 40 });
+      assertEqual(controlNext.code, 0, "the control's next tick steps");
+      assertEqual(faultedNext.code, 0, "the faulted run's next tick steps");
+      /**
+       * The message bytes of a step's effects, in order.
+       *
+       * @param {import("../web/marshaller.mjs").CopiedEffect[]} effects
+       * @returns {string}
+       */
+      const wireOf = (effects) =>
+        effects.map((effect) => `${effect.kind}:${BigInt(effect.to)}:${effect.message.length}`).join("|");
+      assertEqual(
+        wireOf(faultedNext.effects),
+        wireOf(controlNext.effects),
+        "the step after the fault releases exactly its own effects — the stranded sibling never rides along",
+      );
+      /**
+       * The JSON lines of every row at or after a logical time.
+       *
+       * @param {import("../web/middle.mjs").LogRow[]} rows
+       * @returns {string}
+       */
+      const rowsAt = (rows) =>
+        rows
+          .filter((row) => row.at >= 40)
+          .map((row) => JSON.stringify(row))
+          .join("\n");
+      assertEqual(
+        rowsAt(faultedLeader.log()),
+        rowsAt(controlLeader.log()),
+        "the rows after the fault are the control's rows — nothing re-logged at the later time",
+      );
+      // The next successful barrier catches the store up.
+      assertEqual(
+        faultStore.get(faultKey),
+        hexOf(faultedLeader.journal()),
+        "the successful barrier after the fault writes the live journal through",
+      );
+    } finally {
+      for (const wrapper of control) {
+        wrapper.free();
+      }
+      for (const wrapper of faulted) {
         wrapper.free();
       }
     }
