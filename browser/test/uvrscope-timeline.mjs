@@ -21,7 +21,7 @@ import {
   readTimelineBlocks,
   factRowTimes,
 } from "../web/uvrscope/timeline-contract.mjs";
-import { createFixtureTransform } from "../web/uvrscope/transform-seam.mjs";
+import { createFixtureTransform, createTimelineTransform, assertAbiVersion } from "../web/uvrscope/transform-seam.mjs";
 import {
   createRowResolver,
   resolveDisplay,
@@ -457,6 +457,93 @@ export function registerUvrscopeTimelineTests() {
       "a tape block that fails the perimeter is refused before serving",
     );
     assert(/tape block 0/.test(badMessage), `the refusal names the tape block, got: ${badMessage}`);
+  });
+
+  test("uvrscope.timeline.real-seam-output-passes-the-real-barrel", async () => {
+    // THE SWAP: tape blocks through the real `uvr-timeline.wasm`
+    // (contract IN in Rust), the output through the REAL JS barrel
+    // (contract OUT), frozen by the same perimeter.
+    const tapeBlocks = await loadFixtureSlabs();
+    const seam = await createTimelineTransform();
+    const blocks = seam.transform(tapeBlocks.slice(0, 1));
+    assertEqual(blocks.length, 1, "one tape slab yields one timeline block");
+    const checked = readTimelineBlocks([blocks[0]]);
+    assertEqual(checked.length, 1, "the real seam's output validates through the real barrel");
+    assertEqual(checked[0]?.contract, "timeline/1", "the contract word is stamped");
+    assertEqual(checked[0]?.from, tapeBlocks[0]?.from, "the block's window mirrors its slab's");
+    assertEqual(checked[0]?.to, tapeBlocks[0]?.to, "…to included");
+    const rows = checked[0]?.rows ?? [];
+    assert(rows.length > 0, "the real transform emits rows");
+    let previous = { at: -1, seq: -1 };
+    for (const row of rows) {
+      const typed = /** @type {{ _type: string, at: number, seq: number }} */ (row);
+      const after =
+        typed.at > previous.at || (typed.at === previous.at && typed.seq > previous.seq);
+      assert(after, `real rows are monotone in (at, seq): ${JSON.stringify(typed)}`);
+      previous = { at: typed.at, seq: typed.seq };
+    }
+    const kinds = new Set(rows.map((row) => /** @type {{ _type: string }} */ (row)._type));
+    assert(kinds.has("put"), "the real output carries put rows");
+    assert(kinds.has("move"), "the real output carries move rows");
+    assert(kinds.has("tick"), "the real output carries UI ticks");
+    assert(Object.isFrozen(checked[0]), "the seam's blocks leave frozen");
+    const wordsRow = rows.find(
+      (row) => /** @type {{ _type: string }} */ (row)._type === "put"
+        && /** @type {{ draw: { kind: string } }} */ (row).draw?.kind === "words",
+    );
+    if (wordsRow !== undefined) {
+      const text = /** @type {{ draw: { text: string } }} */ (wordsRow).draw.text;
+      assert(!/\d+\.\d{4,}/.test(text), `the real seam's words carry no float residue: ${text}`);
+    }
+  });
+
+  test("uvrscope.timeline.real-seam-refusals-are-named", async () => {
+    const tapeBlocks = await loadFixtureSlabs();
+    const seam = await createTimelineTransform();
+
+    const message = assertThrows(
+      () => seam.transform([{ _type: "slab" }]),
+      "a slab missing its envelope is refused by the crate, named",
+    );
+    assert(/tape slab|tape block/.test(message), `the refusal carries the crate's name, got: ${message}`);
+
+    const notArray = assertThrows(
+      () => seam.transform(/** @type {any} */ ("nope")),
+      "a non-array input to the seam is refused",
+    );
+    assert(/array/.test(notArray), `the refusal names the shape, got: ${notArray}`);
+
+    const version = assertThrows(() => assertAbiVersion(99), "a version mismatch refuses by name before the first call");
+    assert(/version/i.test(version), `the refusal names the version, got: ${version}`);
+    assertAbiVersion(1);
+
+    // A refusal names WHICH tape block failed.
+    const indexed = assertThrows(
+      () => seam.transform([tapeBlocks[0], /** @type {any} */ ({ _type: "slab" })]),
+      "the second block's failure is refused",
+    );
+    assert(/tape block 1/.test(indexed), `the refusal names the block index, got: ${indexed}`);
+  });
+
+  test("uvrscope.timeline.real-seam-prefix-is-byte-identical-on-growth", async () => {
+    // I7 through the REAL seam: the pure, idempotent call means the
+    // grown buffer's prefix equals the earlier answer, byte for byte.
+    const tapeBlocks = await loadFixtureSlabs();
+    const seam = await createTimelineTransform();
+    const one = seam.transform(tapeBlocks.slice(0, 1));
+    const two = seam.transform(tapeBlocks.slice(0, 2));
+    assertEqual(two.length, 2, "two tape slabs yield two timeline blocks");
+    assertEqual(
+      JSON.stringify(two[0]),
+      JSON.stringify(one[0]),
+      "the real transform's prefix is byte-identical across growth (I1/I2)",
+    );
+    const again = seam.transform(tapeBlocks.slice(0, 1));
+    assertEqual(
+      JSON.stringify(again[0]),
+      JSON.stringify(one[0]),
+      "the real transform is idempotent: the same input bytes give the same output bytes",
+    );
   });
 
   test("uvrscope.timeline.q6-flicker-latches-stay-dead", async () => {

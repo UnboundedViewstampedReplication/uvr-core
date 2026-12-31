@@ -7,13 +7,13 @@
  * construction), and the refill latch releases on a rejected send
  * (Q6-D2).
  *
- * THIS ROUND'S DEFAULTS RUN FULLY OFF THE COMMITTED FIXTURES: the tape
- * fixture feeds `createFixtureTransport`, the timeline fixture feeds
- * `createFixtureTransform` — no backend, no transformer, no WASM. At
- * the merge the two seams swap behind `options.transport` /
- * `options.transform` (the Worker and the `uvr-timeline.wasm` loader)
- * and this file does not change: same `{ send }` and `{ transform }`
- * shapes, same splice, same controls.
+ * THE SWAP HAS LANDED: the DEFAULTS are the REAL seams — the Worker
+ * transport (tape blocks) and `createTimelineTransform` over
+ * `browser/wasm/uvr-timeline.wasm` (timeline blocks, both contracts
+ * enforced). The committed fixtures stay the rendering corpus behind
+ * `options.useFixtures` (or any `{ transport }` / `{ transform }`
+ * injection): same shapes either way — page, player and renderer cannot
+ * tell the difference.
  *
  * R3 still stands: the pre-open roster is the derived genesis law and
  * the seed comes from the seed element (`DEFAULT_SEED` initially).
@@ -51,11 +51,12 @@ import { createRowResolver, createTimelineRenderer } from "./renderer.mjs";
 import {
   acceptTapeReply,
   createFixtureTransport,
+  createWorkerTransport,
   genesisMembers,
   readFixtureSlabs,
 } from "./transport.mjs";
 import { factRowTimes, readTimelineBlocks } from "./timeline-contract.mjs";
-import { createFixtureTransform } from "./transform-seam.mjs";
+import { createFixtureTransform, createTimelineTransform } from "./transform-seam.mjs";
 
 /** The committed tape fixture: the mock transport's blocks. */
 const TAPE_FIXTURE_URL = new URL("fixtures/tape-fixture-uvr-default.json", import.meta.url);
@@ -98,12 +99,28 @@ async function loadFixture(url, read) {
 }
 
 /**
+ * The default transport: the REAL Worker (tape blocks), its URL
+ * resolved against the page — the Worker itself anchors the wasm at the
+ * site root (R5's path split).
+ *
+ * @param {Document} doc
+ * @returns {import("./transport.mjs").TapeTransport}
+ */
+function workerTransport(doc) {
+  const worker = new Worker(new URL("web/tape/worker.mjs", doc.baseURI), { type: "module" });
+  return createWorkerTransport({
+    worker: /** @type {import("./transport.mjs").WorkerLike} */ (worker),
+  });
+}
+
+/**
  * Bootstraps the page over the timeline pipeline, quiet.
  *
  * @param {Document} [doc] the page document (injectable for the browser lane)
  * @param {object} [options]
- * @param {import("./transport.mjs").TapeTransport} [options.transport] the tape seam — the fixture mock by default, the Worker injectable at the merge
- * @param {{ transform: (tapeBlocks: unknown[]) => import("./timeline-contract.mjs").TimelineBlock[] }} [options.transform] the transform seam — the fixture mock by default, the WASM loader injectable at the merge
+ * @param {import("./transport.mjs").TapeTransport} [options.transport] the tape seam — the real Worker by default, the fixture mock injectable
+ * @param {{ transform: (tapeBlocks: unknown[]) => import("./timeline-contract.mjs").TimelineBlock[] }} [options.transform] the transform seam — the real wasm seam by default, the fixture mock injectable
+ * @param {boolean} [options.useFixtures] run entirely off the committed fixtures (the rendering corpus) instead of the real seams
  * @param {BufferEnd} [options.onBufferEnd] hold (by clamp) or loop (re-open) at the buffer's end
  * @param {string} [options.seed] the seed element's initial string
  * @returns {Promise<UvrscopePage>}
@@ -119,10 +136,30 @@ export async function bootUvrscope(doc = document, options = {}) {
     throw new Error("uvrscope.html is missing its #scene, #status or uvrscope-player");
   }
 
-  const tapeSlabs = await loadFixture(TAPE_FIXTURE_URL, readFixtureSlabs);
-  const timelineBlocks = await loadFixture(TIMELINE_FIXTURE_URL, readTimelineBlocks);
-  const transport = options.transport ?? createFixtureTransport({ slabs: tapeSlabs });
-  const seam = options.transform ?? createFixtureTransform({ blocks: timelineBlocks });
+  // THE DEFAULTS ARE THE REAL SEAMS: Worker (tape) + wasm transform
+  // (timeline). `options.useFixtures` or any injection keeps the
+  // committed corpus path — the shapes never differ.
+  const useFixtures = options.useFixtures === true;
+  /** @type {import("./transport.mjs").TapeTransport} */
+  let transport;
+  if (options.transport !== undefined) {
+    transport = options.transport;
+  } else if (useFixtures) {
+    const tapeSlabs = await loadFixture(TAPE_FIXTURE_URL, readFixtureSlabs);
+    transport = createFixtureTransport({ slabs: tapeSlabs });
+  } else {
+    transport = workerTransport(doc);
+  }
+  /** @type {{ transform: (tapeBlocks: unknown[]) => import("./timeline-contract.mjs").TimelineBlock[] }} */
+  let seam;
+  if (options.transform !== undefined) {
+    seam = options.transform;
+  } else if (useFixtures) {
+    const timelineBlocks = await loadFixture(TIMELINE_FIXTURE_URL, readTimelineBlocks);
+    seam = createFixtureTransform({ blocks: timelineBlocks });
+  } else {
+    seam = await createTimelineTransform();
+  }
   const renderer = createTimelineRenderer(svg);
   const topology = { members: genesisMembers() };
 
