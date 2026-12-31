@@ -33,7 +33,7 @@ import { createPlayer, pacedWallMs } from "../web/uvrscope/player.mjs";
 import { loadFixtureSlabs } from "./uvrscope-fixtures.mjs";
 
 /** The committed fixture's bytes' SHA-256 — pinned from the cut. */
-const FIXTURE_SHA256 = "57c380ece54f3e039b1c60c47fdbab9b856059425bbf8ed371c40e46f5c44a16";
+const FIXTURE_SHA256 = "0f5343957754321b6bead7c6c378967157c6549dadb40080aced5be567cd69b9";
 
 /** The golden frames, pinned from the observed resolution (I6). */
 const GOLDEN_T0 = `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":2500},"keys":[{"at":0,"v":1},{"at":100,"v":0}]}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":2500},"keys":null}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":2500},"keys":null}],["words",{"subject":"words","draw":{"kind":"words","text":"playing · playhead 0.000 s of 0.000–30.000 s buffered · n1 primary view 0 era 0 · n2 follower view 0 era 0 · n3 follower view 0 era 0 · n1 lead 10 ms of window 2500 ms"},"keys":null}]]`;
@@ -42,17 +42,17 @@ const GOLDEN_T5720 = `[["server:1",{"subject":"server:1","draw":{"kind":"server"
 
 /** The worked example's rows, verbatim from design §2.1. */
 const WORKED_BALL_PUT = {
-  _type: "put", at: 5712, seq: 901, subject: "ball:41",
+  _type: "put", at: 5712, seq: 901, src_at: 5712, subject: "ball:41",
   draw: { kind: "ball", from: 1, to: 2 },
 };
 const WORKED_BALL_MOVE = {
-  _type: "move", at: 5712, seq: 902, subject: "ball:41",
+  _type: "move", at: 5712, seq: 902, src_at: 5712, subject: "ball:41",
   keys: [{ at: 5712, v: 0 }, { at: 5719, v: 1 }],
 };
 const WORKED_TICK = { _type: "tick", at: 5715, seq: 903 };
-const WORKED_BALL_TAKE = { _type: "take", at: 5719, seq: 904, subject: "ball:41" };
+const WORKED_BALL_TAKE = { _type: "take", at: 5719, seq: 904, src_at: 5719, subject: "ball:41" };
 const WORKED_CELL_PUT = {
-  _type: "put", at: 5720, seq: 905, subject: "cell:2:7",
+  _type: "put", at: 5720, seq: 905, src_at: 5720, subject: "cell:2:7",
   draw: { kind: "cell", node: 2, slot: 7, view: 1, tint: 1, committed: false, applied: false },
 };
 
@@ -125,10 +125,12 @@ export function registerUvrscopeTimelineTests() {
     const blocks = await loadTimelineFixture();
     assert(blocks.length >= 2, "the fixture carries at least two blocks for the splice");
     const broken = {
-      contract: "timeline/1",
+      contract: "timeline/2",
       index: 9,
-      from: 0,
-      to: 10,
+      logical_from: 0,
+      logical_to: 10,
+      display_from: 0,
+      display_to: 10,
       first_seq: 0,
       last_seq: 1,
       rows: [{ _type: "put", at: 0, seq: 0 }, { _type: "tick", at: 1, seq: 1 }],
@@ -201,7 +203,13 @@ export function registerUvrscopeTimelineTests() {
       "the worked example's cell row appears verbatim",
     );
     for (const block of blocks) {
-      assertEqual(block.contract, "timeline/1", "every block carries the contract word");
+      assertEqual(block.contract, "timeline/2", "every block carries the v3 contract word");
+      for (const field of ["logical_from", "logical_to", "display_from", "display_to"]) {
+        assert(
+          typeof /** @type {any} */ (block)[field] === "number",
+          `every block carries ${field} (R6 delta c)`,
+        );
+      }
       const first = block.rows[0];
       const last = block.rows[block.rows.length - 1];
       if (first !== undefined) {
@@ -227,7 +235,8 @@ export function registerUvrscopeTimelineTests() {
         previousLast.last_seq + 1,
         "the seam continues seq without a reboot",
       );
-      assertEqual(boundary.from, previousLast.to, "blocks are contiguous windows");
+      assertEqual(boundary.display_from, previousLast.display_to, "blocks are contiguous on the display axis");
+      assertEqual(boundary.logical_from, previousLast.logical_to, "…and on the logical axis");
     }
     const words = rows.filter((row) => /** @type {{ _type: string }} */ (row)._type === "put"
       && /** @type {{ draw: { kind: string } }} */ (row).draw.kind === "words");
@@ -469,9 +478,10 @@ export function registerUvrscopeTimelineTests() {
     assertEqual(blocks.length, 1, "one tape slab yields one timeline block");
     const checked = readTimelineBlocks([blocks[0]]);
     assertEqual(checked.length, 1, "the real seam's output validates through the real barrel");
-    assertEqual(checked[0]?.contract, "timeline/1", "the contract word is stamped");
-    assertEqual(checked[0]?.from, tapeBlocks[0]?.from, "the block's window mirrors its slab's");
-    assertEqual(checked[0]?.to, tapeBlocks[0]?.to, "…to included");
+    assertEqual(checked[0]?.contract, "timeline/2", "the contract word is stamped (v3)");
+    assertEqual(checked[0]?.logical_from, tapeBlocks[0]?.from, "the block's LOGICAL window mirrors its slab's");
+    assertEqual(checked[0]?.logical_to, tapeBlocks[0]?.to, "…to included");
+    assertEqual(checked[0]?.display_from, 0, "the cursor chain starts at display zero");
     const rows = checked[0]?.rows ?? [];
     assert(rows.length > 0, "the real transform emits rows");
     let previous = { at: -1, seq: -1 };
@@ -515,7 +525,7 @@ export function registerUvrscopeTimelineTests() {
 
     const version = assertThrows(() => assertAbiVersion(99), "a version mismatch refuses by name before the first call");
     assert(/version/i.test(version), `the refusal names the version, got: ${version}`);
-    assertAbiVersion(1);
+    assertAbiVersion(2);
 
     // A refusal names WHICH tape block failed.
     const indexed = assertThrows(
@@ -537,6 +547,11 @@ export function registerUvrscopeTimelineTests() {
       JSON.stringify(two[0]),
       JSON.stringify(one[0]),
       "the real transform's prefix is byte-identical across growth (I1/I2)",
+    );
+    assertEqual(
+      two[1]?.display_from,
+      two[0]?.display_to,
+      "the cursor chain: block 1 continues exactly where block 0 ended",
     );
     const again = seam.transform(tapeBlocks.slice(0, 1));
     assertEqual(

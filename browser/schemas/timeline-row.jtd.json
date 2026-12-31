@@ -11,6 +11,7 @@
       "properties": {
         "at": { "type": "uint32" },
         "seq": { "type": "uint32" },
+        "src_at": { "type": "uint32" },
         "subject": { "type": "string" },
         "draw": {
           "discriminator": "kind",
@@ -66,6 +67,7 @@
       "properties": {
         "at": { "type": "uint32" },
         "seq": { "type": "uint32" },
+        "src_at": { "type": "uint32" },
         "subject": { "type": "string" }
       }
     },
@@ -73,6 +75,7 @@
       "properties": {
         "at": { "type": "uint32" },
         "seq": { "type": "uint32" },
+        "src_at": { "type": "uint32" },
         "subject": { "type": "string" },
         "keys": {
           "elements": {

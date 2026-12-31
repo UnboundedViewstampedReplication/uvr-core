@@ -40,19 +40,20 @@ function assertErrorPairs(errors, label) {
 /** The four row kinds' schema key order, as the producers must build them. */
 const ROW_ORDERS = Object.freeze({
   tick: "_type,at,seq",
-  take: "_type,at,seq,subject",
-  move: "_type,at,seq,subject,keys",
-  put: "_type,at,seq,subject,draw",
+  take: "_type,at,seq,src_at,subject",
+  move: "_type,at,seq,src_at,subject,keys",
+  put: "_type,at,seq,src_at,subject,draw",
 });
 
 /** One conforming sample per row variant, keys in schema field order. */
 const ROWS = Object.freeze({
   tick: { _type: "tick", at: 10, seq: 0 },
-  take: { _type: "take", at: 19, seq: 1, subject: "ball:41" },
+  take: { _type: "take", at: 19, seq: 1, src_at: 5719, subject: "ball:41" },
   move: {
     _type: "move",
-    at: 12,
+    at: 0,
     seq: 2,
+    src_at: 5712,
     subject: "ball:41",
     keys: [
       { at: 12, v: 0 },
@@ -63,23 +64,26 @@ const ROWS = Object.freeze({
     _type: "put",
     at: 0,
     seq: 3,
+    src_at: 0,
     subject: "server:2",
     draw: { kind: "server", node: 2, label: "n2", role: "follower", down: false, view: 1, tint: 1 },
   },
-  put_lead: { _type: "put", at: 115, seq: 4, subject: "lead:1", draw: { kind: "lead", node: 1, window: 2500 } },
-  put_ball: { _type: "put", at: 5712, seq: 5, subject: "ball:41", draw: { kind: "ball", from: 1, to: 2 } },
-  put_drop: { _type: "put", at: 90, seq: 6, subject: "drop:7", draw: { kind: "drop", from: 1, to: 3 } },
+  put_lead: { _type: "put", at: 115, seq: 4, src_at: 115, subject: "lead:1", draw: { kind: "lead", node: 1, window: 2500 } },
+  put_ball: { _type: "put", at: 5712, seq: 5, src_at: 5712, subject: "ball:41", draw: { kind: "ball", from: 1, to: 2 } },
+  put_drop: { _type: "put", at: 90, seq: 6, src_at: 90, subject: "drop:7", draw: { kind: "drop", from: 1, to: 3 } },
   put_cell: {
     _type: "put",
-    at: 5720,
+    at: 400,
     seq: 7,
+    src_at: 5720,
     subject: "cell:2:7",
     draw: { kind: "cell", node: 2, slot: 7, view: 1, tint: 1, committed: false, applied: false },
   },
   put_words: {
     _type: "put",
-    at: 5720,
+    at: 520,
     seq: 8,
+    src_at: 5720,
     subject: "words",
     draw: { kind: "words", text: "playing · playhead 5.720 s of 0.000–10.000 s buffered" },
   },
@@ -87,10 +91,12 @@ const ROWS = Object.freeze({
 
 /** A conforming block envelope over a slice of the samples. */
 const BLOCK = Object.freeze({
-  contract: "timeline/1",
+  contract: "timeline/2",
   index: 0,
-  from: 0,
-  to: 100,
+  logical_from: 0,
+  logical_to: 100,
+  display_from: 0,
+  display_to: 520,
   first_seq: 0,
   last_seq: 8,
   rows: [ROWS.tick, ROWS.put_server, ROWS.put_ball, ROWS.move, ROWS.take],
@@ -116,9 +122,10 @@ export function registerTimelineContractTests() {
       );
     }
     assertEqual(validateTimelineBlock(BLOCK).length, 0, "the block envelope validates");
+    assertEqual(BLOCK.contract, "timeline/2", "the version word is timeline/2");
     assertEqual(
       Object.keys(BLOCK).join(","),
-      "contract,index,from,to,first_seq,last_seq,rows",
+      "contract,index,logical_from,logical_to,display_from,display_to,first_seq,last_seq,rows",
       "the block's literal keys sit in the schema's field order",
     );
   });

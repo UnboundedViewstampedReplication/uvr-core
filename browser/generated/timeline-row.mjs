@@ -43,12 +43,16 @@ export function validate(instance) {
       else {
         if (typeof instance["seq"] !== "number" || !Number.isInteger(instance["seq"]) || instance["seq"] < 0 || instance["seq"] > 4294967295) e.push({instancePath: "" + "/seq", schemaPath: "" + "/mapping/move" + "/properties/seq" + "/type"});
       }
+      if (!("src_at" in instance)) e.push({instancePath: "", schemaPath: "" + "/mapping/move" + "/properties/src_at"});
+      else {
+        if (typeof instance["src_at"] !== "number" || !Number.isInteger(instance["src_at"]) || instance["src_at"] < 0 || instance["src_at"] > 4294967295) e.push({instancePath: "" + "/src_at", schemaPath: "" + "/mapping/move" + "/properties/src_at" + "/type"});
+      }
       if (!("subject" in instance)) e.push({instancePath: "", schemaPath: "" + "/mapping/move" + "/properties/subject"});
       else {
         if (typeof instance["subject"] !== "string") e.push({instancePath: "" + "/subject", schemaPath: "" + "/mapping/move" + "/properties/subject" + "/type"});
       }
       for (const k in instance) {
-        if (k !== "_type" && k !== "at" && k !== "keys" && k !== "seq" && k !== "subject") e.push({instancePath: "" + "/" + k, schemaPath: "" + "/mapping/move"});
+        if (k !== "_type" && k !== "at" && k !== "keys" && k !== "seq" && k !== "src_at" && k !== "subject") e.push({instancePath: "" + "/" + k, schemaPath: "" + "/mapping/move"});
       }
     }
   } else if (instance["_type"] === "put") {
@@ -199,12 +203,16 @@ export function validate(instance) {
       else {
         if (typeof instance["seq"] !== "number" || !Number.isInteger(instance["seq"]) || instance["seq"] < 0 || instance["seq"] > 4294967295) e.push({instancePath: "" + "/seq", schemaPath: "" + "/mapping/put" + "/properties/seq" + "/type"});
       }
+      if (!("src_at" in instance)) e.push({instancePath: "", schemaPath: "" + "/mapping/put" + "/properties/src_at"});
+      else {
+        if (typeof instance["src_at"] !== "number" || !Number.isInteger(instance["src_at"]) || instance["src_at"] < 0 || instance["src_at"] > 4294967295) e.push({instancePath: "" + "/src_at", schemaPath: "" + "/mapping/put" + "/properties/src_at" + "/type"});
+      }
       if (!("subject" in instance)) e.push({instancePath: "", schemaPath: "" + "/mapping/put" + "/properties/subject"});
       else {
         if (typeof instance["subject"] !== "string") e.push({instancePath: "" + "/subject", schemaPath: "" + "/mapping/put" + "/properties/subject" + "/type"});
       }
       for (const k in instance) {
-        if (k !== "_type" && k !== "at" && k !== "draw" && k !== "seq" && k !== "subject") e.push({instancePath: "" + "/" + k, schemaPath: "" + "/mapping/put"});
+        if (k !== "_type" && k !== "at" && k !== "draw" && k !== "seq" && k !== "src_at" && k !== "subject") e.push({instancePath: "" + "/" + k, schemaPath: "" + "/mapping/put"});
       }
     }
   } else if (instance["_type"] === "take") {
@@ -219,12 +227,16 @@ export function validate(instance) {
       else {
         if (typeof instance["seq"] !== "number" || !Number.isInteger(instance["seq"]) || instance["seq"] < 0 || instance["seq"] > 4294967295) e.push({instancePath: "" + "/seq", schemaPath: "" + "/mapping/take" + "/properties/seq" + "/type"});
       }
+      if (!("src_at" in instance)) e.push({instancePath: "", schemaPath: "" + "/mapping/take" + "/properties/src_at"});
+      else {
+        if (typeof instance["src_at"] !== "number" || !Number.isInteger(instance["src_at"]) || instance["src_at"] < 0 || instance["src_at"] > 4294967295) e.push({instancePath: "" + "/src_at", schemaPath: "" + "/mapping/take" + "/properties/src_at" + "/type"});
+      }
       if (!("subject" in instance)) e.push({instancePath: "", schemaPath: "" + "/mapping/take" + "/properties/subject"});
       else {
         if (typeof instance["subject"] !== "string") e.push({instancePath: "" + "/subject", schemaPath: "" + "/mapping/take" + "/properties/subject" + "/type"});
       }
       for (const k in instance) {
-        if (k !== "_type" && k !== "at" && k !== "seq" && k !== "subject") e.push({instancePath: "" + "/" + k, schemaPath: "" + "/mapping/take"});
+        if (k !== "_type" && k !== "at" && k !== "seq" && k !== "src_at" && k !== "subject") e.push({instancePath: "" + "/" + k, schemaPath: "" + "/mapping/take"});
       }
     }
   } else if (instance["_type"] === "tick") {

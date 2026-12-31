@@ -150,7 +150,7 @@ if (validateTapeRequest(badR).length === 0) {
   console.error("codegen: validateTapeRequest accepts a corrupt record");
   process.exit(1);
 }
-const goodT = { _type: "put", at: 12, seq: 0, subject: "ball:41", draw: { kind: "ball", from: 1, to: 2 } };
+const goodT = { _type: "put", at: 12, seq: 0, src_at: 5712, subject: "ball:41", draw: { kind: "ball", from: 1, to: 2 } };
 const badT = { ...goodT, draw: { kind: "sparkle" } };
 if (validateTimelineRow(goodT).length !== 0) {
   console.error("codegen: validateTimelineRow rejects a conforming row");
@@ -160,7 +160,7 @@ if (validateTimelineRow(badT).length === 0) {
   console.error("codegen: validateTimelineRow accepts a corrupt row");
   process.exit(1);
 }
-const goodB = { contract: "timeline/1", index: 0, from: 0, to: 100, first_seq: 0, last_seq: 0, rows: [goodT] };
+const goodB = { contract: "timeline/2", index: 0, logical_from: 0, logical_to: 100, display_from: 0, display_to: 520, first_seq: 0, last_seq: 0, rows: [goodT] };
 const badB = { ...goodB, index: "0" };
 if (validateTimelineBlock(goodB).length !== 0) {
   console.error("codegen: validateTimelineBlock rejects a conforming block");

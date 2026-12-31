@@ -23,6 +23,24 @@ pub fn validate(instance: &Value) -> Vec<(String, String)> {
     } else {
       e.push((p.to_string(), format!("{sp}/properties/contract")));
     }
+    if let Some(pv) = obj.get("display_from") {
+      let ip_p_display_from = format!("{p}/display_from");
+      let sp_p_display_from = format!("{sp}/properties/display_from");
+      if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
+        e.push((ip_p_display_from.to_string(), format!("{sp_p_display_from}/type")));
+      }
+    } else {
+      e.push((p.to_string(), format!("{sp}/properties/display_from")));
+    }
+    if let Some(pv) = obj.get("display_to") {
+      let ip_p_display_to = format!("{p}/display_to");
+      let sp_p_display_to = format!("{sp}/properties/display_to");
+      if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
+        e.push((ip_p_display_to.to_string(), format!("{sp_p_display_to}/type")));
+      }
+    } else {
+      e.push((p.to_string(), format!("{sp}/properties/display_to")));
+    }
     if let Some(pv) = obj.get("first_seq") {
       let ip_p_first_seq = format!("{p}/first_seq");
       let sp_p_first_seq = format!("{sp}/properties/first_seq");
@@ -31,15 +49,6 @@ pub fn validate(instance: &Value) -> Vec<(String, String)> {
       }
     } else {
       e.push((p.to_string(), format!("{sp}/properties/first_seq")));
-    }
-    if let Some(pv) = obj.get("from") {
-      let ip_p_from = format!("{p}/from");
-      let sp_p_from = format!("{sp}/properties/from");
-      if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
-        e.push((ip_p_from.to_string(), format!("{sp_p_from}/type")));
-      }
-    } else {
-      e.push((p.to_string(), format!("{sp}/properties/from")));
     }
     if let Some(pv) = obj.get("index") {
       let ip_p_index = format!("{p}/index");
@@ -59,6 +68,24 @@ pub fn validate(instance: &Value) -> Vec<(String, String)> {
     } else {
       e.push((p.to_string(), format!("{sp}/properties/last_seq")));
     }
+    if let Some(pv) = obj.get("logical_from") {
+      let ip_p_logical_from = format!("{p}/logical_from");
+      let sp_p_logical_from = format!("{sp}/properties/logical_from");
+      if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
+        e.push((ip_p_logical_from.to_string(), format!("{sp_p_logical_from}/type")));
+      }
+    } else {
+      e.push((p.to_string(), format!("{sp}/properties/logical_from")));
+    }
+    if let Some(pv) = obj.get("logical_to") {
+      let ip_p_logical_to = format!("{p}/logical_to");
+      let sp_p_logical_to = format!("{sp}/properties/logical_to");
+      if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
+        e.push((ip_p_logical_to.to_string(), format!("{sp_p_logical_to}/type")));
+      }
+    } else {
+      e.push((p.to_string(), format!("{sp}/properties/logical_to")));
+    }
     if let Some(pv) = obj.get("rows") {
       let ip_p_rows = format!("{p}/rows");
       let sp_p_rows = format!("{sp}/properties/rows");
@@ -73,17 +100,8 @@ pub fn validate(instance: &Value) -> Vec<(String, String)> {
     } else {
       e.push((p.to_string(), format!("{sp}/properties/rows")));
     }
-    if let Some(pv) = obj.get("to") {
-      let ip_p_to = format!("{p}/to");
-      let sp_p_to = format!("{sp}/properties/to");
-      if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
-        e.push((ip_p_to.to_string(), format!("{sp_p_to}/type")));
-      }
-    } else {
-      e.push((p.to_string(), format!("{sp}/properties/to")));
-    }
     for k in obj.keys() {
-      if k.as_str() != "contract" && k.as_str() != "first_seq" && k.as_str() != "from" && k.as_str() != "index" && k.as_str() != "last_seq" && k.as_str() != "rows" && k.as_str() != "to" {
+      if k.as_str() != "contract" && k.as_str() != "display_from" && k.as_str() != "display_to" && k.as_str() != "first_seq" && k.as_str() != "index" && k.as_str() != "last_seq" && k.as_str() != "logical_from" && k.as_str() != "logical_to" && k.as_str() != "rows" {
         e.push((format!("{p}/{k}"), sp.to_string()));
       }
     }

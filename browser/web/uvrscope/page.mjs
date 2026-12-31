@@ -7,13 +7,16 @@
  * construction), and the refill latch releases on a rejected send
  * (Q6-D2).
  *
- * THE SWAP HAS LANDED: the DEFAULTS are the REAL seams — the Worker
- * transport (tape blocks) and `createTimelineTransform` over
- * `browser/wasm/uvr-timeline.wasm` (timeline blocks, both contracts
- * enforced). The committed fixtures stay the rendering corpus behind
- * `options.useFixtures` (or any `{ transport }` / `{ transform }`
- * injection): same shapes either way — page, player and renderer cannot
- * tell the difference.
+ * THE DEFAULT IS THE STORY FIXTURE (run 3): `pipeline: "story"` serves
+ * the hand-authored STORY timeline through the fixture transform (the
+ * MOCKED seam — the crate lane's warp + story tape replace the
+ * authoring at the merge round, dispatched separately) over the tape
+ * fixture's transport, so the operator's run plays the story NOW with
+ * beat-paced display time. The CONFORMANCE fixture (`pipeline:
+ * "conformance"`) stays the rendering corpus; `pipeline: "real"` is the
+ * Worker + `uvr-timeline.wasm` path (ABI 2, cursor threaded). Any
+ * `{ transport }` / `{ transform }` injection overrides the pipeline:
+ * same shapes either way — page, player and renderer cannot tell.
  *
  * R3 still stands: the pre-open roster is the derived genesis law and
  * the seed comes from the seed element (`DEFAULT_SEED` initially).
@@ -55,14 +58,17 @@ import {
   genesisMembers,
   readFixtureSlabs,
 } from "./transport.mjs";
-import { factRowTimes, readTimelineBlocks } from "./timeline-contract.mjs";
+import { displayEnd, factRowTimes, readStoryTimelineBlocks, readTimelineBlocks } from "./timeline-contract.mjs";
 import { createFixtureTransform, createTimelineTransform } from "./transform-seam.mjs";
 
 /** The committed tape fixture: the mock transport's blocks. */
 const TAPE_FIXTURE_URL = new URL("fixtures/tape-fixture-uvr-default.json", import.meta.url);
 
-/** The committed timeline fixture: the seam's pre-recorded rows. */
+/** The committed conformance fixture: the rendering corpus's rows. */
 const TIMELINE_FIXTURE_URL = new URL("fixtures/timeline-fixture-uvr-default.json", import.meta.url);
+
+/** The committed STORY fixture: the playback corpus run 3 plays (default). */
+const STORY_FIXTURE_URL = new URL("fixtures/story-fixture-uvr-default.json", import.meta.url);
 
 /**
  * What happens at the buffer's end: `hold` keeps the playhead at the
@@ -120,7 +126,8 @@ function workerTransport(doc) {
  * @param {object} [options]
  * @param {import("./transport.mjs").TapeTransport} [options.transport] the tape seam — the real Worker by default, the fixture mock injectable
  * @param {{ transform: (tapeBlocks: unknown[]) => import("./timeline-contract.mjs").TimelineBlock[] }} [options.transform] the transform seam — the real wasm seam by default, the fixture mock injectable
- * @param {boolean} [options.useFixtures] run entirely off the committed fixtures (the rendering corpus) instead of the real seams
+ * @param {"story" | "conformance" | "real"} [options.pipeline] which corpus/seams to run — "story" (default) plays the committed story fixture; "conformance" runs the rendering corpus; "real" runs Worker + wasm
+ * @param {boolean} [options.useFixtures] deprecated alias for `pipeline: "conformance"`
  * @param {BufferEnd} [options.onBufferEnd] hold (by clamp) or loop (re-open) at the buffer's end
  * @param {string} [options.seed] the seed element's initial string
  * @returns {Promise<UvrscopePage>}
@@ -139,24 +146,25 @@ export async function bootUvrscope(doc = document, options = {}) {
   // THE DEFAULTS ARE THE REAL SEAMS: Worker (tape) + wasm transform
   // (timeline). `options.useFixtures` or any injection keeps the
   // committed corpus path — the shapes never differ.
-  const useFixtures = options.useFixtures === true;
+  const pipeline = options.pipeline ?? (options.useFixtures === true ? "conformance" : "story");
   /** @type {import("./transport.mjs").TapeTransport} */
   let transport;
   if (options.transport !== undefined) {
     transport = options.transport;
-  } else if (useFixtures) {
+  } else if (pipeline === "real") {
+    transport = workerTransport(doc);
+  } else {
     const tapeSlabs = await loadFixture(TAPE_FIXTURE_URL, readFixtureSlabs);
     transport = createFixtureTransport({ slabs: tapeSlabs });
-  } else {
-    transport = workerTransport(doc);
   }
-  /** @type {{ transform: (tapeBlocks: unknown[]) => import("./timeline-contract.mjs").TimelineBlock[] }} */
+  /** @type {{ transform: (tapeBlocks: unknown[], displayFrom?: number) => import("./timeline-contract.mjs").TimelineBlock[] }} */
   let seam;
   if (options.transform !== undefined) {
     seam = options.transform;
-  } else if (useFixtures) {
-    const timelineBlocks = await loadFixture(TIMELINE_FIXTURE_URL, readTimelineBlocks);
-    seam = createFixtureTransform({ blocks: timelineBlocks });
+  } else if (pipeline === "story") {
+    seam = createFixtureTransform({ blocks: await loadFixture(STORY_FIXTURE_URL, readStoryTimelineBlocks) });
+  } else if (pipeline === "conformance") {
+    seam = createFixtureTransform({ blocks: await loadFixture(TIMELINE_FIXTURE_URL, readTimelineBlocks) });
   } else {
     seam = await createTimelineTransform();
   }
@@ -214,7 +222,7 @@ export async function bootUvrscope(doc = document, options = {}) {
     const last = blocks[blocks.length - 1];
     player = createPlayer({
       eventTimes: factRowTimes(blocks),
-      bufferMs: last === undefined ? 1 : last.to,
+      bufferMs: last === undefined ? 1 : displayEnd(last),
     });
   };
 
@@ -298,9 +306,10 @@ export async function bootUvrscope(doc = document, options = {}) {
       const grown = seam.transform(tapeBuffer);
       const spliced = grown.slice(prefixLength);
       installTimeline(grown); // the prefix's rows are the same objects (I7)
+      const grownLast = grown[grown.length - 1];
       player.noteRefill({
         eventTimes: factRowTimes(spliced),
-        bufferMs: grown[grown.length - 1]?.to ?? player.state().bufferMs,
+        bufferMs: grownLast === undefined ? player.state().bufferMs : displayEnd(grownLast),
       });
       host.sync();
       draw(player.state().playheadMs, player.state().phase);

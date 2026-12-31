@@ -266,42 +266,38 @@ export function registerUvrscopePlayerTests() {
     assertEqual(JSON.stringify(steps(0.1)), JSON.stringify(steps(1)), "speed 0.1 walks the same event trajectory");
   });
 
-  test("uvrscope.player.pacing-reproduces-the-measured-cadence", () => {
-    // The measured cadence of the original, `.tmp/report-pace.md` §2/§6:
-    // the ratio is the UI's own readout ("1/100x") — one model-ms per
-    // 100 wall-ms; a 10-15 model-ms flight takes 1.00-1.50 wall-s
-    // (60-90 frames at the report's 60 fps reference); one round per
-    // 50 model-ms is 5 wall-s ("tick space"); easing is exactly linear
-    // — "no easing of any kind"; and the driving loop skips a model
-    // advance when a frame gap exceeds 500 ms.
-    assertEqual(PACING.pendingMeasurement, false, "the cadence is measured, not pending");
-    assertEqual(pacingRatio(), 0.01, "the measured 1/100x ratio: one model-ms per 100 wall-ms");
+  test("uvrscope.player.display-clock-is-one-to-one-at-the-beats", () => {
+    // DESIGN v3, R2/R5: THE PLAYHEAD IS DISPLAY MS. The 1:100 mapping
+    // RETIRES (it warped pacing twice with the warp and turned a
+    // 29 973-logical-ms tape into ~50 minutes of video — the operator's
+    // silence, cause 1). Display time accrues only at the beats; the
+    // player's clock is 1 display-ms per wall-ms and speed divides
+    // display durations.
+    assert(!("logicalMsPerPlayMs" in PACING), "the 1:100 constant is gone — the warp owns the mapping");
+    assertEqual(PACING.displayMsPerWallMs, 1, "the display clock: one display-ms per wall-ms");
+    assertEqual(pacingRatio(), 1, "the ratio is 1 at speed 1");
+    assertEqual(PACING.beats.glideMs, 400, "G: one message exchange's glide");
+    assertEqual(PACING.beats.tickMs, 120, "T: the tick-space beat (the display tick grid)");
+    assertEqual(PACING.beats.timeoutMs, 300, "Theta: the timeout breath");
+    assertEqual(PACING.beats.dropHoldMs, 200, "H: the drop hold");
 
-    const near = (/** @type {number} */ actual, /** @type {number} */ expected, /** @type {string} */ what) => {
-      assert(Math.abs(actual - expected) < 1e-9, `${what}: expected ${String(expected)}, got ${String(actual)}`);
-    };
-    near(flightWallMs(10), 1_000, "a 10 model-ms flight takes the measured 1.00 wall-s");
-    near(flightWallMs(15), 1_500, "a 15 model-ms flight takes the measured 1.50 wall-s");
-    near(flightWallMs(10, 4), 250, "speed 4 divides the flight's duration by 4");
-
-    // At least the measured frame count: 60 frames at the reference
-    // 60 fps for the measured 10 model-ms flight class.
-    const frameMs = 1000 / PACING.framesPerSecond;
-    assert(
-      flightWallMs(10) + 1e-9 >= 60 * frameMs,
-      `the flight must span at least the measured 60 frames at 60 fps, got ${String(flightWallMs(10) / frameMs)}`,
+    // The worked example's footprint plays 1:1: G + T = 520 display ms
+    // = 520 wall-ms at speed 1 — pacing lives in the ROWS (the warp),
+    // not in a second mapping here.
+    assertEqual(
+      flightWallMs(PACING.beats.glideMs + PACING.beats.tickMs),
+      520,
+      "the glide+tick footprint accrues in exactly 520 wall-ms",
     );
-    assertEqual(PACING.easing, "linear", "the measured easing: exactly linear, no easing of any kind");
-    assertEqual(PACING.tickSpaceLogicalMs, 50, "the measured tick space: one round per 50 model-ms");
-    near(
-      PACING.tickSpaceLogicalMs / pacingRatio(),
-      5_000,
-      "the measured tick space: 50 model-ms is 5.00 wall-s at 1/100x",
-    );
-    assertEqual(PACING.frameGapGuardMs, 500, "the measured frame-gap guard: skip the advance past 500 ms");
+    assertEqual(pacedWallMs(400), 400, "a glide's footprint accrues 1:1");
+    assertEqual(playheadStep(120, 4), 480, "speed scales display durations only (T x 4)");
+    assertEqual(flightWallMs(520, 0.1), 5_200, "speed 0.1 stretches a beat tenfold");
 
-    // Linearity the report measured (sub-pixel on the original): the
-    // sweep doubles exactly when the play time doubles.
+    assertEqual(PACING.frameGapGuardMs, 500, "the frame-gap bound stands");
+    assertEqual(PACING.easing, "linear", "the one easing stands");
+    assertEqual(PACING.framesPerSecond, 60, "the reference frame rate stands");
+
+    // Linearity: the sweep doubles exactly when the play time doubles.
     assertEqual(playheadStep(200, 1), 2 * playheadStep(100, 1), "the sweep is linear in play time, exactly");
   });
 

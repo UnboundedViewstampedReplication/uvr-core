@@ -46,65 +46,57 @@ export const PLAYER_SPEEDS = Object.freeze([0.1, 0.25, 0.5, 1, 4]);
 export const REFILL_THRESHOLD = 0.8;
 
 /**
- * THE PACING CONFIG — the two-clock law's ONE object (decision-log
- * entry 7 revised: pacing lives in the view; the protocol timings
- * never change). LOGICAL TIME stamps the facts; PLAY TIME is the
- * human's, and this object is the only place the two are related.
+ * THE PACING CONFIG — the two-clock law's ONE object, now on DISPLAY
+ * time (design v3, R2/R5 — `.tmp/report-design-timeline.md` v3): THE
+ * PLAYHEAD IS DISPLAY MS. `logicalMsPerPlayMs` RETIRES — the warp owns
+ * the logical-to-display mapping and keeping a second one here would
+ * warp twice (the 1:100 mapping turned a 29 973-logical-ms tape into
+ * ~50 minutes of video: the operator's silence, cause 1). Display time
+ * accrues ONLY at the beats, whose calibration is the design's ONE
+ * retune home:
  *
- * Every number is MEASURED, not guessed: `.tmp/report-pace.md` §2/§6
- * fixes the original RaftScope's cadence — the ratio is the original
- * UI's own readout ("1/100x"): one model-ms per 100 wall-ms; a
- * 10-15 model-ms flight then takes 1.00-1.50 wall-s, which is 60-90
- * frames at the report's 60 fps reference; one message round per
- * 50 model-ms is 5.00 wall-s ("tick space"); the marker is exactly
- * LINEAR — "no easing of any kind"; and the driving loop skips the
- * model advance when a frame gap exceeds 500 ms (a background tab),
- * so resume carries no catch-up and no debt. Frame counts are
- * consequences of these times, not constants of their own: reproduce
- * the times and the counts follow at whatever fps the display has.
- * OUR flights keep the tape's own logical windows (6-18 model-ms —
- * the protocol never changes); at this ratio they visibly take
- * 0.60-1.80 wall-s, comfortably gliding.
+ * - G = 400 display ms — one message exchange's glide (linear, keys at
+ *   the ends);
+ * - T = 120 display ms — the tick-space beat where the words speak
+ *   once (also the display tick grid: tick rows land at its multiples);
+ * - Θ = 300 display ms — one timeout's breath (the arc drains, briefly);
+ * - H = 200 display ms — one drop glyph's hold.
+ *
+ * One plain exchange beat = G + T = 520 display ms. Speed divides
+ * these display durations and never re-transforms anything; the frame
+ * loop's 500 ms gap bound and the linear easing stand unchanged.
  *
  * @type {Readonly<{
- *   pendingMeasurement: boolean,
  *   source: string,
- *   logicalMsPerPlayMs: number,
+ *   displayMsPerWallMs: number,
+ *   beats: Readonly<{ glideMs: number, tickMs: number, timeoutMs: number, dropHoldMs: number }>,
  *   framesPerSecond: number,
- *   flightLogicalMinMs: number,
- *   flightLogicalMaxMs: number,
- *   flightFramesMin: number,
- *   tickSpaceLogicalMs: number,
- *   tickSpaceWallMs: number,
  *   frameGapGuardMs: number,
  *   easing: string,
  * }>}
  */
 export const PACING = Object.freeze({
-  pendingMeasurement: false,
-  source: ".tmp/report-pace.md §2/§6 — the original's measured cadence (the 1/100x readout)",
-  logicalMsPerPlayMs: 0.01,
+  source: ".tmp/report-design-timeline.md v3, R2 — the content-driven time warp's calibration",
+  displayMsPerWallMs: 1,
+  beats: Object.freeze({ glideMs: 400, tickMs: 120, timeoutMs: 300, dropHoldMs: 200 }),
   framesPerSecond: 60,
-  flightLogicalMinMs: 10,
-  flightLogicalMaxMs: 15,
-  flightFramesMin: 60,
-  tickSpaceLogicalMs: 50,
-  tickSpaceWallMs: 5_000,
   frameGapGuardMs: 500,
   easing: "linear",
 });
 
 /**
- * The clock ratio: how many logical ms the playhead sweeps per 1 ms
- * of PLAY time at speed 1. The component's frame loop multiplies
- * every wall-clock frame by this before the state machine scales by
- * speed — so speed divides DURATIONS and never multiplies events.
+ * The clock ratio: how many DISPLAY ms the playhead sweeps per 1 ms
+ * of PLAY time at speed 1 — now 1:1, because the rows arrive
+ * pre-warped (the warp owns the mapping). The component's frame loop
+ * multiplies every wall-clock frame by this before the state machine
+ * scales by speed — so speed divides display DURATIONS and never
+ * re-transforms.
  *
- * @param {Readonly<{ logicalMsPerPlayMs: number }>} [pacing]
- * @returns {number} logical ms per play ms
+ * @param {Readonly<{ displayMsPerWallMs: number }>} [pacing]
+ * @returns {number} display ms per play ms
  */
 export function pacingRatio(pacing = PACING) {
-  return pacing.logicalMsPerPlayMs;
+  return pacing.displayMsPerWallMs;
 }
 
 /**
@@ -118,8 +110,8 @@ export function pacingRatio(pacing = PACING) {
  * stall possible. A frame that ran backwards still advances nothing.
  *
  * @param {number} wallMs the frame's elapsed wall time
- * @param {Readonly<{ logicalMsPerPlayMs: number, frameGapGuardMs: number }>} [pacing]
- * @returns {number} the logical window to hand the state machine
+ * @param {Readonly<{ displayMsPerWallMs: number, frameGapGuardMs: number }>} [pacing]
+ * @returns {number} the display window to hand the state machine
  */
 export function pacedWallMs(wallMs, pacing = PACING) {
   if (!(wallMs > 0)) {
@@ -136,7 +128,7 @@ export function pacedWallMs(wallMs, pacing = PACING) {
  *
  * @param {number} playMs elapsed play time, wall ms
  * @param {number} [speed] the closed speed set's multiplier
- * @param {Readonly<{ logicalMsPerPlayMs: number }>} [pacing]
+ * @param {Readonly<{ displayMsPerWallMs: number }>} [pacing]
  * @returns {number} the logical ms to advance
  */
 export function playheadStep(playMs, speed = 1, pacing = PACING) {
@@ -150,7 +142,7 @@ export function playheadStep(playMs, speed = 1, pacing = PACING) {
  *
  * @param {number} logicalMs the flight's logical window
  * @param {number} [speed] the closed speed set's multiplier
- * @param {Readonly<{ logicalMsPerPlayMs: number }>} [pacing]
+ * @param {Readonly<{ displayMsPerWallMs: number }>} [pacing]
  * @returns {number} wall ms of play time
  */
 export function flightWallMs(logicalMs, speed = 1, pacing = PACING) {

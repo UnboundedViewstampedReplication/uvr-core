@@ -79,6 +79,15 @@ pub fn validate(instance: &Value) -> Vec<(String, String)> {
               } else {
                 e.push((p.to_string(), format!("{sp_m_move}/properties/seq")));
               }
+              if let Some(pv) = obj.get("src_at") {
+                let ip_p_src_at = format!("{p}/src_at");
+                let sp_p_src_at = format!("{sp_m_move}/properties/src_at");
+                if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
+                  e.push((ip_p_src_at.to_string(), format!("{sp_p_src_at}/type")));
+                }
+              } else {
+                e.push((p.to_string(), format!("{sp_m_move}/properties/src_at")));
+              }
               if let Some(pv) = obj.get("subject") {
                 let ip_p_subject = format!("{p}/subject");
                 let sp_p_subject = format!("{sp_m_move}/properties/subject");
@@ -89,7 +98,7 @@ pub fn validate(instance: &Value) -> Vec<(String, String)> {
                 e.push((p.to_string(), format!("{sp_m_move}/properties/subject")));
               }
               for k in obj.keys() {
-                if k.as_str() != "_type" && k.as_str() != "at" && k.as_str() != "keys" && k.as_str() != "seq" && k.as_str() != "subject" {
+                if k.as_str() != "_type" && k.as_str() != "at" && k.as_str() != "keys" && k.as_str() != "seq" && k.as_str() != "src_at" && k.as_str() != "subject" {
                   e.push((format!("{p}/{k}"), sp_m_move.to_string()));
                 }
               }
@@ -384,6 +393,15 @@ pub fn validate(instance: &Value) -> Vec<(String, String)> {
               } else {
                 e.push((p.to_string(), format!("{sp_m_put}/properties/seq")));
               }
+              if let Some(pv) = obj.get("src_at") {
+                let ip_p_src_at = format!("{p}/src_at");
+                let sp_p_src_at = format!("{sp_m_put}/properties/src_at");
+                if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
+                  e.push((ip_p_src_at.to_string(), format!("{sp_p_src_at}/type")));
+                }
+              } else {
+                e.push((p.to_string(), format!("{sp_m_put}/properties/src_at")));
+              }
               if let Some(pv) = obj.get("subject") {
                 let ip_p_subject = format!("{p}/subject");
                 let sp_p_subject = format!("{sp_m_put}/properties/subject");
@@ -394,7 +412,7 @@ pub fn validate(instance: &Value) -> Vec<(String, String)> {
                 e.push((p.to_string(), format!("{sp_m_put}/properties/subject")));
               }
               for k in obj.keys() {
-                if k.as_str() != "_type" && k.as_str() != "at" && k.as_str() != "draw" && k.as_str() != "seq" && k.as_str() != "subject" {
+                if k.as_str() != "_type" && k.as_str() != "at" && k.as_str() != "draw" && k.as_str() != "seq" && k.as_str() != "src_at" && k.as_str() != "subject" {
                   e.push((format!("{p}/{k}"), sp_m_put.to_string()));
                 }
               }
@@ -423,6 +441,15 @@ pub fn validate(instance: &Value) -> Vec<(String, String)> {
               } else {
                 e.push((p.to_string(), format!("{sp_m_take}/properties/seq")));
               }
+              if let Some(pv) = obj.get("src_at") {
+                let ip_p_src_at = format!("{p}/src_at");
+                let sp_p_src_at = format!("{sp_m_take}/properties/src_at");
+                if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
+                  e.push((ip_p_src_at.to_string(), format!("{sp_p_src_at}/type")));
+                }
+              } else {
+                e.push((p.to_string(), format!("{sp_m_take}/properties/src_at")));
+              }
               if let Some(pv) = obj.get("subject") {
                 let ip_p_subject = format!("{p}/subject");
                 let sp_p_subject = format!("{sp_m_take}/properties/subject");
@@ -433,7 +460,7 @@ pub fn validate(instance: &Value) -> Vec<(String, String)> {
                 e.push((p.to_string(), format!("{sp_m_take}/properties/subject")));
               }
               for k in obj.keys() {
-                if k.as_str() != "_type" && k.as_str() != "at" && k.as_str() != "seq" && k.as_str() != "subject" {
+                if k.as_str() != "_type" && k.as_str() != "at" && k.as_str() != "seq" && k.as_str() != "src_at" && k.as_str() != "subject" {
                   e.push((format!("{p}/{k}"), sp_m_take.to_string()));
                 }
               }

@@ -50,7 +50,7 @@ import { readTimelineBlocks, validateTimelineBlock } from "./timeline-contract.m
  * returns at the merge.
  *
  * @typedef {object} TransformSeam
- * @property {(tapeBlocks: unknown[]) => import("./timeline-contract.mjs").TimelineBlock[]} transform turn the buffered tape blocks into the timeline blocks to splice
+ * @property {(tapeBlocks: unknown[], displayFrom?: number) => import("./timeline-contract.mjs").TimelineBlock[]} transform turn the buffered tape blocks into the timeline blocks to splice; `displayFrom` is the story cursor the chain continues (the fixture path accepts and IGNORES it — its rows are pre-warped absolute display ms, design R5)
  */
 
 /**
@@ -73,7 +73,10 @@ export function createFixtureTransform({ blocks }) {
   }
 
   return {
-    transform: (tapeBlocks) => {
+    transform: (tapeBlocks, _displayFrom) => {
+      // R5: the fixture path IGNORES display_from — its rows are
+      // pre-warped absolute display ms; the parameter exists for shape
+      // parity with the real seam's cursor threading.
       if (!Array.isArray(tapeBlocks)) {
         throw new Error("transform: the tape blocks must be an array");
       }
@@ -101,8 +104,8 @@ export function createFixtureTransform({ blocks }) {
 /** The compiled transformer at the site root (the Worker's own anchor law). */
 const UVR_TIMELINE_URL = new URL("../../wasm/uvr-timeline.wasm", import.meta.url);
 
-/** The version word the JS side expects (I11). */
-export const UVR_TIMELINE_ABI_VERSION = 1;
+/** The version word the JS side expects (I11) — v3 bump: a timeline fixture was already committed (R6). */
+export const UVR_TIMELINE_ABI_VERSION = 2;
 
 /**
  * The version check (I11): a mismatch refuses BY NAME before the first
@@ -173,7 +176,7 @@ export async function createTimelineTransform(spec = {}) {
     ["uvr_timeline_abi_version", "the version word"],
     ["uvr_timeline_alloc", "the input allocator"],
     ["uvr_timeline_free", "the buffer release"],
-    ["uvr_timeline_transform", "the pure call"],
+    ["uvr_timeline_transform", "the pure call (cursor threaded)"],
     ["uvr_timeline_last_error", "the named refusal"],
     ["uvr_timeline_string_free", "the refusal's release"],
   ];
@@ -182,7 +185,7 @@ export async function createTimelineTransform(spec = {}) {
       throw new Error(`uvr-timeline is missing its export ${name} (${what})`);
     }
   }
-  const seam = /** @type {{ memory: WebAssembly.Memory, uvr_timeline_abi_version: () => number, uvr_timeline_alloc: (len: number) => number, uvr_timeline_free: (ptr: number, len: number) => void, uvr_timeline_transform: (ptr: number, len: number) => bigint, uvr_timeline_last_error: () => number, uvr_timeline_string_free: (ptr: number) => void }} */ (/** @type {unknown} */ (instance.exports));
+  const seam = /** @type {{ memory: WebAssembly.Memory, uvr_timeline_abi_version: () => number, uvr_timeline_alloc: (len: number) => number, uvr_timeline_free: (ptr: number, len: number) => void, uvr_timeline_transform: (ptr: number, len: number, displayFrom: number) => bigint, uvr_timeline_last_error: () => number, uvr_timeline_string_free: (ptr: number) => void }} */ (/** @type {unknown} */ (instance.exports));
   assertAbiVersion(seam.uvr_timeline_abi_version());
 
   const encoder = new TextEncoder();
@@ -194,9 +197,10 @@ export async function createTimelineTransform(spec = {}) {
    *
    * @param {unknown} slab one tape block (a `tape-slab` envelope)
    * @param {number} index the input's position, for naming
-   * @returns {import("./timeline-contract.mjs").TimelineBlock}
+   * @param {number} displayFrom the story cursor this slab continues (R3 / I7 prime)
+   * @returns {import("./timeline-contract.mjs").TimelineBlockV3}
    */
-  const transformOne = (slab, index) => {
+  const transformOne = (slab, index, displayFrom) => {
     const input = encoder.encode(JSON.stringify(slab));
     const inPtr = seam.uvr_timeline_alloc(input.length);
     if (inPtr === 0) {
@@ -205,7 +209,7 @@ export async function createTimelineTransform(spec = {}) {
     new Uint8Array(seam.memory.buffer).set(input, inPtr);
     let packed;
     try {
-      packed = seam.uvr_timeline_transform(inPtr, input.length);
+      packed = seam.uvr_timeline_transform(inPtr, input.length, displayFrom);
     } finally {
       seam.uvr_timeline_free(inPtr, input.length);
     }
@@ -233,11 +237,19 @@ export async function createTimelineTransform(spec = {}) {
   };
 
   return {
-    transform: (tapeBlocks) => {
+    transform: (tapeBlocks, displayFrom = 0) => {
       if (!Array.isArray(tapeBlocks)) {
         throw new Error("transform: the tape blocks must be an array");
       }
-      return tapeBlocks.map((slab, index) => transformOne(slab, index));
+      // The cursor chain (R3 / I7 prime): each slab continues the story
+      // where the previous block ended — appending tape changes no
+      // earlier row (the call is pure over (bytes, cursor)).
+      let cursor = displayFrom;
+      return tapeBlocks.map((slab, index) => {
+        const block = transformOne(slab, index, cursor);
+        cursor = block.display_to;
+        return block;
+      });
     },
   };
 }

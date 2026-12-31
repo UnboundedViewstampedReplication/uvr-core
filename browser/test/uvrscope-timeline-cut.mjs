@@ -226,7 +226,13 @@ function blockRows(window) {
 export function buildTimelineFixture() {
   let seq = 0;
   return WINDOWS.map((window) => {
-    const rows = blockRows(window).sort((left, right) => /** @type {{ at: number }} */ (left).at - /** @type {{ at: number }} */ (right).at);
+    const rows = blockRows(window)
+      .map((row) => (
+        row._type === "tick"
+          ? row
+          : { src_at: /** @type {number} */ (row.at), ...row }
+      ))
+      .sort((left, right) => /** @type {{ at: number }} */ (left).at - /** @type {{ at: number }} */ (right).at);
     rows.forEach((row, position) => {
       row.seq = seq + position + 1;
     });
@@ -234,10 +240,15 @@ export function buildTimelineFixture() {
     seq += rows.length;
     const lastRow = rows[rows.length - 1];
     return {
-      contract: "timeline/1",
+      contract: "timeline/2",
       index: window.index,
-      from: window.from,
-      to: window.to,
+      // The legacy rendering corpus is UNWARPED: its `at` never moved,
+      // so logical and display coordinates coincide (the story fixture
+      // and the real seam carry genuinely warped pairs).
+      logical_from: window.from,
+      logical_to: window.to,
+      display_from: window.from,
+      display_to: window.to,
       first_seq: firstSeq,
       last_seq: seq,
       rows,
