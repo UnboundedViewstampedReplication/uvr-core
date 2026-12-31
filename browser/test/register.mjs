@@ -9,6 +9,7 @@ import { registerClusterRunTests } from "./cluster-run.mjs";
 import { registerEventQueueTests } from "./event-queue.mjs";
 import { registerManifestTests } from "./manifest.mjs";
 import { registerMarshallerTests } from "./marshaller.mjs";
+import { registerMiddleTests } from "./middle.mjs";
 import { registerRefusalTests } from "./refusals.mjs";
 import { registerSchedulerTests } from "./scheduler.mjs";
 import { registerScenarioTests } from "./scenarios.mjs";
@@ -28,6 +29,7 @@ export async function registerAll() {
   registerManifestTests();
   registerSeamDriverTests();
   registerClusterRunTests();
+  registerMiddleTests();
   if (typeof document !== "undefined") {
     const { registerPageTests } = await import("./pages.mjs");
     registerPageTests();

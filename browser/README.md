@@ -52,6 +52,17 @@ WebAssembly instance with its own linear memory, so replicas share nothing but
 the emulated network. The host sets the host identity and the address book (the
 roster) at provision.
 
+Each stamped instance sits behind its own wrapper — the middle module,
+`web/middle.mjs` — one isolated object per host id driving its own WASM
+instance. The host obligations live inside it: every published step writes
+the packed journal through to `localStorage` under
+`uvr-sim:<run>:<host>` before its effects are released, each `UVR_APPLY` it
+sees feeds `UVR_APPLIED` back without the page ever hearing, and its
+per-node log records the five row kinds the flight recorder reads. The page
+touches only the message-passing boundary: `step(input)` in — each input
+stamped with the decision's own logical time, because the core never arms
+timers — effects and a named refusal out, plus the observation accessors.
+
 ## The storage seam
 
 Journal records are written to `localStorage` under `uvr-sim:<run>:<host>`.
