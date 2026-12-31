@@ -1,0 +1,135 @@
+{
+  "discriminator": "_type",
+  "mapping": {
+    "membership": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" },
+        "members": {
+          "elements": {
+            "properties": {
+              "system": { "type": "string" },
+              "node": { "type": "string" },
+              "weight": { "type": "uint32" }
+            }
+          }
+        }
+      }
+    },
+    "tick": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" },
+        "host": { "type": "string" },
+        "next_due": { "type": "uint32" }
+      }
+    },
+    "client": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" },
+        "msb": { "type": "string" },
+        "lsb": { "type": "string" },
+        "verb": { "type": "string" }
+      }
+    },
+    "msg_send": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" },
+        "id": { "type": "uint32" },
+        "from": { "type": "string" },
+        "to": { "type": "string" },
+        "sent": { "type": "uint32" },
+        "arrive": { "type": "uint32" },
+        "bytes": { "type": "uint32" }
+      }
+    },
+    "msg_drop": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" },
+        "id": { "type": "uint32" },
+        "from": { "type": "string" },
+        "to": { "type": "string" },
+        "bytes": { "type": "uint32" }
+      }
+    },
+    "msg_recv": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" },
+        "id": { "type": "uint32" },
+        "from": { "type": "string" },
+        "to": { "type": "string" },
+        "outcome": { "enum": ["ignored", "answered"] }
+      }
+    },
+    "log_write": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" },
+        "host": { "type": "string" },
+        "slot": { "type": "uint32" },
+        "era": { "type": "uint32" },
+        "view": { "type": "uint32" },
+        "msb": { "type": "string" },
+        "lsb": { "type": "string" }
+      }
+    },
+    "journal_write": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" },
+        "host": { "type": "string" },
+        "bytes": { "type": "uint32" }
+      }
+    },
+    "frontier": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" },
+        "host": { "type": "string" },
+        "era": { "type": "uint32" },
+        "view": { "type": "uint32" },
+        "retained_era": { "type": "uint32" },
+        "retained_view": { "type": "uint32" },
+        "status": { "type": "uint32" },
+        "faulted": { "type": "boolean" },
+        "is_primary": { "type": "boolean" },
+        "primary": { "type": "string" },
+        "accepted": { "type": "string" },
+        "committed": { "type": "string" },
+        "applied": { "type": "string" },
+        "checkpoint": { "type": "string" },
+        "revision": { "type": "string" }
+      }
+    },
+    "commit": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" },
+        "host": { "type": "string" },
+        "view": { "type": "uint32" },
+        "committed": { "type": "string" }
+      }
+    },
+    "refuse": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" },
+        "host": { "type": "string" },
+        "input": { "type": "uint32" },
+        "reason": { "type": "string" }
+      }
+    },
+    "fault": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" },
+        "host": { "type": "string" },
+        "action": { "type": "string" }
+      }
+    }
+  }
+}

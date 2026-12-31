@@ -1,0 +1,49 @@
+{
+  "discriminator": "_type",
+  "mapping": {
+    "slab": {
+      "properties": {
+        "run_id": { "type": "string" },
+        "index": { "type": "uint32" },
+        "from": { "type": "uint32" },
+        "to": { "type": "uint32" },
+        "first_seq": { "type": "uint32" },
+        "last_seq": { "type": "uint32" },
+        "seed": { "type": "string" },
+        "seed_hash": { "type": "string" },
+        "topology": {
+          "properties": {
+            "members": {
+              "elements": {
+                "properties": {
+                  "system": { "type": "string" },
+                  "node": { "type": "string" },
+                  "weight": { "type": "uint32" }
+                }
+              }
+            }
+          }
+        },
+        "config": {
+          "properties": {
+            "slab_ms": { "type": "uint32" },
+            "replica_count": { "type": "uint32" },
+            "tick_mean_ms": { "type": "uint32" },
+            "tick_jitter_ms": { "type": "uint32" },
+            "primary_timeout_ticks": { "type": "uint32" },
+            "latency_base_ms": { "type": "uint32" },
+            "latency_jitter_ms": { "type": "uint32" },
+            "client_interval_ms": { "type": "uint32" }
+          }
+        },
+        "events": { "elements": {} }
+      }
+    },
+    "tape_refusal": {
+      "properties": {
+        "run_id": { "type": "string" },
+        "reason": { "type": "string" }
+      }
+    }
+  }
+}

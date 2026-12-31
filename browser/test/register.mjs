@@ -23,6 +23,7 @@ import { registerScenarioTests } from "./scenarios.mjs";
 import { registerSeamDriverTests } from "./seam-driver.mjs";
 import { registerStoreTests } from "./store.mjs";
 import { registerStoreEdgesTests } from "./store-edges.mjs";
+import { registerTapeContractTests } from "./tape-contract.mjs";
 import { registerWriteCadenceTests } from "./write-cadence.mjs";
 import { registerWriteCadenceEdgesTests } from "./write-cadence-edges.mjs";
 
@@ -50,6 +51,7 @@ export async function registerAll() {
   registerStoreTests();
   registerContractsEdgesTests();
   registerStoreEdgesTests();
+  registerTapeContractTests();
   registerClusterJournalTests();
   registerWriteCadenceTests();
   registerWriteCadenceEdgesTests();

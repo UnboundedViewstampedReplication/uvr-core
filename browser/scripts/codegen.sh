@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 BIN=".bin/jtd-codegen"
 # The schema set is pinned: a new schema must be named here, so the barrel
 # cannot silently drift.
-SCHEMA_STEMS="sim-event journal-record"
+SCHEMA_STEMS="sim-event journal-record tape-event tape-slab tape-request"
 
 for s in schemas/*.jtd.json; do
   stem=$(basename "$s" .jtd.json)
@@ -55,13 +55,16 @@ fi
 cat > web/validators.mjs <<'EOF'
 export { validate as validateSimEvent } from "../generated/sim-event.mjs";
 export { validate as validateJournalRecord } from "../generated/journal-record.mjs";
+export { validate as validateTapeEvent } from "../generated/tape-event.mjs";
+export { validate as validateTapeSlab } from "../generated/tape-slab.mjs";
+export { validate as validateTapeRequest } from "../generated/tape-request.mjs";
 EOF
 echo "codegen: rebuilt web/validators.mjs"
 
 # Load and validate: a conforming record passes, a corrupt one is rejected
 # with error pairs, or the gate stops here.
 bun -e '
-const { validateSimEvent, validateJournalRecord } = await import("./web/validators.mjs");
+const { validateSimEvent, validateJournalRecord, validateTapeEvent, validateTapeSlab, validateTapeRequest } = await import("./web/validators.mjs");
 const good = { kind: "tick", host: "00000000000000000000000000000001", at: 1 };
 const bad = { kind: "tick", host: "00000000000000000000000000000001" };
 if (validateSimEvent(good).length !== 0) {
@@ -80,6 +83,36 @@ if (validateJournalRecord(goodJ).length !== 0) {
 }
 if (validateJournalRecord(badJ).length === 0) {
   console.error("codegen: validateJournalRecord accepts a corrupt record");
+  process.exit(1);
+}
+const goodE = { _type: "tick", at: 1, seq: 1, host: "00000000000000000000000000000001", next_due: 5 };
+const badE = { _type: "tick", at: 1, host: "00000000000000000000000000000001", next_due: 5 };
+if (validateTapeEvent(goodE).length !== 0) {
+  console.error("codegen: validateTapeEvent rejects a conforming record");
+  process.exit(1);
+}
+if (validateTapeEvent(badE).length === 0) {
+  console.error("codegen: validateTapeEvent accepts a corrupt record");
+  process.exit(1);
+}
+const goodS = { _type: "slab", run_id: "0000000000000000000000000000000a", index: 0, from: 0, to: 10000, first_seq: 0, last_seq: 0, seed: "golden", seed_hash: "0123456789abcdef0123456789abcdef", topology: { members: [{ system: "00000000000000000000000000000001", node: "00000000000000000000000000000001", weight: 1 }] }, config: { slab_ms: 10000, replica_count: 1, tick_mean_ms: 100, tick_jitter_ms: 40, primary_timeout_ticks: 10, latency_base_ms: 12, latency_jitter_ms: 8, client_interval_ms: 500 }, events: [] };
+const badS = { ...goodS, index: "0" };
+if (validateTapeSlab(goodS).length !== 0) {
+  console.error("codegen: validateTapeSlab rejects a conforming record");
+  process.exit(1);
+}
+if (validateTapeSlab(badS).length === 0) {
+  console.error("codegen: validateTapeSlab accepts a corrupt record");
+  process.exit(1);
+}
+const goodR = { _type: "tape_next", run_id: "0000000000000000000000000000000a", index: 1 };
+const badR = { _type: "tape_next", run_id: "0000000000000000000000000000000a", index: "1" };
+if (validateTapeRequest(goodR).length !== 0) {
+  console.error("codegen: validateTapeRequest rejects a conforming record");
+  process.exit(1);
+}
+if (validateTapeRequest(badR).length === 0) {
+  console.error("codegen: validateTapeRequest accepts a corrupt record");
   process.exit(1);
 }
 console.log("codegen: validators load and validate");

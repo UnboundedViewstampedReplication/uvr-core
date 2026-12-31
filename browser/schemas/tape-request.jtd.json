@@ -1,0 +1,29 @@
+{
+  "discriminator": "_type",
+  "mapping": {
+    "tape_open": {
+      "properties": {
+        "seed": { "type": "string" },
+        "topology": {
+          "properties": {
+            "members": {
+              "elements": {
+                "properties": {
+                  "system": { "type": "string" },
+                  "node": { "type": "string" },
+                  "weight": { "type": "uint32" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "tape_next": {
+      "properties": {
+        "run_id": { "type": "string" },
+        "index": { "type": "uint32" }
+      }
+    }
+  }
+}
