@@ -13,9 +13,16 @@
  * PROPOSE refusal (decision-log entry 5). The queue is drained by its
  * caller: the pump under test, or the clock chains in `./run-clock.mjs`.
  *
+ * The optional `onEvent` sink turns each fact this dispatcher holds —
+ * the client broadcast, every message fate with its correlation id — into
+ * a tape fact at emission (decision-log 21); no sink, no change. The one
+ * injected `rng` feeds the fictional network and defaults to the default
+ * seed's stream (decision-log 25): the engine never draws ambiently.
+ *
  * `fetchUvr()` fetches the compiled core, failing closed with the fix
  * named.
  */
+import { hex32 } from "./bytes.mjs";
 import { SIM_CONFIG } from "./config.mjs";
 import { createNetwork } from "./network.mjs";
 import { EFFECT_KIND, INPUT_KIND, checkLayout, readLayoutWords } from "./marshaller.mjs";
@@ -23,15 +30,16 @@ import { stampOut } from "./middle.mjs";
 import { loadUvr } from "./replica.mjs";
 import { createEventQueue } from "./scheduler.mjs";
 import { createJournal, createRowLog } from "./store.mjs";
+import { createStream } from "./tape/rng.mjs";
 
 /**
  * The queue's record alphabet as the assembly drives it: a replica's local
- * clock tick, a message arrival, and a spontaneous client message. Each
- * record carries its own logical time (`at`), the decision's own time
- * (decision-log entry 3).
+ * clock tick, a message arrival (with the tape id its send was given), and
+ * a spontaneous client message. Each record carries its own logical time
+ * (`at`), the decision's own time (decision-log entry 3).
  *
  * @typedef {{ kind: "tick", at: number, wrapper: import("./middle.mjs").ReplicaWrapper }
- *   | { kind: "deliver", at: number, wrapper: import("./middle.mjs").ReplicaWrapper, from: number | bigint, message: Uint8Array }
+ *   | { kind: "deliver", at: number, wrapper: import("./middle.mjs").ReplicaWrapper, from: number | bigint, message: Uint8Array, id: number }
  *   | { kind: "client", at: number, verb: string }} PageEvent
  */
 
@@ -78,10 +86,11 @@ async function fetchUvr() {
  * @param {Uint8Array<ArrayBuffer>} spec.bytes the compiled module bytes
  * @param {import("./store.mjs").HostStorage} spec.storage the Web-Storage substrate
  * @param {string} [spec.runId] the run's distinct id inside the storage keys
- * @param {() => number} [spec.rng] the network's seeded draw, Math.random shaped
+ * @param {() => number} [spec.rng] the network's seeded draw, `Math.random` shaped; defaults to the default seed's stream
+ * @param {(event: import("./middle.mjs").TapeFact) => void} [spec.onEvent] the tape sink, threaded to every wrapper and this dispatcher; no sink, no change
  * @returns {Promise<Assembly>}
  */
-export async function assembleCluster({ bytes, storage, runId = "default", rng = Math.random }) {
+export async function assembleCluster({ bytes, storage, runId = "default", rng = createStream().draw, onEvent }) {
   /** @type {import("./marshaller.mjs").MemberSpec[]} */
   const roster = [];
   for (let index = 1; index <= SIM_CONFIG.replicaCount; index += 1) {
@@ -102,7 +111,7 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
       checkLayout(readLayoutWords(runtime.exports));
     }
     wrappers.push(
-      stampOut({ module: runtime, own: index, roster, run: runId, storage: hostStore }),
+      stampOut({ module: runtime, own: index, roster, run: runId, storage: hostStore, onEvent }),
     );
   }
   /** @type {import("./scheduler.mjs").EventQueue<PageEvent>} */
@@ -117,6 +126,8 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
   const recordedUpTo = new Map();
   const encoder = new TextEncoder();
   let clientSeq = 0;
+  /** The per-run monotone message id: one fate per message, correlated exactly. */
+  let messageId = 0;
 
   /**
    * The input's logical tick: monotone per replica and anchored to the
@@ -195,7 +206,9 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
    * names no transport; a send to itself is routed locally by the host,
    * the rest ride the fictional network at its drawn delay, and a
    * crossing cut drops the send at emission with its `drop` row (the
-   * dispatcher stamps `at`).
+   * dispatcher stamps `at`). Each send takes one monotone id and emits
+   * exactly one fate: `msg_send` with its full window (a self-send's
+   * window is the instant) or `msg_drop` with none — never both.
    *
    * @param {import("./middle.mjs").ReplicaWrapper} wrapper the sender
    * @param {number} at the decision's logical time
@@ -211,9 +224,15 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
       if (target === undefined) {
         throw new Error(`the send names no replica: ${effect.to.toString()}`);
       }
+      messageId += 1;
+      const id = messageId;
+      const from = hex32(wrapper.own);
+      const to = hex32(target.own);
+      const bytes = effect.message.length;
       if (target.own === wrapper.own) {
         // A replica sending to itself never reaches the network: the host
         // routes it locally, at the decision's own logical time.
+        onEvent?.({ _type: "msg_send", at, id, from, to, sent: at, arrive: at, bytes });
         /** @type {PageEvent} */
         const local = {
           kind: "deliver",
@@ -221,12 +240,14 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
           wrapper: target,
           from: Number(wrapper.own),
           message: effect.message,
+          id,
         };
         queue.schedule(local, at);
         continue;
       }
       if (network.deliverable(wrapper.own, target.own)) {
         const due = at + network.deliveryDelay();
+        onEvent?.({ _type: "msg_send", at, id, from, to, sent: at, arrive: due, bytes });
         /** @type {PageEvent} */
         const remote = {
           kind: "deliver",
@@ -234,10 +255,12 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
           wrapper: target,
           from: Number(wrapper.own),
           message: effect.message,
+          id,
         };
         queue.schedule(remote, due);
         continue;
       }
+      onEvent?.({ _type: "msg_drop", at, id, from, to, bytes });
       const row = network.dropRow(wrapper.own, target.own);
       rowLog.append(wrapper.host, { kind: "drop", from: row.from, to: row.to, at });
     }
@@ -246,16 +269,18 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
   /**
    * Steps one wrapper and takes the outcome to the recorder: the rows
    * are recorded even when the route or the barrier throws, so a named
-   * fault still lands in the flight recorder.
+   * fault still lands in the flight recorder. `tape` carries the message
+   * id a PEER landing shares with its send.
    *
    * @param {import("./middle.mjs").ReplicaWrapper} wrapper the wrapper to step
    * @param {import("./marshaller.mjs").InputSpec} spec
    * @param {number} at the decision's logical time
+   * @param {{ id?: number }} [tape] the tape correlation for PEER inputs
    * @returns {void}
    */
-  const stepWrapper = (wrapper, spec, at) => {
+  const stepWrapper = (wrapper, spec, at, tape) => {
     try {
-      const outcome = wrapper.step(spec);
+      const outcome = wrapper.step(spec, tape);
       route(wrapper, at, outcome.effects);
     } finally {
       recordRows(wrapper);
@@ -284,6 +309,7 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
         event.wrapper,
         { kind: INPUT_KIND.PEER, tick: bump(event.wrapper, at), from: event.from, payload: event.message },
         at,
+        { id: event.id },
       );
       return;
     }
@@ -297,6 +323,7 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
       const payload = encoder.encode(
         JSON.stringify({ verb, key: `k${clientSeq % 4}`, seq: clientSeq }),
       );
+      onEvent?.({ _type: "client", at, msb: String(CLIENT_ID), lsb: String(clientSeq), verb });
       for (const wrapper of wrappers) {
         rowLog.append(wrapper.host, { kind: "client", host: wrapper.host, verb, at });
         stepWrapper(

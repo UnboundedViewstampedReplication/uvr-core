@@ -28,10 +28,16 @@
  * The clock is constructed held: sim time sits at zero while the page is
  * quiet, nothing is armed, and only an operator's launch, step or slow
  * drive moves it.
+ *
+ * The injected `rng` draws every chain re-arm (closing the ambient draw —
+ * decision-log 25; it defaults to the default seed's stream), and the
+ * injected `onEvent` sink takes the `tick` fact with its `next_due`
+ * immediately after that draw (decision-log 21); no sink, no change.
  */
 import { journalB64 } from "./bytes.mjs";
 import { nextTickDelay } from "./middle.mjs";
 import { createScheduler } from "./scheduler.mjs";
+import { createStream } from "./tape/rng.mjs";
 
 /** The gentle client rate: one spontaneous message every this many sim ms — it scales with the pace, because the pace is sim ms per real ms. */
 const CLIENT_INTERVAL_MS = 500;
@@ -65,9 +71,11 @@ const CLIENT_INTERVAL_MS = 500;
  * @param {(fault: unknown) => void} spec.onFault name a fault; the loop survives it
  * @param {() => void} spec.onChange ask the view for a render
  * @param {number} [spec.speed] the initial speed, sim ms per real ms
+ * @param {() => number} [spec.rng] the re-arm draw, `Math.random` shaped; defaults to the default seed's stream
+ * @param {(event: import("./middle.mjs").TapeFact) => void} [spec.onEvent] the tape sink: the `tick` fact with its `next_due`; no sink, no change
  * @returns {RunClock}
  */
-export function createRunClock({ assembly, clock, onFault, onChange, speed: initialSpeed = 1 }) {
+export function createRunClock({ assembly, clock, onFault, onChange, speed: initialSpeed = 1, rng = createStream().draw, onEvent }) {
   let started = false;
   let paused = true;
   let speed = initialSpeed;
@@ -91,9 +99,12 @@ export function createRunClock({ assembly, clock, onFault, onChange, speed: init
     } finally {
       // The chains: every dispatched tick arms its replica's next tick
       // at one drawn delay; every dispatched client arms the next
-      // spontaneous message at the gentle rate.
+      // spontaneous message at the gentle rate. The tick draw comes from
+      // the injected stream, and the fact is emitted immediately after
+      // its own draw — one stream, one documented order.
       if (event.kind === "tick") {
-        const due = at + nextTickDelay();
+        const due = at + nextTickDelay(rng);
+        onEvent?.({ _type: "tick", at, host: event.wrapper.host, next_due: due });
         assembly.queue.schedule({ kind: "tick", at: due, wrapper: event.wrapper }, due);
       } else if (event.kind === "client") {
         const due = at + CLIENT_INTERVAL_MS;

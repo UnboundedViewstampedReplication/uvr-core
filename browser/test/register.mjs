@@ -27,6 +27,7 @@ import { registerTapeContractTests } from "./tape-contract.mjs";
 import { registerTapeContractEdgesTests } from "./tape-contract-edges.mjs";
 import { registerTapeRngTests } from "./tape-rng.mjs";
 import { registerTapeRngEdgesTests } from "./tape-rng-edges.mjs";
+import { registerTapeEmitTests } from "./tape-emit.mjs";
 import { registerWriteCadenceTests } from "./write-cadence.mjs";
 import { registerWriteCadenceEdgesTests } from "./write-cadence-edges.mjs";
 
@@ -58,6 +59,7 @@ export async function registerAll() {
   registerTapeContractEdgesTests();
   registerTapeRngTests();
   registerTapeRngEdgesTests();
+  registerTapeEmitTests();
   registerClusterJournalTests();
   registerWriteCadenceTests();
   registerWriteCadenceEdgesTests();

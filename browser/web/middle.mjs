@@ -55,6 +55,15 @@ const WRITE_CADENCE_FLOOR = 8;
  */
 
 /**
+ * One emitted tape fact (decision-log 21): the schema's `_type`, the
+ * fact's logical time `at`, and the fact fields in the B0 schema's field
+ * order — no `seq`, which the collector stamps in emission order. Every
+ * seam module speaks this shape to its injected sink.
+ *
+ * @typedef {{ _type: string, at: number } & Record<string, unknown>} TapeFact
+ */
+
+/**
  * One frozen flight-recorder row.
  *
  * @typedef {object} LogRow
@@ -77,7 +86,7 @@ const WRITE_CADENCE_FLOOR = 8;
  * @typedef {object} ReplicaWrapper
  * @property {bigint} own the replica's own identity
  * @property {string} host its 32-hex identity: the page's address and the log's key
- * @property {(input: import("./marshaller.mjs").InputSpec) => { code: number, effects: import("./marshaller.mjs").CopiedEffect[] }} step one input in; routed effects and a named refusal out
+ * @property {(input: import("./marshaller.mjs").InputSpec, tape?: { id?: number }) => { code: number, effects: import("./marshaller.mjs").CopiedEffect[] }} step one input in (`tape.id` correlates its PEER receive); routed effects and a named refusal out
  * @property {() => Uint8Array} journal the packed journal, as a fresh copy
  * @property {() => string} journalKey the storage key the write-through uses
  * @property {() => bigint} ballot the packed ballot word
@@ -137,9 +146,10 @@ export function nextTickDelay(rng = Math.random) {
  * @param {string} [spec.run] the run id inside the storage key
  * @param {HostStore} [spec.storage] the journal substrate; defaults to an in-memory store
  * @param {number} [spec.primaryTimeout] primary silence, in logical ticks
+ * @param {(event: TapeFact) => void} [spec.onEvent] the tape sink: each host-obligation fact is emitted where it happens; no sink, no change
  * @returns {ReplicaWrapper}
  */
-export function stampOut({ module, own, roster, run = "default", storage, primaryTimeout }) {
+export function stampOut({ module, own, roster, run = "default", storage, primaryTimeout, onEvent }) {
   const timeout = primaryTimeout ?? SIM_CONFIG.primaryTimeoutTicks * SIM_CONFIG.tickMeanMs;
   const seam = provisionReplica({ module, own, roster, primaryTimeout: timeout });
   const exports = module.exports;
@@ -169,6 +179,42 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
   let persisted = null;
   /** How many writes have landed: the floor counts down the fresh-wrapper era. */
   let landed = 0;
+  /** The last emitted frontier's key and committed word (the on-change law). */
+  let frontierKey = "";
+  let frontierCommitted = 0n;
+
+  /**
+   * The frontier facts as the schema pins them (snake fields, boolean
+   * words, decimal strings, 32-hex primary), read from the live seam.
+   *
+   * @returns {{ snap: import("./marshaller.mjs").ProgressSnapshot, facts: Record<string, unknown> }}
+   */
+  const frontierFacts = () => {
+    const snap = readProgressOf(abi);
+    return {
+      snap,
+      facts: {
+        era: snap.era,
+        view: snap.view,
+        retained_era: snap.retainedEra,
+        retained_view: snap.retainedView,
+        status: snap.status,
+        faulted: snap.faulted === 1,
+        is_primary: exports.uvr_replica_is_primary(seam.handle) === 1,
+        primary: hex32(readPrimaryOf(abi)),
+        accepted: snap.accepted.toString(),
+        committed: snap.committed.toString(),
+        applied: snap.applied.toString(),
+        checkpoint: snap.checkpoint.toString(),
+        revision: snap.revision.toString(),
+      },
+    };
+  };
+  if (onEvent !== undefined) {
+    const seeded = frontierFacts();
+    frontierKey = JSON.stringify(seeded.facts);
+    frontierCommitted = seeded.snap.committed;
+  }
 
   /**
    * The write-through barrier: published state lands before effects
@@ -194,6 +240,8 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
    * @returns {void}
    */
   const barrier = (at, inputKind) => {
+    /** The landed write's byte count, or −1 when the cadence skipped. */
+    let bytes = -1;
     try {
       const packed = toHex(readJournal(abi));
       if (landed >= WRITE_CADENCE_FLOOR && packed === persisted) {
@@ -202,13 +250,18 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
       store.set(key, packed);
       persisted = packed;
       landed += 1;
+      bytes = packed.length / 2;
     } catch (cause) {
       drainEffects(abi);
       const detail = cause instanceof Error ? cause.message : String(cause);
       const reason = `the journal write-through failed: ${detail}`;
       row({ row: "refuse", at, input: inputKind, reason });
+      onEvent?.({ _type: "refuse", at, host, input: inputKind, reason });
       throw new Error(`${reason} (${host})`);
     }
+    // The landed write-through, byte for byte (the cadence's skip above
+    // returns before this line: a skip emits nothing).
+    onEvent?.({ _type: "journal_write", at, host, bytes });
   };
 
   /**
@@ -217,21 +270,38 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
    * any effect is released; each APPLY effect feeds UVR_APPLIED back
    * inside the wrapper, its own released effects joining the route ahead
    * of the siblings still pending — the cascade order the host law states.
+   * A PEER input carries the message's tape `id` so its receive shares the
+   * send's correlation word (decision-log 22).
    *
    * @param {import("./marshaller.mjs").InputSpec} input
+   * @param {object} [tape] the tape correlation the dispatcher holds
+   * @param {number} [tape.id] the message's per-run monotone id
    * @returns {{ code: number, effects: import("./marshaller.mjs").CopiedEffect[] }}
    */
-  const step = (input) => {
+  const step = (input, tape) => {
     assertLive("step");
     const at = input.tick ?? 0;
     const code = stepInput(abi, input);
     if (code !== 0) {
+      const reason = lastRefusalOf(abi) ?? `the step refused with code ${code}`;
       row({
         row: "refuse",
         at,
         input: input.kind,
-        reason: lastRefusalOf(abi) ?? `the step refused with code ${code}`,
+        reason,
       });
+      onEvent?.({ _type: "refuse", at, host, input: input.kind, reason });
+      if (input.kind === INPUT_KIND.PEER) {
+        // A refused landing released nothing: the receive is `ignored`.
+        onEvent?.({
+          _type: "msg_recv",
+          at,
+          id: Number(tape?.id ?? 0),
+          from: hex32(input.from ?? 0),
+          to: host,
+          outcome: "ignored",
+        });
+      }
       return { code, effects: [] };
     }
     barrier(at, input.kind);
@@ -260,6 +330,21 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
         msb: effect.operationId.msb.toString(),
         lsb: effect.operationId.lsb.toString(),
       });
+      {
+        // Entry 23: the slot's era and view are stamped AT the apply
+        // moment — the live seam read here, not the caller's knowledge.
+        const applied = readProgressOf(abi);
+        onEvent?.({
+          _type: "log_write",
+          at,
+          host,
+          slot: Number(effect.slot),
+          era: applied.era,
+          view: applied.view,
+          msb: effect.operationId.msb.toString(),
+          lsb: effect.operationId.lsb.toString(),
+        });
+      }
       out.push(effect);
       // The cascade: UVR_APPLY feeds UVR_APPLIED back, and what that step
       // releases joins the route immediately (route()'s push-front law).
@@ -268,6 +353,38 @@ export function stampOut({ module, own, roster, run = "default", storage, primar
       stepInput(abi, { kind: INPUT_KIND.APPLIED, tick: at, slot: effect.slot });
       barrier(at, INPUT_KIND.APPLIED);
       pending = [...drainEffects(abi), ...pending];
+    }
+    if (input.kind === INPUT_KIND.PEER) {
+      // ONE receive, `outcome` from this step's own effect count
+      // (decision-log 22): answered released at least one effect.
+      onEvent?.({
+        _type: "msg_recv",
+        at,
+        id: Number(tape?.id ?? 0),
+        from: hex32(input.from ?? 0),
+        to: host,
+        outcome: out.length > 0 ? "answered" : "ignored",
+      });
+    }
+    if (onEvent !== undefined) {
+      // Post-step, on change only: a commit is immediately accompanied by
+      // the frontier whose `committed` equals it.
+      const { snap, facts } = frontierFacts();
+      const key = JSON.stringify(facts);
+      if (key !== frontierKey) {
+        if (snap.committed > frontierCommitted) {
+          onEvent({
+            _type: "commit",
+            at,
+            host,
+            view: snap.view,
+            committed: snap.committed.toString(),
+          });
+        }
+        onEvent({ _type: "frontier", at, host, ...facts });
+        frontierKey = key;
+        frontierCommitted = snap.committed;
+      }
     }
     return { code, effects: out };
   };
