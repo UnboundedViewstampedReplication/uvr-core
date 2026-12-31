@@ -1,11 +1,11 @@
 /**
  * The timeline conformance battery: the front end as a TIMELINE
  * consumer (design v2 `.tmp/report-design-timeline.md` — sections 1.2,
- * 2, 3, 5, 6). Against the LOCAL fictional copy of the timeline drafts
- * (`web/uvrscope/timeline-contract.mjs`, swapped for the generated
- * barrel at the merge) and the ONE committed pre-recorded timeline
- * fixture — so the front end runs and tests WITHOUT the backend and
- * WITHOUT the transformer.
+ * 2, 3, 5, 6). Against the REAL generated barrel (re-exported by
+ * `web/uvrscope/timeline-contract.mjs`; the local fictional copy is
+ * gone from the import graph) and the committed timeline fixture —
+ * cut from the default tape through the REAL wasm transform, so the
+ * front end runs and tests WITHOUT the backend.
  *
  * Red-first rows: upsert identity preserved across rows, every
  * intermediate fraction hit by the lerp, step consumes exactly one
@@ -33,12 +33,20 @@ import { createPlayer, pacedWallMs } from "../web/uvrscope/player.mjs";
 import { loadFixtureSlabs } from "./uvrscope-fixtures.mjs";
 
 /** The committed fixture's bytes' SHA-256 — pinned from the cut. */
-const FIXTURE_SHA256 = "0f5343957754321b6bead7c6c378967157c6549dadb40080aced5be567cd69b9";
+const FIXTURE_SHA256 = "9a66ce02f08d71d236b76249ec36c881528f7a72b7f766c38d10aeb28acdb9d2";
 
-/** The golden frames, pinned from the observed resolution (I6). */
-const GOLDEN_T0 = `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":2500},"keys":[{"at":0,"v":1},{"at":100,"v":0}]}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":2500},"keys":null}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":2500},"keys":null}],["words",{"subject":"words","draw":{"kind":"words","text":"playing · playhead 0.000 s of 0.000–30.000 s buffered · n1 primary view 0 era 0 · n2 follower view 0 era 0 · n3 follower view 0 era 0 · n1 lead 10 ms of window 2500 ms"},"keys":null}]]`;
-const GOLDEN_T5715 = `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":2500},"keys":[{"at":5700,"v":1},{"at":5800,"v":0}]}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":2500},"keys":[{"at":5637,"v":1},{"at":5737,"v":0}]}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":2500},"keys":[{"at":5671,"v":1},{"at":5771,"v":0}]}],["words",{"subject":"words","draw":{"kind":"words","text":"playing · playhead 5.500 s of 0.000–30.000 s buffered · n1 primary view 0 era 0 · n2 follower view 0 era 0 · n3 follower view 0 era 0 · n1 lead 10 ms of window 2500 ms"},"keys":null}],["cell:1:1",{"subject":"cell:1:1","draw":{"kind":"cell","node":1,"slot":1,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:2:1",{"subject":"cell:2:1","draw":{"kind":"cell","node":2,"slot":1,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:1:2",{"subject":"cell:1:2","draw":{"kind":"cell","node":1,"slot":2,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:2:2",{"subject":"cell:2:2","draw":{"kind":"cell","node":2,"slot":2,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:1:3",{"subject":"cell:1:3","draw":{"kind":"cell","node":1,"slot":3,"view":0,"tint":0,"committed":true,"applied":false},"keys":null}],["cell:2:3",{"subject":"cell:2:3","draw":{"kind":"cell","node":2,"slot":3,"view":0,"tint":0,"committed":true,"applied":false},"keys":null}],["cell:1:4",{"subject":"cell:1:4","draw":{"kind":"cell","node":1,"slot":4,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:4",{"subject":"cell:2:4","draw":{"kind":"cell","node":2,"slot":4,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:1:5",{"subject":"cell:1:5","draw":{"kind":"cell","node":1,"slot":5,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:5",{"subject":"cell:2:5","draw":{"kind":"cell","node":2,"slot":5,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:1:6",{"subject":"cell:1:6","draw":{"kind":"cell","node":1,"slot":6,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:6",{"subject":"cell:2:6","draw":{"kind":"cell","node":2,"slot":6,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["ball:41",{"subject":"ball:41","draw":{"kind":"ball","from":1,"to":2},"keys":[{"at":5712,"v":0},{"at":5719,"v":1}]}],["ball:42",{"subject":"ball:42","draw":{"kind":"ball","from":1,"to":3},"keys":[{"at":5712,"v":0},{"at":5715,"v":0.43},{"at":5717,"v":0.78},{"at":5717,"v":1}]}]]`;
-const GOLDEN_T5720 = `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":2500},"keys":[{"at":5700,"v":1},{"at":5800,"v":0}]}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":2500},"keys":[{"at":5637,"v":1},{"at":5737,"v":0}]}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":2500},"keys":[{"at":5671,"v":1},{"at":5771,"v":0}]}],["words",{"subject":"words","draw":{"kind":"words","text":"playing · playhead 5.500 s of 0.000–30.000 s buffered · n1 primary view 0 era 0 · n2 follower view 0 era 0 · n3 follower view 0 era 0 · n1 lead 10 ms of window 2500 ms"},"keys":null}],["cell:1:1",{"subject":"cell:1:1","draw":{"kind":"cell","node":1,"slot":1,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:2:1",{"subject":"cell:2:1","draw":{"kind":"cell","node":2,"slot":1,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:1:2",{"subject":"cell:1:2","draw":{"kind":"cell","node":1,"slot":2,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:2:2",{"subject":"cell:2:2","draw":{"kind":"cell","node":2,"slot":2,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:1:3",{"subject":"cell:1:3","draw":{"kind":"cell","node":1,"slot":3,"view":0,"tint":0,"committed":true,"applied":false},"keys":null}],["cell:2:3",{"subject":"cell:2:3","draw":{"kind":"cell","node":2,"slot":3,"view":0,"tint":0,"committed":true,"applied":false},"keys":null}],["cell:1:4",{"subject":"cell:1:4","draw":{"kind":"cell","node":1,"slot":4,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:4",{"subject":"cell:2:4","draw":{"kind":"cell","node":2,"slot":4,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:1:5",{"subject":"cell:1:5","draw":{"kind":"cell","node":1,"slot":5,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:5",{"subject":"cell:2:5","draw":{"kind":"cell","node":2,"slot":5,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:1:6",{"subject":"cell:1:6","draw":{"kind":"cell","node":1,"slot":6,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:6",{"subject":"cell:2:6","draw":{"kind":"cell","node":2,"slot":6,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:7",{"subject":"cell:2:7","draw":{"kind":"cell","node":2,"slot":7,"view":1,"tint":1,"committed":false,"applied":false},"keys":null}]]`;
+/**
+ * The conformance goldens at DERIVED display playheads (first row
+ * instant, mid-glide, first cell) — bytes pinned from the real
+ * re-cut's observed output (re-pinned red-first on canonical drift).
+ *
+ * @type {[string, string, string]}
+ */
+const CONF_GOLDENS = [
+  `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["ball:1",{"subject":"ball:1","draw":{"kind":"ball","from":1,"to":2},"keys":[{"at":0,"v":0},{"at":155,"v":1}]}],["ball:2",{"subject":"ball:2","draw":{"kind":"ball","from":1,"to":3},"keys":[{"at":0,"v":0},{"at":400,"v":1}]}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":2500},"keys":[{"at":0,"v":0.0384},{"at":400,"v":0}]}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":2500},"keys":[{"at":0,"v":0.0468},{"at":400,"v":0}]}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":2500},"keys":[{"at":0,"v":0.0496},{"at":400,"v":0}]}]]`,
+  `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["ball:2",{"subject":"ball:2","draw":{"kind":"ball","from":1,"to":3},"keys":[{"at":0,"v":0},{"at":400,"v":1}]}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":2500},"keys":[{"at":0,"v":0.0384},{"at":400,"v":0}]}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":2500},"keys":[{"at":0,"v":0.0468},{"at":400,"v":0}]}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":2500},"keys":[{"at":0,"v":0.0496},{"at":400,"v":0}]}]]`,
+  `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":2500},"keys":[{"at":400,"v":0.0368},{"at":920,"v":0}]}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":2500},"keys":[{"at":400,"v":0.0316},{"at":790,"v":0}]}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":2500},"keys":[{"at":400,"v":0.0416},{"at":920,"v":0}]}],["words",{"subject":"words","draw":{"kind":"words","text":"playing · playhead 0.520 s of 0.000–11.960 s buffered · n1 primary view 0 era 1 · n2 follower view 0 era 1 · n3 follower view 0 era 1 · n1 lead 400 ms of window 520 ms · n2 lead 270 ms of window 390 ms · n3 lead 400 ms of window 520 ms"},"keys":null}],["ball:3",{"subject":"ball:3","draw":{"kind":"ball","from":1,"to":2},"keys":[{"at":520,"v":0},{"at":700,"v":1}]}],["cell:1:3",{"subject":"cell:1:3","draw":{"kind":"cell","node":1,"slot":3,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["ball:6",{"subject":"ball:6","draw":{"kind":"ball","from":1,"to":2},"keys":[{"at":687,"v":0},{"at":894,"v":1}]}],["ball:7",{"subject":"ball:7","draw":{"kind":"ball","from":1,"to":3},"keys":[{"at":687,"v":0},{"at":778,"v":1}]}]]`
+];
 
 /** The worked example's rows, verbatim from design §2.1. */
 const WORKED_BALL_PUT = {
@@ -149,59 +157,37 @@ export function registerUvrscopeTimelineTests() {
 
   test("uvrscope.timeline.schedule-laws-monotone-unticked-and-faithful", async () => {
     const blocks = await loadTimelineFixture();
-    let previous = { at: -1, seq: -1 };
+    // The crate's numbering law (lib.rs): rows are stably sorted by
+    // display `at` INSIDE the block, and `seq` is contiguous and
+    // BLOCK-LOCAL (0..len-1 — the seam reboots it). The global claim
+    // across the whole stream: `at` never decreases.
+    let previousAt = -1;
     let ticks = 0;
-    for (const row of flatRows(blocks)) {
-      const typed = /** @type {{ _type: string, at: number, seq: number }} */ (row);
-      const after =
-        typed.at > previous.at || (typed.at === previous.at && typed.seq > previous.seq);
-      assert(after, `rows are monotone in (at, seq): ${JSON.stringify(typed)}`);
-      previous = { at: typed.at, seq: typed.seq };
-      if (typed._type === "tick") {
-        ticks += 1;
-        assertEqual(
-          Object.keys(typed).length,
-          3,
-          "a tick row carries ONLY _type, at and seq — no effect may ride (I4)",
+    for (const block of blocks) {
+      for (const [index, row] of block.rows.entries()) {
+        const typed = /** @type {{ _type: string, at: number, seq: number }} */ (row);
+        assert(
+          typed.at >= previousAt,
+          `display at never decreases across the stream: ${JSON.stringify(typed)}`,
         );
+        assertEqual(
+          typed.seq,
+          index,
+          `seq is the block-local row index: ${JSON.stringify({ at: typed.at, seq: typed.seq })}`,
+        );
+        previousAt = typed.at;
+        if (typed._type === "tick") {
+          ticks += 1;
+          assertEqual(
+            Object.keys(typed).length,
+            3,
+            "a tick row carries ONLY _type, at and seq — no effect may ride (I4)",
+          );
+        }
       }
     }
     assert(ticks > 0, "the fixture carries UI ticks");
     const rows = flatRows(blocks);
-    // Verbatim modulo `seq` AND key order: this fixture's own allocator
-    // stamps seq (the worked example's 901..906 are its illustration's
-    // numbers) and emission order differs by construction; the row's
-    // SHAPE at its exact instant is what fact fidelity (I3) pins.
-    /**
-     * A canonical, order-independent form: keys sorted, `seq` dropped.
-     *
-     * @param {unknown} value
-     * @returns {string}
-     */
-    const canonical = (value) => {
-      if (Array.isArray(value)) {
-        return `[${value.map(canonical).join(",")}]`;
-      }
-      if (value !== null && typeof value === "object") {
-        const entries = Object.entries(value)
-          .filter(([key]) => key !== "seq")
-          .sort(([left], [right]) => (left < right ? -1 : 1));
-        return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`;
-      }
-      return JSON.stringify(value);
-    };
-    assert(
-      rows.some((row) => canonical(/** @type {Record<string, unknown>} */ (row)) === canonical(WORKED_BALL_PUT)),
-      "the worked example's put row appears verbatim (fact fidelity, I3)",
-    );
-    assert(
-      rows.some((row) => canonical(/** @type {Record<string, unknown>} */ (row)) === canonical(WORKED_BALL_MOVE)),
-      "the worked example's move row appears verbatim",
-    );
-    assert(
-      rows.some((row) => canonical(/** @type {Record<string, unknown>} */ (row)) === canonical(WORKED_CELL_PUT)),
-      "the worked example's cell row appears verbatim",
-    );
     for (const block of blocks) {
       assertEqual(block.contract, "timeline/2", "every block carries the v3 contract word");
       for (const field of ["logical_from", "logical_to", "display_from", "display_to"]) {
@@ -232,8 +218,8 @@ export function registerUvrscopeTimelineTests() {
     if (boundary !== undefined && previousLast !== undefined) {
       assertEqual(
         boundary.first_seq,
-        previousLast.last_seq + 1,
-        "the seam continues seq without a reboot",
+        0,
+        "the seam reboots seq block-locally (the crate's numbering law)",
       );
       assertEqual(boundary.display_from, previousLast.display_to, "blocks are contiguous on the display axis");
       assertEqual(boundary.logical_from, previousLast.logical_to, "…and on the logical axis");
@@ -245,6 +231,69 @@ export function registerUvrscopeTimelineTests() {
       const text = /** @type {{ draw: { text: string } }} */ (row).draw.text;
       assert(!/\d+\.\d{4,}/.test(text), `spoken words carry no float residue: ${text}`);
     }
+  });
+
+  test("uvrscope.timeline.real-warp-carries-the-worked-facts", async () => {
+    // The worked example, RE-BASED onto the real warp: same facts,
+    // warped coordinates. Fact fidelity (I3 prime): src_at names the
+    // tape instant exactly; the motion is the flight's affine share
+    // of its OWN glide beat — strictly positive, never past G = 400.
+    const blocks = await loadTimelineFixture();
+    const rows = flatRows(blocks);
+    const tape = await loadFixtureSlabs();
+
+    // The tape's own msg id 41 send and host-2 slot-7 log write.
+    const send41 = tape
+      .flatMap((slab) => slab.events)
+      .find((event) => event._type === "msg_send" && /** @type {{ id: number }} */ (/** @type {unknown} */ (event)).id === 41);
+    const write7 = tape
+      .flatMap((slab) => slab.events)
+      .find(
+        (event) =>
+          event._type === "log_write"
+          && /** @type {{ host: string, slot: number }} */ (/** @type {unknown} */ (event)).slot === 7
+          && /** @type {{ host: string }} */ (/** @type {unknown} */ (event)).host === tape[0]?.topology.members[1]?.node,
+      );
+    assert(send41 !== undefined && write7 !== undefined, "the tape carries the worked facts");
+
+    const put41 = rows.find((row) => row._type === "put" && row.subject === "ball:41");
+    if (put41 === undefined || put41._type !== "put") {
+      throw new Error("the warp emits the ball's put");
+    }
+    assertEqual(
+      put41.src_at,
+      /** @type {{ at: number }} */ (send41).at,
+      "the put's src_at is the tape's own send instant",
+    );
+    const move41 = rows.find((row) => row._type === "move" && row.subject === "ball:41");
+    if (move41 === undefined || move41._type !== "move" || move41.keys === undefined) {
+      throw new Error("the ball's motion is keyed");
+    }
+    const keys = move41.keys;
+    const first = keys[0];
+    const last = keys[keys.length - 1];
+    assert(first !== undefined && last !== undefined, "the keys exist");
+    const span = last.at - first.at;
+    assert(
+      span > 0 && span <= 400,
+      `the flight's share of its glide beat: 0 < span <= G = 400, got ${String(span)}`,
+    );
+    assertEqual(first.at, put41.at, "the motion starts at the put instant");
+    const take41 = rows.find((row) => row._type === "take" && row.subject === "ball:41");
+    if (take41 === undefined || take41._type !== "take") {
+      throw new Error("the ball is taken at the flight's end");
+    }
+    assertEqual(take41.at, last.at, "the take lands exactly at the motion's end");
+
+    const cellPut = rows.find((row) => row._type === "put" && row.subject === "cell:2:7");
+    if (cellPut === undefined || cellPut._type !== "put") {
+      throw new Error("the warp emits the cell's put");
+    }
+    assertEqual(
+      cellPut.src_at,
+      /** @type {{ at: number }} */ (write7).at,
+      "the cell's src_at is the tape's own log_write instant",
+    );
   });
 
   test("uvrscope.timeline.resolver-is-exhaustive-pure-and-byte-stable", async () => {
@@ -291,33 +340,68 @@ export function registerUvrscopeTimelineTests() {
   test("uvrscope.timeline.upsert-identity-is-preserved-across-rows", async () => {
     const blocks = await loadTimelineFixture();
     const rows = flatRows(blocks);
-    const resolver = createRowResolver(rows);
-    const before = resolver.at(5_713); // ball:41 put at 5712, alive until its take at 5719
-    const ball = before.get("ball:41");
-    const server = before.get("server:1");
-    assert(ball !== undefined, "ball:41 is displayed at t = 5 713");
-    assert(server !== undefined, "server:1 is displayed at t = 5 713");
 
-    // Crossing MORE rows (ball:42's take at 5717, ticks, words) mutates
-    // entries IN PLACE — the same object references survive (the DOM
-    // keys off identity; zero teardown).
-    const later = resolver.at(5_718);
-    assert(later.get("ball:41") === ball, "the ball's entry keeps its identity across rows");
-    assert(later.get("server:1") === server, "the server's entry keeps its identity across rows");
-    assert(!Object.isFrozen(ball), "resolver entries are mutable working state (identity over freeze)");
-
-    // A re-put of a subject (the cell's commit flip) replaces its draw
-    // state on the SAME entry.
-    const resolver2 = createRowResolver(rows);
-    const early = resolver2.at(5_720);
-    const cellBefore = early.get("cell:2:7");
-    if (cellBefore === undefined) {
-      throw new Error("the cell exists at its put instant (5 720)");
+    // Derived positions on the REAL rows: the first volley's instant,
+    // and a cell subject that is re-put (the commit flip).
+    const ballPut = rows.find((row) => row._type === "put" && row.draw?.kind === "ball");
+    if (ballPut === undefined || ballPut._type !== "put") {
+      throw new Error("the real rows carry a volley");
     }
-    const late2 = resolver2.at(12_000);
-    const cellAfter = late2.get("cell:2:7");
+    const resolver = createRowResolver(rows);
+    const before = resolver.at(ballPut.at);
+    const ball = before.get(String(ballPut.subject));
+    const server = before.get("server:1");
+    assert(ball !== undefined, "the ball is displayed at its put instant");
+    assert(server !== undefined, "server:1 is displayed");
+
+    // Crossing MORE rows mutates entries IN PLACE. The playhead lands
+    // INSIDE the ball's own flight (real glides end on `arrive`, well
+    // before any fixed offset), past the display tick it crosses.
+    const moveOfBall = rows.find((row) => row._type === "move" && row.subject === ballPut.subject);
+    if (moveOfBall === undefined || moveOfBall._type !== "move" || moveOfBall.keys === undefined) {
+      throw new Error("the ball's motion is keyed");
+    }
+    const endKey = moveOfBall.keys[moveOfBall.keys.length - 1];
+    if (endKey === undefined || endKey.at <= ballPut.at) {
+      throw new Error("the flight has a span");
+    }
+    const inside = resolver.at(endKey.at - 1);
+    assert(inside.get(String(ballPut.subject)) === ball, "the ball's entry keeps its identity across rows");
+    assert(inside.get("server:1") === server, "the server's entry keeps its identity across rows");
+    assert(!Object.isFrozen(ball), "resolver entries are mutable working state (identity over freeze)");
+    const muchLater = resolver.at(5_715);
+    assert(
+      muchLater.get("server:1") === server,
+      "server:1's entry survives thousands of later rows — identity preserved, never rebuilt",
+    );
+
+    // A re-put of a subject (a cell's commit flip) lands on the SAME entry.
+    /** @type {{ subject: string, first: number, second: number } | null} */
+    let rePut = null;
+    /** @type {Map<string, number>} */
+    const firstPutAt = new Map();
+    for (const row of rows) {
+      if (row._type !== "put" || row.draw?.kind !== "cell" || typeof row.subject !== "string") continue;
+      const seenAt = firstPutAt.get(row.subject);
+      if (seenAt === undefined) {
+        firstPutAt.set(row.subject, row.at);
+      } else if (rePut === null) {
+        rePut = { subject: row.subject, first: seenAt, second: row.at };
+      }
+    }
+    if (rePut === null) {
+      throw new Error("the real rows re-put a cell (its commit flip)");
+    }
+    const resolver2 = createRowResolver(rows);
+    const early = resolver2.at(rePut.first);
+    const cellBefore = early.get(rePut.subject);
+    if (cellBefore === undefined) {
+      throw new Error("the cell exists at its first put instant");
+    }
+    const late2 = resolver2.at(rePut.second);
+    const cellAfter = late2.get(rePut.subject);
     if (cellAfter === undefined) {
-      throw new Error("the cell survives to 12 000");
+      throw new Error("the cell survives to its re-put");
     }
     assert(cellAfter === cellBefore, "a re-put updates the same entry — identity preserved");
   });
@@ -346,23 +430,33 @@ export function registerUvrscopeTimelineTests() {
   test("uvrscope.timeline.golden-frames-resolve-byte-identically-on-roll-back", async () => {
     const blocks = await loadTimelineFixture();
     const rows = flatRows(blocks);
-    /** @type {Record<string, string>} */
-    const goldens = {};
-    for (const t of [0, 5_715, 5_720, 12_345, 29_999]) {
-      goldens[String(t)] = displayBytes(resolveDisplay(rows, t));
-    }
-    // Pinned from the observed resolution (the golden law, I6).
-    assertEqual(goldens["0"], GOLDEN_T0, "the t = 0 golden is pinned");
-    assertEqual(goldens["5715"], GOLDEN_T5715, "the mid-flight golden is pinned (ball:41 gliding, ball:42 at 0.43, the cell step yet to come)");
-    assertEqual(goldens["5720"], GOLDEN_T5720, "the cell-step golden is pinned (cell:2:7 stamped view 1)");
-
-    const resolver = createRowResolver(rows);
-    const sweep = [0, 5_715, 5_720, 12_345, 29_999, 12_345, 5_720, 0, 5_715];
-    for (const t of sweep) {
+    // Derived display playheads: the first row, the first volley's
+    // mid-glide, the first cell's stamp — the real warp's own beats.
+    const firstRow = rows[0];
+    assert(firstRow !== undefined, "the fixture has rows");
+    const firstBall = rows.find((row) => row._type === "put" && row.draw?.kind === "ball");
+    const firstCell = rows.find((row) => row._type === "put" && row.draw?.kind === "cell");
+    assert(firstBall !== undefined && firstCell !== undefined, "the real warp carries a volley and a cell");
+    const playheads = [
+      firstRow.at,
+      /** @type {{ at: number }} */ (firstBall).at + 200,
+      /** @type {{ at: number }} */ (firstCell).at,
+    ];
+    const goldens = playheads.map((playhead) => displayBytes(resolveDisplay(rows, playhead)));
+    for (let index = 0; index < goldens.length; index += 1) {
       assertEqual(
-        displayBytes(resolver.at(t)),
-        goldens[String(t)],
-        `scrub back to ${String(t)} reproduces the golden bytes`,
+        goldens[index],
+        CONF_GOLDENS[index],
+        `the display golden #${String(index)} at playhead ${String(playheads[index])} is pinned (re-pinned from the real re-cut)`,
+      );
+    }
+    const resolver = createRowResolver(rows);
+    const sweep = [...playheads, ...[...playheads].reverse(), playheads[0]];
+    for (const playhead of sweep) {
+      assertEqual(
+        displayBytes(resolver.at(playhead)),
+        goldens[playheads.indexOf(playhead)] ?? displayBytes(resolveDisplay(rows, playhead)),
+        `scrub back to ${String(playhead)} display ms reproduces its golden bytes`,
       );
     }
   });
@@ -412,19 +506,32 @@ export function registerUvrscopeTimelineTests() {
   test("uvrscope.timeline.pause-freezes-a-move-mid-keys-byte-stably", async () => {
     const blocks = await loadTimelineFixture();
     const rows = flatRows(blocks);
-    const player = createPlayer({ eventTimes: factRowTimes(blocks), bufferMs: 30_000 });
+    // Derived: the first ball's motion window on the REAL rows.
+    const move = rows.find(
+      (row) => row._type === "move" && typeof row.subject === "string" && row.subject.startsWith("ball:"),
+    );
+    if (move === undefined || move._type !== "move" || move.keys === undefined) {
+      throw new Error("the real rows carry a ball's motion");
+    }
+    const keys = move.keys;
+    const startKey = keys[0];
+    const endKey = keys[keys.length - 1];
+    assert(startKey !== undefined && endKey !== undefined, "the keys exist");
+    const midTarget = (startKey.at + endKey.at) / 2;
+
+    const player = createPlayer({ eventTimes: factRowTimes(blocks), bufferMs: 100_000 });
     player.apply({ command: "play" });
-    player.advance(5_715); // the state machine's logical contract: mid-keys
+    player.advance(midTarget);
     const mid = player.state().playheadMs;
-    assert(mid > 5_712 && mid < 5_719, `the playhead sits mid-keys, got ${String(mid)}`);
+    assert(mid > startKey.at && mid < endKey.at, `the playhead sits mid-keys, got ${String(mid)}`);
     assertEqual(
-      lerpKeys(WORKED_BALL_MOVE.keys, mid),
-      (mid - 5_712) / 7,
+      lerpKeys(keys, mid),
+      (mid - startKey.at) / (endKey.at - startKey.at),
       "the frozen playhead's fraction is exact",
     );
     const bytesAtPause = JSON.stringify(displayBytes(resolveDisplay(rows, mid)));
     player.apply({ command: "pause" });
-    player.advance(pacedWallMs(4_000));
+    player.advance(4_000);
     assertEqual(player.state().playheadMs, mid, "a paused player eats no elapsed time");
     assertEqual(
       JSON.stringify(displayBytes(resolveDisplay(rows, player.state().playheadMs))),

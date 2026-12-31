@@ -7,16 +7,18 @@
  * construction), and the refill latch releases on a rejected send
  * (Q6-D2).
  *
- * THE DEFAULT IS THE STORY FIXTURE (run 3): `pipeline: "story"` serves
- * the hand-authored STORY timeline through the fixture transform (the
- * MOCKED seam — the crate lane's warp + story tape replace the
- * authoring at the merge round, dispatched separately) over the tape
- * fixture's transport, so the operator's run plays the story NOW with
- * beat-paced display time. The CONFORMANCE fixture (`pipeline:
- * "conformance"`) stays the rendering corpus; `pipeline: "real"` is the
- * Worker + `uvr-timeline.wasm` path (ABI 2, cursor threaded). Any
- * `{ transport }` / `{ transform }` injection overrides the pipeline:
- * same shapes either way — page, player and renderer cannot tell.
+ * THE DEFAULT IS THE STORY, END TO END (run 3): `pipeline: "story"`
+ * serves the backend lane's pre-recorded story tape
+ * (`web/tape/story-tape-uvr-default.json`, read-only) slab-by-slab
+ * through the fixture transport, and runs EVERY slab through the REAL
+ * `uvr-timeline.wasm` transform (ABI 2, cursor threaded) — tape slabs
+ * -> wasm -> timeline -> the upserted renderer. The scripted nemesis
+ * rides the TAPE itself, so this path needs no Worker scenario
+ * channel. The CONFORMANCE fixture (`pipeline: "conformance"`) stays
+ * the rendering corpus behind the fixture transform; `pipeline: "real"`
+ * is the live Worker + wasm path. Any `{ transport }` / `{
+ * transform }` injection overrides the pipeline: same shapes either
+ * way — page, player and renderer cannot tell.
  *
  * R3 still stands: the pre-open roster is the derived genesis law and
  * the seed comes from the seed element (`DEFAULT_SEED` initially).
@@ -58,7 +60,7 @@ import {
   genesisMembers,
   readFixtureSlabs,
 } from "./transport.mjs";
-import { displayEnd, factRowTimes, readStoryTimelineBlocks, readTimelineBlocks } from "./timeline-contract.mjs";
+import { displayEnd, factRowTimes, readTimelineBlocks } from "./timeline-contract.mjs";
 import { createFixtureTransform, createTimelineTransform } from "./transform-seam.mjs";
 
 /** The committed tape fixture: the mock transport's blocks. */
@@ -67,8 +69,8 @@ const TAPE_FIXTURE_URL = new URL("fixtures/tape-fixture-uvr-default.json", impor
 /** The committed conformance fixture: the rendering corpus's rows. */
 const TIMELINE_FIXTURE_URL = new URL("fixtures/timeline-fixture-uvr-default.json", import.meta.url);
 
-/** The committed STORY fixture: the playback corpus run 3 plays (default). */
-const STORY_FIXTURE_URL = new URL("fixtures/story-fixture-uvr-default.json", import.meta.url);
+/** The backend lane's pre-recorded STORY tape: run 3's default corpus (read-only). */
+const STORY_TAPE_URL = new URL("../tape/story-tape-uvr-default.json", import.meta.url);
 
 /**
  * What happens at the buffer's end: `hold` keeps the playhead at the
@@ -126,7 +128,7 @@ function workerTransport(doc) {
  * @param {object} [options]
  * @param {import("./transport.mjs").TapeTransport} [options.transport] the tape seam — the real Worker by default, the fixture mock injectable
  * @param {{ transform: (tapeBlocks: unknown[]) => import("./timeline-contract.mjs").TimelineBlock[] }} [options.transform] the transform seam — the real wasm seam by default, the fixture mock injectable
- * @param {"story" | "conformance" | "real"} [options.pipeline] which corpus/seams to run — "story" (default) plays the committed story fixture; "conformance" runs the rendering corpus; "real" runs Worker + wasm
+ * @param {"story" | "conformance" | "real"} [options.pipeline] which corpus/seams to run — "story" (default) plays the pre-recorded story tape slab-by-slab through the REAL wasm seam; "conformance" runs the rendering corpus behind the fixture seam; "real" runs the live Worker + wasm
  * @param {boolean} [options.useFixtures] deprecated alias for `pipeline: "conformance"`
  * @param {BufferEnd} [options.onBufferEnd] hold (by clamp) or loop (re-open) at the buffer's end
  * @param {string} [options.seed] the seed element's initial string
@@ -143,9 +145,11 @@ export async function bootUvrscope(doc = document, options = {}) {
     throw new Error("uvrscope.html is missing its #scene, #status or uvrscope-player");
   }
 
-  // THE DEFAULTS ARE THE REAL SEAMS: Worker (tape) + wasm transform
-  // (timeline). `options.useFixtures` or any injection keeps the
-  // committed corpus path — the shapes never differ.
+  // THE DEFAULT IS THE STORY, END TO END: the pre-recorded story
+  // tape's slabs through the fixture transport and the REAL wasm
+  // transform. `pipeline: "real"` swaps the transport for the live
+  // Worker; `pipeline: "conformance"` keeps the rendering corpus; any
+  // injection wins — the shapes never differ.
   const pipeline = options.pipeline ?? (options.useFixtures === true ? "conformance" : "story");
   /** @type {import("./transport.mjs").TapeTransport} */
   let transport;
@@ -153,6 +157,8 @@ export async function bootUvrscope(doc = document, options = {}) {
     transport = options.transport;
   } else if (pipeline === "real") {
     transport = workerTransport(doc);
+  } else if (pipeline === "story") {
+    transport = createFixtureTransport({ slabs: await loadFixture(STORY_TAPE_URL, readFixtureSlabs) });
   } else {
     const tapeSlabs = await loadFixture(TAPE_FIXTURE_URL, readFixtureSlabs);
     transport = createFixtureTransport({ slabs: tapeSlabs });
@@ -161,11 +167,11 @@ export async function bootUvrscope(doc = document, options = {}) {
   let seam;
   if (options.transform !== undefined) {
     seam = options.transform;
-  } else if (pipeline === "story") {
-    seam = createFixtureTransform({ blocks: await loadFixture(STORY_FIXTURE_URL, readStoryTimelineBlocks) });
   } else if (pipeline === "conformance") {
     seam = createFixtureTransform({ blocks: await loadFixture(TIMELINE_FIXTURE_URL, readTimelineBlocks) });
   } else {
+    // "story" (default) and "real": the REAL wasm seam — the story's
+    // slabs are warped live, cursor threaded through the whole buffer.
     seam = await createTimelineTransform();
   }
   const renderer = createTimelineRenderer(svg);
@@ -305,7 +311,7 @@ export async function bootUvrscope(doc = document, options = {}) {
       tapeBuffer.push(reply);
       const grown = seam.transform(tapeBuffer);
       const spliced = grown.slice(prefixLength);
-      installTimeline(grown); // the prefix's rows are the same objects (I7)
+      installTimeline(grown); // the prefix is byte-identical on growth (I7)
       const grownLast = grown[grown.length - 1];
       player.noteRefill({
         eventTimes: factRowTimes(spliced),

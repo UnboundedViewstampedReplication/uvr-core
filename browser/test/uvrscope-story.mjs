@@ -9,20 +9,16 @@
  *
  * The fixture is the v3 DISPLAY-axis shape (`at` in display ms,
  * `src_at` on fact rows, the envelope's four coordinates,
- * `contract: "timeline/2"`) — through the LOCAL v3 perimeter in
- * `timeline-contract.mjs` (fictional until the schemas regenerate; the
- * swap is the same re-export pattern as before) and the MOCKED seam
- * (the hand-authored cut) until the crate lane's warp + story tape land.
+ * `contract: "timeline/2"`) — through the REAL generated barrel
+ * (`validateTimelineRow` / `validateTimelineBlock`, re-exported by
+ * `timeline-contract.mjs`; the local fictional copy is gone from the
+ * import graph) and cut from the real story tape through the REAL wasm
+ * transform.
  */
 import { test, assert, assertEqual, assertThrows } from "./harness.mjs";
 import {
   STORY_BEATS,
-  STORY_BLOCK_MS,
-  STORY_CASCADE_AT,
   STORY_DENSITY_WINDOW_MS,
-  STORY_DROP_AT,
-  STORY_ELECTION_AT,
-  STORY_GOLDEN_MS,
   STORY_MIN_FACT_GROUPS,
   STORY_MIN_FLIGHT_BEATS,
   STORY_MIN_VOLLEYS,
@@ -30,23 +26,37 @@ import {
   STORY_SPAN_BUDGET_MS,
   refuseStoryFixture,
 } from "./uvrscope-story-lib.mjs";
-import { displayEnd, readStoryTimelineBlocks } from "../web/uvrscope/timeline-contract.mjs";
+import {
+  displayEnd,
+  readStoryTimelineBlocks,
+  validateTimelineBlock,
+  validateTimelineRow,
+} from "../web/uvrscope/timeline-contract.mjs";
 import { createRowResolver, displayBytes, resolveDisplay } from "../web/uvrscope/renderer.mjs";
 
 /** The committed story fixture's SHA-256 — pinned from the cut. */
-const STORY_FIXTURE_SHA256 = "7b5ded7c67bd2783f8977c5234ce31635e8237cc0aecf898c35dd31836b7c92b";
-
-/** The golden frames at the story's DISPLAY playheads — pinned from the cut. */
-const STORY_GOLDENS = {
-  "200": `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":300},"keys":[{"at":0,"v":1},{"at":400,"v":0}]}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":300},"keys":[{"at":0,"v":1},{"at":400,"v":0}]}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":300},"keys":[{"at":0,"v":1},{"at":400,"v":0}]}],["words",{"subject":"words","draw":{"kind":"words","text":"playing · playhead 0 s of 0.000–29.740 s buffered · n1 primary view 0 era 1 · n2 follower view 0 era 1 · n3 follower view 0 era 1 · n2 lead 8 ms of window 300 ms · tape 500 ms · story opens"},"keys":null}],["ball:1001",{"subject":"ball:1001","draw":{"kind":"ball","from":1,"to":2},"keys":[{"at":0,"v":0},{"at":400,"v":1}]}],["ball:1002",{"subject":"ball:1002","draw":{"kind":"ball","from":1,"to":3},"keys":[{"at":0,"v":0},{"at":400,"v":1}]}]]`,
-  "3220": `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":300},"keys":[{"at":2600,"v":1},{"at":3000,"v":0}]}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":300},"keys":[{"at":2600,"v":1},{"at":3000,"v":0}]}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":300},"keys":[{"at":2600,"v":1},{"at":3000,"v":0}]}],["words",{"subject":"words","draw":{"kind":"words","text":"playing · playhead 3.12 s of 0.000–29.740 s buffered · n1 primary view 0 era 1 · n2 follower view 0 era 1 · n3 follower view 0 era 1 · n2 lead 8 ms of window 300 ms · tape 3152 ms"},"keys":null}],["cell:1:1",{"subject":"cell:1:1","draw":{"kind":"cell","node":1,"slot":1,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:1",{"subject":"cell:2:1","draw":{"kind":"cell","node":2,"slot":1,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:3:1",{"subject":"cell:3:1","draw":{"kind":"cell","node":3,"slot":1,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:1:2",{"subject":"cell:1:2","draw":{"kind":"cell","node":1,"slot":2,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:2",{"subject":"cell:2:2","draw":{"kind":"cell","node":2,"slot":2,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:3:2",{"subject":"cell:3:2","draw":{"kind":"cell","node":3,"slot":2,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["drop:9",{"subject":"drop:9","draw":{"kind":"drop","from":2,"to":3},"keys":null}]]`,
-  "3470": `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":300},"keys":[{"at":2600,"v":1},{"at":3000,"v":0}]}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":300},"keys":[{"at":3320,"v":1},{"at":3470,"v":0.5},{"at":3620,"v":0}]}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":300},"keys":[{"at":2600,"v":1},{"at":3000,"v":0}]}],["words",{"subject":"words","draw":{"kind":"words","text":"playing · playhead 3.12 s of 0.000–29.740 s buffered · n1 primary view 0 era 1 · n2 follower view 0 era 1 · n3 follower view 0 era 1 · n2 lead 8 ms of window 300 ms · tape 3152 ms"},"keys":null}],["cell:1:1",{"subject":"cell:1:1","draw":{"kind":"cell","node":1,"slot":1,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:1",{"subject":"cell:2:1","draw":{"kind":"cell","node":2,"slot":1,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:3:1",{"subject":"cell:3:1","draw":{"kind":"cell","node":3,"slot":1,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:1:2",{"subject":"cell:1:2","draw":{"kind":"cell","node":1,"slot":2,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:2",{"subject":"cell:2:2","draw":{"kind":"cell","node":2,"slot":2,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:3:2",{"subject":"cell:3:2","draw":{"kind":"cell","node":3,"slot":2,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}]]`,
-  "3740": `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 follower","role":"follower","down":false,"view":1,"tint":1},"keys":null}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":300},"keys":[{"at":3740,"v":1},{"at":4140,"v":0}]}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 primary","role":"primary","down":false,"view":1,"tint":1},"keys":null}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":300},"keys":[{"at":3740,"v":1},{"at":4140,"v":0}]}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":1,"tint":1},"keys":null}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":300},"keys":[{"at":3740,"v":1},{"at":4140,"v":0}]}],["words",{"subject":"words","draw":{"kind":"words","text":"playing · playhead 3.74 s of 0.000–29.740 s buffered · n1 primary view 0 era 1 · n2 follower view 0 era 1 · n3 follower view 0 era 1 · n2 lead 28 ms of window 300 ms · tape 4112 ms · n2 timeout fired"},"keys":null}],["cell:1:1",{"subject":"cell:1:1","draw":{"kind":"cell","node":1,"slot":1,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:1",{"subject":"cell:2:1","draw":{"kind":"cell","node":2,"slot":1,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:3:1",{"subject":"cell:3:1","draw":{"kind":"cell","node":3,"slot":1,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:1:2",{"subject":"cell:1:2","draw":{"kind":"cell","node":1,"slot":2,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:2",{"subject":"cell:2:2","draw":{"kind":"cell","node":2,"slot":2,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:3:2",{"subject":"cell:3:2","draw":{"kind":"cell","node":3,"slot":2,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["ball:1013",{"subject":"ball:1013","draw":{"kind":"ball","from":2,"to":1},"keys":[{"at":3740,"v":0},{"at":4140,"v":1}]}],["ball:1014",{"subject":"ball:1014","draw":{"kind":"ball","from":2,"to":3},"keys":[{"at":3740,"v":0},{"at":4140,"v":1}]}]]`,
-  "4660": `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 follower","role":"follower","down":false,"view":1,"tint":1},"keys":null}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":300},"keys":[{"at":4260,"v":1},{"at":4660,"v":0}]}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 primary","role":"primary","down":false,"view":1,"tint":1},"keys":null}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":300},"keys":[{"at":4260,"v":1},{"at":4660,"v":0}]}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":1,"tint":1},"keys":null}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":300},"keys":[{"at":4260,"v":1},{"at":4660,"v":0}]}],["words",{"subject":"words","draw":{"kind":"words","text":"playing · playhead 4.26 s of 0.000–29.740 s buffered · n1 follower view 1 era 1 · n2 primary view 1 era 1 · n3 follower view 1 era 1 · n2 lead 68 ms of window 300 ms · tape 4136 ms · view change: n2 stands"},"keys":null}],["cell:1:1",{"subject":"cell:1:1","draw":{"kind":"cell","node":1,"slot":1,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:1",{"subject":"cell:2:1","draw":{"kind":"cell","node":2,"slot":1,"view":1,"tint":1,"committed":true,"applied":false},"keys":null}],["cell:3:1",{"subject":"cell:3:1","draw":{"kind":"cell","node":3,"slot":1,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:1:2",{"subject":"cell:1:2","draw":{"kind":"cell","node":1,"slot":2,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:2",{"subject":"cell:2:2","draw":{"kind":"cell","node":2,"slot":2,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:3:2",{"subject":"cell:3:2","draw":{"kind":"cell","node":3,"slot":2,"view":0,"tint":0,"committed":false,"applied":false},"keys":null}],["cell:2:3",{"subject":"cell:2:3","draw":{"kind":"cell","node":2,"slot":3,"view":1,"tint":1,"committed":true,"applied":false},"keys":null}],["cell:3:3",{"subject":"cell:3:3","draw":{"kind":"cell","node":3,"slot":3,"view":1,"tint":1,"committed":true,"applied":false},"keys":null}]]`,
-};
+const STORY_FIXTURE_SHA256 = "5989295f1f680f2abb4bb673f9b4731c3ae2c4686f9b420ceb70ddcd7f079e6a";
 
 /**
- * Loads the committed story fixture through the LOCAL v3 perimeter
+ * The golden frames at the story's DISPLAY playheads — the playheads
+ * DERIVE from the real fixture's own beats (drop hold, timeout breath,
+ * vote volley, commit cascade, mid-glide); the BYTES are pinned from
+ * the observed real re-cut (canonical serialisation law: literal
+ * keys, schema field order, integral-as-integer) and re-pinned
+ * red-first if the warp's output drifts.
+ *
+ * @type {[string, string, string, string, string]}
+ */
+const STORY_GOLDENS = [
+  `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["ball:1",{"subject":"ball:1","draw":{"kind":"ball","from":1,"to":2},"keys":[{"at":0,"v":0},{"at":307,"v":1}]}],["ball:2",{"subject":"ball:2","draw":{"kind":"ball","from":1,"to":3},"keys":[{"at":0,"v":0},{"at":400,"v":1}]}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":2500},"keys":[{"at":0,"v":0.04},{"at":400,"v":0}]}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":2500},"keys":[{"at":0,"v":0.0412},{"at":400,"v":0}]}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":2500},"keys":[{"at":0,"v":0.0424},{"at":400,"v":0}]}]]`,
+  `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":2500},"keys":[{"at":2781,"v":0.04},{"at":2841,"v":0}]}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":2500},"keys":[{"at":2770,"v":0.0316},{"at":2818,"v":0}]}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":2500},"keys":[{"at":2791,"v":0.0384},{"at":2848,"v":0}]}],["words",{"subject":"words","draw":{"kind":"words","text":"playing · playhead 2.500 s of 0.000–36.600 s buffered · n1 primary view 0 era 1 · n2 follower view 0 era 1 · n3 follower view 0 era 1 · n1 lead 210 ms of window 750 ms · n2 lead 225 ms of window 765 ms · n3 lead 217 ms of window 757 ms · n2 refused at 1.560 s: NotPrimary { view: Ballot(4294967296), primary: Some(NodeId(1)) } · n3 refused at 1.560 s: NotPrimary { view: Ballot(4294967296), primary: Some(NodeId(1)) } · last client write at 1.560 s"},"keys":null}],["cell:1:3",{"subject":"cell:1:3","draw":{"kind":"cell","node":1,"slot":3,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:2:3",{"subject":"cell:2:3","draw":{"kind":"cell","node":2,"slot":3,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:3:3",{"subject":"cell:3:3","draw":{"kind":"cell","node":3,"slot":3,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:1:4",{"subject":"cell:1:4","draw":{"kind":"cell","node":1,"slot":4,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:2:4",{"subject":"cell:2:4","draw":{"kind":"cell","node":2,"slot":4,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:3:4",{"subject":"cell:3:4","draw":{"kind":"cell","node":3,"slot":4,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:1:5",{"subject":"cell:1:5","draw":{"kind":"cell","node":1,"slot":5,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:2:5",{"subject":"cell:2:5","draw":{"kind":"cell","node":2,"slot":5,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:3:5",{"subject":"cell:3:5","draw":{"kind":"cell","node":3,"slot":5,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["drop:21",{"subject":"drop:21","draw":{"kind":"drop","from":1,"to":2},"keys":null}],["drop:22",{"subject":"drop:22","draw":{"kind":"drop","from":1,"to":3},"keys":null}]]`,
+  `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":2500},"keys":[{"at":2942,"v":0.046},{"at":3951,"v":0}]}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":2500},"keys":[{"at":2977,"v":0.036},{"at":3971,"v":0}]}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":2500},"keys":[{"at":2970,"v":0.0456},{"at":3979,"v":0}]}],["words",{"subject":"words","draw":{"kind":"words","text":"playing · playhead 2.500 s of 0.000–36.600 s buffered · n1 primary view 0 era 1 · n2 follower view 0 era 1 · n3 follower view 0 era 1 · n1 lead 210 ms of window 750 ms · n2 lead 225 ms of window 765 ms · n3 lead 217 ms of window 757 ms · n2 refused at 1.560 s: NotPrimary { view: Ballot(4294967296), primary: Some(NodeId(1)) } · n3 refused at 1.560 s: NotPrimary { view: Ballot(4294967296), primary: Some(NodeId(1)) } · last client write at 1.560 s"},"keys":null}],["cell:1:3",{"subject":"cell:1:3","draw":{"kind":"cell","node":1,"slot":3,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:2:3",{"subject":"cell:2:3","draw":{"kind":"cell","node":2,"slot":3,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:3:3",{"subject":"cell:3:3","draw":{"kind":"cell","node":3,"slot":3,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:1:4",{"subject":"cell:1:4","draw":{"kind":"cell","node":1,"slot":4,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:2:4",{"subject":"cell:2:4","draw":{"kind":"cell","node":2,"slot":4,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:3:4",{"subject":"cell:3:4","draw":{"kind":"cell","node":3,"slot":4,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:1:5",{"subject":"cell:1:5","draw":{"kind":"cell","node":1,"slot":5,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:2:5",{"subject":"cell:2:5","draw":{"kind":"cell","node":2,"slot":5,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:3:5",{"subject":"cell:3:5","draw":{"kind":"cell","node":3,"slot":5,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["drop:21",{"subject":"drop:21","draw":{"kind":"drop","from":1,"to":2},"keys":null}],["drop:22",{"subject":"drop:22","draw":{"kind":"drop","from":1,"to":3},"keys":null}]]`,
+  `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":1,"tint":1},"keys":null}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":2500},"keys":[{"at":6708,"v":0.0492},{"at":11700,"v":0}]}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":2500},"keys":[{"at":7825,"v":0.0416},{"at":12851,"v":0}]}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":2500},"keys":[{"at":8800,"v":0.0388},{"at":12858,"v":0}]}],["words",{"subject":"words","draw":{"kind":"words","text":"playing · playhead 8.800 s of 0.000–36.600 s buffered · n1 primary view 0 era 1 · n2 follower view 0 era 1 · n3 follower view 0 era 1 · n1 lead 2900 ms of window 4992 ms · n2 lead 4051 ms of window 5026 ms · n2 refused at 7.660 s: NotPrimary { view: Ballot(4294967296), primary: Some(NodeId(1)) } · n3 refused at 7.660 s: NotPrimary { view: Ballot(4294967296), primary: Some(NodeId(1)) } · last client write at 7.660 s"},"keys":null}],["cell:1:3",{"subject":"cell:1:3","draw":{"kind":"cell","node":1,"slot":3,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:2:3",{"subject":"cell:2:3","draw":{"kind":"cell","node":2,"slot":3,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:3:3",{"subject":"cell:3:3","draw":{"kind":"cell","node":3,"slot":3,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:1:4",{"subject":"cell:1:4","draw":{"kind":"cell","node":1,"slot":4,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:2:4",{"subject":"cell:2:4","draw":{"kind":"cell","node":2,"slot":4,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:3:4",{"subject":"cell:3:4","draw":{"kind":"cell","node":3,"slot":4,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:1:5",{"subject":"cell:1:5","draw":{"kind":"cell","node":1,"slot":5,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:2:5",{"subject":"cell:2:5","draw":{"kind":"cell","node":2,"slot":5,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["cell:3:5",{"subject":"cell:3:5","draw":{"kind":"cell","node":3,"slot":5,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["drop:31",{"subject":"drop:31","draw":{"kind":"drop","from":3,"to":1},"keys":null}]]`,
+  `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":2500},"keys":[{"at":741,"v":0.0488},{"at":920,"v":0}]}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":2500},"keys":[{"at":400,"v":0.0396},{"at":920,"v":0}]}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":2500},"keys":[{"at":400,"v":0.0336},{"at":920,"v":0}]}],["words",{"subject":"words","draw":{"kind":"words","text":"playing · playhead 0.520 s of 0.000–36.600 s buffered · n1 primary view 0 era 1 · n2 follower view 0 era 1 · n3 follower view 0 era 1 · n1 lead 221 ms of window 341 ms · n2 lead 400 ms of window 520 ms · n3 lead 400 ms of window 520 ms"},"keys":null}],["ball:6",{"subject":"ball:6","draw":{"kind":"ball","from":2,"to":1},"keys":[{"at":688,"v":0},{"at":793,"v":1}]}],["ball:7",{"subject":"ball:7","draw":{"kind":"ball","from":1,"to":2},"keys":[{"at":741,"v":0},{"at":825,"v":1}]}],["ball:8",{"subject":"ball:8","draw":{"kind":"ball","from":1,"to":3},"keys":[{"at":741,"v":0},{"at":920,"v":1}]}],["cell:1:3",{"subject":"cell:1:3","draw":{"kind":"cell","node":1,"slot":3,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}]]`
+];
+
+/**
+ * Loads the committed story fixture through the REAL barrel perimeter
  * (fresh each call, so mutations never leak between rows).
  *
  * @returns {Promise<Array<import("../web/uvrscope/timeline-contract.mjs").TimelineBlockV3>>}
@@ -108,7 +118,7 @@ export function registerUvrscopeStoryTests() {
 
     const blocks = await loadStory();
     assert(blocks.length >= 1, "the story fixture carries blocks");
-    let previous = { at: -1, seq: -1 };
+    let previousAt = -1;
     let kinds = new Set();
     let draws = new Set();
     let maxDisplay = 0;
@@ -123,12 +133,22 @@ export function registerUvrscopeStoryTests() {
       assert(!("from" in block) && !("to" in block), "the v1 from/to fields are gone (R6 delta c)");
       assertEqual(displayEnd(block), block.display_to, "displayEnd reads the story extent");
       maxDisplay = Math.max(maxDisplay, block.display_to);
-      for (const row of block.rows) {
+      // The crate's numbering law: rows are stably sorted by display
+      // `at` inside the block; `seq` is contiguous and BLOCK-LOCAL
+      // (0..len-1, the seam reboots it). The global claim: `at` never
+      // decreases across the whole stream.
+      for (const [index, row] of block.rows.entries()) {
         const typed = /** @type {any} */ (row);
-        const after =
-          typed.at > previous.at || (typed.at === previous.at && typed.seq > previous.seq);
-        assert(after, `rows are monotone in display (at, seq): ${JSON.stringify(typed)}`);
-        previous = { at: typed.at, seq: typed.seq };
+        assert(
+          typed.at >= previousAt,
+          `display at never decreases across the story: ${JSON.stringify(typed)}`,
+        );
+        assertEqual(
+          typed.seq,
+          index,
+          `seq is the block-local row index: ${JSON.stringify({ at: typed.at, seq: typed.seq })}`,
+        );
+        previousAt = typed.at;
         kinds.add(typed._type);
         if (typed._type === "tick") {
           assert(
@@ -175,6 +195,36 @@ export function registerUvrscopeStoryTests() {
     assert(volleysInOpening(rowsOf(blocks)) >= STORY_MIN_VOLLEYS, "the opening carries the volley floor");
   });
 
+  test("uvrscope.story.every-fixture-row-passes-the-real-barrel", async () => {
+    // THE SWAP (merge round 2): the contract reads the generated
+    // barrel, the fictional local copy's symbols are gone from the
+    // import graph, and every fixture row validates against the REAL
+    // validators.
+    const contractResponse = await fetch(new URL("../web/uvrscope/timeline-contract.mjs", import.meta.url));
+    assert(contractResponse.ok, "the contract module exists");
+    const source = await contractResponse.text();
+    assert(
+      !/validateTimelineRowV3|validateTimelineBlockV3|isUint32V3|drawV3/.test(source),
+      "the local fictional v3 validator's symbols are gone from the contract",
+    );
+    assert(
+      /from "\..*validators\.mjs"/.test(source),
+      "the contract imports the real generated barrel",
+    );
+    const blocks = await loadStory();
+    for (const [index, block] of blocks.entries()) {
+      assertEqual(validateTimelineBlock(block).length, 0, `story block ${String(index)} passes the real barrel`);
+      for (const [position, row] of block.rows.entries()) {
+        const errors = validateTimelineRow(row);
+        assertEqual(
+          errors.length,
+          0,
+          `story block ${String(index)}, row ${String(position)} passes the real barrel: ${JSON.stringify(errors[0] ?? null)}`,
+        );
+      }
+    }
+  });
+
   test("uvrscope.story.fixture-passes-the-fail-closed-story-check", async () => {
     const blocks = await loadStory();
     refuseStoryFixture(blocks); // throws nothing = the story ships
@@ -214,16 +264,17 @@ export function registerUvrscopeStoryTests() {
 
   test("uvrscope.story.missing-timeout-fire-is-refused-by-name", async () => {
     const blocks = await loadStory();
+    // The REAL warp draws the fire as the drop glyph's take landing on
+    // the H+Θ+T beat — slide every take one millisecond off its beat
+    // and the opening carries drops with no timeout fire at all.
     const gutted = blocks.map((block) => ({
       ...block,
-      rows: block.rows.filter((row) => {
+      rows: block.rows.map((row) => {
         const typed = /** @type {any} */ (row);
-        if (typed._type !== "move" || typeof typed.subject !== "string" || !typed.subject.startsWith("lead:")) {
-          return true;
+        if (typed._type === "take" && typeof typed.subject === "string" && typed.subject.startsWith("drop:")) {
+          return { ...typed, at: typed.at + 1 };
         }
-        const keys = typed.keys ?? [];
-        const span = keys.length >= 2 ? keys[keys.length - 1].at - keys[0].at : -1;
-        return span !== STORY_BEATS.timeoutMs; // drop the Theta-breath moves only
+        return row;
       }),
     }));
     const message = assertThrows(
@@ -304,44 +355,70 @@ export function registerUvrscopeStoryTests() {
 
   test("uvrscope.story.below-the-fact-group-density-floor-is-refused-by-name", async () => {
     const blocks = await loadStory();
-    // Gut the density window down to 14 distinct fact instants while
-    // PRESERVING every beat-anchored row (drop, timeout, election,
-    // cascade) and leaving the opening's later volleys (10-15 s) alone.
     const window = STORY_DENSITY_WINDOW_MS;
-    const beatRow = (/** @type {any} */ typed) =>
-      (typeof typed.subject === "string" && typed.subject.startsWith("drop:"))
-      || (typed._type === "move" && typeof typed.subject === "string" && typed.subject.startsWith("lead:")
-        && (typed.keys?.[typed.keys.length - 1]?.at ?? 0) - (typed.keys?.[0]?.at ?? 0) === STORY_BEATS.timeoutMs)
-      || (typed._type === "put" && typed.draw?.kind === "server" && (typed.draw?.view ?? 0) > 0)
-      || (typed._type === "put" && typed.draw?.kind === "cell" && typed.draw?.committed === true);
+    const rows = rowsOf(blocks);
+
+    // The REAL story's beat rows alone hold 15+ distinct instants
+    // inside the density window (the drop glyphs' puts and takes, the
+    // election, EIGHT commit-flip instants), so gutting everything
+    // else can never reach the floor: the surgery keeps ONLY one whole
+    // drop pair short, the first cascade's instant, and the election —
+    // clauses 1-5 all survive, the groups land under the floor.
+    /** @type {Map<string, { put: number, take: number }>} */
+    const pairs = new Map();
+    for (const row of rows) {
+      if (
+        typeof row.subject !== "string" || !row.subject.startsWith("drop:")
+        || row.at >= window
+      ) {
+        continue;
+      }
+      const entry = pairs.get(row.subject) ?? { put: Number.MAX_SAFE_INTEGER, take: -1 };
+      if (row._type === "put") entry.put = Math.min(entry.put, row.at);
+      if (row._type === "take") entry.take = Math.max(entry.take, row.at);
+      pairs.set(row.subject, entry);
+    }
+    // The victim: the LATEST drop pair complete inside the window.
+    let victim = "";
+    let victimPut = -1;
+    for (const [subject, entry] of pairs) {
+      if (entry.take < window && entry.put < window && entry.put > victimPut) {
+        victim = subject;
+        victimPut = entry.put;
+      }
+    }
+    assert(victim !== "", "the density window carries a complete drop pair to sacrifice");
+
+    // The cascade's home instant: the first false→true cell flip.
+    /** @type {Map<string, boolean>} */
+    const cellState = new Map();
+    let cascadeAt = -1;
+    for (const row of rows) {
+      if (row._type !== "put" || row.draw?.kind !== "cell" || typeof row.subject !== "string") continue;
+      const committed = row.draw.committed === true;
+      const was = cellState.get(row.subject);
+      if (was === false && committed && cascadeAt < 0 && row.at < window) cascadeAt = row.at;
+      cellState.set(row.subject, committed);
+    }
+    assert(cascadeAt >= 0, "the cascade lives inside the density window");
 
     const kept = new Set();
-    const beatInstants = new Set();
-    for (const row of rowsOf(blocks)) {
-      const typed = /** @type {any} */ (row);
-      if (typed.at < window && beatRow(typed)) {
-        beatInstants.add(typed.at);
-      }
+    for (const row of rows) {
+      if (row.at >= window) continue;
+      const isDrop = typeof row.subject === "string" && row.subject.startsWith("drop:");
+      const isElection = row._type === "put" && row.draw?.kind === "server" && (row.draw?.view ?? 0) > 0;
+      const isCascade = row._type === "put" && row.draw?.kind === "cell" && row.at === cascadeAt;
+      if ((isDrop && row.subject !== victim) || isElection || isCascade) kept.add(row.at);
     }
-    const groupInstants = [...new Set(
-      rowsOf(blocks)
-        .filter((row) => row._type !== "tick" && row.at < window)
-        .map((row) => row.at),
-    )].sort((left, right) => left - right);
-    const spare = STORY_MIN_FACT_GROUPS - 1 - beatInstants.size;
-    let added = 0;
-    for (const at of groupInstants) {
-      if (beatInstants.has(at)) {
-        kept.add(at);
-      } else if (added < spare) {
-        kept.add(at);
-        added += 1;
-      }
-    }
+    assertEqual(kept.size, STORY_MIN_FACT_GROUPS - 1, "the gut lands exactly one instant under the floor");
+
     const gutted = blocks.map((block) => ({
       ...block,
       rows: block.rows.filter((row) => {
         const typed = /** @type {any} */ (row);
+        if (typeof typed.subject === "string" && typed.subject === victim) {
+          return false; // the sacrificed pair goes entirely
+        }
         if (typed.at >= window || typed._type === "tick") {
           return true;
         }
@@ -377,34 +454,62 @@ export function registerUvrscopeStoryTests() {
 
   test("uvrscope.story.golden-frames-are-pinned-at-display-playheads", async () => {
     const blocks = await loadStory();
-    const rows = /** @type {any} */ (blocks.flatMap((block) => block.rows));
-    /** @type {Record<string, string>} */
-    const goldens = {};
-    for (const playhead of STORY_GOLDEN_MS) {
-      goldens[String(playhead)] = displayBytes(resolveDisplay(rows, playhead));
+    const rows = /** @type {import("../web/uvrscope/timeline-contract.mjs").TimelineRow[]} */ (
+      /** @type {unknown} */ (rowsOf(blocks))
+    );
+
+    // The playheads DERIVE from the real story's own beats: the first
+    // volley's mid-glide, the drop's hold, the timeout's breath, the
+    // vote volley, the commit cascade — display instants, always.
+    const firstBallPut = rows.find((row) => row._type === "put" && row.draw?.kind === "ball");
+    const dropPut = rows.find(
+      (row) => row._type === "put" && typeof row.subject === "string" && row.subject.startsWith("drop:"),
+    );
+    const electionPut = rows.find(
+      (row) => row._type === "put" && row.draw?.kind === "server" && (row.draw?.view ?? 0) > 0,
+    );
+    let cascadeAt = -1;
+    /** @type {Map<string, boolean>} */
+    const cellState = new Map();
+    for (const row of rows) {
+      if (row._type !== "put" || row.draw?.kind !== "cell" || typeof row.subject !== "string") continue;
+      const committed = row.draw?.committed === true;
+      const was = cellState.get(row.subject);
+      if (was === false && committed && cascadeAt < 0) cascadeAt = row.at;
+      cellState.set(row.subject, committed);
     }
-    // Pinned from the observed resolution (I6 over the story's beats).
-    for (const playhead of STORY_GOLDEN_MS) {
+    const missing = [];
+    if (firstBallPut === undefined) missing.push("a volley");
+    if (dropPut === undefined) missing.push("a drop");
+    if (electionPut === undefined) missing.push("an election");
+    if (cascadeAt < 0) missing.push("a commit cascade");
+    assertEqual(missing.length, 0, `the real story carries its beats: missing ${missing.join(", ")}`);
+
+    const dropAt = /** @type {{ at: number }} */ (dropPut).at;
+    const playheads = [
+      /** @type {{ at: number }} */ (firstBallPut).at + STORY_BEATS.glideMs / 2,
+      dropAt + STORY_BEATS.dropHoldMs / 2,
+      dropAt + STORY_BEATS.dropHoldMs + STORY_BEATS.timeoutMs / 2,
+      /** @type {{ at: number }} */ (electionPut).at,
+      cascadeAt,
+    ];
+    const goldens = playheads.map((playhead) => displayBytes(resolveDisplay(rows, playhead)));
+    for (let index = 0; index < goldens.length; index += 1) {
       assertEqual(
-        goldens[String(playhead)],
-        /** @type {any} */ (STORY_GOLDENS)[String(playhead)],
-        `the display golden at ${String(playhead)} ms is pinned`,
+        goldens[index],
+        STORY_GOLDENS[index],
+        `the display golden #${String(index)} at playhead ${String(playheads[index])} is pinned (re-pinned from the real re-cut)`,
       );
     }
     // Roll-back replays byte-identically at every golden (I6).
     const resolver = createRowResolver(rows);
-    const sweep = [...STORY_GOLDEN_MS, ...[...STORY_GOLDEN_MS].reverse(), STORY_GOLDEN_MS[0]];
+    const sweep = [...playheads, ...[...playheads].reverse(), playheads[0]];
     for (const playhead of sweep) {
       assertEqual(
         displayBytes(resolver.at(playhead)),
-        goldens[String(playhead)],
-        `scrub back to ${String(playhead)} display ms reproduces the golden bytes`,
+        goldens[playheads.indexOf(playhead)] ?? displayBytes(resolveDisplay(rows, playhead)),
+        `scrub back to ${String(playhead)} display ms reproduces its golden bytes`,
       );
     }
-    assertEqual(STORY_GOLDEN_MS.includes(STORY_DROP_AT + 100), true, "a golden sits mid drop-hold");
-    assertEqual(STORY_GOLDEN_MS.includes(STORY_DROP_AT + 350), true, "a golden sits mid timeout-breath");
-    assert(STORY_GOLDEN_MS.includes(STORY_ELECTION_AT), "a golden sits on the vote volley");
-    assert(STORY_GOLDEN_MS.includes(STORY_CASCADE_AT), "a golden sits on the commit cascade");
-    assert(STORY_BLOCK_MS > 0, "the story block target is named");
   });
 }
