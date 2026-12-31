@@ -3,7 +3,15 @@
 The operator's rulings, recorded as given. Entries are dated evidence, not
 narrative: each records a decision and its scope.
 
-## 2026-12-31 — the browser demonstration
+## 2026-12-31 — clarification of entry 7
+
+"No latency, no loss" means NO REAL latency and no real loss: the messages
+are tiny and in memory. The fictional network keeps its simulated logical
+latency and jitter — a message or a timeout enters the global sorted queue
+with a future logical delivery time ("this is going to happen in 300
+milliseconds" is the operator's own example). The network step's scope is
+unchanged.
+
 
 1. **Purpose.** The browser demonstration is educational content: a micro
    operator console showing the protocol as advertised — strong consistency,
