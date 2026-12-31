@@ -17,6 +17,9 @@
  *    run never touches a prefix-colliding run (`rt` vs `rt-row`, `rt2`,
  *    `trt`), and a run id that itself carries colons keys, reads and
  *    clears exactly its own keys.
+ * 4. `store.write-fault-names-itself-in-the-family-shape` — the family's
+ *    fourth op (`storage refused the write`) named in the family's
+ *    shape, the one op the landed fault batteries did not pin.
  *
  * Plain assertions: the same module runs under bun and in the browser.
  */
@@ -224,6 +227,46 @@ export function registerStoreEdgesTests() {
     assertEqual(colonJournal.readAll(HOST).length, 1, "the colon run's records parse");
     colonJournal.clear();
     assertEqual(colonStorage.raw.size, 0, "the colon run cleared exactly its own keys");
+  });
+
+  test("store.write-fault-names-itself-in-the-family-shape", () => {
+    // The family's fourth op (probe `.tmp/probe-write-fault.mjs`, tee
+    // `_77`): a throwing setItem is named in the family's shape —
+    // `[class] <key>: storage refused the write: <detail>` — the read,
+    // clear and eviction laws' own shape, over the row log.
+    const raw = new Map();
+    const broken = {
+      get length() {
+        return raw.size;
+      },
+      key: (/** @type {number} */ index) => [...raw.keys()][index] ?? null,
+      getItem: (/** @type {string} */ key) => raw.get(key) ?? null,
+      setItem: () => {
+        throw new Error("the substrate is broken");
+      },
+      removeItem: (/** @type {string} */ key) => {
+        raw.delete(key);
+      },
+    };
+    const rows = createRowLog({ storage: broken, runId: "writefault" });
+    const fault = safeThrow(() => rows.append(HOST, { kind: "tick", host: HOST, at: 1 }));
+    if (fault === undefined) {
+      throw new Error("a throwing setItem must fail the append closed");
+    }
+    const message = fault.message;
+    assert(message.includes("[sim-event]"), `the fault names its class: ${message}`);
+    assert(
+      message.includes("storage refused the write"),
+      `the fault names the write: ${message}`,
+    );
+    assert(
+      message.includes(`${NS}:writefault:${HOST}:row:1`),
+      `the fault names its key: ${message}`,
+    );
+    assert(
+      message.includes("the substrate is broken"),
+      `the fault carries the detail: ${message}`,
+    );
   });
 }
 

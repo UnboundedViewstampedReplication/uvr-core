@@ -29,6 +29,7 @@ import { registerSeamDriverTests } from "./seam-driver.mjs";
 import { registerStoreTests } from "./store.mjs";
 import { registerStoreEdgesTests } from "./store-edges.mjs";
 import { registerWriteCadenceTests } from "./write-cadence.mjs";
+import { registerWriteCadenceEdgesTests } from "./write-cadence-edges.mjs";
 
 /**
  * Registers every battery.
@@ -60,6 +61,7 @@ export async function registerAll() {
   registerStoreEdgesTests();
   registerClusterJournalTests();
   registerWriteCadenceTests();
+  registerWriteCadenceEdgesTests();
   if (typeof document !== "undefined") {
     const { registerPageTests } = await import("./pages.mjs");
     registerPageTests();
