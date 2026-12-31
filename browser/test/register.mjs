@@ -8,7 +8,9 @@
 import { registerClusterRunTests } from "./cluster-run.mjs";
 import { registerClusterMiddleTests } from "./cluster-middle.mjs";
 import { registerClusterNetworkTests } from "./cluster-network.mjs";
+import { registerClusterJournalTests } from "./cluster-journal.mjs";
 import { registerContractsTests } from "./contracts.mjs";
+import { registerContractsEdgesTests } from "./contracts-edges.mjs";
 import { registerEventQueueTests } from "./event-queue.mjs";
 import { registerManifestTests } from "./manifest.mjs";
 import { registerMarshallerTests } from "./marshaller.mjs";
@@ -21,6 +23,7 @@ import { registerSchedulerTests } from "./scheduler.mjs";
 import { registerScenarioTests } from "./scenarios.mjs";
 import { registerSeamDriverTests } from "./seam-driver.mjs";
 import { registerStoreTests } from "./store.mjs";
+import { registerStoreEdgesTests } from "./store-edges.mjs";
 
 /**
  * Registers every battery.
@@ -44,6 +47,9 @@ export async function registerAll() {
   registerClusterNetworkTests();
   registerContractsTests();
   registerStoreTests();
+  registerContractsEdgesTests();
+  registerStoreEdgesTests();
+  registerClusterJournalTests();
   if (typeof document !== "undefined") {
     const { registerPageTests } = await import("./pages.mjs");
     registerPageTests();

@@ -124,6 +124,24 @@ export async function stampedNetwork(bytes, spec = {}) {
 }
 
 /**
+ * The run's journals as base64: the portable digest the reload battery
+ * checkpoints through the storage seam (`journal_b64`). `btoa` exists in
+ * both runners; the bytes cross in chunks so no call-site hits the engine's
+ * argument-count ceiling.
+ *
+ * @param {Uint8Array} bytes the journal bytes to encode
+ * @returns {string} the base64 of the bytes
+ */
+export function journalB64(bytes) {
+  let text = "";
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    const chunk = bytes.subarray(index, index + 0x8000);
+    text += String.fromCharCode(...chunk);
+  }
+  return btoa(text);
+}
+
+/**
  * One stamped cluster with its fiction network: the wrappers in identity
  * order, the journal substrate, and the seeded network the wire rides.
  *
