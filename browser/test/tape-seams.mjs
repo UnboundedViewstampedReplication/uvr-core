@@ -157,7 +157,7 @@ export function registerTapeSeamTests() {
     // The service's standing parameters (entry 26) are named in ONE
     // frozen config object.
     assert(Object.isFrozen(TAPE_SERVICE_CONFIG), "the service config is frozen");
-    assertEqual(TAPE_SERVICE_CONFIG.slabMs, 10_000, "the default slab window is 10 000 logical ms");
+    assertEqual(TAPE_SERVICE_CONFIG.slabMs, 100, "the default slab window is 100 logical ms — 10 s of play at 1/100 (report-pace section 6)");
     assertEqual(TAPE_SERVICE_CONFIG.bufferGeneratedSlabs, 1, "the buffer starts with one generated slab");
     assertEqual(TAPE_SERVICE_CONFIG.bufferPreloadedSlabs, 1, "the buffer carries one preloaded slab");
     assertEqual(TAPE_SERVICE_CONFIG.refillThreshold, 0.8, "the refill threshold is 80% of the buffered window");

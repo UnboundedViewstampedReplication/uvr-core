@@ -33,12 +33,16 @@ import { createTapeGenerator } from "./generator.mjs";
 
 /**
  * The service's standing parameters (entry 26): one frozen config
- * object, every number tunable at exactly one place.
+ * object, every number tunable at exactly one place. The default slab
+ * window is 100 logical ms — ONE SLAB IS ABOUT TEN SECONDS OF PLAYBACK
+ * (report-pace section 6: 1 logical-ms = 100 wall-ms, so a
+ * 100-logical-ms window plays for 10 wall-s; probe arithmetic in
+ * `.tmp/clobber_t8x_03.txt`).
  *
  * @type {Readonly<{ slabMs: number, bufferGeneratedSlabs: number, bufferPreloadedSlabs: number, refillThreshold: number, worstCaseSlabs: number }>}
  */
 export const TAPE_SERVICE_CONFIG = Object.freeze({
-  slabMs: 10_000,
+  slabMs: 100,
   bufferGeneratedSlabs: 1,
   bufferPreloadedSlabs: 1,
   refillThreshold: 0.8,

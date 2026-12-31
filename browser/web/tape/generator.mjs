@@ -23,9 +23,12 @@
  * `onFault`: a fault thrown inside a dispatch is recorded as a `fault`
  * fact stamped with that dispatch's logical time, and the run survives.
  *
- * `slab_ms` is a parameter (entry 26; default 10 000 logical ms — one
- * full round: election and selection). The seed is an arbitrary string
- * (entry 25: the default seed starts every run and every test).
+ * `slab_ms` is a parameter (entry 26; default 100 logical ms — ONE SLAB
+ * IS ABOUT TEN SECONDS OF PLAYBACK: report-pace section 6's measured
+ * two-clock law advances the model at 1 logical-ms per 100 wall-ms
+ * ("1/100x"), so 10 000 wall-ms of play spans 100 logical ms). The
+ * seed is an arbitrary string (entry 25: the default seed starts every
+ * run and every test).
  */
 import { hex32 } from "../bytes.mjs";
 import { SIM_CONFIG } from "../config.mjs";
@@ -41,8 +44,8 @@ const CLIENT_INTERVAL_MS = 500;
 /** The documented prime: the chains' first ticks land at `base + 1`, base held at zero. */
 const PRIME_LEAD_MS = 1;
 
-/** The default slab window: one full round, logical ms (entry 26). */
-const DEFAULT_SLAB_MS = 10_000;
+/** The default slab window: ten seconds of PLAYBACK at the 1/100 pace — 10 000 wall-ms / 100 (entry 26; report-pace section 6). */
+const DEFAULT_SLAB_MS = 100;
 
 /**
  * One stamped tape event: the B0 schema's `_type`, `at` and `seq` first,
@@ -107,7 +110,7 @@ const DEFAULT_SLAB_MS = 10_000;
  * @param {import("../store.mjs").HostStorage} spec.storage the Web-Storage substrate this universe writes through
  * @param {string} [spec.seed] the arbitrary seed string; defaults to `DEFAULT_SEED`
  * @param {string} [spec.runId] the run id stamped into every envelope
- * @param {number} [spec.slabMs] the slab window, logical ms; defaults to 10 000
+ * @param {number} [spec.slabMs] the slab window, logical ms; defaults to the standing 100 (about 10 s of play)
  * @returns {Promise<TapeGenerator>}
  */
 export async function createTapeGenerator({ bytes, storage, seed = DEFAULT_SEED, runId = "tape", slabMs = DEFAULT_SLAB_MS }) {
