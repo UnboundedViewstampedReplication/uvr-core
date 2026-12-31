@@ -22,10 +22,10 @@ cite them.
    with a logical time, exactly as a sent message carries one; both enter the
    one global sorted event queue.
 4. **Consumption modes.** A wallclock-paced busy-poll (about 1ms, carrying a
-   second or two of IO slack) drives a page live (`lin-kv.html`); a fast run
-   with nested bounds (a no-progress stall threshold inside a hard event cap)
-   generates history — tape slabs under entries 20-23 — consumed as playback
-   at the pace a human can follow.
+   second or two of IO slack) drives a page live; a fast run with nested
+   bounds (a no-progress stall threshold inside a hard event cap) generates
+   history — tape slabs under entries 20-23 — consumed as playback at the
+   pace a human can follow.
 5. **The progress law.** The demo path is non-adversarial. Progress means
    enough nodes up and reachable, making forward progress. Client messages
    arise spontaneously (broadcast; only the leader responds). The event queue
@@ -86,10 +86,16 @@ cite them.
     (<https://github.com/ongardie/raftscope>, ISC) is ported over our own
     WASM replicas as new files (`browser/web/uvrscope/`,
     `browser/uvrscope.html`): the rendering slice only — no jQuery, Bootstrap
-    or plugins (entry 2's law). ADDITIVE LAW: `browser/lin-kv.html` and
-    `browser/unittests.html` stay byte-identical and every existing battery
-    row stays green. (Its first shim shape — a live observer of the assembly
-    — is superseded by entries 21-23: the front end consumes the tape.)
+    or plugins (entry 2's law). (Its first shim shape — a live observer of the
+    assembly — is superseded by entries 21-23: the front end consumes the
+    tape.)
+
+    > REVERSED in part at this point in the timeline (2026-12-31, the total
+    > pivot, entry 24): the ADDITIVE LAW — `lin-kv.html` and `unittests.html`
+    > kept byte-identical with every existing row green. The old live-demo
+    > stack is REMOVED from the tree rather than maintained (history keeps
+    > it); the test rig and the core stand. Commits made under it relate: the
+    > whole demonstration build `643f45b`..`0239f93`.
 
 16. > REVERSED — a JS packed-journal decoder first, so log cells carry
     > per-entry view numbers. The packed entry stamps ERA, not view, and the
@@ -128,7 +134,9 @@ cite them.
     seam where things pass between components (queue to tape, tape to player,
     player to renderer, and every component-to-component event), not only the
     outer boundary. The backend is true to type at emission; the UI holds a
-    closed `_type` to renderer dictionary.
+    closed `_type` to renderer dictionary. A message receive is ONE `msg_recv`
+    event with `outcome: ignored | answered`; the Worker's `postMessage`
+    frames are the same contract, validated both directions.
 23. **The front end only renders the tape.** A pure function of (tape,
     playhead): play, step, speed, scrub and roll back within the buffered
     slabs, a time slider over the slab, and a seed element. Near the buffer's
@@ -136,3 +144,29 @@ cite them.
     seed or topology change. The lane split: backend and frontend are
     separate build lanes over this one contract, with one test agent covering
     both.
+24. **The total pivot: removal over maintenance.** The committed live-demo
+    page stack is prior art — "ladders to learning... they've outlived their
+    purposes." It is git-REMOVED after a clean commit (history preserves it):
+    NO backwards compatibility, NO additive maintenance, the right
+    architecture only. The core (sans-IO WASM, the middle wrappers, the
+    scheduler and queue, the fictional network, the store) and the test rig
+    (`unittests.html`, the batteries) stand as the tape programme's
+    foundation. Slab generation runs in a Web Worker from day one (JTD frames
+    over `postMessage`, entry 22); the render loop never blocks.
+25. **The seed and the PRNG.** The PRNG is backend-world: the Worker driving
+    slab generation owns the seed and the stream — available wherever draws
+    happen through an `.mjs` seam outside the sans-IO core, never
+    `Math.random` or `crypto.getRandomValues`. The ALGORITHM IS THE
+    IMPLEMENTER'S CALL (do not be prescriptive): any cheap, high-quality
+    fixed-seed generator that draws bit-identically across engines — a Rust
+    crate compiled into the WASM is permitted. The page carries the seed;
+    reloading sets the Worker's seed; editing the seed RE-INITIALISES the
+    world at t=0 (entry 20's restart; no fork). A fixed DEFAULT seed starts
+    every run and every test; a seed-specific battery exists only for a
+    seed-bound bug.
+26. **Slab and buffer are parameters.** Defaults: slab = 10 000 logical ms
+    (the first slab renders the first ten seconds); the buffer starts with
+    one generated plus one preloaded (twenty seconds); the refill threshold
+    is 80% of the buffered window; the worst case is two slabs. All are
+    tunable. Do not over-engineer the refill — a scrub-to-end that refills is
+    accepted — and MEASURE how long a slab takes to generate during testing.
