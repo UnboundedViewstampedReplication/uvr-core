@@ -1,7 +1,7 @@
 # The browser build and test runbook
 
 The standing process for building and testing the browser cluster emulation.
-Three lanes, one discipline: the red/green loop, the Chrome harness loop, the
+Four lanes, one discipline: the red/green loop, the Chrome harness loop, the
 gates, and the record-keeping that makes every claim checkable.
 
 ## Lanes and ownership
@@ -44,13 +44,15 @@ The battery modules run in two runners over the same files: `bun
 test/run.mjs` on the command line and `browser/unittests.html` in Chrome.
 
 1. `make wasm` at the repository root, then `make -C browser serve`.
-2. Open `unittests.html` with DevTools. The page renders the whole fixed
-   scenario set as one JUnit-style table — suite, case, pass/fail, time, one
-   row per scenario — and the table prints from Chrome as the suite's record.
-3. Open `lin-kv.html`: the cluster runs on the canvas (nodes as dots, events
-   as flashes) with its controls and key-value workload. The cluster is
-   three replicas: `SIM_CONFIG.replicaCount = 3` is the definition of a run,
-   not a tuning knob.
+2. Open `http://localhost:8271/unittests.html` with DevTools: the served URL
+   for `browser/unittests.html` under `make -C browser serve`. A reused server
+   means `Errno 48` is harmless. The page renders the whole fixed scenario set
+   as one JUnit-style table — suite, case, pass/fail, time, one row per
+   scenario — and the table prints from Chrome as the suite's record.
+3. Open `browser/uvrscope.html`: the demonstration of the definition of done,
+   tape to renderer — the cluster runs on the canvas (nodes as dots, events as
+   flashes) with its controls. The cluster is three replicas:
+   `SIM_CONFIG.replicaCount = 3` is the definition of a run, not a tuning knob.
 4. Screenshots are the end-to-end evidence: the rendered table, and the
    canvas at the moment each fixed scenario's outcome is visible. The
    end-to-end engineer reads the screenshots as a user would.
