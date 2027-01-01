@@ -12,7 +12,6 @@
 # -ize forms are corrected in prose even though en_GB dictionaries accept
 # both; they are deliberately absent from this list.
 
-JML
 TLA
 TLA+
 Paxos
@@ -506,16 +505,13 @@ delegatee's
 delegatees
 DoD
 JLM
-jml
 math
 reflog
 reflog's
 reflogs
 Reopenable
-Runpod
 sha
 shas
 Verus
 verus
 Warmup
-runpod

@@ -115,7 +115,6 @@ Jepsen
 Jepsen's
 JetStream
 jitter
-JML
 journaling
 JPaxos
 json

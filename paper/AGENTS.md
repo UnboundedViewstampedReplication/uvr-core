@@ -2,15 +2,15 @@
 
 The directory carries the sources and the published papers: the main paper,
 *Exceeding Virtual Stable Storage on Commodity Hardware* and the UPaxos
-quorum-overlaps article, with the proof-ladder and reproduction-notes addenda
-(`paper_ladder.tex`, `paper_results.tex`) held as standalone working sources.
+quorum-overlaps article, with the proof-ladder addendum
+(`paper_ladder.tex`) held as a standalone working source.
 `make paper` at the repository root typesets the published set, runs the
 gates, and writes the PDFs and their reading copies into `docs/site`.
 
 ## Where things live
 
 - `README.md` — the published set and how it is generated; the addendum
-  sources (`paper_ladder.tex`, `paper_results.tex`) are standalone documents,
+  source (`paper_ladder.tex`) is a standalone document,
   never composed into a second edition.
 - `msgtrace.py` — the message-trace diagram renderer. Its docstring is the
   documentation: the trace language and the layout grammar (David C. Turner's

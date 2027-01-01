@@ -5,10 +5,10 @@ Consistency**, centred on leader overlap and the five-voter replacement
 schedule. Applications are discussed separately from the introduction.
 
 It is published from one set of sources: `paper.tex` is the only copy of the
-main text. Two addendum supplements stand alongside it, `paper_ladder.tex`
-and `paper_results.tex`: standalone documents with their own abstracts and
-bibliographies, kept in the directory as working sources rather than composed
-into a second edition, and not typeset by `build.sh`.
+main text. One addendum supplement stands alongside it, `paper_ladder.tex`: a
+standalone document with its own abstract and bibliography, kept in the
+directory as a working source rather than composed into a second edition, and
+not typeset by `build.sh`.
 
 The directory also carries *Exceeding Virtual Stable Storage on Commodity
 Hardware*, a self-contained manuscript: its own hand-written bibliography, so
