@@ -1,6 +1,4 @@
 # Isolated toolchain for the Maelstrom nemesis harness.
-# CONVENTIONS.md: experimental harnesses live entirely beneath not_stable_rust/
-# with their own explicit toolchain, and are not run by `make test`.
 [tools]
 java = "temurin-25"
 # Pinned, not "latest": mise's leiningen 2.13.0 bootstrap fetches a
