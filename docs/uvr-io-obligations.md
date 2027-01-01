@@ -44,7 +44,7 @@ Three separate names, and no two of them are interchangeable:
 
 The cluster number and the host identifier — together the Host
 Coordinate Pair, the record's guard — are the host's configuration and
-survive a crash because an operator wrote them down. The identity is protocol
+survive a crash because a cluster administrator wrote them down. The identity is protocol
 state, and it is minted by the boot that cannot resume one.
 
 The lifecycle words are ruled the same way:

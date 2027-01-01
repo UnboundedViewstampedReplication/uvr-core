@@ -25,7 +25,7 @@ describes the present system; git holds the review's history.
 ## Verification
 
 ```sh
-cargo test --features maelstrom \
+cargo test --features c-abi \
   --test formal_defect_transfer \
   --test normal_operation --test view_change --test higher_view_transfer \
   --test reconfiguration_stepwise --test ids_identity --test lifecycle_pair \
@@ -35,5 +35,5 @@ cargo test --features maelstrom \
   --test exhaustive_commit --test exhaustive_start_view --test ids_contract
 ```
 
-The full all-features suite and PR #246's complete CI matrix also pass on the
+The full all-features suite and the complete CI matrix also pass on the
 merged tree.

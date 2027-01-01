@@ -23,7 +23,9 @@ atomic casting vote that also advances the leader's own deferred promise, and
 certifies which value the leader may install or propose at the new ballot.
 This document specifies the C API that drives it. It is a runtime surface, not
 part of the solver API (`docs/solver-c-abi.md`), and it shares that API's
-conventions: a shim, not an architecture.
+conventions: a shim, not an architecture. The kernel has expressions in both
+algorithm language families: the Rust family's Verus-proved sibling and the
+Zig family's native implementation.
 
 Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
 
@@ -243,14 +245,16 @@ no implicit discovery of the library.
 make overlap-driver
 ```
 
-## The `maelstrom-lin-kv` host
+## The `lin-kv` host
 
-The `maelstrom-lin-kv` application — the vanilla-Rust host
-(`src/maelstrom-host/`) and the Python Maelstrom driver that pumps the same
-host launcher over this API — is the kernel's host in the sense of the table
-above. It keeps the boundary and the runtime bytes between calls, derives the
-boundary from the committed configuration at the solicitation, and runs the
-whole sequence through these calls; it holds no overlap decision of its own.
+The kernel's host, as the table above defines one, is the direct Python
+driver: `scripts/overlap_driver.py` keeps the boundary and the runtime bytes
+between calls, derives the boundary from the committed configuration at the
+solicitation, and runs the whole sequence through these calls; it holds no
+overlap decision of its own. The `lin-kv` host does not open the kernel
+itself: `uvr_replica_step` carries `pivot: None` for every reconfigure
+input, so the host never derives a boundary and the collector never opens
+(`scripts/lin_kv_host.py`, the duties the seam cannot express).
 
 - **Planned-evidence collection.** Every planned answer that crosses the host
   is offered with `uvr_overlap_promise`. Only `UVR_OVERLAP_OK` counts: a
@@ -267,22 +271,21 @@ whole sequence through these calls; it holds no overlap decision of its own.
   the new ballot: the announcement is withheld and the attempt degrades to the
   ordinary path. New-ballot proposals are free slots and certify trivially.
 
-Each verdict is named on the host's diagnostics stream (`overlap: ...`), so a
-refusal shows an operator why. The integration reproductions
-(`tests/overlap_lin_kv_assembly.rs`) drive the assembled `maelstrom-lin-kv` over its public
-paths and fail if it skips evidence collection, advances the promise early,
-counts duplicate, out-of-set or stale evidence, or installs without the proved
-selection certificate.
+Each verdict is checked by the driver itself: skipped evidence collection, an
+early promise, duplicate, out-of-set or stale evidence counted, or an install
+without the proved selection certificate each end the script non-zero, so a
+refusal shows a cluster administrator what was refused. The exported-ABI
+parity sweep drives that driver over the Rust and Zig libraries and fails if
+the two transcripts differ.
 
-The Python driver declares the same eight calls beside the replica seam in
-`scripts/uvr_replica_ffi.py`, so a foreign host drives the `maelstrom-lin-kv`
-application and the kernel
-through one loaded library.
+For the Rust library, the Python bindings declare the same eight calls beside
+the replica seam in `scripts/uvr_replica_ffi.py`, so one loaded library carries
+the replica seam and the kernel for a foreign caller.
 
 ## Implementation surface
 
 - Header: `include/uvr.h`, the `uvr_overlap_*` declarations and their
-  constants beside `uvr_solve` and `uvr_fold`.
+  constants beside the solver calls.
 - Shim: `src/c-abi-overlap.rs`, behind the `c-abi` feature, exported from the
   same `staticlib` and `cdylib` targets. It decodes, checks well-formedness,
   calls the kernel and encodes; it holds no decision of its own.

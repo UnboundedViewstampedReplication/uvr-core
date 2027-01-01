@@ -5,32 +5,44 @@ Maelstrom and not a test harness: it is a page that runs the real sans-I/O core
 as WebAssembly and emulates clocks and a fictional network around it, so the
 protocol can be watched working.
 
+This is a browser integration experiment: build the integrated Rust replica
+core to WebAssembly, then provide the browser-side host around its
+message-driven replica surface. It is not a reference implementation of how
+to decompose an application around interchangeable algorithm modules, and it
+does not claim production durability or a production host design.
+
+The repository names two algorithm language families, Rust and Zig. This page
+exercises the Rust family's integrated replica core; the Zig family is a
+separate native expression.
+
+For the repository's algorithm architecture and modular embedding surface,
+start with [the architecture](../docs/architecture.md),
+[the solver C ABI](../docs/solver-c-abi.md) and
+[the testing model](../docs/testing.md). The Python `lin-kv` host is the
+modular embedding experiment for the shared C ABI surfaces exported to date.
+The browser page instead drives one integrated core in the Rust family
+compiled to WASM.
+
 中文版：[README.zh-CN.md](README.zh-CN.md)
 
 ## The boundary
 
-The abstract algorithm provides solver, fold and pivot capabilities. The
-concrete components are the Planner, Reducer and runtime-overlap kernel;
-their roles and C API surfaces are shown in
-[the component diagram](../docs/solver-c-abi.md#the-pivots-c-api-and-its-place-in-execution).
-The browser's JavaScript and WebAssembly arrangement demonstrates embedding
-with host-provided clocks, transport and storage. The Python Maelstrom
-host supplies those responsibilities. The
-separate TigerBeetle-derived boot-fence example demonstrates heavier host
-machinery, outside these lightweight harnesses.
+The browser build includes the Rust replica core and its internal planning,
+fold and overlap machinery in one WASM module. Each `.mjs` replica wrapper
+drives that integrated module through its exported replica transition
+surface. The JavaScript host owns time, transport, naming and the demo's
+`localStorage` behaviour; the Rust core never sleeps, sets timers or accesses
+browser storage.
 
-The boundary is the C ABI seam (`include/uvr.h`; `docs/uvr-durability-model.md`
-§12). The host — plain `.mjs` modules in the page — owns time, transport,
-storage and naming. The core never sleeps, never sets a timer and never touches
-storage.
-
-Every struct the boundary crosses is described by the 25-word ABI layout record
-(`uvr_abi_layout`, `UVR_ABI_LAYOUT_WORDS` in `include/uvr.h`). The host holds
-its own frozen layout constants and checks the module's record word for word
-before it will run; a mismatch names the first disagreeing word and stops the
-page. The seam's allocator (`uvr_alloc`) and its free (`uvr_free`) own host
-buffers, each buffer freed with the length it was allocated with; a buffer the
-seam returns is freed with the seam's own free function.
+The current WASM exports reuse the Rust `extern "C"` replica seam and its
+wasm32 memory marshalling. That is a way to call the Rust module from
+JavaScript; it is not the browser's architectural claim. The browser does not
+split out Planner, Reducer and runtime-overlap as independently selectable
+backends, and its batteries are not the cross-implementation C ABI parity
+suite. Those modular roles and the Python FFI experiment are described in
+[the solver C ABI document](../docs/solver-c-abi.md). The separate
+TigerBeetle-derived boot-fence example demonstrates heavier host machinery,
+outside this browser experiment.
 
 ## The emulation
 
@@ -115,9 +127,10 @@ externally erased key stays stale until the next real divergence writes
 it — nothing in the page writes that bare key mid-run.
 
 The honesty note, stated plainly: the core runs `Stability::Volatile`. The
-journal is an observation of a volatile core, not a durability mechanism. The
-C ABI seam has provision but no resume or reincarnate, so a restart is a
-first-life provision, not a dirty reopen.
+browser's localStorage journal is a demonstration of one host persistence
+choice, not a durability mechanism or a validated production storage design.
+The replica export has provision but no resume or reincarnate, so a restart is
+a first-life provision, not a dirty reopen.
 
 ## The pages
 

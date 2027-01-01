@@ -18,12 +18,12 @@ has found useful and nothing more.
 
 ## The host-identifier practice
 
-- The host identifier is sysadmin-assigned. It is recorded in the boot
+- The host identifier is assigned by the cluster administrator. It is recorded in the boot
   marker before first boot, and where the deployment keeps a WAL or
   superblock header, the same identifier may be recorded there for the same
   reason: every durable artifact names the system it belongs to.
 - A separate genesis command is the only writer of that field. It runs
-  once, under the operator's hand, and the running process never mints a
+  once, under the cluster administrator's hand, and the running process never mints a
   host identifier of its own.
 - The process command line takes its host identifier and aborts on a
   boot-fence mismatch. The identifier never begins at zero: a zero read is
@@ -56,7 +56,7 @@ its predecessor. That budget is cluster reconfigurations, not identities.
 
 A node that was never able to join the cluster owes the cluster nothing:
 its identity carries no commitment the cluster ever saw, and the harness or
-the operator may simply start it again. Once the cluster has seated an
+the cluster administrator may simply start it again. Once the cluster has seated an
 identity, only the reincarnation path retires it.
 
 ## The goalpost practices
@@ -97,7 +97,7 @@ release on a tick: the core's tick plan emits nothing for a quiescent leader
 (`plan_tick` at `src/replica/mod.rs:1726` plans a promotion, a suspicion,
 a stalled offer's revival, and an open fetch's retry, and no heartbeat), so
 the host releases it as an effect itself. A deployment weighing the trade
-might ask what its spare datagram flow is worth against how its operators
+might ask what its spare datagram flow is worth against how its cluster administrators
 interpret silence: one idle line per period keeps the backups' suspicion
 gate fed, while a deployment that prefers silence keeps the suspicion
 instead, and both choices are correct; the choice is the host's, and
@@ -148,29 +148,28 @@ what exists today pinned to the code and the normative documents, and no
 answer is proposed.
 
 - **Is the resend of an un-acked proposal host transport policy entirely?**
-  The answer in the normative documents is yes, and the `maelstrom-lin-kv`
-  host settles it that way: a repeated send is a relay of effects the core
-  has already released, never a message the host composes (`architecture.md`,
-  liveness subsection, "The leader's resend policy", resting on
-  `uvr-durability-model.md` §13.2's authorisation rule for replayed messages
-  and on Viewstamped Replication Revisited 2012 §4.1, where the primary
-  re-sends the proposal that is lagging). The retransmission is the host's:
-  the primary records each proposal it releases, re-sends on its tick every
-  proposal not yet acknowledged, through the same effect path the first send
-  took, and stops once the slot commits. Its audience is the union address
-  book: the static configuration the host started with, everything it has
-  learned since startup (committed membership, peers it has seen), and what
-  the operator supplies. The address book is not a secret and does not
-  invalidate the system; it finds the cluster, it does not define
-  membership, which the replicated log and the view-change traffic decide.
-  The operator keeps the static configuration current when hosts are added
-  or removed; a reload of the supplied file without taking the process
-  offline is enough. A core that re-emitted on tick would need a
-  tick-emission contract stating the cadence in ticks, the host's timeout
-  input and when re-emission stops; no such contract exists, and with the
-  retransmission the host's none is called for.
+  The answer in the normative documents is yes: a repeated send is a relay of
+  effects the core has already released, never a message the host composes
+  (`architecture.md`, liveness subsection, "The leader's resend policy",
+  resting on `uvr-durability-model.md` §13.2's authorisation rule for replayed
+  messages and on Viewstamped Replication Revisited 2012 §4.1, where the
+  primary re-sends the proposal that is lagging). The current `lin-kv` host
+  does not implement that retransmission: its replica seam carries opaque
+  message bytes and does not expose the proposal bookkeeping needed to drive
+  it (`docs/solver-c-abi.md`, the duties the seam cannot express). The address
+  book remains the host's routing input: the static configuration the host
+  started with, everything it has learned since startup (committed membership,
+  peers it has seen), and what the cluster administrator supplies. The address
+  book is not a secret and does not invalidate the system; it finds the
+  cluster, it does not define membership, which the replicated log and the
+  view-change traffic decide. The cluster administrator keeps the static
+  configuration current when hosts are added or removed; a reload of the
+  supplied file without taking the process offline is enough. A core that
+  re-emitted on tick would need a tick-emission contract stating the cadence in
+  ticks, the host's timeout input and when re-emission stops; no such contract
+  exists.
 
-- **Does the leader suspect itself on idleness?** Today's designed
+- **Does the leader suspect itself on idleness?** The designed
   behaviour is that it does: an idle primary's own timeout deposes it
   exactly like a backup's, the voting-member gate admits the primary of the
   current view and its baseline refresh depends on its own emitted stream
@@ -185,8 +184,8 @@ answer is proposed.
 
 ## The genesis boot-fence practice
 
-- The boot fence markers the first boot reads are written by the sysadmin's
-  genesis command, not by the running process: a host that embeds the
+- The boot fence markers the first boot reads are written by the cluster
+  administrator's genesis command, not by the running process: a host that embeds the
   application needs an equivalent of that command, whether the demo
   binaries' genesis flag or its own writer. This is a recommendation, not
   an obligation: a host that bootstraps its markers another way is the

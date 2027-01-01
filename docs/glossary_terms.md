@@ -4045,3 +4045,23 @@ the shape of one example, not a specification of UVR.
 - relation: the concrete faces of abstract solver (E272), abstract fold over configuration structures (E273) and pivot capability (T103); the wider language siblings are recorded as Language-sibling solver/planners (E192).
 - deps: abstract solver capability (E272); abstract fold over configuration structures (E273); pivot capability (T103)
 - source: User terminology ruling, 1 January 2027; docs/architecture.md; docs/testing.md; AGENTS.md
+
+## T109
+- term: Algorithm language family
+- first: User expression-boundary ruling, 1 January 2027
+- class: expression; scope.
+- meaning: UVR names exactly two algorithm language families, Rust and Zig. The Rust family holds the native production implementation and its Verus-proved sibling; those two are siblings inside one family, not separate families. Zig is the other family. Lean-to-C remains an unadvertised side feasibility spike and is not a third family.
+- alias: language family
+- relation: the surface over the native Rust expression and its Verus sibling (Concrete expression (T07)); the two expressions the demonstration matrix names (Named algorithm expressions (T108)).
+- deps: Concrete expression (T07); Named algorithm expressions (T108)
+- source: User expression-boundary ruling, 1 January 2027; docs/architecture.md
+
+## T110
+- term: Decision record location
+- first: User decision-record ruling, 1 January 2027
+- class: scope.
+- meaning: The only valid decision logs are the Step 5 logbooks under the operator's logbook directory, outside the repository. The former in-repository decision log (`docs/decision-log.md`) is retired and deleted; repository documentation states timeless target-state facts only, so a Decision record section in the documentation states the target state and is not a log.
+- alias: decision log; decision logs; Step 5 logbook
+- relation: Experimental host arrangement (T104) cites `docs/decision-log.md` rulings 27–29 as its historical source; the citation stands and the log it names is retired.
+- deps: Experimental host arrangement (T104)
+- source: User decision-record ruling, 1 January 2027; AGENTS.md

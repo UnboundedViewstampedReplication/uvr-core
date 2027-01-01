@@ -4,11 +4,22 @@
 
 An educational demonstration of Unbounded Viewstamped Replication: a small
 cluster running the real core as WebAssembly inside the browser, there to show
-a curious operator that the protocol does what it advertises — strong
+a curious cluster administrator that the protocol does what it advertises — strong
 consistency, crash-stop reincarnation, leader failover — and to let them poke
 it and watch the advertised behaviour appear. The demonstration is teaching
 content: the questions it answers are the questions a student of the protocol
 asks.
+
+This page is a browser integration experiment, not the repository's reference
+architecture for an application host. It builds the integrated Rust replica
+core as WASM and puts browser-owned clocks, transport and demo storage around
+its message-driven replica interface. The Python `lin-kv` host experiment is the
+modular embedding example: it exposes the shared C ABI surfaces exported to
+date so an algorithm implementation can be selected behind FFI. The repository's
+two algorithm language families are Rust and Zig; this page exercises the Rust
+family. See
+[`docs/architecture.md`](../docs/architecture.md) and
+[`docs/solver-c-abi.md`](../docs/solver-c-abi.md) for those boundaries.
 
 ## The questions the demonstration answers
 
@@ -21,7 +32,7 @@ asks.
 
 ## Target state (aspirational — built toward in increments)
 
-The operator's console:
+The cluster administrator's console:
 
 - A three-node cluster, blindly fast: messages are tiny and in memory, there
   is no real latency and no loss. The demonstration runs at memory speed and
@@ -44,7 +55,7 @@ Behavioural guarantees on display:
   enough nodes are up and reachable. A drained event queue with work
   outstanding is a lock-up and is reported as a bug.
 - Fault affordances — kill, isolate, partition — exist to demonstrate the
-  protocol's answers, deliberately invoked by the operator, never as noise in
+  protocol's answers, deliberately invoked by the cluster administrator, never as noise in
   the baseline.
 
 Proof alongside the show:

@@ -67,11 +67,14 @@ served module graph, the gates prove the tree.
 - `make -C browser check` — the batteries under bun, then `bunx tsc
   --noEmit`. Every `.mjs` is JSDoc-typed and checked here; the browser runs
   the exact files in the tree.
-- `cargo test --features wasm` — the seam's C ABI contract tests and the
-  whole Rust suite. Scope a run to the touched test binary first, then take
-  one full run.
-- `cargo test --features maelstrom` — the Maelstrom lane, before anything
-  leaves the machine.
+- `cargo test --features wasm` — the wasm32 export and memory-marshalling
+  contract tests, plus the whole Rust suite. This checks the browser's Rust
+  WASM integration; it is not the modular Planner/Reducer/pivot C ABI parity
+  lane. Scope a run to the touched test binary first, then take one full run.
+- The pre-push hook — the fast lane every branch push runs: fmt, clippy,
+  the `serde` and `c-abi` test lanes and the module seals. Activate once
+  with `git config core.hooksPath .githooks`. None of it is a Maelstrom
+  run: only a nemesis run under `maelstrom/` is.
 - Before any commit: `cargo fmt -- --check` and `cargo clippy --all-targets
   --features wasm -- -D warnings`, with `RUSTFLAGS` and `RUSTDOCFLAGS`
   exported to `-D warnings`. Warnings are errors everywhere; a proof that

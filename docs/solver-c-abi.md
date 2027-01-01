@@ -3,20 +3,27 @@
 The mathematical capabilities are solver, fold and pivot. This document
 describes one concrete expression through C APIs: the Planner constructs a
 plan, the Reducer folds it, and the runtime-overlap kernel performs the
-leader's pivot across an era boundary. The replica's step surface and the
-demonstration host launcher are additional surfaces in `include/uvr.h`.
+leader's pivot across an era boundary. The replica's step surface is an
+additional surface in `include/uvr.h`.
 
 The surface is a shim, not an architecture. The solver is a pure function; the
-C API exists so a host can call it without knowing which expression of the
-mathematics sits behind it: the native Rust expression or the Verus-proved
-expression. Nothing further sits behind it.
+Rust family supplies the complete solver C API documented here. Its native
+production implementation and its Verus-proved sibling are siblings within
+that family. The Zig family is the
+other algorithm language family: it has a native Planner, Reducer and
+runtime-overlap kernel, but this document does not claim a Zig Planner-protocol
+C ABI. The Java/OpenJML solver
+is a proof-of-concept expression of the same mathematics, not a third family.
+Lean-to-C is an unadvertised side feasibility spike. The C ABI is the shared
+embedding surface for the algorithmic capabilities; it does not turn host glue
+or a replica application into part of the translated algorithm.
 
 Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
 
-The direct API drivers are Python scripts using `ctypes`; the Maelstrom
-experiment is a Python host. Python is experimental host and harness code,
-not another expression of the mathematics. The library takes no runtime
-dependency on Python.
+The direct API drivers are Python scripts using `ctypes`; the `lin-kv` node
+is a Python host over the replica seam. Python is experimental host and
+harness code, not another expression of the mathematics. The library takes no
+runtime dependency on Python.
 
 ## Abstract and concrete
 
@@ -37,6 +44,9 @@ implementation details of this example. They are not a specification of UVR.
 | fold | the Reducer, acting in the fold role | `uvr_fold` |
 | pivot | the runtime-overlap kernel, acting in the pivot role | `uvr_overlap_*` |
 
+`uvr_plan` is the Planner protocol's intent-bearing entry. `uvr_leader` is the
+read-only query over the same configuration arithmetic; it selects nothing.
+
 Together the Planner and the Reducer form the solver subsystem. The Planner
 does not decide legality on its own: every candidate it considers is checked
 by the fold engine, the same engine the Reducer runs, and a path is returned
@@ -47,14 +57,14 @@ the rule as G30 and names the paper's solver section.
 
 | Obligation | Owner |
 | --- | --- |
-| Choose the intent: add a node, remove a node, replace a node, or move the leadership (`docs/planner-protocol.md`) | host |
+| Mediate the cluster administrator's intent: add a node, remove a node, replace a node, or move the leadership (`docs/planner-protocol.md`) | host |
 | Resolve identities into that intent | host |
 | Persist anything, ever | host |
 | Track an identity table, frontiers or durable state | host |
 | Compute a path, or fold one into slots | solver subsystem |
 | Place the nomination that keeps the serving leader at each boundary of the path | solver subsystem |
 | Report the slots, eras and views a fold produces | solver subsystem |
-| Request a view, a ballot or a nomination | nobody: the host asks for a path, and the path carries the nomination |
+| Ask for a view, ballot or nomination from the cluster administrator | nobody: the administrator supplies intent; host/CLI mediation computes the internal pair and asks the solver/Planner for `Nominate` |
 | Select a view or a primary | nobody: `primary(view)` is a ballot outcome (`docs/uvr-protocols.md`, the NOMINATE chapter) |
 | Answer the leader of a view (read-only) | solver subsystem: the query answers, it never selects |
 
@@ -67,34 +77,38 @@ buffers and every byte in them; nothing is allocated for the caller to free.
 ```mermaid
 flowchart TB
     subgraph HOSTCOMP["Host"]
-        IT["Intent: identity table and target configuration"]
+        IT["Cluster administrator intent: ordered membership and source/target host IDs"]
         DS["Durable state and frontiers of the application"]
     end
     subgraph SOLVER["Solver subsystem: pure and stateless"]
-        subgraph EXPR["Concrete expression"]
+        subgraph EXPR["Rust family: native production + Verus-proved sibling"]
             PL["Planner: solver role"]
             RD["Reducer: fold role"]
+            LQ["Leader query: uvr_leader"]
         end
     end
     subgraph PIVOT["Runtime pivot"]
         OV["Overlap kernel: pivot role"]
     end
-    DRV["Python Maelstrom host and direct ctypes harnesses"]
-    IT -- "target configuration" --> PL
+    DRV["Host/CLI mediation, Python lin-kv host and direct ctypes harnesses"]
+    IT --> DRV
     DS -- "committed operations" --> RD
     PL -- "check each candidate by the fold engine" --> RD
     PL -- "path: simulation, no side effects" --> IT
     RD -- "slots, eras, views and counters" --> DS
-    DRV -- "uvr_plan, uvr_solve" --> PL
+    DRV -- "uvr_plan: ballot, configuration, intent" --> PL
+    DRV -- "uvr_solve: current and target configurations" --> PL
     DRV -- "uvr_fold" --> RD
+    DRV -- "uvr_leader" --> LQ
     DRV -- "leader: uvr_overlap_*" --> OV
-    PL -. "native Rust or Verus-proved" .- RD
 ```
 
-The host uses the subsystem twice, in two different moods.
+The host uses the subsystem in two different moods, and queries the leader
+read-only.
 
-- **Planning.** The host hands the Planner a target. The Planner checks each
-  candidate by the fold engine and returns a path. This is a simulation of a
+- **Planning.** The host hands the Planner the current configuration and one
+  intent. The Planner checks each candidate by the fold engine and returns a
+  path. This is a simulation of a
   future that may never happen: the side effects are zero, nothing is
   persisted and no frontier moves. The host is free to discard the path.
 - **Folding at the upcall.** When a reconfiguration entry commits, the host
@@ -102,7 +116,8 @@ The host uses the subsystem twice, in two different moods.
   actual one: only when it succeeds does the host apply it and bump its
   durable state.
 
-Both the Planner and the Reducer are exposed to the host, through one C API.
+Both the Planner and the Reducer, together with the read-only leader query,
+are exposed to the host through the solver C API.
 
 ## The pivot's C API and its place in execution
 
@@ -117,9 +132,10 @@ this pivot collector.
 ```mermaid
 flowchart TB
     H["Demonstration host: intent, transport, clock and storage"]
-    subgraph S["Concrete solver subsystem"]
+    subgraph S["Rust family solver subsystem"]
         P["Planner: solver / uvr_plan, uvr_solve"]
         R["Reducer: fold / uvr_fold"]
+        LQ["Leader query / uvr_leader"]
         P -- "check candidates" --> R
     end
     subgraph K["Concrete pivot implementation"]
@@ -127,6 +143,8 @@ flowchart TB
     end
     C["Replica protocol: replicate and commit"]
     H -- "current configuration and intent" --> P
+    H -- "current configuration and view" --> LQ
+    LQ -- "selected identity, or no leader" --> H
     P -- "checked plan" --> H
     H -- "leader: boundary and runtime evidence" --> O
     O -- "admission, cast and resumption verdicts" --> H
@@ -140,23 +158,34 @@ The host applies the reported result to its own state; a returned fold does
 not itself advance a protocol frontier. The replica protocol advances its
 frontiers through its own transitions.
 
-Python `ctypes` drives the selected core implementation directly. The
-Maelstrom Python host owns its JSON protocol, lin-kv state, timers and
-persistence, and calls the selected library's replica, planner, reducer and
-overlap surfaces as required. Selecting Rust or Zig changes the core library,
-not the Python host. JavaScript hosts can drive a core compiled to WebAssembly
-in the browser. These lightweight experiments support the mathematical
-argument. The separate TigerBeetle-derived `tbio-core` boot-fence example
-demonstrates a heavier implementation of host obligations; it is not
-integrated into these lightweight harnesses.
+Python `ctypes` drives the selected core implementation directly: the Rust
+family's `uvr_solve`, `uvr_plan`, `uvr_fold` and `uvr_leader` share one
+caller-buffered, stateless calling convention, while the Reducer and overlap
+kernel also have Zig-family C ABI exports. This document does not claim a Zig
+Planner-protocol C ABI. For the lin-kv workload the Python host owns
+everything a host owns: the JSON protocol, the lin-kv state, the identity
+map, the address book, the clock, the timers and the persistence, and it
+drives the replica seam and the Planner over the library its command line
+names. The runtime-overlap kernel is reached by the direct Python driver
+(`scripts/overlap_driver.py`) and the Python parity harness, which play the
+leader's host across one boundary. The browser is a separate arrangement: it
+builds the integrated Rust replica core to WebAssembly and JavaScript drives
+its replica transition interface. Its WASM exports reuse the Rust C ABI
+marshalling, but the browser does not demonstrate the modular solver C ABI,
+backend interchangeability or C ABI parity. These lightweight experiments
+support the mathematical argument in different ways. The separate
+TigerBeetle-derived `tbio-core` boot-fence example demonstrates a heavier
+implementation of host obligations; it is not integrated into these
+lightweight harnesses.
 
 ## Sequence: the leader turns a rejoin into a plan
 
 A reincarnation reaches the leader as a request carrying the superseded and
 the current identity. The leader resolves the two identities in its own
-durable identity map, forms the target configuration that replaces the old
-identity with the new, and asks the Planner for a path to it. The path then
-becomes the next nominated reconfiguration, exactly as any other would have.
+durable identity map, states a replace intent for the old and new identities,
+and asks the Planner for a path to the replacement configuration. The path
+then becomes the next nominated reconfiguration, exactly as any other would
+have.
 
 ```mermaid
 sequenceDiagram
@@ -168,8 +197,8 @@ sequenceDiagram
     participant N as Peers
     A->>L: reincarnation request (old identity, new identity)
     L->>L: resolve both identities in the host identity table
-    L->>L: form the target configuration: the new identity in the old one's place
-    L->>P: uvr_solve (current configuration, target configuration)
+    L->>L: state a replace intent for the old and new identities
+    L->>P: uvr_plan (serving ballot, current configuration, replace intent)
     P->>R: check each candidate by the fold engine
     R-->>P: applies in turn, or refused
     P-->>L: the path of operations
@@ -221,10 +250,12 @@ Three parties are involved and only two of them move anything.
 This division is standing. The replica core advances the protocol frontiers
 as effects of its own transition, the host bumps its durable application
 state only on a successful fold, and the solver advances nothing: its slot,
-era and view report is information. The `maelstrom-lin-kv` host
-(`src/maelstrom-host/`) drives exactly these calls and is the checked instance of
-this rule; the host's side of the boundary is described in
-`docs/runtime-overlap-c-abi.md` § "The `maelstrom-lin-kv` host".
+era and view report is information. The direct Python drivers
+(`scripts/solver_driver.py`, `scripts/overlap_driver.py`) and the `lin-kv`
+host's Planner request (`scripts/lin_kv_host.py`) drive exactly these calls,
+and the drivers are the checked instance of this rule; the host's side of the
+boundary is described in `docs/runtime-overlap-c-abi.md` § "The `lin-kv`
+host".
 
 ## Who names the view
 
@@ -236,16 +267,24 @@ new arithmetic applies. That view is named once, by the Planner: the path it
 returns ends in the nomination that carries the serving leader across the
 boundary, and the fold reports the view each step establishes. A membership
 change therefore never moves the leader, and a change of leader is a separate
-intent the host asks for in its own right. The host asks for paths and never
-for a view, a ballot or a nomination; the replica core commits the plan's
-operations at their slots and computes no view; and the Reducer advances
-nothing. A component that finds itself choosing a view so that a leader is
-kept or moved has taken work that belongs to the Planner.
+intent the cluster administrator asks for in its own right.
+
+The cluster administrator never asks for a view, a ballot or a nomination.
+For a direct nomination request, host/CLI mediation validates the ordered
+membership, reads the current view, calls `uvr_leader`, maps identity to host
+ID, rejects invalid membership or a non-leader source, computes the least
+positive `(from, offset)` pair, and asks the solver/Planner for `Nominate`.
+The pair is internal solver input, not the administrator's interface. In the pivot-armed path it names the planned target
+and does not hide or fuse the standalone `Nominate` log entry. The replica
+core commits the plan's operations at their slots and computes no view; the
+Reducer advances nothing. A component that finds itself choosing a view so
+that a leader is kept or moved has taken work that belongs to the Planner.
+No external TUI or API exposes the pair.
 
 The protocol the host and the solver speak is `docs/planner-protocol.md`: the roles, the
 Planner's contract of four intents (add a node, remove a node, replace a node, move the
 leadership) and their consequences. The concrete expression of it is this API. The request
-of `uvr_solve` carries the current configuration and one intent; its byte layout follows the
+of `uvr_plan` carries the serving ballot, the current configuration and one intent; its byte layout follows the
 codec's rules and is specified here when the call carries an intent.
 
 ## Sequence: move the leadership from NodeId 2 to NodeId 4
@@ -257,12 +296,12 @@ the view it establishes; the replica core commits it at its slot.
 ```mermaid
 sequenceDiagram
     autonumber
-    participant H as Host
-    participant P as Planner (uvr_solve)
+    participant H as Host/CLI mediation
+    participant P as Planner (uvr_plan)
     participant R as Reducer (uvr_fold)
     participant C as Replica core
     participant M as Members
-    H->>P: current configuration, intent: move the leadership, NodeId 2 to NodeId 4
+    H->>P: serving ballot, current configuration, intent: move the leadership, NodeId 2 to NodeId 4
     P->>R: check the nomination's offset against the fold engine
     R-->>P: the view it establishes
     P-->>H: the plan: Nominate { from: v, offset: u }
@@ -280,9 +319,9 @@ sequenceDiagram
 ```c
 int32_t uvr_solve(const uint8_t *req, size_t req_len,
                   uint8_t *out, size_t out_cap, size_t *out_len);
-int32_t uvr_fold(const uint8_t *req, size_t req_len,
-                 uint8_t *out, size_t out_cap, size_t *out_len);
 int32_t uvr_plan(const uint8_t *req, size_t req_len,
+                 uint8_t *out, size_t out_cap, size_t *out_len);
+int32_t uvr_fold(const uint8_t *req, size_t req_len,
                  uint8_t *out, size_t out_cap, size_t *out_len);
 int32_t uvr_leader(const uint8_t *req, size_t req_len,
                    uint8_t *out, size_t out_cap, size_t *out_len);
@@ -293,7 +332,8 @@ The response is written to the `out_cap` bytes at `out` and its length to
 `out_len`. `req` may be null only when `req_len` is 0; `out` may be null only
 when `out_cap` is 0; the two buffers must not overlap. A request of zero
 length is malformed. Every status other than `UVR_SOLVE_OK` leaves `out_len`
-0.
+0, except `UVR_SOLVE_TOO_SMALL`, which leaves the size needed when `out_len`
+is non-null.
 
 | Status | Meaning |
 | --- | --- |
@@ -304,6 +344,11 @@ length is malformed. Every status other than `UVR_SOLVE_OK` leaves `out_len`
 | `UVR_SOLVE_REFUSED` | `uvr_fold` only: an operation is refused where the fold meets it, or a slot or era would overflow. |
 | `UVR_SOLVE_TOO_SMALL` | The response needs more than `out_cap` bytes; `out_len` holds the size needed. |
 | `UVR_SOLVE_PANICKED` | The call panicked. No state exists to corrupt; the caller may retry. |
+
+The statuses carry the header's own numbering: `UVR_SOLVE_OK` is `0`,
+`UVR_SOLVE_NO_PLAN` `1`, `UVR_SOLVE_MALFORMED` `2`, `UVR_SOLVE_REFUSED` `3`,
+`UVR_SOLVE_TOO_SMALL` `4`, `UVR_SOLVE_PANICKED` `5` and `UVR_SOLVE_NONE = 6`.
+A new status takes the next number; no existing status is ever renumbered.
 
 The refusal does not yet say which operation failed or how many were
 consumed. The fold the call wraps answers with slots or nothing, so the call
@@ -408,6 +453,15 @@ recent deterministic families speak of deterministic leader rotation. What
 every wording shares is the property this section exposes: nobody selects,
 everyone derives.
 
+The cluster administrator supplies an ordered membership list and source/target
+host IDs, not a `(from, offset)` pair. For a direct nomination request,
+host/CLI mediation validates membership, reads the current view, calls
+`uvr_leader`, maps the returned identity to a host ID, rejects invalid
+membership or a non-leader source, computes the least positive internal pair,
+and asks the solver/Planner for `Nominate`. The query is the read-only leader
+check in that mediation; it neither computes the nomination nor selects a
+leader.
+
 The call answers the derivation for a host of any language:
 
 ```c
@@ -454,8 +508,8 @@ assignment at its committed slot.
 
 ## Tests
 
-The calls are tested in Rust, in `src/c-abi-solve.rs`, through the exported
-functions themselves with raw buffers:
+The calls are tested in Rust, in `tests/solver_c_abi.rs`, through the
+exported functions themselves with raw buffers:
 
 - a path the Planner returns is folded by the Reducer, slot by slot and era
   by era;
@@ -463,6 +517,11 @@ functions themselves with raw buffers:
   nomination; a fifth intent kind and a truncated intent are
   `UVR_SOLVE_MALFORMED`;
 - a target with no legal path is `UVR_SOLVE_NO_PLAN`, not an error;
+- the leader query answers each view of a configuration by the arithmetic,
+  skips a learner, gives the same answer to two identical requests, is
+  `UVR_SOLVE_TOO_SMALL` with the size needed for a short buffer, refuses a
+  malformed request by status, and answers `UVR_SOLVE_NONE` for the empty
+  membership of era 0;
 - a short buffer is `UVR_SOLVE_TOO_SMALL` with the size needed, and a buffer
   of exactly that size succeeds;
 - a truncated request, a request with trailing bytes, a configuration
@@ -471,16 +530,16 @@ functions themselves with raw buffers:
 - an operation on an absent member is `UVR_SOLVE_REFUSED`.
 
 ```sh
-cargo test --locked --features c-abi --lib c_abi_solve
+cargo test --locked --features c-abi --test solver_c_abi
 python3 -m unittest tests.test_planner_ffi
 ```
 
 ## The driver
 
-`scripts/solver_driver.py` loads the built library and drives both calls: it
-plans a replacement of one member, folds the path it planned, sends a
-malformed request, and asks for a path that cannot exist. It checks each
-status and prints what came back.
+`scripts/solver_driver.py` loads the built library and drives the path-search
+and fold calls: it plans a replacement of one member, folds the path it
+planned, sends a malformed request, and asks for a path that cannot exist. It
+checks each status and prints what came back.
 
 ```sh
 make solver-driver
@@ -495,37 +554,43 @@ make solver-driver
 - The Rust-internal consumption of the proved expression shares this
   mapping discipline, so no legality logic is written twice.
 
-## The Maelstrom line pump
+## The `lin-kv` host
 
-The replica seam's library also exports the Maelstrom host launcher, three
-calls in `src/maelstrom-host/mod.rs`: `uvr_host_line` takes one Maelstrom
-JSON line, `uvr_host_tick` advances the host clock by its 100 ms tick, and
-`uvr_host_eof` performs the clean stop. The launcher owns the JSON parsing,
-the identity mapping, the persistence, the timers and the lin-kv
-application, and writes every response on stdout; `UVR_C_ABI` selects the
-C ABI seam as the core the host drives.
+The `lin-kv` node is a Python host: `scripts/lin-kv` is the entry point,
+`scripts/lin_kv_host.py` holds the application and the host obligations,
+`scripts/lin_kv_store.py` the store, and `scripts/operator_surface.py` (a
+retained filename) the cluster administrator's file and the two signals. Python owns everything a host owns: the
+lin-kv application and its key-value semantics, the Maelstrom JSON protocol
+on stdin and stdout, the identity mapping between Maelstrom node names and
+the replica's 128-bit identities, the address book, the routing of released
+effects, the clock and its timeouts, persistence, and the node's
+observability. The library owns none of it: it provides the sans-I/O replica
+(`uvr_replica_provision`, `uvr_replica_step` and the effect queue), the
+Planner (`uvr_plan`) and the observations (`uvr_replica_progress`,
+`uvr_replica_config_json`, `uvr_replica_journal`).
 
-`scripts/maelstrom_driver.py` is a Maelstrom node in Python. It owns stdin's
-bytes, newline framing and the hundred-millisecond polling clock, passes
-every complete line through `uvr_host_line` and every idle hundred
-milliseconds through `uvr_host_tick`, and ends through `uvr_host_eof`; a
-refused line ends the process non-zero, the reason named on stderr. It holds
-no protocol logic, keeps no state of its own, and discovers no library
-implicitly: the library is named on its command line.
+The library is named on the command line; nothing is discovered implicitly.
 
 ```sh
-cargo build --features c-abi,maelstrom
-python3 scripts/maelstrom_driver.py target/debug/libuvr.dylib
+cargo build --features c-abi
+scripts/lin-kv --library rust
 ```
 
-The lane entry point is `make maelstrom-python`: it builds the library, then
-runs the lin-kv lane the Makefile's defaults define — five nodes, one hundred
-and eighty seconds, rate twenty, concurrency two per node, no nemesis — with
-the driver as the node. Maelstrom's `--bin` takes a single executable path,
-so the checked-in launcher `scripts/maelstrom_node` execs the driver with the
-library it built, and the lane runs with `UVR_C_ABI` set and
-`MAELSTROM_UVR_STATE_DIR` naming the state dir the lane owns under `.tmp/`,
-emptied first so every run starts from first life.
+`--library rust` is the default and resolves the built `libuvr`; any other
+value is a path to a built library, which is the seam a second backend plugs
+into. No backend other than the Rust family supplies the replica seam required
+by `lin-kv`.
 
-The bindings it drives the launcher through sit in
-`scripts/uvr_replica_ffi.py`, beside the replica seam it already declares.
+The bindings the host drives sit in `scripts/uvr_replica_ffi.py`, beside the
+replica seam it declares. That module currently declares `uvr_solve`,
+`uvr_plan`, `uvr_fold` and the eight overlap calls used by the direct drivers;
+it omits `uvr_leader`. The leader query is part of the Rust C ABI, but the
+checked Python binding inventory does not include it.
+
+Two duties of a host this node does not perform, each because the seam
+cannot express them rather than because they were skipped: retransmission of
+unacknowledged proposals, because the wire codec is the library's and the
+host holds only opaque message bytes; and the runtime-overlap kernel's gate
+and collector at an era boundary, because `uvr_replica_step` carries
+`pivot: None` for every reconfigure input, so no boundary is ever derived
+and the collector never opens.

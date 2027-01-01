@@ -6,17 +6,31 @@
 
 英文版：[README.md](README.md)
 
+这是一个浏览器集成实验：把集成的 Rust 副本内核编译为 WebAssembly，再围绕它提供
+浏览器宿主和消息驱动接口。它不是展示如何把应用拆分成可互换算法模块的参考实现，
+也不宣称提供生产级持久化或生产宿主设计。
+
+仓库有两个算法语言家族：Rust 与 Zig。本页面运行 Rust 家族的集成副本内核；Zig 家族
+是另一个原生表达式。
+
+关于仓库的算法架构与模块化嵌入接口，请从[架构说明](../docs/architecture.md)、
+[Solver C ABI](../docs/solver-c-abi.md)和[测试模型](../docs/testing.md)开始阅读。
+Python `lin-kv` 宿主实验是当前已导出的共享 C ABI 表面的模块化嵌入实验；浏览器页面
+则运行一个集成于 Rust 家族并编译为 WASM 的内核。
+
 ## 边界
 
-边界是 C ABI 接缝（`include/uvr.h`；`docs/uvr-durability-model.md` §12）。
-宿主——页面里朴素的 `.mjs` 模块——拥有时间、传输、存储与命名。内核从不睡眠、
-从不设定计时器、从不触碰存储。
+浏览器构建把 Rust 副本内核及其内部规划、fold 和 overlap 机制放进一个 WASM 模块。
+每个 `.mjs` 副本包装器通过导出的副本状态转换接口驱动该集成模块。JavaScript 宿主
+负责时间、传输、命名和演示用的 `localStorage`；Rust 内核不会休眠、设置计时器或
+访问浏览器存储。
 
-边界跨越的每个结构体都由 25 字的 ABI 布局记录描述（`uvr_abi_layout`，
-`include/uvr.h` 中的 `UVR_ABI_LAYOUT_WORDS`）。宿主持有自己的冻结布局常量，
-在运行之前逐字比对模块的记录；不一致时报出第一个分歧的字并让页面停止。接缝的
-分配器（`uvr_alloc`）与释放函数（`uvr_free`）拥有宿主缓冲区，每个缓冲区都以
-分配时的长度释放；接缝返回的缓冲区则用接缝自己的释放函数回收。
+当前 WASM 导出复用 Rust 的 `extern "C"` 副本接缝及 wasm32 内存编组。这是从
+JavaScript 调用 Rust 模块的一种方式，并非浏览器项目要证明的架构。浏览器不会把
+Planner、Reducer 和 runtime-overlap 拆成可独立选择的后端，其测试也不是跨实现的
+C ABI parity 套件。模块化角色和 Python FFI 实验见
+[Solver C ABI 文档](../docs/solver-c-abi.md)。TigerBeetle 派生的 boot-fence 示例
+则展示更重型的宿主机制，不属于本浏览器实验。
 
 ## 仿真
 
@@ -81,8 +95,8 @@
 真实分歧才写入——页面运行中没有任何东西写那个裸键。
 
 诚实说明，直白陈述：内核运行于 `Stability::Volatile`。日志是对易失内核的观察，
-不是持久性机制。C ABI 接缝只有置备，没有恢复或转世，因此重启是第一世的置备，
-而不是一次脏重开。
+不是持久性机制，也不是经过验证的生产存储设计。副本导出接口只有置备，没有恢复或
+转世，因此重启是第一世的置备，而不是一次脏重开。
 
 ## 页面
 

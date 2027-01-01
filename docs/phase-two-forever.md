@@ -32,7 +32,7 @@ the `Prepare`/`PrepareOk` exchange of normal operation. Phase
 three is the `Commit`. Where UVR is silent the default is VRR. It is silent on leader crashes; so it uses the standard VR phase-one protocol. The trick is that a healthy cluster lives entirely in phase two, and the invention is that this is not a happy accident but a property you can engineer.
 
 - **Commissioning is deterministic.** A cold-start cluster is born at the zero
-  ballot, era zero and view zero, with a membership given by the administrator and a
+  ballot, era zero and view zero, with a membership given by the cluster administrator and a
   leader already named by the configuration order. There is no initial start view
   change to run. 
 - **Every phase-two decision must overlap with the phase-one either side.** The genesis phase one is preordained, not executed. Steady state is phase-two. If the leader crashes the phase-one runs then a phase-two. The runtime solver written in Rust, checked with Verus, TLA+ and Lean maintains the crash consistent quorums. 
