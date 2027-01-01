@@ -237,11 +237,12 @@ def lookup(name: str, case_sensitive: bool = False) -> int:
             if fold(normalise(line[len("- term: "):]), case_sensitive) == want:
                 code = current
         elif current and code is None and line.startswith("- alias: "):
-            alias = fold(normalise(line[len("- alias: "):].split("(")[0]), case_sensitive)
-            if alias == want:
-                code = current
-            elif want in alias:
-                aliases_hit += 1
+            for part in split_list(line[len("- alias: "):]):
+                alias = fold(normalise(part.split("(")[0]), case_sensitive)
+                if alias == want:
+                    code = current
+                elif want in alias:
+                    aliases_hit += 1
     if code:
         mark = " (EXTINCT)" if code in extinct else ""
         print(f"{name} -> {code}{mark}")
