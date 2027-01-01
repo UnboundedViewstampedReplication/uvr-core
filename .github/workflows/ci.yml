@@ -38,12 +38,33 @@ jobs:
     name: ${{ github.ref_type == 'tag' && 'Release gate' || 'Fast gate' }}
     if: github.event_name == 'push' && !github.event.deleted
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.ref_type == 'tag' && 45 || 4 }}
+    # The fast lane grew past the original four-minute bound: it now runs
+    # the timeline and Verus suites, the wasm build and both feature test
+    # lanes, all cold on a fresh runner. The bound is generous and still
+    # finite; the tag path keeps its own larger bound.
+    timeout-minutes: ${{ github.ref_type == 'tag' && 45 || 10 }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
         with:
           components: rustfmt, clippy
+          # The hook's `make wasm-timeline` lane builds for this target;
+          # without it installed the gate fails on a missing std rather
+          # than on the tree it is meant to judge.
+          targets: wasm32-unknown-unknown
+      # The hook's record checks shell out to ripgrep, and the runner
+      # image does not carry it: absent, each check reads as clean. The
+      # tool must be present for a negative result to mean anything.
+      - name: Ensure ripgrep
+        shell: bash
+        run: |
+          if ! command -v rg >/dev/null; then
+            if [ "${{ runner.os }}" = "Linux" ]; then
+              sudo apt-get update && sudo apt-get install --yes ripgrep
+            else
+              brew install ripgrep
+            fi
+          fi
       - name: Verify the pushed ref
         run: printf '%s %s %s %s\n' "$GITHUB_REF" "$GITHUB_SHA" "$GITHUB_REF" "$GITHUB_SHA" | .githooks/pre-push
 
