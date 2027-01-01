@@ -26,7 +26,7 @@ fn pack_number(bytes: &mut Vec<u8>, value: i64) {
     );
 }
 
-/// The Java example boundary of `solver-verus/tests/uvr_overlap_test.rs`.
+/// The boundary of `solver-verus/tests/uvr_overlap_test.rs`.
 fn boundary_bytes() -> Vec<u8> {
     let mut bytes = Vec::new();
     let list = |bytes: &mut Vec<u8>, items: &[i64]| {
@@ -187,7 +187,7 @@ fn encode_runtime(state: &RuntimeFixture) -> Vec<u8> {
     bytes
 }
 
-/// Drives the whole Java example and hands back the cast runtime.
+/// Drives the whole example and hands back the cast runtime.
 fn cast_runtime() -> Vec<u8> {
     let (status, state) = call(uvr_overlap_open, &boundary_bytes());
     assert_eq!(status, OK);
@@ -202,7 +202,7 @@ fn cast_runtime() -> Vec<u8> {
 }
 
 #[test]
-fn the_java_example_collects_casts_and_installs() {
+fn the_example_collects_casts_and_installs() {
     let state = cast_runtime();
     let state = decode_runtime(&state).expect("the response decodes");
     assert_eq!(state.state, 1, "the kernel's own CAST state");

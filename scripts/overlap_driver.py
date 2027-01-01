@@ -7,13 +7,12 @@ runtime-overlap kernel are their concrete expressions. This driver
 exercises the pivot's overlap C API directly, playing the leader's host
 during evidence collection, casting and certified resumption. Planning and
 the eventual commit-side fold are separate interactions, illustrated in
-docs/solver-c-abi.md. The Maelstrom Python host reaches this kernel through
-the selected core library's C ABI.
+docs/solver-c-abi.md.
 
 Glue, and nothing more. The bindings load the built library and declare the
 eight `uvr_overlap_*` calls. The driver then plays the host: it keeps the
 boundary and the runtime bytes exactly as a host would keep them, walks the
-collect, cast and install sequence of the Java example boundary, and offers the
+collect, cast and install sequence, and offers the
 mutations. Every status, returned state and guard is checked; any
 surprise ends the script with a non-zero status. The script holds no protocol
 logic and no state beyond the bytes the calls return. Standard library only.
@@ -189,7 +188,7 @@ class Host:
 
 
 def boundary(host):
-    """The Java example boundary: three nodes, the leader is the third."""
+    """The boundary: three nodes, the leader is the third."""
     return host.boundary([10, 20, 30], [1, 1, 1], [0, 1, 2], [1, 0, 1], [0, 1, 1], 2, 4, 0, 5, 1, 7)
 
 

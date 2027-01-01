@@ -6,7 +6,7 @@ runtime-overlap kernel are their concrete expressions. This driver
 exercises the Planner and Reducer directly through the C API. The Planner
 checks candidates with the Reducer; a host uses that same Reducer at the
 committed reconfiguration upcall. The leader's runtime pivot is exercised
-separately by overlap_driver.py and by the assembled Maelstrom host.
+separately by overlap_driver.py.
 
 Glue, and nothing more: the script loads the built library with `ctypes`,
 declares `uvr_solve` and `uvr_fold`, and sends them four requests: the

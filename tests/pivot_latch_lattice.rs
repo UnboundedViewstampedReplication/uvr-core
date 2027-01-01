@@ -3,7 +3,7 @@
 //! state inside the leading role that `docs/testing.md` names as the
 //! pivot-latch property gap.
 //!
-//! The style is the trex-java relational-enum lattice, not a value
+//! The style is the relational-enum lattice, not a value
 //! generator: no proptest, no randomness, no shrinking, nothing pruned.
 //! The axes are the guard relations of `plan_planned_evidence` itself,
 //! materialised as anchors around one arming state, and the whole
