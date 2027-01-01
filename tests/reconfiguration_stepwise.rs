@@ -585,7 +585,7 @@ fn precondition_refusals_are_named_and_leave_the_log_untouched() {
     );
 
     // A legal JOIN commits: the joined member is a LEARNER, the fold
-    // grants weight 0, whatever the operator asked for (§8.7.2; rules §2, R2).
+    // grants weight 0, whatever the cluster administrator asked for (§8.7.2; rules §2, R2).
     let outcome = h.reconfigure(
         n(2),
         SystemOperation::Join {

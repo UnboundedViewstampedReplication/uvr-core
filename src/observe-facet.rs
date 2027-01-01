@@ -1,7 +1,7 @@
 //! Lockless observation of published progress from outside the transition interval.
 //!
 //! Spec §12 (concurrency contract for the C ABI) and decision B1. A diagnostic
-//! thread, a metrics scraper, or a LuaJIT host holding the C ABI must read progress
+//! thread, a metrics scraper, or a host holding the C ABI must read progress
 //! without taking any lock the transition path takes: **a reader never blocks a
 //! writer or another reader, and observation cannot delay the §12 serialized
 //! transition interval**, a replica that stalls its transition to service a scrape
@@ -269,7 +269,7 @@ pub enum Diagnostic {
     /// acceptance validation folded was refused by the reconfiguration
     /// gates, a plan computed to be legal cannot become illegal, so the
     /// refusal means the cluster changed underneath the plan. The machine
-    /// cleared; the operator re-plans from the configuration that committed.
+    /// cleared; the cluster administrator re-plans from the configuration that committed.
     PlanAborted {
         /// The zero-based index of the step the gates refused.
         step: usize,

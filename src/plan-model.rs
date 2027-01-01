@@ -1,4 +1,4 @@
-//! The reconfiguration plan: the artefact the operator computes once, submits,
+//! The reconfiguration plan: the artefact the cluster administrator computes once, submits,
 //! and the leader steps through while the cluster keeps running normally
 //! (`docs/uvr-protocols.md`, the solver chapter).
 //!

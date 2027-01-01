@@ -24,9 +24,7 @@
 //! and whether it is willing to fragment.
 //!
 //! `serde` derives sit behind the `serde` feature so a host may impose its own
-//! encoding, and the `maelstrom` feature adds a binary-to-JSON debug bridge. The bridge
-//! exists so that the binary path is the one under test while the failure output is
-//! readable; a JSON-native path would test the wrong codec.
+//! encoding.
 //!
 //! # What this module is, and what it is deliberately not
 //!
@@ -41,7 +39,7 @@
 //!
 //! The primary API packs into a host-owned `&mut [u8]` and reads from a `&[u8]`. There
 //! is no `Vec` in any signature and no allocation on either path. That is what lets one
-//! implementation serve a C ABI caller with a stack buffer, a LuaJIT FFI buffer and a
+//! implementation serve a C ABI caller with a stack buffer and a
 //! WASM linear-memory slice, without a copy at the boundary or a second encoder to keep
 //! in step.
 //!
@@ -449,7 +447,7 @@ impl<'a> UnpackCursor<'a> {
     ///
     /// Borrowed rather than copied, so a client payload crosses the codec without an
     /// allocation. That is what makes the decode path usable from a WASM linear-memory
-    /// slice or a LuaJIT FFI buffer with no bounce buffer, and the core never inspects
+    /// slice with no bounce buffer, and the core never inspects
     /// the bytes in any case (§11).
     ///
     /// # The `Incomplete` / `LengthPrefixOverflow` rule

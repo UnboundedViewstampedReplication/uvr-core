@@ -273,7 +273,7 @@ fn a_weight_above_the_domain_is_unrepresentable() {
 
 #[test]
 fn a_singleton_target_reaches_one_voter_by_the_drain_schedule() {
-    // The solver's paths are legality only, availability the operator's
+    // The solver's paths are legality only, availability the cluster administrator's
     // judgement (`docs/planner-protocol.md`): a one-voter era is legal, and
     // `the drained intermediate's sole voter is its own commit quorum`
     // (`docs/uvr-protocols.md`, the NOMINATE chapter). The search plans the

@@ -40,7 +40,7 @@ pub enum PlanVerdict {
     Accepted,
     /// The submission was refused; the reason names why.
     Rejected {
-        /// The refusal, rendered for the operator (`PlanRejection`'s
+        /// The refusal, rendered for the cluster administrator (`PlanRejection`'s
         /// display, or the leader's named precondition).
         reason: String,
     },
@@ -81,7 +81,7 @@ pub enum Effect {
     Persist(PersistenceIntent),
     /// The verdict on a plan submitted over the node's admin ingress
     /// (`docs/uvr-protocols.md`, the solver chapter): the host renders it as
-    /// the one JSON response line back to the operator.
+    /// the one JSON response line back to the cluster administrator.
     AdminResponse {
         /// The verdict.
         verdict: PlanVerdict,

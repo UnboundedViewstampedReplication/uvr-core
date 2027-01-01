@@ -209,7 +209,7 @@ impl Configuration {
     /// The member identity ([`NodeId`]) is minted, not assigned — no operation or
     /// convention can pack an ordinal into it. Ordering intent therefore lives in two
     /// places and only these: the positions the plan authors, and the [`HostId`]
-    /// coordinate, whose bits the operator chooses freely (a datacentre and rack
+    /// coordinate, whose bits the cluster administrator chooses freely (a datacentre and rack
     /// packing, for example) should the host wish to derive its plan positions from a
     /// sortable coordinate. Mapping a host identifier to an address is the host's
     /// job; security is the host's job.
