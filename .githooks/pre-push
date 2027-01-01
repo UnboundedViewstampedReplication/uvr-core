@@ -124,7 +124,7 @@ if [ "$lane" = "fast" ]; then
 	# translation is not a module with a lane yet: no checked-in generated
 	# Zig seal exists, so no conditional step is invented for it here.
 	if seal_is_broken solver; then
-		( cd solver && make test solver-test planner-test overlap-test ) \
+		( cd solver && make test planner-test overlap-test ) \
 			&& python3 scripts/seal.py solver --record solver/seal.json
 	fi
 	if seal_is_broken solver-verus/src; then

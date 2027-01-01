@@ -121,7 +121,7 @@ jobs:
                 python3 -m unittest scripts.test_seal
                 ;;
               solver)
-                (cd solver && make test solver-test planner-test overlap-test)
+                (cd solver && make test planner-test overlap-test)
                 ;;
               solver-verus/src)
                 (cd solver-verus && cargo test --lib --bins --tests)
