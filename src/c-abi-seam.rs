@@ -27,9 +27,7 @@ use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
-use crate::configuration::{
-    INIT_SLOT, Member, OverlapTable, SystemOperation, VOID_SLOT, Weight,
-};
+use crate::configuration::{INIT_SLOT, Member, OverlapTable, SystemOperation, VOID_SLOT, Weight};
 use crate::effects::{Effect, Stability};
 use crate::ids::{Ballot, Era, HostId, NodeId, Operation, OperationId, Slot, Tick, View};
 use crate::journal::{Journal, JournalView, LogEntry, Payload, SegmentedBlackboard};
@@ -213,7 +211,9 @@ pub unsafe extern "C" fn uvr_replica_join(
         }
         let own = NodeId(id(own));
         if own == NodeId(0) || roster.iter().any(|member| member.node == own) {
-            return Err("a fresh joiner identity outside the genesis roster is required".to_string());
+            return Err(
+                "a fresh joiner identity outside the genesis roster is required".to_string(),
+            );
         }
         let table = OverlapTable::genesis()
             .extend(&SystemOperation::Void, VOID_SLOT)
@@ -240,9 +240,7 @@ pub unsafe extern "C" fn uvr_replica_join(
                     LogEntry {
                         slot: INIT_SLOT,
                         era,
-                        payload: Payload::System(SystemOperation::Init {
-                            order: roster,
-                        }),
+                        payload: Payload::System(SystemOperation::Init { order: roster }),
                     },
                 ],
             )
@@ -314,9 +312,9 @@ fn decode_checkpoint_journal(bytes: &[u8]) -> Result<Vec<LogEntry>, String> {
         let mut cursor = UnpackCursor::new(&bytes[offset..end]);
         let entry = LogEntry::unpack(&mut cursor)
             .map_err(|reason| format!("the checkpoint journal entry is malformed: {reason:?}"))?;
-        cursor
-            .finish()
-            .map_err(|reason| format!("the checkpoint journal entry has trailing bytes: {reason:?}"))?;
+        cursor.finish().map_err(|reason| {
+            format!("the checkpoint journal entry has trailing bytes: {reason:?}")
+        })?;
         entries.push(entry);
         offset = end;
     }
@@ -370,8 +368,9 @@ pub unsafe extern "C" fn uvr_replica_restore(
             .ok_or_else(|| "the progress record is null".to_string())?;
         let snapshot = *snapshot;
         if snapshot.faulted {
-            return Err("a faulted checkpoint cannot be restored through the flat progress ABI"
-                .to_string());
+            return Err(
+                "a faulted checkpoint cannot be restored through the flat progress ABI".to_string(),
+            );
         }
         let status = Status::from_word(snapshot.status)
             .ok_or_else(|| "the checkpoint progress status is unknown".to_string())?;
@@ -382,13 +381,16 @@ pub unsafe extern "C" fn uvr_replica_restore(
         };
         let entries = decode_checkpoint_journal(bytes)?;
         let mut restored = SegmentedBlackboard::new();
-        restored.install_suffix(VOID_SLOT, &entries).map_err(|reason| {
-            format!("the checkpoint journal is not a contiguous history: {reason:?}")
-        })?;
+        restored
+            .install_suffix(VOID_SLOT, &entries)
+            .map_err(|reason| {
+                format!("the checkpoint journal is not a contiguous history: {reason:?}")
+            })?;
         let table = fold_checkpoint(&entries, Slot(snapshot.committed))?;
         if table.current().config.weight_of(own).is_none() {
-            return Err("the restored identity is absent from the checkpoint configuration"
-                .to_string());
+            return Err(
+                "the restored identity is absent from the checkpoint configuration".to_string(),
+            );
         }
         let persisted = PersistedProgress {
             current: Ballot::from_parts(Era::new(snapshot.era), View::new(snapshot.view)),
@@ -528,9 +530,8 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
                 return 2;
             };
             let Some(system) = HostId::new(id(input.from)) else {
-                replica.last_refusal = Some(
-                    "the reincarnation system identity is zero".to_string(),
-                );
+                replica.last_refusal =
+                    Some("the reincarnation system identity is zero".to_string());
                 return 2;
             };
             Input::Reincarnate { system, old }
