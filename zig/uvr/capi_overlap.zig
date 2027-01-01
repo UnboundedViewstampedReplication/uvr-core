@@ -334,9 +334,9 @@ fn serve(
         .malformed => return MALFORMED,
     };
     if (!cursor.finish()) return MALFORMED;
+    out_len.* = bytes.len;
     if (bytes.len > out_cap) return TOO_SMALL;
     @memcpy(out[0..bytes.len], bytes);
-    out_len.* = bytes.len;
     return OK;
 }
 

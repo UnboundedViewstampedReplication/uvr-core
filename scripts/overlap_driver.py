@@ -20,6 +20,7 @@ logic and no state beyond the bytes the calls return. Standard library only.
 """
 
 import ctypes
+import argparse
 import glob
 import os
 import struct
@@ -64,8 +65,10 @@ CALLS = (
 )
 
 
-def load():
+def load(path=None):
     """The `c-abi` library cargo built: the shared object on this platform."""
+    if path:
+        return ctypes.CDLL(path)
     candidates = sorted(
         glob.glob(os.path.join(ROOT, "target", "debug", "libuvr.dylib"))
         + glob.glob(os.path.join(ROOT, "target", "debug", "libuvr.so"))
@@ -346,7 +349,10 @@ def refusals(host, surface, empty, state, cast_bytes):
 
 
 def main():
-    host = Host(bind(load()))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--library", help="C ABI shared library to exercise")
+    arguments = parser.parse_args()
+    host = Host(bind(load(arguments.library)))
     surface, empty, state, cast_bytes = sequence(host)
     refusals(host, surface, empty, state, cast_bytes)
     print(f"all {host.checks} statuses as expected")

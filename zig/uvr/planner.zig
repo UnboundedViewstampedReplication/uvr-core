@@ -12,10 +12,10 @@ const Config = solver.Config;
 pub const MAX_VIEW: i64 = 0xFFFF_FFFF;
 
 pub const Goal = union(enum) {
-    add: i64,
-    remove: i64,
-    move_leader: i64,
-    replace: struct { out: i64, inc: i64, leader: i64 },
+    add: u128,
+    remove: u128,
+    move_leader: u128,
+    replace: struct { out: u128, inc: u128, leader: u128 },
 };
 
 pub const Result = struct {
@@ -27,11 +27,11 @@ pub const Result = struct {
     goal_satisfied: bool,
 };
 
-pub fn weight(nodes: []const i64, weights: []const i64, node: i64) i64 {
+pub fn weight(nodes: []const u128, weights: []const i64, node: u128) i64 {
     return solver.weightOf(nodes, weights, node);
 }
 
-pub fn primary(nodes: []const i64, weights: []const i64, view: i64) i64 {
+pub fn primary(nodes: []const u128, weights: []const i64, view: i64) ?u128 {
     return solver.primaryNode(nodes, weights, view);
 }
 
@@ -44,11 +44,11 @@ pub fn inReducerDomain(c: Config) bool {
 }
 
 pub fn goalMet(
-    start_nodes: []const i64,
+    start_nodes: []const u128,
     start_weights: []const i64,
     start_view: i64,
     goal: Goal,
-    end_nodes: []const i64,
+    end_nodes: []const u128,
     end_weights: []const i64,
     final_view: i64,
 ) bool {
@@ -212,7 +212,7 @@ fn replayAllThree(arena: std.mem.Allocator, c0: Config, certificate: Result, exp
     for ([_]solver.Result{ for_each, recursive }) |other| {
         try std.testing.expectEqual(indexed.consumed, other.consumed);
         try std.testing.expectEqual(indexed.remaining.len, other.remaining.len);
-        try std.testing.expectEqualSlices(i64, indexed.config.nodes, other.config.nodes);
+        try std.testing.expectEqualSlices(u128, indexed.config.nodes, other.config.nodes);
         try std.testing.expectEqualSlices(i64, indexed.config.weights, other.config.weights);
         try std.testing.expectEqual(indexed.eras, other.eras);
         try std.testing.expectEqual(indexed.slots, other.slots);
@@ -229,7 +229,7 @@ fn replayAllThree(arena: std.mem.Allocator, c0: Config, certificate: Result, exp
     try std.testing.expectEqual(expected_eras, witness.eras);
     try std.testing.expectEqual(expected_slots, witness.slots);
     try std.testing.expectEqual(expected_views, witness.views);
-    try std.testing.expectEqualSlices(i64, indexed.config.nodes, witness.config.nodes);
+    try std.testing.expectEqualSlices(u128, indexed.config.nodes, witness.config.nodes);
     try std.testing.expectEqualSlices(i64, indexed.config.weights, witness.config.weights);
     return indexed;
 }
@@ -243,7 +243,7 @@ test "add_node" {
     try std.testing.expect(certificate.operations[0] == .join);
     try std.testing.expect(certificate.operations[1] == .increment);
     const reduced = try replayAllThree(arena.allocator(), c0, certificate, 2, 2, 0);
-    try std.testing.expectEqualSlices(i64, &.{ 1, 2, 3, 4 }, reduced.config.nodes);
+    try std.testing.expectEqualSlices(u128, &.{ 1, 2, 3, 4 }, reduced.config.nodes);
     try std.testing.expectEqualSlices(i64, &.{ 1, 1, 1, 1 }, reduced.config.weights);
 }
 
@@ -254,7 +254,7 @@ test "remove_node" {
     const certificate = try plan(arena.allocator(), c0, 0, .{ .remove = 2 });
     try std.testing.expectEqual(@as(usize, 3), certificate.operations.len);
     const reduced = try replayAllThree(arena.allocator(), c0, certificate, 3, 3, 0);
-    try std.testing.expectEqualSlices(i64, &.{ 1, 3 }, reduced.config.nodes);
+    try std.testing.expectEqualSlices(u128, &.{ 1, 3 }, reduced.config.nodes);
     try std.testing.expectEqualSlices(i64, &.{ 1, 0 }, reduced.config.weights);
 }
 
@@ -268,7 +268,7 @@ test "move_leader" {
     try std.testing.expectEqual(@as(i64, 20), nom.from);
     try std.testing.expectEqual(@as(i64, 2), nom.offset);
     const reduced = try replayAllThree(arena.allocator(), c0, certificate, 0, 1, 2);
-    try std.testing.expectEqual(@as(i64, 2), solver.primaryNode(reduced.config.nodes, reduced.config.weights, 20 + reduced.views));
+    try std.testing.expectEqual(@as(?u128, 2), solver.primaryNode(reduced.config.nodes, reduced.config.weights, 20 + reduced.views));
 }
 
 test "replacement" {
@@ -283,10 +283,10 @@ test "replacement" {
     const rider = certificate.operations[6].nominate;
     try std.testing.expectEqual(@as(i64, 0), rider.from);
     try std.testing.expectEqual(@as(i64, 2), rider.offset);
-    const reduced = try replayAllThree(arena.allocator(), c0, certificate, 6, 6, 2);
-    try std.testing.expectEqualSlices(i64, &.{ 1, 3, 4 }, reduced.config.nodes);
+    const reduced = try replayAllThree(arena.allocator(), c0, certificate, 6, 7, 2);
+    try std.testing.expectEqualSlices(u128, &.{ 1, 3, 4 }, reduced.config.nodes);
     try std.testing.expectEqualSlices(i64, &.{ 1, 1, 2 }, reduced.config.weights);
-    try std.testing.expectEqual(@as(i64, 4), solver.primaryNode(reduced.config.nodes, reduced.config.weights, reduced.views));
+    try std.testing.expectEqual(@as(?u128, 4), solver.primaryNode(reduced.config.nodes, reduced.config.weights, reduced.views));
 }
 
 test "no_legal_plan" {
@@ -314,8 +314,80 @@ test "bad_candidate" {
     try std.testing.expectEqual(@as(usize, 2), refusal.reduction.consumed);
     try std.testing.expectEqual(@as(usize, 1), refusal.reduction.remaining.len);
     try std.testing.expect(refusal.reduction.remaining[0] == .join);
-    try std.testing.expectEqualSlices(i64, &.{ 1, 2 }, refusal.reduction.config.nodes);
+    try std.testing.expectEqualSlices(u128, &.{ 1, 2 }, refusal.reduction.config.nodes);
     try std.testing.expectEqual(@as(i64, 2), refusal.reduction.eras);
     try std.testing.expectEqual(@as(i64, 2), refusal.reduction.slots);
     try std.testing.expectEqual(@as(i64, 0), refusal.reduction.views);
+}
+
+fn checkPlanInvariant(
+    arena: std.mem.Allocator,
+    c: Config,
+    start_view: i64,
+    goal: Goal,
+) !void {
+    const result = try plan(arena, c, start_view, goal);
+    if (result.operations.len == 0) {
+        try std.testing.expect(!result.goal_satisfied);
+        return;
+    }
+
+    try std.testing.expect(result.goal_satisfied);
+    try std.testing.expectEqual(@as(usize, 0), result.reduction.remaining.len);
+    try std.testing.expectEqual(result.operations.len, result.reduction.consumed);
+    try std.testing.expect(inReducerDomain(result.reduction.config));
+    try std.testing.expect(goalMet(
+        c.nodes,
+        c.weights,
+        start_view,
+        goal,
+        result.reduction.config.nodes,
+        result.reduction.config.weights,
+        start_view + result.reduction.views,
+    ));
+}
+
+test "exhaustive bounded planner goal closure" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // Every ordered configuration of one to three identities with weights
+    // in {0,1,2}, excluding the quorum-impossible all-zero configurations.
+    // Each of the four intent families is run over every member identity and
+    // the absent identity 4. Every returned certificate must reduce fully,
+    // stay in the reducer domain and satisfy its stated goal.
+    for (1..4) |count_usize| {
+        var nodes_storage: [3]u128 = .{ 1, 2, 3 };
+        const nodes = nodes_storage[0..count_usize];
+        const configurations: usize = std.math.pow(usize, 3, count_usize);
+        for (0..configurations) |code| {
+            var weights_storage: [3]i64 = .{ 0, 0, 0 };
+            var digits = code;
+            var has_voter = false;
+            for (0..count_usize) |i| {
+                const member_weight: i64 = @intCast(digits % 3);
+                digits /= 3;
+                weights_storage[i] = member_weight;
+                has_voter = has_voter or member_weight > 0;
+            }
+            if (!has_voter) continue;
+            const c = Config{ .nodes = nodes, .weights = weights_storage[0..count_usize] };
+
+            try checkPlanInvariant(a, c, 0, .{ .add = 4 });
+            for (1..count_usize + 1) |member| {
+                try checkPlanInvariant(a, c, 0, .{ .remove = @intCast(member) });
+                for (1..5) |leader| {
+                    try checkPlanInvariant(a, c, 0, .{ .replace = .{
+                        .out = @intCast(member),
+                        .inc = 4,
+                        .leader = @intCast(leader),
+                    } });
+                }
+            }
+            for (1..5) |leader| {
+                try checkPlanInvariant(a, c, 0, .{ .move_leader = @intCast(leader) });
+            }
+        }
+    }
 }
