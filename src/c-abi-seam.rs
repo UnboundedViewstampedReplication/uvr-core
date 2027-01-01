@@ -32,7 +32,7 @@ use crate::configuration::{
 };
 use crate::effects::{Effect, Stability};
 use crate::ids::{Ballot, Era, HostId, NodeId, Operation, OperationId, Slot, Tick, View};
-use crate::journal::{Journal, LogEntry, Payload, SegmentedBlackboard};
+use crate::journal::{Journal, JournalView, LogEntry, Payload, SegmentedBlackboard};
 use crate::message::Message;
 use crate::progress::Status;
 use crate::replica::{
@@ -382,10 +382,13 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
                 );
                 return 2;
             };
-            Input::Reincarnate {
-                system: HostId::new(id(input.from)).unwrap_or(HostId(0)),
-                old,
-            }
+            let Some(system) = HostId::new(id(input.from)) else {
+                replica.last_refusal = Some(
+                    "the reincarnation system identity is zero".to_string(),
+                );
+                return 2;
+            };
+            Input::Reincarnate { system, old }
         }
         7 => match decode_system_operation(payload) {
             Some(operation) => Input::Reconfigure {

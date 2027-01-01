@@ -36,8 +36,6 @@ SCRATCH.mkdir(parents=True, exist_ok=True)
 
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from lin_kv_store import MISSING_RESTORE_SEAM  # noqa: E402
-
 # How long one reply may take, and how long a whole scripted cluster may
 # keep serving. The bootstrap fires on the first tick (100 ms); a membership
 # verb rides an era transition of `PRIMARY_TIMEOUT_TICKS` ticks each.
@@ -500,16 +498,16 @@ class LinKvSignals(PythonHostCase):
 
 
 class LinKvPersistence(PythonHostCase):
-    """Scenario four: the state directory, to the extent the C ABI
-    supports it, and the seam it does not."""
+    """Scenario four: a killed persisted process returns under a fresh
+    identity, rejoins, and replays the committed application state."""
 
-    def test_state_is_written_through_and_a_reopen_reports_the_seam(self):
+    def test_state_is_written_through_and_a_killed_node_rejoins(self):
         nodes = self.spawn(3, env={"MAELSTROM_UVR_STATE_DIR": self.directory})
         cluster = self.serve(nodes)
 
         # The first life creates the file at init, and every step writes
         # through before the effects of that step are routed.
-        state_path = Path(self.directory) / "n0.uvr-state"
+        state_path = Path(self.directory) / "n2.uvr-state"
         self.assertTrue(state_path.exists(), "init writes the state file")
         written = cluster.request(
             "c1", "n0", {"type": "write", "msg_id": 2, "key": 7,
@@ -532,39 +530,70 @@ class LinKvPersistence(PythonHostCase):
         self.assertGreaterEqual(record["progress"]["applied"],
                                 record["progress"]["committed"], record)
         self.assertEqual(record["roster"], ["n0", "n1", "n2"], record)
+        self.assertEqual(record["life"], 1, record)
+        old_identity = int(record["identity"])
         # The journal is the record's single source of truth: no second copy
         # of the application state sits beside it to disagree with it.
         self.assertNotIn("kv", record, record)
 
-        # The kill, then a respawn against the same state dir: the record is
-        # readable, but the seam cannot restore it, so the node refuses to
-        # start and names the exact missing entry rather than rejoining as
-        # an empty voter.
+        # Kill the process, then start its replacement against the same
+        # state directory. The replacement has a new identity and life; its
+        # first protocol input announces the superseded identity.
         victim = nodes[2]
         victim.kill()
+        cluster.close()
         replacement = Node("n2", self.directory,
                            env={"MAELSTROM_UVR_STATE_DIR": self.directory})
         self.nodes.append(replacement)
-        body = replacement.init_refusal("n2", ["n0", "n1", "n2"])
-        self.assertEqual(body.get("code"), 11, body)
-        self.assertIn(MISSING_RESTORE_SEAM, body.get("text", ""), body)
-        status = replacement.wait_exit()
-        self.assertIsNotNone(status, "the refused node exits")
-        self.assertNotEqual(status, 0, "the refused node exits nonzero")
-        stderr = "\n".join(replacement.stderr_lines())
-        self.assertIn("resume", stderr, stderr)
+        replacement.init("n2", ["n0", "n1", "n2"])
+        cluster = Cluster([nodes[0], nodes[1], replacement])
+        self.cluster = cluster
 
-        # The cluster keeps serving inside its fault bound: two of three
-        # voters survive, so the log continues through them.
+        deadline = time.monotonic() + CLUSTER_TIMEOUT
+        announced = False
+        rejoined = None
+        while time.monotonic() < deadline:
+            record = json.loads(state_path.read_text(encoding="utf-8"))
+            new_identity = int(record["identity"])
+            if not announced:
+                for text in replacement.emitted:
+                    message = json.loads(text)
+                    body = message.get("body", {})
+                    if (body.get("type") == "vrr"
+                            and body.get("identity") == str(new_identity)
+                            and body.get("life") == record["life"]):
+                        announced = True
+                        break
+            entries = [bytes.fromhex(entry) for entry in record["journal"]]
+            members = (record["config"][-1]["members"]
+                       if record["config"] else [])
+            seated = any(int(member["node"]) == new_identity
+                         and int(member["weight"]) >= 1 for member in members)
+            evicted = all(int(member["node"]) != old_identity
+                          for member in members)
+            if (announced and seated and evicted
+                    and record["progress"]["status"] == 0
+                    and record["progress"]["applied"]
+                    >= record["progress"]["committed"]
+                    and any(b'"value":42' in entry for entry in entries)):
+                rejoined = record
+                break
+            time.sleep(0.05)
+        self.assertIsNotNone(rejoined,
+                             "the replacement did not rejoin and replay state")
+        self.assertNotEqual(int(rejoined["identity"]), old_identity, rejoined)
+        self.assertEqual(rejoined["life"], 2, rejoined)
+
+        # The rejoined node serves through the same public client path.
         reread = cluster.request(
-            "c5", "n0", {"type": "read", "msg_id": 9, "key": 7},
-            timeout=REPLY_TIMEOUT)
+            "c5", "n2", {"type": "read", "msg_id": 9, "key": 7},
+            timeout=CLUSTER_TIMEOUT)
         self.assertEqual(reread.get("type"), "read_ok", reread)
         self.assertEqual(reread.get("value"), 42, reread)
         again = cluster.request(
-            "c5", "n1", {"type": "write", "msg_id": 10, "key": 8,
+            "c5", "n2", {"type": "write", "msg_id": 10, "key": 8,
                          "value": 64},
-            timeout=REPLY_TIMEOUT)
+            timeout=CLUSTER_TIMEOUT)
         self.assertEqual(again.get("type"), "write_ok", again)
 
 

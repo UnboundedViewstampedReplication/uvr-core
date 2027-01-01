@@ -260,7 +260,9 @@ class Identity:
         self.systems = {name: index + 1
                         for index, name in enumerate(self.roster)}
         self.current = {}
+        self.lives = {}
         self.known = {}
+        self.identity_lives = {}
 
     @staticmethod
     def system(index):
@@ -280,6 +282,26 @@ class Identity:
             if held == system:
                 return identity
         return None
+
+    def learn(self, name, identity, life):
+        """Attributes one transport life to a roster name. A later life
+        replaces the name's current identity; an earlier life, or a
+        conflicting identity at the same life, is stale and refused."""
+        if name not in self.roster or not 0 < identity < 1 << 128:
+            return False
+        if not isinstance(life, int) or isinstance(life, bool) or life < 1:
+            return False
+        current = self.current.get(name)
+        current_life = self.lives.get(name, 0)
+        if life < current_life:
+            return False
+        if life == current_life and current is not None and current != identity:
+            return False
+        self.current[name] = identity
+        self.lives[name] = life
+        self.known[identity] = self.systems[name]
+        self.identity_lives[identity] = life
+        return True
 
     def string_of(self, identity):
         """The roster seat an identity resolves to, or `None` for an
@@ -318,7 +340,11 @@ class Identity:
                 learned.add(name)
             for seat in self.roster:
                 if self.systems.get(seat) == system:
-                    self.current.setdefault(seat, identity)
+                    life = self.identity_lives.setdefault(
+                        identity, self.lives.get(seat, 1))
+                    if life >= self.lives.get(seat, 0):
+                        self.current[seat] = identity
+                        self.lives[seat] = life
                     break
 
 
@@ -432,6 +458,7 @@ class NodeRunner:
         self.kv = Kv()
         self.next_msg_id = 0
         self.tick = 0
+        self.life = 0
         # `(client_id, request_num)` of an in-flight operation -> where its
         # answer goes; the core returns the pair on the apply effect.
         self.waiting = {}
@@ -607,9 +634,9 @@ class NodeRunner:
         self.flush_plan()
 
     def on_init(self, message):
-        """Handles `init`: parses the roster, chooses volatile or persisted
-        mode from `MAELSTROM_UVR_STATE_DIR`, and provisions the replica over
-        the deterministic genesis identity the sorted roster derives."""
+        """Handles `init`: a first life provisions the deterministic genesis
+        identity; a persisted later life joins under a fresh identity and
+        announces the identity it supersedes."""
         body = message.get("body", {})
         node_id = body.get("node_id")
         node_id = node_id if isinstance(node_id, str) else ""
@@ -629,7 +656,21 @@ class NodeRunner:
             self.reply_error(message, TEMPORARILY_UNAVAILABLE,
                              "membership rejected")
             return
+        index = members.index(node_id)
+        system = Identity.system(index)
+        roster = [ffi.UvrMember.of(*self.identity_member(members, position))
+                  for position in range(len(members))]
+        # Every seat's genesis identity enters the table at once: an effect
+        # addressed to a peer released during the first drive must resolve
+        # its name, or the boot's own announce would be dropped.
+        for position in range(len(members)):
+            identity = genesis(members, position)
+            self.identity.known[identity] = Identity.system(position)
+            self.identity.identity_lives[identity] = 1
+            self.identity.current[members[position]] = identity
+            self.identity.lives[members[position]] = 1
         directory = os.environ.get(STATE_DIR, "")
+        previous = None
         if directory:
             try:
                 self.store = Store.open(directory, node_id)
@@ -638,45 +679,73 @@ class NodeRunner:
                     message, f"the state dir {directory} is unusable: {reason}")
             if self.store.exists():
                 try:
-                    self.store.read()
+                    previous = self.store.read()
                 except StoreError as reason:
                     self.refuse_node(
                         message,
                         f"the persisted state is unreadable: {reason}")
-                self.refuse_node(message, MISSING_RESTORE_SEAM)
-        index = members.index(node_id)
-        roster = [ffi.UvrMember.of(*self.identity_member(members, position))
-                  for position in range(len(members))]
-        own = genesis(members, index)
-        # Every seat's genesis identity enters the table at once: an effect
-        # addressed to a peer released during the first drive must resolve
-        # its name, or the boot's own announce would be dropped.
-        for position in range(len(members)):
-            self.identity.known[genesis(members, position)] = (
-                self.identity.system(position))
-        try:
-            self.replica = ffi.Replica.provision(
-                self.api, own, roster, PRIMARY_TIMEOUT_TICKS)
-        except ffi.UvrProvisionError as reason:
-            self.refuse_node(message, f"provision refused: {reason.reason}")
-        self.identity.known[own] = self.identity.system(index)
+                if previous["roster"] != members:
+                    self.refuse_node(
+                        message, "the persisted state belongs to another roster")
+        if previous is None:
+            own = genesis(members, index)
+            self.life = 1
+            try:
+                self.replica = ffi.Replica.provision(
+                    self.api, own, roster, PRIMARY_TIMEOUT_TICKS)
+            except ffi.UvrProvisionError as reason:
+                self.refuse_node(message, f"provision refused: {reason.reason}")
+            self.log.line(
+                "uvr-init",
+                "provisions the deterministic genesis identity"
+                " (volatile mode; recycled across boots within a run)"
+                if directory == "" else
+                "provisions a fresh identity (first life)")
+        else:
+            old_identity = int(previous["identity"])
+            old_life = previous["life"]
+            own = self.fresh_identity(members, old_identity)
+            self.life = old_life + 1
+            self.identity.known[old_identity] = system
+            self.identity.identity_lives.setdefault(old_identity, old_life)
+            try:
+                self.replica = ffi.Replica.join(
+                    self.api, own, roster, PRIMARY_TIMEOUT_TICKS)
+            except ffi.UvrJoinError as reason:
+                self.refuse_node(message, f"join refused: {reason.reason}")
+            self.log.line(
+                "uvr-init",
+                f"rejoins under a fresh identity (life {self.life});"
+                f" supersedes {old_identity:032x}")
+        self.identity.known[own] = system
+        self.identity.identity_lives[own] = self.life
         self.identity.current[node_id] = own
+        self.identity.lives[node_id] = self.life
         try:
             self.persist()
         except StoreError as reason:
             self.refuse_node(message, f"the state file is unwritable: {reason}")
-        self.log.line(
-            "uvr-init",
-            "provisions the deterministic genesis identity"
-            " (volatile mode; recycled across boots within a run)"
-            if directory == "" else
-            "provisions a fresh identity (first life)")
         msg_id = body.get("msg_id")
         if isinstance(msg_id, int):
             self.reply(message.get("src"), {"type": "init_ok"}, msg_id)
         # Answer init before the first protocol emission
         # (`docs/uvr-durability-model.md` §7).
+        if previous is not None:
+            self.drive(ffi.UVR_REINCARNATE, source=system,
+                       payload=old_identity.to_bytes(16, "big"))
         self.drive(ffi.UVR_TICK)
+
+    @staticmethod
+    def fresh_identity(members, excluded):
+        """One nonzero 128-bit identity outside the genesis roster and the
+        superseded identity. The host owns minting; the core compares the
+        value opaquely."""
+        used = {excluded} | {genesis(members, position)
+                             for position in range(len(members))}
+        while True:
+            identity = secrets.randbits(128)
+            if identity and identity not in used:
+                return identity
 
     @staticmethod
     def identity_member(members, position):
@@ -700,13 +769,24 @@ class NodeRunner:
             self.log.line("wire", "peer message without a decodable wire field")
             return
         source = message.get("src")
-        attributed = (self.identity.attributed(source)
-                      if self.identity is not None else None)
-        if attributed is None:
+        if not isinstance(source, str) or source not in self.identity.roster:
             self.log.line("wire", f"peer message from unknown node {source}")
             return
+        raw_identity = body.get("identity")
+        life = body.get("life")
+        try:
+            identity = (int(raw_identity) if isinstance(raw_identity, str)
+                        else raw_identity)
+        except ValueError:
+            identity = None
+        if (not isinstance(identity, int) or isinstance(identity, bool)
+                or not isinstance(life, int) or isinstance(life, bool)
+                or not self.identity.learn(source, identity, life)):
+            self.log.line(
+                "wire", f"stale or malformed peer life from {source}")
+            return
         self.learned.add(source)
-        self.drive(ffi.UVR_PEER, source=attributed, payload=wire)
+        self.drive(ffi.UVR_PEER, source=identity, payload=wire)
 
     def on_client(self, message):
         """Handles a client key-value request."""
@@ -1150,8 +1230,12 @@ class NodeRunner:
 
     def send_peer(self, peer, message):
         """Carries one library datagram to a peer as the hex `vrr` envelope
-        (`docs/architecture.md` W3 and W4)."""
-        self.send(peer, {"type": "vrr", "wire": message.hex()})
+        (`docs/architecture.md` W3 and W4), with the sender's current
+        identity and monotonic life so a restarted seat cannot be attributed
+        to its predecessor."""
+        self.send(peer, {"type": "vrr", "wire": message.hex(),
+                         "identity": str(self.replica.own),
+                         "life": self.life})
 
     def reply_error(self, message, code, text):
         """Answers one request with a definite failure."""
@@ -1198,6 +1282,8 @@ class NodeRunner:
         journal = self.replica.journal()
         return {
             "roster": list(self.identity.roster),
+            "identity": str(self.replica.own),
+            "life": self.life,
             "progress": {
                 "era": int(snapshot.era), "view": int(snapshot.view),
                 "retained_era": int(snapshot.retained_era),
@@ -1267,6 +1353,7 @@ class NodeRunner:
         snapshot = self.progress()
         state["replica"] = {
             "identity": f"{self.replica.own:032x}",
+            "life": self.life,
             "primary": f"{self.primary_identity():032x}",
             "primary_is_self": self.leads(),
             "ballot": int(self.api.uvr_replica_ballot(self.replica.handle)),
