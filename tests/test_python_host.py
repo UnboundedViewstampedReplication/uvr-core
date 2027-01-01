@@ -498,8 +498,8 @@ class LinKvSignals(PythonHostCase):
 
 
 class LinKvPersistence(PythonHostCase):
-    """Scenario four: a killed persisted process returns under a fresh
-    identity, rejoins, and replays the committed application state."""
+    """Scenario four: killed persisted processes restore their complete
+    checkpoints under continuing identities and replay committed state."""
 
     def test_state_is_written_through_and_a_killed_node_rejoins(self):
         nodes = self.spawn(3, env={"MAELSTROM_UVR_STATE_DIR": self.directory})
@@ -537,8 +537,8 @@ class LinKvPersistence(PythonHostCase):
         self.assertNotIn("kv", record, record)
 
         # Kill the process, then start its replacement against the same
-        # state directory. The replacement has a new identity and life; its
-        # first protocol input announces the superseded identity.
+        # state directory. The complete checkpoint continues the identity;
+        # the higher transport life rejects datagrams from the dead process.
         victim = nodes[2]
         victim.kill()
         cluster.close()
@@ -550,39 +550,23 @@ class LinKvPersistence(PythonHostCase):
         self.cluster = cluster
 
         deadline = time.monotonic() + CLUSTER_TIMEOUT
-        announced = False
-        rejoined = None
+        restored = None
         while time.monotonic() < deadline:
             record = json.loads(state_path.read_text(encoding="utf-8"))
-            new_identity = int(record["identity"])
-            if not announced:
-                for text in replacement.emitted:
-                    message = json.loads(text)
-                    body = message.get("body", {})
-                    if (body.get("type") == "vrr"
-                            and body.get("identity") == str(new_identity)
-                            and body.get("life") == record["life"]):
-                        announced = True
-                        break
             entries = [bytes.fromhex(entry) for entry in record["journal"]]
-            members = (record["config"][-1]["members"]
-                       if record["config"] else [])
-            seated = any(int(member["node"]) == new_identity
-                         and int(member["weight"]) >= 1 for member in members)
-            evicted = all(int(member["node"]) != old_identity
-                          for member in members)
-            if (announced and seated and evicted
+            if (int(record["identity"]) == old_identity
+                    and record["life"] == 2
                     and record["progress"]["status"] == 0
                     and record["progress"]["applied"]
                     >= record["progress"]["committed"]
                     and any(b'"value":42' in entry for entry in entries)):
-                rejoined = record
+                restored = record
                 break
             time.sleep(0.05)
-        self.assertIsNotNone(rejoined,
-                             "the replacement did not rejoin and replay state")
-        self.assertNotEqual(int(rejoined["identity"]), old_identity, rejoined)
-        self.assertEqual(rejoined["life"], 2, rejoined)
+        self.assertIsNotNone(restored,
+                             "the replacement did not restore and replay state")
+        self.assertEqual(int(restored["identity"]), old_identity, restored)
+        self.assertEqual(restored["life"], 2, restored)
 
         # The rejoined node serves through the same public client path.
         reread = cluster.request(
@@ -595,6 +579,85 @@ class LinKvPersistence(PythonHostCase):
                          "value": 64},
             timeout=CLUSTER_TIMEOUT)
         self.assertEqual(again.get("type"), "write_ok", again)
+
+    def test_all_nodes_restore_persisted_checkpoints(self):
+        nodes = self.spawn(3, env={"MAELSTROM_UVR_STATE_DIR": self.directory})
+        cluster = self.serve(nodes)
+
+        written = cluster.request(
+            "c1", "n0", {"type": "write", "msg_id": 2, "key": 7,
+                          "value": 42})
+        self.assertEqual(written.get("type"), "write_ok", written)
+        state_paths = [Path(self.directory) / f"n{index}.uvr-state"
+                       for index in range(3)]
+        deadline = time.monotonic() + REPLY_TIMEOUT
+        records = None
+        while time.monotonic() < deadline:
+            records = [json.loads(path.read_text(encoding="utf-8"))
+                       for path in state_paths]
+            if all(any(b'"value":42' in bytes.fromhex(entry)
+                       for entry in record["journal"])
+                   and record["progress"]["applied"]
+                   >= record["progress"]["committed"]
+                   for record in records):
+                break
+            time.sleep(0.05)
+        self.assertIsNotNone(records)
+        for record in records:
+            self.assertTrue(any(b'"value":42' in bytes.fromhex(entry)
+                                for entry in record["journal"]), record)
+            self.assertGreaterEqual(record["progress"]["applied"],
+                                    record["progress"]["committed"], record)
+        identities = [int(record["identity"]) for record in records]
+
+        for node in nodes:
+            node.kill()
+        cluster.close()
+        replacements = [Node(f"n{index}", self.directory,
+                             env={"MAELSTROM_UVR_STATE_DIR": self.directory})
+                        for index in range(3)]
+        self.nodes.extend(replacements)
+        for index, node in enumerate(replacements):
+            node.init(f"n{index}", ["n0", "n1", "n2"])
+        cluster = Cluster(replacements)
+        self.cluster = cluster
+
+        deadline = time.monotonic() + CLUSTER_TIMEOUT
+        msg_id = 10
+        last = None
+        while time.monotonic() < deadline:
+            msg_id += 1
+            try:
+                last = cluster.request(
+                    "c2", "n0", {"type": "write", "msg_id": msg_id,
+                                  "key": 8, "value": 64},
+                    timeout=min(1.0, deadline - time.monotonic()))
+            except AssertionError:
+                time.sleep(0.05)
+                continue
+            if last.get("type") == "write_ok":
+                break
+            time.sleep(0.05)
+        self.assertEqual((last or {}).get("type"), "write_ok", last)
+
+        preserved = cluster.request(
+            "c2", "n1", {"type": "read", "msg_id": msg_id + 1, "key": 7},
+            timeout=CLUSTER_TIMEOUT)
+        self.assertEqual(preserved.get("type"), "read_ok", preserved)
+        self.assertEqual(preserved.get("value"), 42, preserved)
+
+        deadline = time.monotonic() + REPLY_TIMEOUT
+        for path, identity in zip(state_paths, identities):
+            while time.monotonic() < deadline:
+                record = json.loads(path.read_text(encoding="utf-8"))
+                if (int(record["identity"]) == identity
+                        and record["life"] == 2
+                        and record["progress"]["status"] == 0):
+                    break
+                time.sleep(0.05)
+            self.assertEqual(int(record["identity"]), identity, record)
+            self.assertEqual(record["life"], 2, record)
+            self.assertEqual(record["progress"]["status"], 0, record)
 
 
 class LinKvLibrarySelection(PythonHostCase):

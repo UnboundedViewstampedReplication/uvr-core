@@ -149,6 +149,15 @@ def bytes_of(value):
     return ctypes.string_at(value.data, value.len)
 
 
+def pack_journal(entries):
+    """The C ABI's packed journal: one big-endian u32 length per entry."""
+    packed = bytearray()
+    for entry in entries:
+        packed.extend(len(entry).to_bytes(4, "big"))
+        packed.extend(entry)
+    return bytes(packed)
+
+
 # The declared discriminants of `uvr_input_kind` and `uvr_effect_kind`
 # (`include/uvr.h`); the Python names are the C names.
 
@@ -186,6 +195,14 @@ class UvrJoinError(UvrError):
 
     def __init__(self, reason):
         super().__init__(f"joining refused: {reason}")
+        self.reason = reason
+
+
+class UvrRestoreError(UvrError):
+    """`uvr_replica_restore` returned NULL: the reason names the refusal."""
+
+    def __init__(self, reason):
+        super().__init__(f"restoration refused: {reason}")
         self.reason = reason
 
 
@@ -229,6 +246,12 @@ class Api:
             "uvr_replica_join": (
                 [UvrId, ctypes.POINTER(UvrMember), ctypes.c_size_t,
                  ctypes.c_uint64, ctypes.c_char_p, ctypes.c_size_t],
+                ctypes.c_void_p,
+            ),
+            "uvr_replica_restore": (
+                [UvrId, ctypes.c_uint64, ctypes.POINTER(UvrProgress),
+                 ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t,
+                 ctypes.c_char_p, ctypes.c_size_t],
                 ctypes.c_void_p,
             ),
             "uvr_replica_free": ([ctypes.c_void_p], None),
@@ -329,6 +352,23 @@ class Api:
         )
         if not replica:
             raise UvrJoinError(error.value.decode("utf-8", "replace"))
+        return replica
+
+    def uvr_replica_restore(self, own, progress, journal, primary_timeout):
+        """One restored checkpoint, or `UvrRestoreError` with the C reason."""
+        error = ctypes.create_string_buffer(256)
+        data = (ctypes.c_uint8 * len(journal)).from_buffer_copy(journal)
+        replica = self.lib.uvr_replica_restore(
+            UvrId.of(own),
+            primary_timeout,
+            ctypes.byref(progress),
+            data,
+            len(journal),
+            error,
+            len(error),
+        )
+        if not replica:
+            raise UvrRestoreError(error.value.decode("utf-8", "replace"))
         return replica
 
     def uvr_replica_free(self, replica):
@@ -560,6 +600,12 @@ class Replica:
     def join(cls, api, own, members, primary_timeout):
         """A fresh fenced joiner over the shared genesis roster."""
         return cls(api, api.uvr_replica_join(own, members, primary_timeout))
+
+    @classmethod
+    def restore(cls, api, own, progress, journal, primary_timeout):
+        """A continuing identity restored from one complete checkpoint."""
+        return cls(api, api.uvr_replica_restore(
+            own, progress, journal, primary_timeout))
 
     def step(self, *arguments, **keywords):
         """One host input through `uvr_replica_step`."""

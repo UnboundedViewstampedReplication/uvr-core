@@ -179,6 +179,14 @@ typedef struct {
 } uvr_progress;
 uvr_progress uvr_replica_progress(const uvr_replica *replica);
 
+/* Restore a complete write-through checkpoint under the continuing identity.
+ * `journal` is the packed u32-length-prefixed encoding returned by
+ * uvr_replica_journal. The flat progress record and journal are validated as
+ * one history, and the replica always reopens fenced. */
+uvr_replica *uvr_replica_restore(
+    uvr_id own, uint64_t primary_timeout, const uvr_progress *progress,
+    const uint8_t *journal, size_t journal_len, char *error, size_t error_size);
+
 /* Observation is for host persistence and diagnostics, not the peer codec
  * (`docs/uvr-durability-model.md` §7; `docs/architecture.md` W3).
  *

@@ -17,11 +17,11 @@ key-value state is deliberately absent; it is replayed from the journal, so
 the journal stays the single source of truth rather than one of two copies
 that can disagree.
 
-The reopen law: a killed process returns under a fresh identity and rejoins
-over the shared genesis. The persisted record names that identity and its life
-so the host can announce the superseded identity; the serving cluster supplies
-the missing journal through the ordinary state-transfer path. The application's
-key-value state is rebuilt from those applied entries. Standard library only.
+The reopen law: a killed process restores its complete write-through checkpoint
+under the continuing identity. The persisted record names that identity and its
+life so stale transport lives are rejected; the journal reconstructs both the
+replica's protocol history and the application's key-value state. Standard
+library only.
 """
 
 import json
@@ -34,6 +34,34 @@ STATE_MEMBERS = {
 
 class StoreError(Exception):
     """A state file that cannot be read or written, with the reason."""
+
+
+def applied_operations(record):
+    """The applied host operations in one persisted checkpoint.
+
+    System entries are opaque here: the Rust restore path folds them. An
+    operation entry carries its slot, its two-word identity and its opaque
+    application payload in the normative journal encoding.
+    """
+    applied = int(record["progress"]["applied"])
+    for encoded in record["journal"]:
+        entry = bytes.fromhex(encoded)
+        if len(entry) < 13:
+            raise StoreError("the persisted journal entry is truncated")
+        slot = int.from_bytes(entry[:8], "big")
+        if slot > applied:
+            break
+        kind = entry[12]
+        if kind == 2:
+            continue
+        if kind != 1 or len(entry) < 33:
+            raise StoreError("the persisted journal entry is malformed")
+        msb = int.from_bytes(entry[13:21], "big")
+        lsb = int.from_bytes(entry[21:29], "big")
+        length = int.from_bytes(entry[29:33], "big")
+        if 33 + length != len(entry):
+            raise StoreError("the persisted operation payload is malformed")
+        yield slot, (msb, lsb), entry[33:]
 
 
 class Store:

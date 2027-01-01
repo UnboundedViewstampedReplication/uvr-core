@@ -50,9 +50,8 @@ import sys
 import time
 
 import operator_surface
-import secrets
 import uvr_replica_ffi as ffi
-from lin_kv_store import Store, StoreError
+from lin_kv_store import Store, StoreError, applied_operations
 
 # One Maelstrom clock tick is 100 ms; every timeout is counted in ticks
 # (`docs/architecture.md` S4).
@@ -251,9 +250,10 @@ class Log:
 
 class Identity:
     """Maps Maelstrom node names to the replica's 128-bit identities and
-    back. The name is fixed across lives while the identity changes
-    (`docs/architecture.md` G2): a seat's one name resolves every identity
-    that seat has held."""
+    back. The name is fixed across lives. A restored checkpoint continues the
+    identity and advances the transport life; the table also retains older
+    identities learned from configuration history (`docs/architecture.md` G2):
+    a seat's one name resolves every identity that seat has held."""
 
     def __init__(self, roster):
         self.roster = list(roster)
@@ -635,8 +635,8 @@ class NodeRunner:
 
     def on_init(self, message):
         """Handles `init`: a first life provisions the deterministic genesis
-        identity; a persisted later life joins under a fresh identity and
-        announces the identity it supersedes."""
+        identity; a persisted later life restores its complete checkpoint
+        under the continuing identity and replays applied operations."""
         body = message.get("body", {})
         node_id = body.get("node_id")
         node_id = node_id if isinstance(node_id, str) else ""
@@ -702,21 +702,39 @@ class NodeRunner:
                 if directory == "" else
                 "provisions a fresh identity (first life)")
         else:
-            old_identity = int(previous["identity"])
-            old_life = previous["life"]
-            own = self.fresh_identity(members, old_identity)
-            self.life = old_life + 1
-            self.identity.known[old_identity] = system
-            self.identity.identity_lives.setdefault(old_identity, old_life)
+            own = int(previous["identity"])
+            self.life = previous["life"] + 1
+            self.tick = int(previous["tick"])
+            snapshot = previous["progress"]
+            progress = ffi.UvrProgress(
+                era=int(snapshot["era"]), view=int(snapshot["view"]),
+                retained_era=int(snapshot["retained_era"]),
+                retained_view=int(snapshot["retained_view"]),
+                status=int(snapshot["status"]),
+                faulted=bool(snapshot["faulted"]),
+                accepted=int(snapshot["accepted"]),
+                committed=int(snapshot["committed"]),
+                applied=int(snapshot["applied"]),
+                checkpoint=int(snapshot["checkpoint"]),
+                revision=int(snapshot["revision"]),
+            )
+            journal = ffi.pack_journal(
+                [bytes.fromhex(entry) for entry in previous["journal"]])
             try:
-                self.replica = ffi.Replica.join(
-                    self.api, own, roster, PRIMARY_TIMEOUT_TICKS)
-            except ffi.UvrJoinError as reason:
-                self.refuse_node(message, f"join refused: {reason.reason}")
+                self.replica = ffi.Replica.restore(
+                    self.api, own, progress, journal, PRIMARY_TIMEOUT_TICKS)
+            except ffi.UvrRestoreError as reason:
+                self.refuse_node(message, f"restore refused: {reason.reason}")
+            try:
+                for _slot, operation, payload in applied_operations(previous):
+                    self.kv.execute(operation, payload)
+            except StoreError as reason:
+                self.refuse_node(
+                    message, f"the persisted history is unreadable: {reason}")
             self.log.line(
                 "uvr-init",
-                f"rejoins under a fresh identity (life {self.life});"
-                f" supersedes {old_identity:032x}")
+                f"restores the persisted checkpoint under the continuing"
+                f" identity (life {self.life})")
         self.identity.known[own] = system
         self.identity.identity_lives[own] = self.life
         self.identity.current[node_id] = own
@@ -730,22 +748,7 @@ class NodeRunner:
             self.reply(message.get("src"), {"type": "init_ok"}, msg_id)
         # Answer init before the first protocol emission
         # (`docs/uvr-durability-model.md` §7).
-        if previous is not None:
-            self.drive(ffi.UVR_REINCARNATE, source=system,
-                       payload=old_identity.to_bytes(16, "big"))
         self.drive(ffi.UVR_TICK)
-
-    @staticmethod
-    def fresh_identity(members, excluded):
-        """One nonzero 128-bit identity outside the genesis roster and the
-        superseded identity. The host owns minting; the core compares the
-        value opaquely."""
-        used = {excluded} | {genesis(members, position)
-                             for position in range(len(members))}
-        while True:
-            identity = secrets.randbits(128)
-            if identity and identity not in used:
-                return identity
 
     @staticmethod
     def identity_member(members, position):

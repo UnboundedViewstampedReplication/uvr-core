@@ -38,7 +38,7 @@ use crate::progress::Status;
 use crate::replica::{
     Input, PersistedProgress, PublishOutcome, Replica, TimedInput, ViewChangeKnobs,
 };
-use crate::wire::{Pack, Unpack};
+use crate::wire::{Pack, Unpack, UnpackCursor};
 
 type Core = Replica<SegmentedBlackboard>;
 
@@ -287,6 +287,151 @@ pub unsafe extern "C" fn uvr_replica_join(
         }
         Err(_) => {
             write_error(error, error_size, "replica construction panicked");
+            std::ptr::null_mut()
+        }
+    }
+}
+
+fn decode_checkpoint_journal(bytes: &[u8]) -> Result<Vec<LogEntry>, String> {
+    let mut entries = Vec::new();
+    let mut offset = 0;
+    while offset < bytes.len() {
+        if bytes.len() - offset < 4 {
+            return Err("the checkpoint journal has a truncated entry length".to_string());
+        }
+        let length = u32::from_be_bytes(
+            bytes[offset..offset + 4]
+                .try_into()
+                .expect("four bytes make one length"),
+        ) as usize;
+        offset += 4;
+        let end = offset
+            .checked_add(length)
+            .ok_or_else(|| "the checkpoint entry length overflows".to_string())?;
+        if end > bytes.len() {
+            return Err("the checkpoint journal has a truncated entry".to_string());
+        }
+        let mut cursor = UnpackCursor::new(&bytes[offset..end]);
+        let entry = LogEntry::unpack(&mut cursor)
+            .map_err(|reason| format!("the checkpoint journal entry is malformed: {reason:?}"))?;
+        cursor
+            .finish()
+            .map_err(|reason| format!("the checkpoint journal entry has trailing bytes: {reason:?}"))?;
+        entries.push(entry);
+        offset = end;
+    }
+    Ok(entries)
+}
+
+fn fold_checkpoint(entries: &[LogEntry], committed: Slot) -> Result<OverlapTable, String> {
+    let mut table = OverlapTable::genesis();
+    for entry in entries {
+        if entry.slot > committed {
+            break;
+        }
+        if let Payload::System(operation) = &entry.payload {
+            table = table.extend(operation, entry.slot).map_err(|reason| {
+                format!(
+                    "the checkpoint history does not fold at slot {}: {reason:?}",
+                    entry.slot.0
+                )
+            })?;
+        }
+    }
+    Ok(table)
+}
+
+/// Restores a complete write-through checkpoint under the continuing identity.
+/// The journal is the same packed u32-length-prefixed encoding returned by
+/// `uvr_replica_journal`; the flat progress record is the host's durable
+/// evidence. The reconstructed replica always starts fenced.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uvr_replica_restore(
+    own: CId,
+    primary_timeout: u64,
+    progress: *const crate::progress::ProgressSnapshot,
+    journal: *const u8,
+    journal_len: usize,
+    error: *mut std::ffi::c_char,
+    error_size: usize,
+) -> *mut UvrReplica {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let own = NodeId(id(own));
+        if own == NodeId(0) {
+            return Err("the restored identity is zero".to_string());
+        }
+        if progress.is_null() {
+            return Err("a progress record is required".to_string());
+        }
+        if journal.is_null() && journal_len != 0 {
+            return Err("the checkpoint journal is null with a nonzero length".to_string());
+        }
+        let snapshot = unsafe { progress.as_ref() }
+            .ok_or_else(|| "the progress record is null".to_string())?;
+        let snapshot = *snapshot;
+        if snapshot.faulted {
+            return Err("a faulted checkpoint cannot be restored through the flat progress ABI"
+                .to_string());
+        }
+        let status = Status::from_word(snapshot.status)
+            .ok_or_else(|| "the checkpoint progress status is unknown".to_string())?;
+        let bytes = if journal_len == 0 {
+            &[][..]
+        } else {
+            unsafe { std::slice::from_raw_parts(journal, journal_len) }
+        };
+        let entries = decode_checkpoint_journal(bytes)?;
+        let mut restored = SegmentedBlackboard::new();
+        restored.install_suffix(VOID_SLOT, &entries).map_err(|reason| {
+            format!("the checkpoint journal is not a contiguous history: {reason:?}")
+        })?;
+        let table = fold_checkpoint(&entries, Slot(snapshot.committed))?;
+        if table.current().config.weight_of(own).is_none() {
+            return Err("the restored identity is absent from the checkpoint configuration"
+                .to_string());
+        }
+        let persisted = PersistedProgress {
+            current: Ballot::from_parts(Era::new(snapshot.era), View::new(snapshot.view)),
+            retained: Ballot::from_parts(
+                Era::new(snapshot.retained_era),
+                View::new(snapshot.retained_view),
+            ),
+            status,
+            accepted: Slot(snapshot.accepted),
+            committed: Slot(snapshot.committed),
+            applied: Slot(snapshot.applied),
+            checkpoint: Slot(snapshot.checkpoint),
+            revision: snapshot.revision,
+            fault: None,
+        };
+        Replica::restore_checkpoint(
+            own,
+            restored,
+            persisted,
+            Arc::new(table),
+            Stability::Volatile,
+            ViewChangeKnobs {
+                primary_timeout,
+                view_change_budget: usize::MAX,
+            },
+        )
+        .map(|core| {
+            Box::into_raw(Box::new(UvrReplica {
+                core,
+                effects: VecDeque::new(),
+                last_refusal: None,
+            }))
+        })
+        .map_err(|reason| format!("{reason:?}"))
+    }));
+    match result {
+        Ok(Ok(replica)) => replica,
+        Ok(Err(reason)) => {
+            write_error(error, error_size, &reason);
+            std::ptr::null_mut()
+        }
+        Err(_) => {
+            write_error(error, error_size, "replica restoration panicked");
             std::ptr::null_mut()
         }
     }
