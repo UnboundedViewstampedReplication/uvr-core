@@ -125,11 +125,13 @@ pub mod solve;
 pub mod solve_adapter;
 #[path = "timeout-policy.rs"]
 pub mod timeout;
-// The browser/WASM host seam: the host-memory allocator pair and the ABI
-// layout probe a JavaScript host marshals the C ABI structs through
-// (`include/uvr.h`, "Host memory and layout"; `browser/`). Gated `wasm`,
-// which implies `c-abi`: the seam exists to host that boundary.
-#[cfg(feature = "wasm")]
+// Host memory and the ABI layout probe: the buffer convention and the one
+// layout record every C ABI host marshals the structs through
+// (`include/uvr.h`, "Host memory and layout"). Gated `c-abi`, which `wasm`
+// implies, so the browser host (`browser/`) and a native host share the same
+// three functions: the header declares them unconditionally, and a build that
+// withholds them leaves the header's own layout check uncallable.
+#[cfg(feature = "c-abi")]
 #[path = "wasm-seam.rs"]
 pub mod wasm_seam;
 #[path = "wire-codec.rs"]

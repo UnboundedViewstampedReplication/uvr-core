@@ -1,11 +1,13 @@
-//! The WASM seam's C ABI over its public functions, with raw buffers
-//! (`include/uvr.h`, "Host memory and layout"). The layout record is checked
-//! against the host's own declarations below — mirror structs computed
-//! independently of the crate's Rust types, exactly as
-//! `browser/web/marshaller.mjs` holds them for JavaScript — so the header's
-//! law and the seam's `size_of`/`offset_of!` source cannot drift apart
-//! unnoticed.
-#![cfg(feature = "wasm")]
+//! The host-memory seam's C ABI over its public functions, with raw buffers
+//! (`include/uvr.h`, "Host memory and layout"). The module is `wasm_seam`
+//! and the gate below is `c-abi`: the header declares these functions for
+//! every build of the ABI, the browser's and a native host's alike. The
+//! layout record is checked against the host's own declarations below —
+//! mirror structs computed independently of the crate's Rust types, exactly
+//! as `browser/web/marshaller.mjs` holds them for JavaScript — so the
+//! header's law and the seam's `size_of`/`offset_of!` source cannot drift
+//! apart unnoticed.
+#![cfg(feature = "c-abi")]
 
 use std::mem::{offset_of, size_of};
 

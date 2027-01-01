@@ -1,13 +1,15 @@
-//! The WASM host seam: host memory and the ABI layout probe.
+//! Host memory and the ABI layout probe, for every build of the C ABI.
 //!
-//! The browser emulation (`browser/`) runs this crate as a WebAssembly
-//! module and marshals the C ABI of [`crate::c_abi`] from JavaScript. A host
-//! cannot know the compiler's struct layout, so this seam publishes the
-//! layout record `uvr_abi_layout` computes from `std::mem::size_of` and
+//! A host cannot know the compiler's struct layout, so this seam publishes
+//! the layout record `uvr_abi_layout` computes from `std::mem::size_of` and
 //! `std::mem::offset_of!` — one source of truth — and the host checks its own
 //! frozen constants against that record before it will run
 //! (`include/uvr.h`, "Host memory and layout"; `docs/uvr-durability-model.md`
-//! §12).
+//! §12). The browser emulation (`browser/`) is one such host: it runs this
+//! crate as a WebAssembly module and marshals the C ABI of [`crate::c_abi`]
+//! from JavaScript. A native host reaches the same three functions from
+//! `cargo build --features c-abi`, the build `include/uvr.h` documents, so
+//! the two hosts hold one record and cannot disagree about it.
 //!
 //! The allocation convention is exactly `crate::c_abi`'s buffer convention:
 //! a buffer is `len` bytes of alignment 1, freed with the same length it was

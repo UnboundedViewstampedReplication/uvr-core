@@ -275,6 +275,10 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
             return 2;
         }
     };
+    // A refusal's detail reaches the host through `uvr_replica_last_refusal`
+    // and nowhere else. Ordinary refusals are protocol weather, so they never
+    // write to stderr: that descriptor carries crash, violation, invariant and
+    // panic lines only, and on wasm32 it carries nothing at all.
     let result = catch_unwind(AssertUnwindSafe(|| {
         let journal = replica.core.journal().view();
         let planned = replica
@@ -286,19 +290,11 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
                 },
                 &journal,
             )
-            .map_err(|reason| {
-                #[cfg(not(target_arch = "wasm32"))]
-                eprintln!("C ABI plan refused: {reason:?}");
-                format!("{reason:?}")
-            })?;
+            .map_err(|reason| format!("{reason:?}"))?;
         match replica.core.publish(planned) {
             Ok(PublishOutcome::Published { effects, .. }) => Ok(effects),
             Ok(PublishOutcome::Parked { .. }) => Ok(Vec::new()),
-            Err(reason) => {
-                #[cfg(not(target_arch = "wasm32"))]
-                eprintln!("C ABI publish refused: {reason:?}");
-                Err(format!("{reason:?}"))
-            }
+            Err(reason) => Err(format!("{reason:?}")),
         }
     }));
     match result {
@@ -484,7 +480,12 @@ pub unsafe extern "C" fn uvr_replica_last_refusal(
 /// (`docs/uvr-durability-model.md` §8.7.1). This is host-facing observability
 /// only, never a second wire protocol (`docs/architecture.md` W3); free the
 /// returned string with `uvr_string_free`.
-#[cfg(feature = "serde")]
+///
+/// Ungated: the observation is part of the host C ABI surface
+/// (`include/uvr.h`), so `c-abi` implies `serde` in `Cargo.toml` and this
+/// module cannot compile without the JSON lane. The compiler enforces that
+/// law; there is no configuration in which the header declares the symbol and
+/// the build withholds it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_replica_config_json(
     replica: *const UvrReplica,

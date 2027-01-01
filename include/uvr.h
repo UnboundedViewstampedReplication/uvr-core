@@ -125,6 +125,11 @@ typedef struct {
  * writes nothing. The record is
  * computed from the compiler's own sizeof/offsetof (`src/wasm-seam.rs`), so
  * it is the single source of truth for the ABI.
+ *
+ * The three functions below belong to every build of this header, native or
+ * WASM: this check is how the law above is enforced, so no feature of the
+ * library withholds them from a host. `cargo build --features c-abi` — the
+ * build the `lin-kv` host documents — exports all three.
  */
 #define UVR_ABI_LAYOUT_WORDS 25
 

@@ -81,8 +81,12 @@ default = []
 serde = ["dep:serde", "dep:serde_json"]
 # The C ABI seams: the replica seam, the solver API and the runtime-overlap
 # kernel (`docs/runtime-overlap-c-abi.md`). The kernel is the `solver-verus`
-# path crate; nothing else follows from the feature.
-c-abi = ["dep:solver-verus"]
+# path crate, and the seam's configuration observation
+# (`uvr_replica_config_json`, `include/uvr.h`) is JSON, so `c-abi` also
+# implies `serde`: the documented host build is `cargo build --features
+# c-abi` and it exports every symbol the header declares. Nothing else
+# follows from the feature.
+c-abi = ["dep:solver-verus", "serde"]
 # The browser/WASM host seam (`src/wasm-seam.rs`, `browser/`): `wasm` implies
 # `c-abi`, and that implication is what follows from it — the WASM host
 # marshals the replica C ABI (`include/uvr.h`), so a `wasm` build without the
