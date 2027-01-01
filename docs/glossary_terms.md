@@ -4065,3 +4065,43 @@ the shape of one example, not a specification of UVR.
 - relation: Experimental host arrangement (T104) cites `docs/decision-log.md` rulings 27–29 as its historical source; the citation stands and the log it names is retired.
 - deps: Experimental host arrangement (T104)
 - source: User decision-record ruling, 1 January 2027; AGENTS.md
+
+## T111
+- term: Cluster administrator
+- first: User administrator-terminology ruling, 1 January 2027
+- class: human role; scope.
+- meaning: The human who chooses cluster intent and supplies administrative commands. Distinct from the software host, the solver/Planner and `SystemOperation`.
+- alias: administrator
+- relation: states intent to host/CLI mediation; the human role named by Administrator leadership move (T112); distinct from host (T20), Planner (T03) and `SystemOperation`
+- deps: Administrator leadership move (T112); host (T20); Planner (T03)
+- source: User administrator-terminology ruling, 1 January 2027; docs/planner-protocol.md; docs/solver-c-abi.md; docs/uvr-protocols.md; docs/architecture.md
+
+## T112
+- term: Administrator leadership move
+- first: User administrator-terminology ruling, 1 January 2027
+- class: human-facing intent; reconfiguration.
+- meaning: The human-facing intent: given an ordered membership list, move leadership from host ID A to host ID B. Host/CLI mediation validates the membership, reads the current view, queries `uvr_leader` for the leader identity, maps identity to host ID, rejects invalid membership or a non-leader source, computes the least positive offset selecting the target, and asks the solver/Planner for the `Nominate`. No external API is required by this record.
+- relation: the administrator-facing form of move-leadership intent (T75); uses Derivable leader (T101) over Ordered membership (E15), and asks for the standalone placement in Own-slot nomination placement (T78) and The fold's nomination seat (T79)
+- deps: Derivable leader (T101); Ordered membership (E15); Own-slot nomination placement (T78); The fold's nomination seat (T79); move-leadership intent (T75)
+- source: User administrator-terminology ruling, 1 January 2027; docs/planner-protocol.md; docs/solver-c-abi.md; docs/uvr-protocols.md; docs/architecture.md
+
+## T113
+- term: Planner nomination pair
+- first: User administrator-terminology ruling, 1 January 2027
+- class: solver input; reconfiguration.
+- meaning: The internal `(from, offset)` pair: `from` is the expected current view/CAS condition; `offset` is strictly positive and yields `v' = from + offset`. It is solver input, not the administrator's interface. In the pivot-armed path the same pair names the planned transition target; it does not create or hide a `SystemOperation::Nominate` log entry. No external TUI or API exposes the pair.
+- alias: nomination pair
+- relation: the internal pair behind Administrator leadership move (T112); its compare-and-swap condition and positive view advance relate to Compare-and-swap nomination (E199), Least leader-preserving view offset (E81), Own-slot nomination placement (T78) and The fold's nomination seat (T79)
+- deps: Administrator leadership move (T112); Derivable leader (T101); Least leader-preserving view offset (E81); Own-slot nomination placement (T78); The fold's nomination seat (T79)
+- source: User administrator-terminology ruling, 1 January 2027; docs/planner-protocol.md; docs/solver-c-abi.md; docs/uvr-protocols.md; docs/architecture.md
+
+## T114
+- term: Operator (human role)
+- first: User administrator-terminology ruling, 1 January 2027
+- class: retired terminology; human role.
+- meaning: Retired/EXTINCT terminology for the cluster administrator; retained only as a historical alias. Mathematical operators, `SystemOperation` and code identifiers are not retired.
+- alias: operator
+- relation: historical alias of Cluster administrator (T111); does not rename mathematical operators, `SystemOperation` or code identifiers
+- deps: Cluster administrator (T111)
+- source: User administrator-terminology ruling, 1 January 2027; docs/planner-protocol.md; docs/solver-c-abi.md; docs/uvr-protocols.md; docs/architecture.md
+- status: EXTINCT

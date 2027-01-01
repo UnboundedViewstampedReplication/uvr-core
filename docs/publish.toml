@@ -5,12 +5,12 @@
 # were last certified as rendered by review of the built site, and a
 # source that changed since must be re-verified and re-stamped.
 
-root = "85c696447268c309219c02e42b2231c833eebcbdc47301b16b1e3962d8dd1f11"
+root = "44842a6e16793e2909ae53799a89d74304b479bf5819fde86aedf1f5da5a06f0"
 
 [pages]
 "architecture.md" = { source = "architecture.md", sha256 = "fa84c4e2162438cdb209901253e44f27fcef6ae7dcd4da81f7b1ebad15bde035" }
 "clients.md" = { source = "clients.md", sha256 = "9896d4391c1135ca22223d69349d4bd9bf5cff407b7ddc187ee79b12d33b4154" }
-"glossary_terms.md" = { source = "glossary_terms.md", sha256 = "d11553885222f38c03f02912a084739d5dedbcbd7fac34aa5361ddba6732d39f" }
+"glossary_terms.md" = { source = "glossary_terms.md", sha256 = "6c82d8022bd369b79249e8058142613a318fb610139065a3849f88447ad3542e" }
 "index.md" = { source = "../README.md", sha256 = "c23286ec1e8623e2c37e974888ff70fb6e56944204cb7c2ce8ce4a395f644de2" }
 "phase-two-forever.md" = { source = "phase-two-forever.md", sha256 = "c40167c817fe7e73571e3c30794b0fd3b1df4a46e5d9a006a39fcef6cd1f09fe" }
 "planner-protocol.md" = { source = "planner-protocol.md", sha256 = "730f83d7f6c49574e189c5e7ef2f629f7b8b1cd36bdd1fae51d8572984931727" }
