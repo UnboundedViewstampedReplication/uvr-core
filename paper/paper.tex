@@ -319,7 +319,7 @@ Command & Argument & Effect and law \\
 \code{DECREMENT} & a member & withdraws one unit of voting mass; the \code{LEAVE} follows at weight zero \\
 \code{DOUBLE} & the configuration & doubles every weight: exact scaling preserves the strict-majority family \\
 \code{HALVE} & the configuration & halves every weight: exact scaling preserves the strict-majority family \\
-\code{NOMINATE} & current view, positive offset & advances the view without changing membership, era or slot; a zero offset is refused \\
+\code{NOMINATE} & current view, positive offset & advances the view without changing membership or era; the command occupies its own slot, and a zero offset is refused \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -744,6 +744,8 @@ results. Bounded TLA+ models provide supporting finite-state evidence for
 ordinary operation, era transition and reincarnation~\cite{uvr-core}.
 
 \subsection{Holding the Leader: The View Advance}
+UVR retains the serving leader through reconfiguration. Leadership changes through the ordinary view-change protocol only when the leader fails; an operator may change leadership deliberately, without changing membership, by issuing a nomination command. Reconfiguration must not otherwise change the leader. This stable-leader invariant is part of UVR, not an optimisation.
+
 A ballot is the pair $b = (\mathit{era}, \mathit{view})$ under the lexicographic order; a host may carry it as one scalar wherever the encoding is strictly monotone into a well-founded strict total order, and the agreement proof does not know which representation the wire carried~\cite{uvr-core}. Under the view's era configuration the leader is a ballot outcome, not a function of membership:
 \begin{equation*}
 \ell(v) = \mathit{voters}[\,v \bmod |\mathit{voters}|\,],
@@ -752,7 +754,9 @@ the positive-weight sequence in membership order. A boundary that changes that s
 \begin{equation*}
 u = \min\{\,u' > 0 : \ell_{\mathit{next}}(v + u') = \ell_{\mathit{prev}}(v)\,\}.
 \end{equation*}
-The nomination operation occupies its own slot, so there is no era in which the modulo rule names the wrong leader and none in which the advance has not yet landed. A new leader committing an old leader's nomination finds the compare-and-swap stale and commits it as a no-op. A step that evicts the serving leader cannot re-elect it, and names the era-entering advance alone. Agreement does not require consecutive view numbers, because the abstract agreement theorem quantifies over no intermediate ballots. The executable nomination operation supplies the operational leader assignment, and the era map supplies the adjacency discipline~\cite{uvr-core}. Scaling boundaries are the remaining case: doubling and halving preserve every entry of the positive-weight sequence, so the leader never moves at one; the view advances to the least view past the running one that selects the same leader. Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} record the view advance at each boundary of the two replacement schedules, the leader held stable throughout: $B$ for the three-voter schedule, $n_1$ for the five-voter one, each counted from serving view 1, the least view electing the leader under the opening arithmetic. At each boundary the parenthesised figure is the view's advance.
+Without Fuse, the plan executes one operation at a time and may be interrupted between operations. A standalone Nominate is therefore committed at each boundary to retain the serving leader in the new voter sequence. After a leader failure, the successor computes the remaining path from the last configuration whose transition completed rather than continuing a stale plan. With Fuse, the entire slab commits atomically: no other message can interleave within the slab, so no intermediate fold state can interrupt the sequence or change the leader. A standalone Nominate at the end of the slab is then sufficient. It still occupies its own slot and folds in the current era, but its commit closes the whole slab's leader-continuity obligation. Fuse therefore optimises transport and round trips; it does not weaken the stable-leader invariant.
+
+A new leader committing an old leader's nomination finds the compare-and-swap stale and commits it as a no-op. A step that evicts the serving leader cannot re-elect it, and names the era-entering advance alone. Agreement does not require consecutive view numbers, because the abstract agreement theorem quantifies over no intermediate ballots. The executable nomination operation supplies the operational leader assignment, and the era map supplies the adjacency discipline~\cite{uvr-core}. Scaling boundaries are the remaining case: doubling and halving preserve every entry of the positive-weight sequence, so the leader never moves at one; the view advances to the least view past the running one that selects the same leader. Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} record the view advance at each boundary of the two replacement schedules, the leader held stable throughout: $B$ for the three-voter schedule, $n_1$ for the five-voter one, each counted from serving view 1, the least view electing the leader under the opening arithmetic. At each boundary the parenthesised figure is the view's advance.
 
 \subsection{The Reincarnation Budget}
 The solver computes the schedule before emission and the leader packs one
