@@ -146,17 +146,23 @@ class OperatorSurface:
             self.book = book
 
     def _dump(self):
-        """Writes this wrapper's state whole to one file named by node."""
+        """Writes this wrapper's state whole to one file named by node. The
+        state is `state`, so an application holding this surface supplies its
+        own by overriding that one method."""
+        if not self.node:
+            return
         directory = self.dump_dir or os.getcwd()
         path = os.path.join(directory, dump_file(self.node))
-        # The commit state belongs to the application, which this wrapper is
-        # unconnected to; the placeholder is what this wrapper holds instead.
-        state = {
+        try:
+            write_whole(path, self.state())
+        except OSError as reason:
+            refuse(f"the dump {path} cannot be written: {reason}")
+
+    def state(self):
+        """The state this wrapper holds: its own address book, and the
+        placeholder where an application's commit state would be read."""
+        return {
             "node": self.node,
             "address_book": self.book,
             "commit": "unconnected",
         }
-        try:
-            write_whole(path, state)
-        except OSError as reason:
-            refuse(f"the dump {path} cannot be written: {reason}")

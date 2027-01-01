@@ -235,6 +235,7 @@ class Api:
             "uvr_replica_own": ([ctypes.c_void_p], UvrId),
             "uvr_replica_progress": ([ctypes.c_void_p], UvrProgress),
             "uvr_replica_config_json": ([ctypes.c_void_p], ctypes.c_void_p),
+            "uvr_replica_last_refusal": ([ctypes.c_void_p], ctypes.c_void_p),
             "uvr_string_free": ([ctypes.c_void_p], None),
             "uvr_replica_journal": ([ctypes.c_void_p], ctypes.POINTER(UvrBytes)),
             "uvr_journal_free": ([ctypes.POINTER(UvrBytes)], None),
@@ -265,7 +266,16 @@ class Api:
         ):
             signature[name] = (overlap, ctypes.c_int32)
         for name, (arguments, result) in signature.items():
-            call = getattr(lib, name)
+            try:
+                call = getattr(lib, name)
+            except AttributeError as reason:
+                hint = (
+                    ": the configuration observation is built by"
+                    " `cargo build --features c-abi,serde`"
+                    if name == "uvr_replica_config_json" else ""
+                )
+                raise UvrLoadError(
+                    f"the library does not export {name}{hint}") from reason
             call.argtypes = arguments
             call.restype = result
 
@@ -358,6 +368,18 @@ class Api:
             raise UvrError("the configuration observation returned NULL")
         try:
             return ctypes.string_at(pointer).decode("utf-8")
+        finally:
+            self.lib.uvr_string_free(pointer)
+
+    def uvr_replica_last_refusal(self, replica):
+        """Why the most recent `uvr_replica_step` refused: the reason text,
+        or `None` when no step has refused or the last step succeeded. The
+        string is released before this returns."""
+        pointer = self.lib.uvr_replica_last_refusal(replica)
+        if not pointer:
+            return None
+        try:
+            return ctypes.string_at(pointer).decode("utf-8", "replace")
         finally:
             self.lib.uvr_string_free(pointer)
 
@@ -548,6 +570,12 @@ class Replica:
         """The `uvr_replica_journal` observation, freed on return."""
         self._check()
         return self.api.uvr_replica_journal(self.handle)
+
+    def last_refusal(self):
+        """Why the most recent step refused, or `None`: the observation
+        ABI's reason text, freed before this returns."""
+        self._check()
+        return self.api.uvr_replica_last_refusal(self.handle)
 
     def free(self):
         """`uvr_replica_free`, exactly once: a second call raises."""

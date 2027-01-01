@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""The `lin-kv` node: a Maelstrom lin-kv process in Python over the replica
+C ABI. The library is named on the command line (`--library rust` resolves
+the built default) and everything a host owns is this program's own: see
+`scripts/lin_kv_host.py`.
+
+    cargo build --features c-abi
+    scripts/lin-kv --library rust
+"""
+
+import sys
+
+from lin_kv_host import main
+
+if __name__ == "__main__":
+    sys.exit(main())
