@@ -481,6 +481,24 @@ impl Configuration {
                         return Err(ConfigError::DuplicateNode(member.node));
                     }
                 }
+                // Genesis fixes every initial voter at unit weight (§8.7.2).
+                // `Init` crosses the public wire seam as `Member` records, so
+                // enforce the mathematical rule here instead of trusting a
+                // caller to leave the redundant weight field at one.
+                for member in order {
+                    if member.weight.0 > MAX_WEIGHT {
+                        return Err(ConfigError::WeightCapExceeded {
+                            node: member.node,
+                            cap: MAX_WEIGHT,
+                        });
+                    }
+                    if member.weight.0 != 1 {
+                        return Err(ConfigError::NonUnitInitialWeight {
+                            node: member.node,
+                            weight: member.weight.0,
+                        });
+                    }
+                }
                 Ok(Configuration {
                     era: Era::new(1),
                     order: order.clone(),
@@ -898,6 +916,16 @@ pub enum ConfigError {
         node: NodeId,
         /// The cap that was exceeded: always [`MAX_WEIGHT`].
         cap: u32,
+    },
+    /// [`SystemOperation::Init`] carried a weight other than its required
+    /// unit weight. Initial membership begins at weight 1; later changes use
+    /// [`SystemOperation::Increment`], [`SystemOperation::Double`] and
+    /// [`SystemOperation::Halve`].
+    NonUnitInitialWeight {
+        /// The member whose genesis weight was not one.
+        node: NodeId,
+        /// The supplied weight, either 0 or 2 after the weight-domain check.
+        weight: u32,
     },
     /// [`SystemOperation::Decrement`] on a member already at weight 0. A learner has no weight to give
     /// up; the departure route ends here and continues with [`SystemOperation::Leave`]. Distinct from
