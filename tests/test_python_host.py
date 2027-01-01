@@ -101,12 +101,15 @@ class Node:
         """The next line this node emitted, parsed."""
         return self.out.get(timeout=timeout)
 
-    def init(self, node_id, node_ids):
-        """The init handshake: the request, then `init_ok`."""
-        self.send(node_id, node_id, {"type": "init", "msg_id": 1,
-                                     "node_id": node_id,
-                                     "node_ids": list(node_ids)})
+    def init(self, node_id, node_ids, src=None):
+        """The init handshake: the request, then `init_ok` addressed to its
+        source."""
+        source = node_id if src is None else src
+        self.send(source, node_id, {"type": "init", "msg_id": 1,
+                                    "node_id": node_id,
+                                    "node_ids": list(node_ids)})
         reply = self.recv()
+        assert reply.get("dest") == source, f"the init reply: {reply}"
         body = reply.get("body", {})
         assert body.get("in_reply_to") == 1, f"the init reply: {reply}"
         assert body.get("type") == "init_ok", f"the init reply: {reply}"
@@ -304,6 +307,11 @@ class PythonHostCase(unittest.TestCase):
 
 class LinKvServes(PythonHostCase):
     """Scenario one: three nodes boot from one roster and serve lin-kv."""
+
+    def test_init_reply_is_addressed_to_the_requesting_client(self):
+        node = Node("n0", self.directory)
+        self.nodes.append(node)
+        node.init("n0", ["n0"], src="c0")
 
     def test_three_nodes_boot_and_serve_lin_kv(self):
         nodes = self.spawn(3)

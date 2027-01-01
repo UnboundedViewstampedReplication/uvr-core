@@ -181,6 +181,14 @@ class UvrProvisionError(UvrError):
         self.reason = reason
 
 
+class UvrJoinError(UvrError):
+    """`uvr_replica_join` returned NULL: the reason names the refusal."""
+
+    def __init__(self, reason):
+        super().__init__(f"joining refused: {reason}")
+        self.reason = reason
+
+
 class UvrStepError(UvrError):
     """`uvr_replica_step` returned a non-zero status: the input was refused."""
 
@@ -214,6 +222,11 @@ class Api:
         self.lib = lib
         signature = {
             "uvr_replica_provision": (
+                [UvrId, ctypes.POINTER(UvrMember), ctypes.c_size_t,
+                 ctypes.c_uint64, ctypes.c_char_p, ctypes.c_size_t],
+                ctypes.c_void_p,
+            ),
+            "uvr_replica_join": (
                 [UvrId, ctypes.POINTER(UvrMember), ctypes.c_size_t,
                  ctypes.c_uint64, ctypes.c_char_p, ctypes.c_size_t],
                 ctypes.c_void_p,
@@ -298,6 +311,24 @@ class Api:
         )
         if not replica:
             raise UvrProvisionError(error.value.decode("utf-8", "replace"))
+        return replica
+
+    def uvr_replica_join(self, own, members, primary_timeout):
+        """One fresh fenced joiner, or `UvrJoinError` with the C reason."""
+        if not members:
+            raise UvrJoinError("an empty roster")
+        roster = (UvrMember * len(members))(*members)
+        error = ctypes.create_string_buffer(256)
+        replica = self.lib.uvr_replica_join(
+            UvrId.of(own),
+            roster,
+            len(roster),
+            primary_timeout,
+            error,
+            len(error),
+        )
+        if not replica:
+            raise UvrJoinError(error.value.decode("utf-8", "replace"))
         return replica
 
     def uvr_replica_free(self, replica):
@@ -524,6 +555,11 @@ class Replica:
     def provision(cls, api, own, members, primary_timeout):
         """The handle `uvr_replica_provision` returned."""
         return cls(api, api.uvr_replica_provision(own, members, primary_timeout))
+
+    @classmethod
+    def join(cls, api, own, members, primary_timeout):
+        """A fresh fenced joiner over the shared genesis roster."""
+        return cls(api, api.uvr_replica_join(own, members, primary_timeout))
 
     def step(self, *arguments, **keywords):
         """One host input through `uvr_replica_step`."""

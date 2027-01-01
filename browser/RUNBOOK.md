@@ -72,7 +72,7 @@ served module graph, the gates prove the tree.
   WASM integration; it is not the modular Planner/Reducer/pivot C ABI parity
   lane. Scope a run to the touched test binary first, then take one full run.
 - The pre-push hook — the fast lane every branch push runs: fmt, clippy,
-  the `serde` and `c-abi` test lanes and the module seals. Activate once
+  the `serde` and `c-abi` test lanes. Activate once
   with `git config core.hooksPath .githooks`. None of it is a Maelstrom
   run: only a nemesis run under `maelstrom/` is.
 - Before any commit: `cargo fmt -- --check` and `cargo clippy --all-targets

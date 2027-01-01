@@ -25,13 +25,19 @@
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
 
-use crate::configuration::{Member, Weight};
+use crate::configuration::{
+    INIT_SLOT, Member, OverlapTable, SystemOperation, VOID_SLOT, Weight,
+};
 use crate::effects::{Effect, Stability};
-use crate::ids::{HostId, NodeId, Operation, OperationId, Slot, Tick};
-use crate::journal::{Journal, JournalView, SegmentedBlackboard};
+use crate::ids::{Ballot, Era, HostId, NodeId, Operation, OperationId, Slot, Tick, View};
+use crate::journal::{Journal, LogEntry, Payload, SegmentedBlackboard};
 use crate::message::Message;
-use crate::replica::{Input, PublishOutcome, Replica, TimedInput, ViewChangeKnobs};
+use crate::progress::Status;
+use crate::replica::{
+    Input, PersistedProgress, PublishOutcome, Replica, TimedInput, ViewChangeKnobs,
+};
 use crate::wire::{Pack, Unpack};
 
 type Core = Replica<SegmentedBlackboard>;
@@ -179,6 +185,113 @@ pub unsafe extern "C" fn uvr_replica_provision(
     }
 }
 
+/// Constructs a fresh, fenced joiner over the shared genesis. The identity is
+/// not a genesis member; the host announces its superseded identity with
+/// `UVR_REINCARNATE`, and the serving cluster supplies the missing history.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uvr_replica_join(
+    own: CId,
+    members: *const CMember,
+    member_count: usize,
+    primary_timeout: u64,
+    error: *mut std::ffi::c_char,
+    error_size: usize,
+) -> *mut UvrReplica {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if members.is_null() || member_count == 0 {
+            return Err("a non-empty member array is required".to_string());
+        }
+        let input = unsafe { std::slice::from_raw_parts(members, member_count) };
+        let mut roster = Vec::with_capacity(member_count);
+        for member in input {
+            let system = HostId::new(id(member.system)).ok_or("system identity is zero")?;
+            roster.push(Member {
+                system,
+                node: NodeId(id(member.node)),
+                weight: Weight(member.weight),
+            });
+        }
+        let own = NodeId(id(own));
+        if own == NodeId(0) || roster.iter().any(|member| member.node == own) {
+            return Err("a fresh joiner identity outside the genesis roster is required".to_string());
+        }
+        let table = OverlapTable::genesis()
+            .extend(&SystemOperation::Void, VOID_SLOT)
+            .and_then(|table| {
+                table.extend(
+                    &SystemOperation::Init {
+                        order: roster.clone(),
+                    },
+                    INIT_SLOT,
+                )
+            })
+            .map_err(|reason| format!("{reason:?}"))?;
+        let era = table.current().era;
+        let mut journal = SegmentedBlackboard::new();
+        journal
+            .install_suffix(
+                VOID_SLOT,
+                &[
+                    LogEntry {
+                        slot: VOID_SLOT,
+                        era: Era::INITIAL,
+                        payload: Payload::System(SystemOperation::Void),
+                    },
+                    LogEntry {
+                        slot: INIT_SLOT,
+                        era,
+                        payload: Payload::System(SystemOperation::Init {
+                            order: roster,
+                        }),
+                    },
+                ],
+            )
+            .map_err(|reason| format!("{reason:?}"))?;
+        let view = Ballot::from_parts(era, View::INITIAL);
+        let persisted = PersistedProgress {
+            current: view,
+            retained: view,
+            status: Status::Rejoining,
+            accepted: INIT_SLOT,
+            committed: INIT_SLOT,
+            applied: INIT_SLOT,
+            checkpoint: Slot::NONE,
+            revision: 0,
+            fault: None,
+        };
+        Replica::join(
+            own,
+            journal,
+            persisted,
+            Arc::new(table),
+            Stability::Volatile,
+            ViewChangeKnobs {
+                primary_timeout,
+                view_change_budget: usize::MAX,
+            },
+        )
+        .map(|core| {
+            Box::into_raw(Box::new(UvrReplica {
+                core,
+                effects: VecDeque::new(),
+                last_refusal: None,
+            }))
+        })
+        .map_err(|reason| format!("{reason:?}"))
+    }));
+    match result {
+        Ok(Ok(replica)) => replica,
+        Ok(Err(reason)) => {
+            write_error(error, error_size, &reason);
+            std::ptr::null_mut()
+        }
+        Err(_) => {
+            write_error(error, error_size, "replica construction panicked");
+            std::ptr::null_mut()
+        }
+    }
+}
+
 fn write_error(error: *mut std::ffi::c_char, error_size: usize, text: &str) {
     if error.is_null() || error_size == 0 {
         return;
@@ -255,10 +368,25 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
         5 => Input::Checkpointed {
             through: Slot(input.slot),
         },
-        6 => Input::Reincarnate {
-            system: HostId::new(id(input.from)).unwrap(),
-            old: None,
-        },
+        6 => {
+            let old = if payload.is_empty() {
+                None
+            } else if payload.len() == 16 {
+                Some(NodeId(u128::from_be_bytes(
+                    payload.try_into().expect("a sixteen-byte identity"),
+                )))
+            } else {
+                replica.last_refusal = Some(
+                    "the reincarnation payload must be empty or one sixteen-byte identity"
+                        .to_string(),
+                );
+                return 2;
+            };
+            Input::Reincarnate {
+                system: HostId::new(id(input.from)).unwrap_or(HostId(0)),
+                old,
+            }
+        }
         7 => match decode_system_operation(payload) {
             Some(operation) => Input::Reconfigure {
                 op: operation,

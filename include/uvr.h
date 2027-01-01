@@ -50,6 +50,8 @@ typedef enum {
     UVR_APPLIED = 3,
     UVR_FORCE_VIEW = 4,
     UVR_CHECKPOINTED = 5,
+    /* `from` is the durable system identifier; `payload` is the superseded
+     * identity as sixteen big-endian bytes, or empty when it is unknown. */
     UVR_REINCARNATE = 6,
     UVR_RECONFIGURE = 7
 } uvr_input_kind;
@@ -144,6 +146,12 @@ size_t uvr_abi_layout(uint32_t *out, size_t count);
 typedef struct uvr_replica uvr_replica;
 
 uvr_replica *uvr_replica_provision(
+    uvr_id own, const uvr_member *members, size_t member_count,
+    uint64_t primary_timeout, char *error, size_t error_size);
+/* A fresh identity outside `members` reopens over genesis only. The host
+ * announces its superseded identity with UVR_REINCARNATE; the cluster then
+ * supplies the missing history through the ordinary state-transfer path. */
+uvr_replica *uvr_replica_join(
     uvr_id own, const uvr_member *members, size_t member_count,
     uint64_t primary_timeout, char *error, size_t error_size);
 void uvr_replica_free(uvr_replica *replica);

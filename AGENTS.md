@@ -131,7 +131,7 @@ You MUST use the skill gh-actions-poll if it is installed. You are FOBRIDDEN fro
   `tail`, or `grep`; never inspect a raw tail with no saved log.
 - Lint, typecheck, and test locally. CI is the slowest feedback available; it is a gate,
   not a loop. Run the fast lanes before any push: the pre-push hook's own set — fmt,
-  clippy, the `serde` and `c-abi` test lanes and the module seals — is the local
+  clippy, the `serde` and `c-abi` test lanes — is the local
   minimum, and none of them is a Maelstrom run: only a nemesis run under
   `maelstrom/` is.
 - Logging, tracing, and diagnostics are first-class and are added with the code, not

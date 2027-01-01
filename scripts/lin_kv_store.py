@@ -17,25 +17,19 @@ key-value state is deliberately absent; it is replayed from the journal, so
 the journal stays the single source of truth rather than one of two copies
 that can disagree.
 
-The reopen law: `uvr_replica_provision` constructs a volatile replica from a
-roster and nothing else. The seam has no entry that resumes a replica from a
-journal, a progress record and a configuration history, so a file that exists
-cannot be restored. This module reports that by name
-(`MISSING_RESTORE_SEAM`) instead of reopening a node whose committed history
-it cannot rebuild, and the host refuses to start on it. Standard library
-only.
+The reopen law: a killed process returns under a fresh identity and rejoins
+over the shared genesis. The persisted record names that identity and its life
+so the host can announce the superseded identity; the serving cluster supplies
+the missing journal through the ordinary state-transfer path. The application's
+key-value state is rebuilt from those applied entries. Standard library only.
 """
 
 import json
 import os
 
-# The missing seam, named exactly: what the C ABI would need to expose for a
-# persisted reopen to be possible at all.
-MISSING_RESTORE_SEAM = (
-    "the replica C ABI exposes no resume entry: uvr_replica_provision "
-    "constructs a volatile replica from a roster alone, so a persisted "
-    "journal, progress record and configuration history cannot be restored"
-)
+STATE_MEMBERS = {
+    "roster", "identity", "life", "progress", "config", "journal", "tick",
+}
 
 
 class StoreError(Exception):
@@ -74,21 +68,27 @@ class Store:
                 document = json.load(handle)
         except (OSError, ValueError) as reason:
             raise StoreError(str(reason)) from reason
-        if not isinstance(document, dict) or set(document) != {
-            "roster",
-            "progress",
-            "config",
-            "journal",
-            "tick",
-        }:
-            raise StoreError("the record is not the five members of a state file")
+        if not isinstance(document, dict) or set(document) != STATE_MEMBERS:
+            raise StoreError("the record is not a state file")
+        if (not isinstance(document["roster"], list)
+                or not all(isinstance(name, str) for name in document["roster"])
+                or not isinstance(document["identity"], str)
+                or not isinstance(document["life"], int)
+                or isinstance(document["life"], bool)
+                or document["life"] < 0):
+            raise StoreError("the record's identity or life is malformed")
+        try:
+            identity = int(document["identity"])
+        except ValueError as reason:
+            raise StoreError("the record's identity is not decimal") from reason
+        if not 0 < identity < 1 << 128:
+            raise StoreError("the record's identity is outside the 128-bit domain")
         return document
 
     def write(self, record):
         """Writes one record whole: a temporary name beside the file, then
         the rename over it."""
-        if set(record) != {"roster", "progress", "config", "journal",
-                           "tick"}:
+        if set(record) != STATE_MEMBERS:
             raise StoreError("refusing to write a record that is not a state file")
         temporary = f"{self.path}.{os.getpid()}.tmp"
         try:

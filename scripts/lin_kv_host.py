@@ -18,7 +18,7 @@ resolves `target/debug/libuvr.{dylib,so}`, any other value is a path to a
 built library. That is the seam a second backend plugs into; no backend other
 than the Rust one is available today.
 
-Three host duties the deleted Rust host performed are not ported, each
+Two host duties the deleted Rust host performed are not ported, each
 because the seam cannot express them rather than because they were skipped:
 
   - retransmission of unacknowledged proposals. The host would have to read
@@ -50,8 +50,9 @@ import sys
 import time
 
 import operator_surface
+import secrets
 import uvr_replica_ffi as ffi
-from lin_kv_store import MISSING_RESTORE_SEAM, Store, StoreError
+from lin_kv_store import Store, StoreError
 
 # One Maelstrom clock tick is 100 ms; every timeout is counted in ticks
 # (`docs/architecture.md` S4).
@@ -672,7 +673,7 @@ class NodeRunner:
             "provisions a fresh identity (first life)")
         msg_id = body.get("msg_id")
         if isinstance(msg_id, int):
-            self.reply(node_id, {"type": "init_ok"}, msg_id)
+            self.reply(message.get("src"), {"type": "init_ok"}, msg_id)
         # Answer init before the first protocol emission
         # (`docs/uvr-durability-model.md` §7).
         self.drive(ffi.UVR_TICK)
