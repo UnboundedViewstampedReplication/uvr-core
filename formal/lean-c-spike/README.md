@@ -1,19 +1,21 @@
 # lean-c-spike — Lean 4 C backend feasibility module
 
-A self-contained side module answering two questions under the repository's
-pinned Lean toolchain, with working evidence rather than conjecture:
+A side module answering two questions under the repository's pinned Lean
+toolchain, with working evidence rather than conjecture:
 
 1. Does `lake build` emit usable C for a Lean module and link a native
    binary from it?
 2. What does a value boundary between that generated C and ordinary C look
    like, and which transport should a real integration choose?
 
-The module is independent of Mathlib and of the proof development; it
-reuses only the elan-pinned toolchain. Nothing outside this directory
-depends on it, and it is deliberately kept out of the repository's default
-build.
+The `Hello` and value-boundary experiments are independent of Mathlib and of
+the proof development. The ballot-word bridge imports only
+`UVR.BallotEncoding` and its core-only dependency closure from the sibling
+build's artefacts; it adds no Lake dependency or Mathlib import. Nothing
+outside this directory depends on the side module, and it is deliberately
+kept out of the repository's default build.
 
-## The two experiments
+## Experiments
 
 ### Experiment A — codegen (working)
 
@@ -35,6 +37,40 @@ driving the generated module initialiser, or Lean `@[extern]` bindings over
 these signatures — is the next smallest real experiment and is withheld
 here. The stub `boundary/spike_boundary.c` compiles and returns the honest
 `SPIKE_ERR_UNIMPLEMENTED`; it fixes shape, not behaviour.
+
+### Proof-only ballot-word bridge
+
+`Bridge/Wire.lean` packs a `UInt32` era and view into one `UInt64` using the
+abstract `BallotEncoding.pack`. Its `ballot_word_bridge` theorem proves three
+laws for every pair of machine-scalar ballots: decoding the packed word
+recovers the era and view, conversion back to `Nat` is lossless, and the
+packed-word order is exactly `UVR.ballotLt` by
+`BallotEncoding.pack32_decides_bLt`. `Bridge.lean` is the library root.
+
+The bridge has no exported symbol, hand-written C, byte buffer, status type,
+or production ABI integration. Its generated C is ordinary compiler output
+from the proof build. Build the abstract import closure first. A direct
+`lake env lean` honours an inherited `LEAN_PATH`; the `lake build` module
+action uses workspace package library directories, so the no-dependency side
+build exposes the same prebuilt `UVR` directory through an untracked link in
+its own build artefacts:
+
+```sh
+(cd ../uvr-lean && lake build UVR.BallotEncoding)
+ln -s "$(cd ../uvr-lean && pwd)/.lake/build/lib/lean/UVR" \
+  .lake/build/lib/lean/UVR
+LEAN_PATH="../uvr-lean/.lake/build/lib/lean${LEAN_PATH:+:$LEAN_PATH}" \
+  lake build Bridge
+```
+
+The link is disposable build output, not a source dependency or a copy of the
+production proof development. Direct elaboration without the Lake module
+action uses only the search path:
+
+```sh
+LEAN_PATH="../uvr-lean/.lake/build/lib/lean${LEAN_PATH:+:$LEAN_PATH}" \
+  lake env lean Bridge/Wire.lean
+```
 
 ## Candidate C ABI type mappings
 
