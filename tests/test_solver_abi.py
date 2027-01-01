@@ -54,6 +54,14 @@ def batch(operations):
     return op(9, struct.pack(">I", len(operations)) + b"".join(operations))
 
 
+def nested_empty_batches(count):
+    """`count` batch wrappers around one empty batch, outermost first."""
+    operation = batch([])
+    for _ in range(count - 1):
+        operation = batch([operation])
+    return operation
+
+
 def fold_request(era, view, slot, config, operations):
     return (
         struct.pack(">IIQ", era, view, slot)
@@ -265,6 +273,44 @@ class ReducerAbiParity(unittest.TestCase):
                     exchange(zig, request),
                     f"{name}: request {request.hex()}",
                 )
+
+    def test_null_request_pointer_reports_solver_malformed(self):
+        # `req` may be null only when `req_len` is 0 (`docs/solver-c-abi.md`);
+        # a non-zero length behind a null pointer is the solver's own
+        # MALFORMED, not another family's numbering.
+        for library_path in LIBRARIES:
+            with self.subTest(library=library_path.name):
+                library = ctypes.CDLL(str(library_path))
+                function = library.uvr_fold
+                function.argtypes = [
+                    ctypes.c_char_p,
+                    ctypes.c_size_t,
+                    ctypes.c_char_p,
+                    ctypes.c_size_t,
+                    ctypes.POINTER(ctypes.c_size_t),
+                ]
+                function.restype = ctypes.c_int32
+                written = ctypes.c_size_t(0)
+                self.assertEqual(
+                    function(None, 1, None, 0, ctypes.byref(written)),
+                    MALFORMED,
+                )
+                self.assertEqual(written.value, 0)
+
+    def test_deeply_nested_empty_batches_parse_then_refuse(self):
+        # The fold refuses a nested batch wherever it meets one, so the
+        # wrappers only exercise the parser: 33 wrappers are the deepest
+        # boundary that already agreed, 34 is the first that must agree too.
+        trio = configuration(1, [member(9, 1, 1), member(9, 2, 1), member(9, 3, 1)])
+        for count in (33, 34):
+            request = fold_request(2, 4, 20, trio, [nested_empty_batches(count)])
+            for library_path in LIBRARIES:
+                with self.subTest(count=count, library=library_path.name):
+                    library = ctypes.CDLL(str(library_path))
+                    status, written, response = exchange(library, request)
+                    self.assertEqual(status, REFUSED)
+                    self.assertEqual(written, 0)
+                    self.assertEqual(response, b"")
 
     def test_mixed_operation_fold_pins_the_current_c_abi_step_schedule(self):
         # Pins the exact step schedule of the CURRENT Rust and Zig C ABI fold

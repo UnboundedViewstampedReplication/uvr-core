@@ -14,12 +14,16 @@ const Call = *const fn (
     *usize,
 ) i32;
 
+// Each family numbers its own statuses: the runtime-overlap shim answers
+// -2 for a null request pointer, the solver family answers its own
+// MALFORMED. The null check is shared; the number is the call's.
 fn dispatch(
     req: ?[*]const u8,
     req_len: usize,
     out: ?[*]u8,
     out_cap: usize,
     out_len: ?*usize,
+    comptime malformed: i32,
     comptime call: Call,
 ) i32 {
     var local_len: usize = 0;
@@ -29,7 +33,7 @@ fn dispatch(
     const input = if (req_len == 0)
         &.{}
     else blk: {
-        const ptr = req orelse return overlap.MALFORMED;
+        const ptr = req orelse return malformed;
         break :blk ptr[0..req_len];
     };
 
@@ -49,7 +53,7 @@ export fn uvr_overlap_open(
     out_cap: usize,
     out_len: ?*usize,
 ) i32 {
-    return dispatch(req, req_len, out, out_cap, out_len, overlap.overlapOpen);
+    return dispatch(req, req_len, out, out_cap, out_len, overlap.MALFORMED, overlap.overlapOpen);
 }
 
 export fn uvr_overlap_promise(
@@ -59,7 +63,7 @@ export fn uvr_overlap_promise(
     out_cap: usize,
     out_len: ?*usize,
 ) i32 {
-    return dispatch(req, req_len, out, out_cap, out_len, overlap.overlapPromise);
+    return dispatch(req, req_len, out, out_cap, out_len, overlap.MALFORMED, overlap.overlapPromise);
 }
 
 export fn uvr_overlap_acceptance(
@@ -69,7 +73,7 @@ export fn uvr_overlap_acceptance(
     out_cap: usize,
     out_len: ?*usize,
 ) i32 {
-    return dispatch(req, req_len, out, out_cap, out_len, overlap.overlapAcceptance);
+    return dispatch(req, req_len, out, out_cap, out_len, overlap.MALFORMED, overlap.overlapAcceptance);
 }
 
 export fn uvr_overlap_ready(
@@ -79,7 +83,7 @@ export fn uvr_overlap_ready(
     out_cap: usize,
     out_len: ?*usize,
 ) i32 {
-    return dispatch(req, req_len, out, out_cap, out_len, overlap.overlapReady);
+    return dispatch(req, req_len, out, out_cap, out_len, overlap.MALFORMED, overlap.overlapReady);
 }
 
 export fn uvr_overlap_cast(
@@ -89,7 +93,7 @@ export fn uvr_overlap_cast(
     out_cap: usize,
     out_len: ?*usize,
 ) i32 {
-    return dispatch(req, req_len, out, out_cap, out_len, overlap.overlapCast);
+    return dispatch(req, req_len, out, out_cap, out_len, overlap.MALFORMED, overlap.overlapCast);
 }
 
 export fn uvr_overlap_abort(
@@ -99,7 +103,7 @@ export fn uvr_overlap_abort(
     out_cap: usize,
     out_len: ?*usize,
 ) i32 {
-    return dispatch(req, req_len, out, out_cap, out_len, overlap.overlapAbort);
+    return dispatch(req, req_len, out, out_cap, out_len, overlap.MALFORMED, overlap.overlapAbort);
 }
 
 export fn uvr_overlap_guards(
@@ -109,7 +113,7 @@ export fn uvr_overlap_guards(
     out_cap: usize,
     out_len: ?*usize,
 ) i32 {
-    return dispatch(req, req_len, out, out_cap, out_len, overlap.overlapGuards);
+    return dispatch(req, req_len, out, out_cap, out_len, overlap.MALFORMED, overlap.overlapGuards);
 }
 
 export fn uvr_overlap_install(
@@ -119,7 +123,7 @@ export fn uvr_overlap_install(
     out_cap: usize,
     out_len: ?*usize,
 ) i32 {
-    return dispatch(req, req_len, out, out_cap, out_len, overlap.overlapInstall);
+    return dispatch(req, req_len, out, out_cap, out_len, overlap.MALFORMED, overlap.overlapInstall);
 }
 
 export fn uvr_fold(
@@ -129,5 +133,5 @@ export fn uvr_fold(
     out_cap: usize,
     out_len: ?*usize,
 ) i32 {
-    return dispatch(req, req_len, out, out_cap, out_len, solver_cabi.foldCall);
+    return dispatch(req, req_len, out, out_cap, out_len, solver_cabi.MALFORMED, solver_cabi.foldCall);
 }

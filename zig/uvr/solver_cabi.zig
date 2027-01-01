@@ -96,8 +96,9 @@ fn parseConfiguration(reader: *AllocReader) !Config {
     return .{ .era = era, .members = members };
 }
 
-fn parseOperation(reader: *AllocReader, depth: usize) !ParsedOperation {
-    if (depth > 32) return error.Malformed;
+// The parser carries no nesting cap: as in the Rust wire codec, every batch
+// level parses and the fold itself refuses a nested batch.
+fn parseOperation(reader: *AllocReader) !ParsedOperation {
     const start = reader.at;
     const tag = try reader.take(u8);
     const operation: Operation = switch (tag) {
@@ -123,7 +124,7 @@ fn parseOperation(reader: *AllocReader, depth: usize) !ParsedOperation {
         9 => blk: {
             const count = try reader.count(1, std.math.maxInt(u32));
             const operations = try reader.bytes_allocator.alloc(Operation, count);
-            for (operations) |*item| item.* = (try parseOperation(reader, depth + 1)).value;
+            for (operations) |*item| item.* = (try parseOperation(reader)).value;
             break :blk .{ .batch = operations };
         },
         10 => .{ .nominate = .{
@@ -289,7 +290,7 @@ fn fold(arena: std.mem.Allocator, request: []const u8) ![]u8 {
     var config = try parseConfiguration(&reader);
     const count = try reader.count(1, std.math.maxInt(u32));
     const operations = try arena.alloc(ParsedOperation, count);
-    for (operations) |*operation| operation.* = try parseOperation(&reader, 0);
+    for (operations) |*operation| operation.* = try parseOperation(&reader);
     if (reader.at != request.len) return error.Malformed;
 
     const steps = try arena.alloc(Step, operations.len);
