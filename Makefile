@@ -21,14 +21,14 @@ RATE       ?= 20
 INTERVAL   ?= 10
 WORKLOAD   ?= lin-kv
 
-.PHONY: help build wasm browser-check check test corpus-export test-clean maelstrom-python test-partition test-kill test-resurrect test-all solver-driver replica-self-check serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph
+.PHONY: help build wasm wasm-timeline browser-check check test corpus-export test-clean maelstrom-python test-partition test-kill test-resurrect test-all solver-driver replica-self-check serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph
 
 help:
 	@echo "make test            - the Rust test suite"
 	@echo "make corpus-export   - regenerate the compliance corpus (commit the result)"
 	@echo "make check           - fmt, clippy and the Rust test suite"
 	@echo "make build           - build the Rust C ABI library for the Python host"
-	@echo "make wasm            - build the browser wasm32 cdylib into browser/wasm/uvr.wasm"
+	@echo "make wasm            - build the browser wasm32 cdylibs into browser/wasm/"
 	@echo "make browser-check   - the browser gate: codegen/verify, syntax, batteries, tsc"
 	@echo "make test-clean      - lin-kv, no faults (plumbing + baseline linearizability)"
 	@echo "make maelstrom-python - lin-kv through the Python host over the C ABI"
@@ -62,20 +62,20 @@ hooks:
 build:
 	cargo build --features c-abi
 
-# The browser/WASM artifact: the cdylib for `wasm32-unknown-unknown` with the
-# `wasm` seam, copied to `browser/wasm/uvr.wasm` — generated output the pages
-# fetch and the browser batteries load (`browser/README.md`). Never committed.
-wasm:
+# The browser/WASM artifacts: the core and tape-to-timeline cdylibs for
+# `wasm32-unknown-unknown`, copied into `browser/wasm/` — generated output the
+# pages and browser batteries fetch, never committed. The browser batteries
+# load both modules, so the core target builds the timeline artifact first.
+wasm: wasm-timeline
 	cargo build --release --lib --target wasm32-unknown-unknown --no-default-features --features wasm
 	mkdir -p browser/wasm
 	cp target/wasm32-unknown-unknown/release/uvr.wasm browser/wasm/uvr.wasm
 
-# The tape-to-timeline transformer's browser artifact (design v2, 0.2):
-# the standalone crate's cdylib for wasm32, copied beside the core's —
-# generated output the pages and the browser batteries fetch, never
-# committed (browser/wasm/ is gitignored). Mirrors the `wasm:` recipe
-# exactly; the crate carries its own manifest, so --manifest-path names
-# it (`-p` would need a workspace this tree does not have).
+# The tape-to-timeline transformer's browser artifact: the standalone crate's
+# cdylib for wasm32, copied beside the core's — generated output the pages and
+# browser batteries fetch, never committed. The crate carries its own manifest,
+# so --manifest-path names it (`-p` would need a workspace this tree does not
+# have).
 wasm-timeline:
 	cargo build --release --lib --target wasm32-unknown-unknown --manifest-path uvr-timeline/Cargo.toml
 	mkdir -p browser/wasm

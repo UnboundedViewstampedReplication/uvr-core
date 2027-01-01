@@ -206,22 +206,25 @@ Every `.mjs` file is JSDoc-typed and gated by `bunx tsc --noEmit`.
 
 ## Checking
 
-At the repository root, `make wasm` builds `browser/wasm/uvr.wasm`, the
-wasm32-unknown-unknown cdylib the pages fetch. It is generated output and is
-never committed.
+At the repository root, `make wasm` builds both browser artifacts:
+`browser/wasm/uvr.wasm`, the core's wasm32-unknown-unknown cdylib, and
+`browser/wasm/uvr-timeline.wasm`, the tape-to-timeline transformer's cdylib.
+Both are generated output and are never committed.
 
 In `browser/`:
 
-- `make check` runs the contract codegen step first — regenerating the JTD
-  validators from `schemas/` when the pinned generator is present in
+- `make check` installs the pinned TypeScript development tool with
+  `bun install --no-save`, then runs the contract codegen step — regenerating
+  the JTD validators from `schemas/` when the pinned generator is present in
   `.bin/`, verifying the committed ones when it is not — then the battery
   modules under bun, then `bunx tsc --noEmit`.
 - `make serve` serves the pages at `http://localhost:8271`.
 
 The battery modules run in both runners — under bun on the command line and in
 the browser through `unittests.html` — and both load the real
-`browser/wasm/uvr.wasm`. A missing artifact is a hard failure naming `make
-wasm`.
+`browser/wasm/uvr.wasm`. The timeline and uvrscope batteries also load
+`browser/wasm/uvr-timeline.wasm`. A missing artifact is a hard failure naming
+`make wasm`.
 
 ## Browser baseline
 

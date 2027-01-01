@@ -150,18 +150,21 @@ RFC 8927 JTD 是每个信任边界上的契约。两个边界 schema 位于 `sch
 
 ## 检查
 
-在仓库根目录，`make wasm` 构建页面获取的
-wasm32-unknown-unknown cdylib：`browser/wasm/uvr.wasm`。它是生成产物，从不提交。
+在仓库根目录，`make wasm` 构建页面获取的两个 wasm32-unknown-unknown cdylib：
+核心的 `browser/wasm/uvr.wasm` 和磁带到时间线变换器的
+`browser/wasm/uvr-timeline.wasm`。它们都是生成产物，从不提交。
 
 在 `browser/` 中：
 
-- `make check` 先运行契约 codegen 步骤——当钉定的生成器存在于 `.bin/` 时从
-  `schemas/` 重新生成 JTD 校验器，不存在时校验已提交的那些——然后在 bun 下运行
-  测试模块，最后运行 `bunx tsc --noEmit`。
+- `make check` 先用 `bun install --no-save` 安装钉定的 TypeScript 开发工具，
+  再运行契约 codegen 步骤——当钉定的生成器存在于 `.bin/` 时从 `schemas/`
+  重新生成 JTD 校验器，不存在时校验已提交的那些——然后在 bun 下运行测试模块，
+  最后运行 `bunx tsc --noEmit`。
 - `make serve` 在 `http://localhost:8271` 提供页面。
 
 测试模块在两个运行器中运行——命令行的 bun 与浏览器的 `unittests.html`——两者
-都加载真实的 `browser/wasm/uvr.wasm`。产物缺失是硬失败，并指名 `make wasm`。
+都加载真实的 `browser/wasm/uvr.wasm`；时间线与 uvrscope 测试还加载真实的
+`browser/wasm/uvr-timeline.wasm`。产物缺失是硬失败，并指名 `make wasm`。
 
 ## 浏览器基线
 

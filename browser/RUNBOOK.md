@@ -62,11 +62,13 @@ served module graph, the gates prove the tree.
 
 ## The gates
 
-- `make wasm` — builds `browser/wasm/uvr.wasm`, the generated artifact the
-  pages fetch. It is never committed.
-- `make -C browser check` — the batteries under bun, then `bunx tsc
-  --noEmit`. Every `.mjs` is JSDoc-typed and checked here; the browser runs
-  the exact files in the tree.
+- `make wasm` — builds `browser/wasm/uvr.wasm` and
+  `browser/wasm/uvr-timeline.wasm`, the generated artifacts the pages fetch.
+  They are never committed.
+- `make -C browser check` — installs the pinned TypeScript development tool,
+  runs the contract codegen/verify and syntax passes, the batteries under bun,
+  then `bunx tsc --noEmit`. Every `.mjs` is JSDoc-typed and checked here; the
+  browser runs the exact files in the tree.
 - `cargo test --features wasm` — the wasm32 export and memory-marshalling
   contract tests, plus the whole Rust suite. This checks the browser's Rust
   WASM integration; it is not the modular Planner/Reducer/pivot C ABI parity
