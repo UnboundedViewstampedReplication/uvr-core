@@ -1,25 +1,26 @@
 #!/usr/bin/env python3
-"""The operator's file and two signals, as this line pump holds them.
+"""The cluster administrator's file and two signals for the `lin-kv` host.
 
 An administrator, or a test harness standing as one, controls this
 process by file and signal and never by a protocol message. The surface
 is the one `docs/architecture.md` states: `SIGHUP` reloads the address
 book from the file `MAELSTROM_UVR_ADDRESS_BOOK` names, and `SIGUSR1`
-writes this wrapper's state to one dump file named by the node, in the
+writes this surface's state to one dump file named by the node, in the
 directory `MAELSTROM_UVR_DUMP_DIR` names or the working directory when
 that variable names none.
 
-A handler records only that its signal arrived. The pump's
-hundred-millisecond loop performs the action between the inputs it
-drives, on the thread that owns the process, so nothing runs in
-asynchronous context, and a signal that arrives during an action is
-performed again once that action has finished. Both handlers are
-installed once, before the pump reads its first input.
+A handler records only that its signal arrived. The node's input loop
+performs the action between the inputs it drives, on the thread that owns
+the process, so nothing runs in asynchronous context, and a signal that
+arrives during an action is performed again once that action has finished.
+Both handlers are installed once, before the node reads its first input.
 
-The state is this wrapper's own and unconnected to the application
-behind the host launcher: the address book, held as a map from host name
-to the set that supplied it, and a placeholder where the commit state
-would be read. The operator's file is a JSON object with one member,
+`LinKvSurface` in `scripts/lin_kv_host.py` integrates this surface with the
+running host: it inherits the address book and signal handling, and its
+`state` method returns the runner's complete dump. The base surface holds
+only its own address book.
+
+The administrator's file is a JSON object with one member,
 `hosts`, whose value is an array of strings. A file of any other shape
 is refused whole, with one line of the node's ordinary log naming the
 reason and the file, and the map already held stays; an absent file is
@@ -112,8 +113,8 @@ def write_whole(path, state):
 
 
 class OperatorSurface:
-    """This wrapper's address book in memory, and the two signals that act
-    on it. The handlers record; the pump's loop performs."""
+    """This surface's address book in memory, and the two signals that act
+    on it. The handlers record; the node's input loop performs."""
 
     def __init__(self, node, book=None, dump_dir=None):
         self.node = node
@@ -127,13 +128,13 @@ class OperatorSurface:
         self.dumping = False
 
     def install(self):
-        """Both handlers, once, before the pump reads its first input: each
+        """Both handlers, once, before the node reads its first input: each
         handler records its signal and performs nothing."""
         signal.signal(signal.SIGHUP, self._record_reload)
         signal.signal(signal.SIGUSR1, self._record_dump)
 
     def drain(self):
-        """Performs every recorded signal, between the inputs the pump
+        """Performs every recorded signal, between the inputs the node
         drives. Each flag clears before its action, so a signal arriving
         during an action is performed again once that action has finished."""
         if self.reloading:
@@ -157,9 +158,9 @@ class OperatorSurface:
             self.book = book
 
     def _dump(self):
-        """Writes this wrapper's state whole to one file named by node. The
-        state is `state`, so an application holding this surface supplies its
-        own by overriding that one method."""
+        """Writes this surface's state whole to one file named by node. The
+        state is `state`, so `LinKvSurface` supplies the running host's
+        complete state by overriding that one method."""
         if not self.node:
             return
         directory = self.dump_dir or os.getcwd()
@@ -170,8 +171,8 @@ class OperatorSurface:
             refuse(f"the dump {path} cannot be written: {reason}")
 
     def state(self):
-        """The state this wrapper holds: its own address book, and the
-        placeholder where an application's commit state would be read."""
+        """The base surface's state: its node name and address book.
+        `LinKvSurface` overrides this with the running host's complete state."""
         return {
             "node": self.node,
             "address_book": self.book,

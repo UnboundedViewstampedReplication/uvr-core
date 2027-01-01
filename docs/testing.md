@@ -51,8 +51,8 @@ stand in for exhaustion.
 The pivot ABI is stateless per call: its request contains the explicit
 boundary or runtime bytes and its response returns the next runtime bytes and
 verdict. A host retains those bytes between calls, so the protocol is a
-sequence of pure transitions rather than hidden library state. The Python
-parity harness compares those transitions without taking over native tests.
+sequence of pure transitions rather than hidden library state. The direct
+Python driver exercises those transitions without taking over native tests.
 The pivot parity domain exhausts 1,119,744 three-member `uvr_overlap_open`
 requests: all six identity orders, all old/new weight vectors in `{0,1,2}^3`,
 all pairs of three-member quorum masks, and leader indices 0 through 3. The
@@ -63,7 +63,7 @@ former exhausts that bounded opening-message domain.
 
 Deterministic scenario testing and the nemesis battery are separate lanes, and
 only one of them is a Maelstrom run. The deterministic scenario tests
-force-feed a fixed message sequence to one selected core implementation and
+force-feed a fixed message sequence to the Rust core implementation and
 assert the transitions that follow; each implementation carries its own
 deterministic suite, and none of it is called Maelstrom, stress or partition
 testing. A Maelstrom run is a non-deterministic nemesis run under

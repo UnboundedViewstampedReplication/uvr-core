@@ -5,7 +5,7 @@
 # were last certified as rendered by review of the built site, and a
 # source that changed since must be re-verified and re-stamped.
 
-root = "3fdd0c5ffcabef060a70edaed28f7a413c7f693b9ff4335d892a65a740514631"
+root = "6c537e1f3e394d6e9d4b5f755264693a17599477fd4991412355568e01a61ad3"
 
 [pages]
 "architecture.md" = { source = "architecture.md", sha256 = "3de1b1b9f94502a7211c2bf96144277a2a5000870203f38547d153385aea01a7" }
@@ -15,8 +15,8 @@ root = "3fdd0c5ffcabef060a70edaed28f7a413c7f693b9ff4335d892a65a740514631"
 "phase-two-forever.md" = { source = "phase-two-forever.md", sha256 = "c40167c817fe7e73571e3c30794b0fd3b1df4a46e5d9a006a39fcef6cd1f09fe" }
 "planner-protocol.md" = { source = "planner-protocol.md", sha256 = "5d5611f347b3492a888c0de4ea3f7adc6e528bf1de844f1a8ac7d32a6a563d90" }
 "runtime-overlap-c-abi.md" = { source = "runtime-overlap-c-abi.md", sha256 = "056ba275e1bc1d6e86a37ff3872a3a1989066e1f4ea11ae147d54009d7707b54" }
-"solver-c-abi.md" = { source = "solver-c-abi.md", sha256 = "fbcb83894c79f326fd0039e2b48dd3b88309cc8a1f41e1b71e9949b0f9df91c5" }
-"testing.md" = { source = "testing.md", sha256 = "f1c8de59426dfcf9fe43a4d9d207538aecc2cb59650dc214747622fbd01251d6" }
+"solver-c-abi.md" = { source = "solver-c-abi.md", sha256 = "33f1dcaced58089eaa1b870409d08b1bf7bc8590252d6be2b4d6a3b10a9b5837" }
+"testing.md" = { source = "testing.md", sha256 = "30a1de4c32d90201eeb9e18e9ab4233f07484c78e6e37318ec2c0d6844e83f45" }
 "uvr-application-protocol.md" = { source = "uvr-application-protocol.md", sha256 = "1f7f68ff018986157308f437ef9f6793a987e486d06cef340373c96b0156a577" }
 "uvr-durability-model.md" = { source = "uvr-durability-model.md", sha256 = "d9ea8b8babb641883510589721948ac672d543e09fe453ede9d6b2196a2512de" }
 "uvr-fuse.md" = { source = "uvr-fuse.md", sha256 = "87389c28a709c8407a7fcd51558297b889c5c5dab62faaf983bff4ef564cb2ba" }

@@ -14,9 +14,8 @@ plus the Planner's `uvr_plan` and the observations (`uvr_replica_progress`,
 pushed back into Rust.
 
 The library is named on the command line: `--library rust` is the default and
-resolves `target/debug/libuvr.{dylib,so}`, any other value is a path to a
-built library. That is the seam a second backend plugs into; no backend other
-than the Rust one is available today.
+resolves the built Rust library at `target/debug/libuvr.{dylib,so}`; an
+explicit path names that same Rust library. No other backend ships.
 
 Two host duties the deleted Rust host performed are not ported, each
 because the seam cannot express them rather than because they were skipped:

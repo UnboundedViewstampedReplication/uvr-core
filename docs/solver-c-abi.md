@@ -16,9 +16,8 @@ or a replica application into part of the translated algorithm.
 Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
 
 The direct API drivers are Python scripts using `ctypes`; the `lin-kv` node
-is a Python host over the replica seam. Python is experimental host and
-harness code, not another expression of the mathematics. The library takes no
-runtime dependency on Python.
+is a Python host over the replica seam. Both exercise the Rust C ABI. The
+library takes no runtime dependency on Python.
 
 ## Abstract and concrete
 
@@ -153,24 +152,21 @@ The host applies the reported result to its own state; a returned fold does
 not itself advance a protocol frontier. The replica protocol advances its
 frontiers through its own transitions.
 
-Python `ctypes` drives the selected core implementation directly: the Rust
+Python `ctypes` drives the Rust C ABI implementation directly: the Rust
 family's `uvr_solve`, `uvr_plan`, `uvr_fold` and `uvr_leader` share one
 caller-buffered, stateless calling convention.
 For the lin-kv workload the Python host owns
 everything a host owns: the JSON protocol, the lin-kv state, the identity
 map, the address book, the clock, the timers and the persistence, and it
-drives the replica seam and the Planner over the library its command line
+drives the replica seam and the Planner over the Rust library its command line
 names. The runtime-overlap kernel is reached by the direct Python driver
-(`scripts/overlap_driver.py`) and the Python parity harness, which play the
-leader's host across one boundary. The browser is a separate arrangement: it
-builds the integrated Rust replica core to WebAssembly and JavaScript drives
-its replica transition interface. Its WASM exports reuse the Rust C ABI
-marshalling, but the browser does not demonstrate the modular solver C ABI,
-backend interchangeability or C ABI parity. These lightweight experiments
-support the mathematical argument in different ways. The separate
+(`scripts/overlap_driver.py`), which plays the leader's host across one
+boundary. The browser is a separate arrangement: it builds the integrated Rust
+replica core to WebAssembly and JavaScript drives its replica transition
+interface. Its WASM exports reuse the Rust C ABI marshalling, but the browser
+does not demonstrate the modular solver C ABI. The separate
 TigerBeetle-derived `tbio-core` boot-fence example demonstrates a heavier
-implementation of host obligations; it is not integrated into these
-lightweight harnesses.
+implementation of host obligations and is not integrated into the Python host.
 
 ## Sequence: the leader turns a rejoin into a plan
 
@@ -570,10 +566,8 @@ cargo build --features c-abi
 scripts/lin-kv --library rust
 ```
 
-`--library rust` is the default and resolves the built `libuvr`; any other
-value is a path to a built library, which is the seam a second backend plugs
-into. No backend other than the Rust family supplies the replica seam required
-by `lin-kv`.
+`--library rust` is the default and resolves the built Rust `libuvr`; an
+explicit path names that same Rust library. No other backend ships.
 
 The bindings the host drives sit in `scripts/uvr_replica_ffi.py`, beside the
 replica seam it declares. That module currently declares `uvr_solve`,
