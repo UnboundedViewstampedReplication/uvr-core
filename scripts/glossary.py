@@ -174,6 +174,9 @@ def add(import_path: Path, source: str) -> int:
                 code = next_code(used)
                 used.add(code)
                 existing.setdefault(fold(normalise(title)), code)
+                for alias in rec.get("alias", []):
+                    for key in alias_keys(alias):
+                        existing.setdefault(key, code)
                 out.write(f"\n## {code}\n")
                 out.write(f"- term: {title}\n")
                 for key in ("first", "class", "meaning", "alias", "relation",

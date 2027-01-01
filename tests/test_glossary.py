@@ -133,20 +133,23 @@ class AddGuardSharesIndexAliasTokenisation(unittest.TestCase):
         glossary.TERMS = self.terms
         self.imports = Path(temporary.name)
 
-    def run_add(self, alias_bullet):
-        """Append one record whose alias bullet is `alias_bullet`; return the
-        tool's output against the terms file as it then stands."""
+    def run_add_import(self, body):
+        """Write `body` as the import file, run `add`, return its output."""
         import_path = self.imports / "import.md"
-        import_path.write_text(
-            "## import\n"
-            "- term: Maelstrom harness\n"
-            f"- alias: {alias_bullet}\n",
-            encoding="utf-8",
-        )
+        import_path.write_text(body, encoding="utf-8")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             glossary.add(import_path, "docs/import.md")
         return out.getvalue()
+
+    def run_add(self, alias_bullet):
+        """Append one record whose alias bullet is `alias_bullet`; return the
+        tool's output against the terms file as it then stands."""
+        return self.run_add_import(
+            "## import\n"
+            "- term: Maelstrom harness\n"
+            f"- alias: {alias_bullet}\n"
+        )
 
     def test_a_semicolon_alias_bullet_clashes_with_an_indexed_wording(self):
         before = self.terms.read_text(encoding="utf-8")
@@ -169,6 +172,34 @@ class AddGuardSharesIndexAliasTokenisation(unittest.TestCase):
         self.assertIn("appended: 0", out)
         self.assertIn("skipped (already present): 1", out)
         self.assertEqual(self.terms.read_text(encoding="utf-8"), appended)
+
+    def test_a_record_appended_this_run_guards_later_records(self):
+        cases = (
+            ("alias against an earlier alias",
+             "## first\n"
+             "- term: Foo\n"
+             "- alias: bar; baz\n"
+             "## second\n"
+             "- term: Qux\n"
+             "- alias: bar\n",
+             "'Qux' alias 'bar' already indexed as T02"),
+            ("term against an earlier alias",
+             "## first\n"
+             "- term: Foo\n"
+             "- alias: bar\n"
+             "## second\n"
+             "- term: bar\n",
+             "'bar' already indexed as T02"),
+        )
+        for name, body, message in cases:
+            with self.subTest(case=name):
+                self.terms.write_text(self.FIXTURE, encoding="utf-8")
+                out = self.run_add_import(body)
+                self.assertIn("appended: 1", out)
+                self.assertIn("skipped (already present): 1", out)
+                self.assertIn(message, out)
+                text = self.terms.read_text(encoding="utf-8")
+                self.assertEqual(text.count("## "), 2)
 
 
 if __name__ == "__main__":
