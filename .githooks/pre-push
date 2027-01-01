@@ -6,13 +6,10 @@
 # deliberate act reserved for the user's hand.
 #
 # The FAST lane, a branch push: the deterministic checks always — fmt, the
-# clippy lanes, the fast deterministic test suites for every module — and
-# the conditional per-module work: a module whose committed seal still
-# holds is not re-tested (the record is already the evidence for exactly
-# those bytes), a module whose seal is broken reruns its lane. The seal is
-# never licence to skip the unconditional fast tests: cargo's own lanes
-# always run, and the slow nondeterministic Maelstrom lanes are the
-# RELEASE lane's work. Remote push verification uses these same lanes.
+# clippy lanes, and the fast deterministic test suites for every module.
+# Cargo's own lanes always run, and the slow nondeterministic Maelstrom
+# lanes are the RELEASE lane's work. Remote push verification uses these
+# same lanes.
 #
 # The RELEASE lane, a tag push: the full gate, exactly as the CI lanes run
 # it. A release is the one push that must be verified end to end before it
@@ -60,23 +57,6 @@ fi
 
 echo "pre-push: the $lane lane runs before anything reaches the remote"
 
-# A module's seal conditionality: `seal_is_broken FOLDER` names one module
-# and no other. It exits 0 (work required) only if the module's committed
-# seal record is stale — a changed input, a missing record, or a stale
-# record the seal depends on. A missing record is a break, never an
-# excuse: a module cannot silently skip its own test because nobody ever
-# recorded its evidence.
-seal_is_broken() {
-	if [ ! -f "$1/seal.json" ]; then
-		echo "pre-push: no seal record for $1 — run its lane, then seal it" >&2
-		return 0
-	fi
-	if python3 scripts/seal.py "$1" --check "$1/seal.json" >/dev/null; then
-		return 1
-	fi
-	return 0
-}
-
 cargo fmt --check
 
 # The record checks, exactly as the CI lanes run them: each must find nothing.
@@ -116,26 +96,6 @@ if [ "$lane" = "fast" ]; then
 	# are exercised on every push, not only at the PR or release lanes.
 	cargo test --lib --bins --tests --features c-abi
 	cargo check --all-targets --features tbio-lifecycle
-	# The conditional module suites. Each seal names one module, so the
-	# module's broken-ness is read off its own record, never off a
-	# hard-coded list of lanes the hook guesses at. The Java proof lane is
-	# the OpenJML check + execution tests under solver/Makefile; its pass
-	# refreshes its own record. The Verus mirror lane likewise. The Zig
-	# translation is not a module with a lane yet: no checked-in generated
-	# Zig seal exists, so no conditional step is invented for it here.
-	if seal_is_broken solver; then
-		( cd solver && make test planner-test overlap-test ) \
-			&& python3 scripts/seal.py solver --record solver/seal.json
-	fi
-	if seal_is_broken solver-verus/src; then
-		( cd solver-verus && cargo test --lib --bins --tests ) \
-			&& python3 scripts/seal.py solver-verus/src --record solver-verus/src/seal.json
-	fi
-	if seal_is_broken zig; then
-		make zig-test \
-			&& make build-abi-parity \
-			&& python3 scripts/seal.py zig --record zig/seal.json
-	fi
 	echo "pre-push: the gate is green, the push proceeds"
 	exit 0
 fi

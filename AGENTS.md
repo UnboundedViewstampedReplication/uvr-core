@@ -42,11 +42,10 @@ No instruction conflicts with Andon; if one appears to, Andon wins.
 This repository presents a mathematical argument; it is not a software project
 with an explanatory paper attached. That argument is expressed in several
 notations: English prose and definitions, the paper's formal mathematics, Lean
-proofs, TLA+ models, and executable implementations in two algorithm language
-families: Rust and Zig. The Rust family contains the native production
-implementation and its Verus-proved sibling; those are siblings within one
-family. The Java/OpenJML solver is a proof-of-concept expression of the same
-mathematics, not a third family. Lean-to-C is an unadvertised side feasibility
+proofs, TLA+ models, and executable implementations in the Rust algorithm
+language family. That family contains the native production implementation
+and its Verus-proved sibling; those are siblings within one family.
+Lean-to-C is an unadvertised side feasibility
 spike. Other faithful expressions may follow. Each carries the same
 invariants and transitions; none is a licence to reshape the argument for its
 own convenience.

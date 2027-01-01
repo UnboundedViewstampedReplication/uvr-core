@@ -104,19 +104,16 @@ its own direct driver.
 Each claim in the paper has its code in this repository, or in a sibling
 repository of the [organisation](https://github.com/orgs/UnboundedViewstampedReplication/repositories).
 One mathematics, several expressions: the paper, the Rust family (the native
-production core and its Verus-proved sibling), the Zig family, the Java/OpenJML
-proof-of-concept solver, the Lean proofs, the TLA+ models and the Python
-`lin-kv` application are deliberately slightly diverged expressions. Rust and
-Zig are the two algorithm language families; native Rust and Rust Verus are
-siblings inside the Rust family. Lean-to-C is an unadvertised side feasibility
-spike, not a third family. Vocabulary-level differences between them are
-legitimate; the invariants are the same, and
+production core and its Verus-proved sibling), the Lean proofs, the TLA+
+models and the Python `lin-kv` application are deliberately slightly diverged
+expressions. Native Rust and Rust Verus are siblings inside the Rust family.
+Lean-to-C is an unadvertised side feasibility spike, not a third family.
+Vocabulary-level differences between them are legitimate; the invariants are
+the same, and
 [docs/glossary_terms.md](docs/glossary_terms.md) is the cross-walk.
 
 - **Rust family.** The native production core and solver in `src/`, with the
   Verus-proved sibling in `solver-verus/`; tests under `tests/`.
-- **Zig family.** The native Planner, Reducer and runtime-overlap kernel in
-  `zig/uvr/`.
 - **Lean formalisation.** `formal/uvr-lean/`.
 - **TLA+ models.** `formal/uvr-tla/`.
 - **Documentation.** `docs/`; [docs/architecture.md](docs/architecture.md) is the map.

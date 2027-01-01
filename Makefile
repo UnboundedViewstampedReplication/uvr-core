@@ -22,54 +22,7 @@ RATE       ?= 20
 INTERVAL   ?= 10
 WORKLOAD   ?= lin-kv
 
-.PHONY: help build wasm browser-check check test corpus-export test-clean test-rust maelstrom-python test-partition test-kill test-resurrect test-all test-rust solver-driver replica-self-check check-abi-parity build-abi-parity test-pivot-abi-parity test-solver-abi-parity zig-cabi serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph zig-test
-
-ZIG ?= .zig/tb-0.17.9/zig/zig/zig
-ZIG_CABI_LIB := .tmp/libuvr-zig.$(shell [ "$$(uname -s)" = Darwin ] && echo dylib || echo so)
-ifeq ($(shell uname -s),Darwin)
-ZIG_NATIVE_TARGET := $(shell uname -m | sed 's/arm64/aarch64/')-macos.14.0
-else
-ZIG_NATIVE_TARGET := $(shell uname -m)-linux-gnu
-endif
-ZIG_TEST_TARGETS := zig/uvr/overlap.zig zig/uvr/planner.zig zig/uvr/solver.zig zig/uvr/capi_overlap.zig zig/uvr/solver_cabi.zig zig/uvr/cabi.zig
-
-# The translated kernel's lane. No bootstrap and no vendored tree: the tool
-# comes from the ignored .zig/ directory a one-time tooling install puts
-# there, and the lane fails plainly if it is missing.
-zig-test:
-	@test -x "$(ZIG)" || { echo "zig-test: no $(ZIG); install the pinned toolchain into .zig/ (no fetcher in this tree)" >&2; exit 2; }
-	@set -e; \
-	T=""; \
-	if [ "$$(uname -s)" = "Darwin" ]; then \
-	  A="$$(uname -m)"; [ "$$A" = "arm64" ] && A="aarch64"; \
-	  T="-target $$A-macos.14.0"; \
-	fi; \
-	for t in $(ZIG_TEST_TARGETS); do $(ZIG) test -lc $$T "$$t"; done
-
-# The Zig pivot expression exported as the same stateless C ABI used by the
-# Rust library. The artifact lives under ignored .tmp/ and is never checked in.
-zig-cabi:
-	@test -x "$(ZIG)" || { echo "zig-cabi: no $(ZIG); install the pinned toolchain into .zig/" >&2; exit 2; }
-	@mkdir -p .tmp
-	$(ZIG) build-lib -dynamic -lc -target $(ZIG_NATIVE_TARGET) -Mroot=zig/uvr/cabi.zig -femit-bin=$(ZIG_CABI_LIB)
-
-test-pivot-abi-parity:
-	cargo build --features c-abi
-	$(MAKE) zig-cabi
-	python3 -m unittest tests.test_pivot_abi
-
-# The Planner/Reducer wire surface: Python sends the same stateless fold
-# requests to Rust and Zig and compares statuses and response bytes.
-test-solver-abi-parity:
-	cargo build --features c-abi
-	$(MAKE) zig-cabi
-	python3 -m unittest tests.test_solver_abi
-
-build-abi-parity:
-	@test -x "$(ZIG)" || { echo "build-abi-parity: no $(ZIG); install the pinned toolchain into .zig/" >&2; exit 2; }
-	@mkdir -p .tmp
-	$(ZIG) build-exe -lc -target $(ZIG_NATIVE_TARGET) --dep capi -Mroot=zig/uvr/driver/main.zig -Mcapi=zig/uvr/capi_overlap.zig -femit-bin=.tmp/abi_driver
-	./.tmp/abi_driver > .tmp/abi-driver-zig.txt
+.PHONY: help build wasm browser-check check test corpus-export test-clean test-rust maelstrom-python test-partition test-kill test-resurrect test-all test-rust solver-driver replica-self-check serve e2e docker-build docker-run tla tla-build tla-run tla-even tla-deep tla-mutations tla-local labbook paper docs callgraph
 
 help:
 	@echo "make test            - the Rust test suite"
@@ -93,8 +46,6 @@ help:
 	@echo "make docs            - regenerate the site, all six paper artefacts and the committed lab book, and report the gates"
 	@echo "make callgraph       - regenerate .tmp/callgraph.json and .tmp/callgraph.dot (requires cargo-callgraph)"
 	@echo "make e2e             - Docker: build image and run all Maelstrom tests"
-	@echo "make zig-test        - the translated kernel's Zig test suite"
-	@echo "make test-pivot-abi-parity - Python compares Rust and Zig pivot C ABIs"
 	@echo "make tla             - Docker: model-check the TLA+ safety models"
 	@echo "make tla-even        - Docker: exhaustively check the even-split transition"
 	@echo "make tla-deep        - Docker: fixed-seed crash/overlap simulations"
@@ -251,17 +202,6 @@ planner-tests:
 replica-self-check:
 	cargo build --features c-abi,maelstrom
 	python3 scripts/uvr_replica_ffi.py --self-check
-
-# Cross-implementation ABI parity: the Rust shim and the Zig ABI answer the
-# same nine-step choreography byte for byte. The golden half lives in
-# tests/compliance/zig-abi-golden.txt and the Rust test regenerates the same
-# lines; the diff is the gate.
-check-abi-parity: build-abi-parity
-	cargo build --features c-abi
-	cargo test --features c-abi --test overlap_cross_abi_differential
-	diff .tmp/abi-driver-zig.txt tests/compliance/zig-abi-golden.txt
-	$(MAKE) zig-cabi
-	python3 -m unittest tests.test_pivot_abi tests.test_solver_abi
 
 test-partition: build
 	$(call run_maelstrom,--nemesis partition --nemesis-interval $(INTERVAL))

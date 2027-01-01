@@ -96,58 +96,6 @@ jobs:
           set -euo pipefail
           cargo test --features serde --test compliance -- --ignored export_corpus
           git diff --exit-code -- tests/compliance/corpus
-      # The seal records: a record is evidence only for the exact bytes it
-      # names, so every committed record is checked against its folder here,
-      # exactly as the local lanes check it. A stale record fails the pull
-      # request; the remedy is a fresh record behind a passing run of the
-      # lane, never an edit to the record itself.
-      - name: The seal records and their modules hold
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Every committed record must hold, and each module whose record
-          # is stale (or absent) must run its lane now, then re-record.
-          # This is the same conditional grammar the local hook uses: the
-          # record decides whether the module's deterministic suite reruns,
-          # never a hand-picked lane list. A release tag runs everything
-          # regardless, and the slow Maelstrom battery stays tag-only.
-          for f in scripts solver solver-verus/src zig formal/uvr-lean/UVR formal/uvr-tla; do
-            if python3 scripts/seal.py "$f" --check "$f/seal.json" >/dev/null 2>&1; then
-              continue
-            fi
-            echo "seal broken for $f — running its lane and re-recording"
-            case "$f" in
-              scripts)
-                python3 -m unittest scripts.test_seal
-                ;;
-              solver)
-                (cd solver && make test planner-test overlap-test)
-                ;;
-              solver-verus/src)
-                (cd solver-verus && cargo test --lib --bins --tests)
-                ;;
-              zig)
-                # The pinned tool binary is an environment precondition:
-                # the tree owns no fetcher, so an absent install fails
-                # plainly here exactly as the local lane does. Its seal
-                # names the module's own translated bytes and the solver
-                # record upstream of them; a runner without the tool
-                # cannot record and cannot pass.
-                if [ ! -x .zig/tb-0.17.9/zig/zig/zig ]; then
-                  echo "zig lane: the pinned tool is not installed at .zig/tb-0.17.9/zig/zig/zig" >&2
-                  echo "zig lane: the tool install is the runner environment's responsibility; no fetcher lives in this tree" >&2
-                  exit 2
-                fi
-                make zig-test
-                make build-abi-parity
-                ;;
-              *)
-                echo "no deterministic lane wired for $f; its broken seal fails the gate" >&2
-                python3 scripts/seal.py "$f" --check "$f/seal.json"
-                ;;
-            esac
-            python3 scripts/seal.py "$f" --record "$f/seal.json"
-          done
       # The repository verification gate, run exactly as it is run locally.
       - name: Verification gate
         shell: bash

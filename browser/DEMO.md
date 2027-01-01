@@ -15,9 +15,8 @@ architecture for an application host. It builds the integrated Rust replica
 core as WASM and puts browser-owned clocks, transport and demo storage around
 its message-driven replica interface. The Python `lin-kv` host experiment is the
 modular embedding example: it exposes the shared C ABI surfaces exported to
-date so an algorithm implementation can be selected behind FFI. The repository's
-two algorithm language families are Rust and Zig; this page exercises the Rust
-family. See
+date so an algorithm implementation can be selected behind FFI. The
+repository's algorithm language family is Rust; this page exercises it. See
 [`docs/architecture.md`](../docs/architecture.md) and
 [`docs/solver-c-abi.md`](../docs/solver-c-abi.md) for those boundaries.
 

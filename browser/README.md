@@ -11,9 +11,8 @@ message-driven replica surface. It is not a reference implementation of how
 to decompose an application around interchangeable algorithm modules, and it
 does not claim production durability or a production host design.
 
-The repository names two algorithm language families, Rust and Zig. This page
-exercises the Rust family's integrated replica core; the Zig family is a
-separate native expression.
+The repository's algorithm language family is Rust. This page exercises the
+Rust family's integrated replica core.
 
 For the repository's algorithm architecture and modular embedding surface,
 start with [the architecture](../docs/architecture.md),
