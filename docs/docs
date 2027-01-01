@@ -57,7 +57,7 @@ MANIFEST = "publish.toml"
 DIRECTIVE = re.compile(r"<!--\s*site:\s*(?P<body>[^>]*?)\s*-->")
 KNOWN_DIRECTIVES = frozenset({"banner", "nolinks"})
 ENLIVEN_SUFFIX = re.compile(
-    r"^(?P<path>[A-Za-z0-9_./-]+\.(?:md|rs|lean|tla|py|toml|sh|yml|zig|txt))"
+    r"^(?P<path>[A-Za-z0-9_./-]+\.(?:md|rs|lean|tla|py|toml|sh|yml|txt))"
     r"(?::(?P<lo>\d+)(?:-(?P<hi>\d+))?)?$"
 )
 

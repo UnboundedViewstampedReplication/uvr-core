@@ -88,12 +88,6 @@ The testing regime of three test styles, the role matrix, and the
 exhaustive guard-proofs licence are stated
 in [docs/testing.md](docs/testing.md).
 
-The Lean proofs are driven by the Leanstral harness (`src/leanstral_harness/`,
-[RUNPOD.md](RUNPOD.md)), which runs the committed Lean proof tasks against an
-OpenAI-compatible pod endpoint. It is the dedicated lane for the proof
-obligations the general agents are forbidden from. The runbook is
-[RUNPOD-SMOKE.md](RUNPOD-SMOKE.md); the entry point is `just runpod-smoke`.
-
 The `lin-kv` host is the worked example of the planner protocol
 (`docs/planner-protocol.md`), exercised under Maelstrom partitions, crashes
 and pauses; the runtime-overlap C ABI (`docs/runtime-overlap-c-abi.md`) has
@@ -125,7 +119,7 @@ the same, and
 - **UPaxos.** [upaxos-membership](https://github.com/UnboundedViewstampedReplication/upaxos-membership),
   Turner's reconfiguration work that UVR builds on.
 - **Boot fence.** [tbio-core](https://github.com/UnboundedViewstampedReplication/tbio-core),
-  the Zig I/O subsystem behind the `tbio-lifecycle` feature.
+  the I/O subsystem behind the `tbio-lifecycle` feature.
 - **Paper.** `paper/` and `paper/build.sh`, which writes the PDFs and
   reading copies to `docs/site/`.
 

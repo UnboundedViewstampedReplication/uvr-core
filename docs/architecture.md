@@ -15,25 +15,23 @@ make these components embeddable; their [component and execution
 diagram](solver-c-abi.md#the-pivots-c-api-and-its-place-in-execution)
 distinguishes the solver subsystem from the pivot kernel.
 
-The two algorithm language families are Rust and Zig. The Rust family contains
+The algorithm language family is Rust. The Rust family contains
 the native production implementation and its Verus-proved sibling; those are
 siblings inside one family, not separate families. The demonstration matrix
-names the implementations within those families:
+names the implementations within that family:
 
 | Family | Expression | Location | Expresses |
 | --- | --- | --- | --- |
 | Rust | native production implementation | `src/` | the integrated replica core, Planner and Reducer, with the runtime-overlap kernel reached through the proved sibling |
 | Rust | Verus-proved sibling | `solver-verus/` | the proved Planner, Reducer and runtime-overlap kernel |
-| Zig | native implementation | `zig/uvr/` | the native Planner, Reducer and runtime-overlap kernel; the exported C ABI covers the Reducer and overlap surfaces, not the Planner protocol |
 
-The matrix records the implemented expressions; it makes no claim about a Zig
-Planner-protocol C ABI. Lean-to-C is an unadvertised side feasibility spike,
-not a third algorithm language family.
+The matrix records the implemented expressions. Lean-to-C is an unadvertised
+side feasibility spike, not another algorithm language family.
 
-Host obligations surround these capabilities. The Python host is the
-modular embedding arrangement: it selects an algorithm library and drives that
-library's replica seam and Planner over FFI, while the direct Python drivers
-reach the Reducer and the runtime-overlap kernel over the same ABI. The
+Host obligations surround these capabilities. The Python `lin-kv` host is the
+modular embedding arrangement: it drives the Rust family's replica seam and
+Planner over its C ABI, while the direct Python drivers reach the Reducer and
+the runtime-overlap kernel over the same ABI. The
 browser takes a
 different route: it builds the integrated Rust replica core to WebAssembly
 and supplies browser transport, clocks and demo storage around its
@@ -74,7 +72,7 @@ These are host policy. We ship a default and a trait; we do not ship a choice.
 
 ## We do not ship configurations
 
-We write protocols in the Rust and Zig families. A design decision that *precludes* a legal host policy is a
+We write protocols in the Rust family. A design decision that *precludes* a legal host policy is a
 defect, and is to be reported as one.
 
 ## The clock is externalised

@@ -23,9 +23,7 @@ atomic casting vote that also advances the leader's own deferred promise, and
 certifies which value the leader may install or propose at the new ballot.
 This document specifies the C API that drives it. It is a runtime surface, not
 part of the solver API (`docs/solver-c-abi.md`), and it shares that API's
-conventions: a shim, not an architecture. The kernel has expressions in both
-algorithm language families: the Rust family's Verus-proved sibling and the
-Zig family's native implementation.
+conventions: a shim, not an architecture.
 
 Wherever UVR does not state a behaviour, VR as defined in the Viewstamped Replication Revisited paper is the default behaviour.
 
@@ -274,9 +272,7 @@ input, so the host never derives a boundary and the collector never opens
 Each verdict is checked by the driver itself: skipped evidence collection, an
 early promise, duplicate, out-of-set or stale evidence counted, or an install
 without the proved selection certificate each end the script non-zero, so a
-refusal shows a cluster administrator what was refused. The exported-ABI
-parity sweep drives that driver over the Rust and Zig libraries and fails if
-the two transcripts differ.
+refusal shows a cluster administrator what was refused.
 
 For the Rust library, the Python bindings declare the same eight calls beside
 the replica seam in `scripts/uvr_replica_ffi.py`, so one loaded library carries

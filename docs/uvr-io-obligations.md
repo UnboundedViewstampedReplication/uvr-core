@@ -276,7 +276,7 @@ clean one, error-on-crashed is the contract
 ## UVR termination obligations: what every host owes an embedded replica
 
 UVR is a sans-I/O library embedded through an FFI boundary into any host
-runtime (a Lua runtime, a Zig process, a Rust service). The library owns the
+runtime (a Lua runtime, a Rust service). The library owns the
 protocol; the host owns the event loop, the wire, and the disk. Termination
 is therefore a contract between the two: the library defines the obligations,
 and every future host application, an unbounded set, must meet them to

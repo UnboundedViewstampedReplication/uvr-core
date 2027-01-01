@@ -373,9 +373,7 @@ continuity of a host.
 The record uses replicated, checksummed superblock copies and
 a resilient read allowing for half the writes to fail rather than trusting one flag. It follows
 TigerBeetle's spaced-write and double-write patterns. The record is the
-\emph{lifecycle superblock}: the accompanying code includes a Zig
-implementation of it for the boot fence, over the TigerBeetle direct
-block device I/O stack~\cite{tbio-license}. These writes concern
+\emph{lifecycle superblock}. These writes concern
 clean-stop classification, not the agreement path.
 Real storage can lose acknowledged writes or return a successful flush for
 data that never reached durable media~\cite{par,norris2024}; production
@@ -647,7 +645,7 @@ computes a new plan from the new committed state. After a leader failure, the
 successor computes the remaining path from the last configuration whose
 transition completed.
 
-The Java/JML and Rust/Verus solver/planners are sibling expressions of this
+The Rust/Verus solver/planners are sibling expressions of this
 bounded construction. Both explore a finite candidate space and pass every
 candidate through the configuration reducer: the search proposes, but the
 reducer decides whether each step is legal. For operator-directed

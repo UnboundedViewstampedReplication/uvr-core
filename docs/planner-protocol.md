@@ -154,8 +154,7 @@ serving ballot, the current configuration and one intent; its response carries
 the plan's operations, the nominations included. The request of `uvr_fold`
 carries the starting ballot and slot, the configuration and the operations;
 its response carries each step's slot, era and view. The byte layouts, the
-statuses and the tests are `docs/solver-c-abi.md`. The Zig family has a native
-Planner, but this document does not claim a Zig Planner-protocol C ABI.
+statuses and the tests are `docs/solver-c-abi.md`.
 
 ```mermaid
 sequenceDiagram
