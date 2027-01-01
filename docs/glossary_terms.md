@@ -4006,3 +4006,42 @@ the shape of one example, not a specification of UVR.
 - relation: Python Maelstrom host selects an algorithm implementation through FFI; browser JavaScript supplies a distinct WebAssembly host; TigerBeetle-derived boot-fence work is a separate, heavier host-obligation example.
 - deps: solver (E272); fold (E273); pivot capability (T103); host (T20)
 - source: User architecture ruling, 31 December 2026; `docs/decision-log.md` rulings 27–29
+## T105
+- term: lin-kv binary
+- first: docs/architecture.md, Mathematical capabilities and concrete components; AGENTS.md, Submodules
+- class: concrete component; scope.
+- meaning: The one executable that implements the linear key-value node. It serves three contexts: demonstrating different algorithm backends, deterministic force-fed scenario tests, and Maelstrom nemesis runs. Its name carries no "maelstrom", and only the last of those three is a Maelstrom run.
+- alias: lin-kv; linear KV node; the lin-kv application
+- relation: the node under test of the nemesis workbench (Maelstrom run); the subject of the deterministic scenario tests (deterministic scenario test). The record that named it by its former name is Maelstrom lin-kv app (T99).
+- deps: Maelstrom run; deterministic scenario test
+- source: User terminology ruling, 1 January 2027; docs/architecture.md; docs/testing.md; AGENTS.md
+
+## T106
+- term: Maelstrom run
+- first: AGENTS.md, Submodules; docs/testing.md, Multiple expressions of the algorithm
+- class: correctness; scope.
+- meaning: A non-deterministic run under the maelstrom/ Clojure and Leiningen Jepsen workbench, driven by its nemesis. It is the only thing in this repository called a Maelstrom run: the cargo maelstrom feature lane, the deterministic scenario tests and the browser battery are not. The node under test is the lin-kv host; the Zig library exports no host or replica seam.
+- alias: Maelstrom; nemesis run
+- relation: runs the lin-kv binary (lin-kv binary); never the deterministic scenario test (deterministic scenario test).
+- deps: lin-kv binary; deterministic scenario test
+- source: User terminology ruling, 1 January 2027; docs/architecture.md; docs/testing.md; AGENTS.md
+
+## T107
+- term: Deterministic scenario test
+- first: docs/testing.md, Multiple expressions of the algorithm
+- class: correctness; scope.
+- meaning: A test that force-feeds a fixed message sequence to one selected core implementation and asserts the transitions that follow, for example cluster reconfiguration and the closed-message happy path. It is deterministic, it may run against any expression, and it is never called Maelstrom, stress or partition testing.
+- alias: force-fed scenario test; scenario test
+- relation: one of the three contexts of the lin-kv binary (lin-kv binary); distinct from a Maelstrom run (Maelstrom run).
+- deps: lin-kv binary; Maelstrom run
+- source: User terminology ruling, 1 January 2027; docs/architecture.md; docs/testing.md; AGENTS.md
+
+## T108
+- term: Named algorithm expressions
+- first: docs/architecture.md, Mathematical capabilities and concrete components
+- class: expression; scope.
+- meaning: The two expressions of solver, fold and pivot that exist today: Rust Verus (solver-verus/) and Zig (zig/uvr/). The demonstration matrix names exactly those two and claims nothing about any other language.
+- alias: demonstration matrix; the two named expressions
+- relation: the concrete faces of abstract solver (E272), abstract fold over configuration structures (E273) and pivot capability (T103); the wider language siblings are recorded as Language-sibling solver/planners (E192).
+- deps: abstract solver capability (E272); abstract fold over configuration structures (E273); pivot capability (T103)
+- source: User terminology ruling, 1 January 2027; docs/architecture.md; docs/testing.md; AGENTS.md
