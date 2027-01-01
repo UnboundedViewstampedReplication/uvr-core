@@ -1,10 +1,10 @@
 # UVR solver and planner, Verus mirror
 
-A Rust/Verus sibling of the `solver/` Java sources: the reducer atom of
-`UvrSolver.java` — the operation alphabet, legality rules, `apply_one`, array
-helpers, `suffix`, and three fold variants — and the bounded planner of
-`UvrPlanner.java`, with the contracts mirrored clause for clause. The
-membership is parallel arrays: `nodes[i]` votes with `weights[i]`.
+A Rust/Verus sibling of the UVR solver: the reducer atom — the operation
+alphabet, legality rules, `apply_one`, array helpers, `suffix`, and three fold
+variants — and the bounded planner, with the mathematical contracts stated
+clause for clause. The membership is parallel arrays: `nodes[i]` votes with
+`weights[i]`.
 
 ## Toolchain
 
@@ -46,7 +46,7 @@ crate sources.
 The test lane reports twenty passing scenarios: the reducer's replacement,
 exact scaling round trip, standalone-nomination and refusal tests; the
 planner's add, remove, replacement, move leader, no plan and bad candidate
-tests; and seven overlap scenarios covering the Java examples, every named
+tests; and seven overlap scenarios covering the worked examples, every named
 refusal, atomic cast/abort, own-log selection, live guards and exhaustive
 closed-domain checks.
 
@@ -95,11 +95,11 @@ implementation exists.
 
 ## Runtime-overlap kernel
 
-`overlap` is the direct Rust/Verus port of the checked `solver/UvrOverlap.java`
+`overlap` is the direct Rust/Verus implementation of the checked overlap
 kernel. The ordinary Rust build executes the same function bodies with the
 Verus contracts erased. The scalar arrays, fixed witnesses, named unchanged
-outcomes, `Runtime` fields and transition guards retain their Java meanings;
-only Rust's total indexing and explicit numeric bounds are added.
+outcomes, `Runtime` fields and transition guards retain their original
+meanings; only Rust's total indexing and explicit numeric bounds are added.
 
 The geometric witness is `valid_paper_pivot`: `active_q` is a strict majority
 under the **old-era** weights (phase two of the old era), `prospective_q_prime`
@@ -129,27 +129,6 @@ that slot; a free report permits the supplied value. There is no unproved
 own-log shortcut. `may_choose_at_slot`, `may_choose_tail` and
 `response_set_preserved` retain the separate per-slot P7 and fixed-response-set
 obligations. No transport, C ABI, host wiring or liveness machinery is added.
-
-## JML to Verus mapping
-
-- `requires` becomes `requires`, `ensures` becomes `ensures`, loop
-  `maintaining` becomes `invariant`, `decreasing` becomes `decreases`.
-- A JML pure method called from a specification (`indexOf`, `weightOf`,
-  `legal`, `primaryNode`, `goalMet`) becomes a dual-mode pair: a specification
-  definition carrying the mathematical value, and an executable whose contract
-  bridges to it (`r == <spec fn>(...)`).
-- The Java records alias arrays by reference; the mirror's signatures borrow
-  them, so wrap sites copy through `copy_long` and `copy_ops`, whose contracts
-  are exactly the copy (`result@ == xs@`). The planner's accepted certificate
-  carries the candidate's operations by value equality for the same reason.
-- Nullness clauses have no counterpart: Rust has no null. The sealed-goal
-  shape disjunctions are vacuous for a Rust enum and are dropped.
-- The `i32::MAX` range guards are Rust-mirror facts: the executable index
-  scans return `isize` sentinels and the counters are `i64`, so the Java `int`
-  model's array bounds are stated explicitly.
-- `view_advance` states legality against the configuration, where the Java
-  helper takes only the operation, so the fold's `i64` view counter can prove
-  its u32 view bound per constructor.
 
 ## Proof shape
 

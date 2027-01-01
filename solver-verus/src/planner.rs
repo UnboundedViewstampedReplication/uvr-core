@@ -1,5 +1,4 @@
-//! The UVR planner: bounded construction of reconfiguration plans, the
-//! Verus mirror of `UvrPlanner.java`.
+//! The UVR planner: bounded construction of reconfiguration plans.
 //!
 //! Abstract versus concrete: the abstract capability is that UVR solves to
 //! create a plan; this is the concrete planner half, constructing bounded
@@ -29,9 +28,7 @@
 //! A simple leader change needs no membership plan: MoveLeader's empty prefix
 //! leaves a standalone Nominate, which the reducer commits in its own slot.
 //!
-//! The contracts are the JML contracts clause for clause. The mapping from
-//! JML to Verus, and the handful of facts JML carried implicitly, are set out
-//! in `README.md`.
+//! The contracts state the mathematical obligations directly.
 
 #[cfg(verus_only)]
 use crate::{primary_value, weight_value};
@@ -47,9 +44,8 @@ pub const MAX_VIEW: i64 = 0xFFFF_FFFF;
 #[cfg(verus_only)]
 verus! {
 
-/// Whether the arrays are in the reducer's scalar-array domain. The Java
-/// predicate is stated over the `Config` record's accessors; here it is
-/// arithmetic over array slots, the reducer's own shape.
+/// Whether the arrays are in the reducer's scalar-array domain: arithmetic
+/// over array slots, the reducer's own shape.
 pub open spec fn in_domain(nodes: &Vec<i64>, weights: &Vec<i64>) -> bool {
     nodes@.len() == weights@.len()
         && forall|j: int| #![trigger weights@[j]]
@@ -216,9 +212,9 @@ pub fn goal_met(
     }
 }
 
-/// A copy of the candidate's operations. The Java `Result` record aliases the
-/// candidate array by reference; these signatures borrow it, so the accept
-/// site copies here. The contract is exactly the copy: `result@ == ops@`.
+/// A copy of the candidate's operations. The signature that builds a
+/// `Result` borrows the candidate array, so the accept site copies here. The
+/// contract is exactly the copy: `result@ == ops@`.
 #[cfg_attr(verus_only, verus_spec(result =>
     ensures result@ == ops@,
 ))]

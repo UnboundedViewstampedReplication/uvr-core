@@ -1,18 +1,17 @@
 //! The UVR solver's reducer atom, scalar-array model: the Verus mirror.
 //!
-//! Abstract versus concrete: as in `UvrSolver.java`, this is the concrete
-//! reducer — an explicit iterative fold-left that validates and applies the
-//! plan and computes the resulting configuration and counters. Abstractly
-//! UVR solves to create a plan and folds it over the abstract configuration
-//! structures; the planner half lives in `planner.rs`. The imperative fold
-//! is the shape the prover carries, not a change to the mathematics.
+//! Abstract versus concrete: this is the concrete reducer — an explicit
+//! iterative fold-left that validates and applies the plan and computes the
+//! resulting configuration and counters. Abstractly UVR solves to create a
+//! plan and folds it over the abstract configuration structures; the planner
+//! half lives in `planner.rs`. The imperative fold is the shape the prover
+//! carries, not a change to the mathematics.
 //!
-//! This mirrors `UvrSolver.java` in the `solver/` folder: the operation
-//! alphabet, the legality rules, `applyOne`, the array helpers, `suffix`, and
-//! the three fold variants. The membership is parallel arrays: `nodes[i]`
-//! votes with `weights[i]`. The [`Op`], [`Config`] and [`Result`] records are
-//! data carriers at the boundary; inside the proved core every quantified law
-//! is arithmetic over array slots.
+//! It covers the operation alphabet, the legality rules, `apply_one`, the
+//! array helpers, `suffix`, and the three fold variants. The membership is
+//! parallel arrays: `nodes[i]` votes with `weights[i]`. The [`Op`], [`Config`]
+//! and [`Result`] records are data carriers at the boundary; inside the
+//! proved core every quantified law is arithmetic over array slots.
 //!
 //! The legality rules:
 //!
@@ -40,15 +39,14 @@
 //! in three loop shapes: indexed while, for-each with a stop flag, and
 //! head/tail recursion.
 //!
-//! The contracts are the JML contracts clause for clause. The mapping from
-//! JML to Verus, and the handful of facts JML carried implicitly, are set out
-//! in `README.md`. The planner sibling lives in [`planner`], a mirror of
-//! `UvrPlanner.java`, and reuses this reducer as its legality oracle.
+//! The contracts state the mathematical obligations directly. The planner
+//! sibling lives in [`planner`] and reuses this reducer as its legality
+//! oracle.
 
 #![cfg_attr(verus_only, feature(proc_macro_hygiene))]
 // The proof API deliberately uses &Vec rather than slices: spec-mode proof
 // code cannot use the Vec-to-slice Deref coercion. The ordinary range and
-// length forms are kept in the same shape as the proved Java contracts.
+// length forms are kept in the same shape as the proved contracts.
 #![allow(clippy::ptr_arg)]
 #![allow(clippy::manual_range_contains)]
 
@@ -58,11 +56,10 @@ use vstd::prelude::*;
 pub mod overlap;
 pub mod planner;
 
-// The mathematical functions the three pure methods denote. JML lets a pure
-// method be called in a specification and means the method's own value;
-// Verus separates the modes, so each pure method is dual-mode: the spec
-// function below carries the definition and the executable carries
-// `when_used_as_spec`, with the bridge clause in its contract.
+// The mathematical functions the dual-mode pairs denote. Verus separates
+// the modes: the spec function below carries the definition and the
+// executable carries `when_used_as_spec`, with the bridge clause in its
+// contract.
 
 #[cfg(verus_only)]
 verus! {
@@ -84,14 +81,12 @@ pub open spec fn index_from(nodes: &Vec<i64>, node: i64, i: int) -> int
     }
 }
 
-/// The first index of a node, or -1 when absent: the mathematical function
-/// the pure `indexOf` denotes.
+/// The first index of a node, or -1 when absent.
 pub open spec fn first_index(nodes: &Vec<i64>, node: i64) -> int {
     index_from(nodes, node, 0)
 }
 
-/// The weight a node votes with, or -1 when it is not a member: the
-/// mathematical function the pure `weightOf` denotes.
+/// The weight a node votes with, or -1 when it is not a member.
 pub open spec fn weight_value(nodes: &Vec<i64>, weights: &Vec<i64>, node: i64) -> i64 {
     let at = first_index(nodes, node);
     if at < 0 {
@@ -101,8 +96,7 @@ pub open spec fn weight_value(nodes: &Vec<i64>, weights: &Vec<i64>, node: i64) -
     }
 }
 
-/// The mathematical sum of the first `n` weights: the function the pure
-/// Java `sumTo` denotes.
+/// The mathematical sum of the first `n` weights.
 pub open spec fn sum_to(weights: &Vec<i64>, n: int) -> int
     recommends 0 <= n <= weights@.len(),
     decreases n
@@ -115,8 +109,7 @@ pub open spec fn sum_to(weights: &Vec<i64>, n: int) -> int
     }
 }
 
-/// Whether one operation is legal against this configuration: the
-/// mathematical function the pure `legal` denotes.
+/// Whether one operation is legal against this configuration.
 pub open spec fn is_legal(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> bool {
     match op {
         Op::Void => true,
@@ -185,11 +178,10 @@ pub open spec fn kth_positive_from(weights: &Vec<i64>, k: int, i: int) -> int
     }
 }
 
-/// The serving primary at a view: the mathematical function the pure
-/// `primaryNode` denotes. Positive-weight voters in configuration order,
-/// indexed by view modulo their count. No voters means no primary. The cycle
-/// slot is computed in `i64` so the specification and the executable denote
-/// the same modular reduction.
+/// The serving primary at a view. Positive-weight voters in configuration
+/// order, indexed by view modulo their count. No voters means no primary. The
+/// cycle slot is computed in `i64` so the specification and the executable
+/// denote the same modular reduction.
 pub open spec fn primary_value(nodes: &Vec<i64>, weights: &Vec<i64>, view: int) -> i64 {
     let count = positive_count(weights, weights@.len() as int);
     if count == 0 {
@@ -299,8 +291,8 @@ pub fn weight_of(nodes: &Vec<i64>, weights: &Vec<i64>, node: i64) -> i64 {
     if at < 0 { -1 } else { weights[at as usize] }
 }
 
-/// The total voting mass of a configuration: the function the pure Java
-/// `total` denotes. The floor a `Decrement` must not cross lives here.
+/// The total voting mass of a configuration. The floor a `Decrement` must
+/// not cross lives here.
 #[cfg_attr(verus_only, verus_spec(result =>
     requires
         weights@.len() < i32::MAX,
@@ -413,11 +405,11 @@ pub fn legal(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> bool {
 }
 
 /// The view movement of one operation: a Nominate's offset, zero for
-/// everything else. The Java helper takes only the operation; the fold's i64
-/// view counter carries the u32 view bound, so the mirror states legality
-/// against the configuration and derives the bound per constructor. The
-/// configuration bounds the nomination only through the contract, so the
-/// default build (contracts erased) sees the parameters as unused.
+/// everything else. Legality is stated against the configuration while the
+/// fold's i64 view counter carries the u32 view bound, so that bound is
+/// derived per constructor. The configuration bounds the nomination only
+/// through the contract, so the default build (contracts erased) sees the
+/// parameters as unused.
 #[allow(unused_variables)]
 #[cfg_attr(verus_only, verus_spec(result =>
     requires
@@ -612,9 +604,9 @@ pub fn remove_at(xs: &[i64], at: usize) -> Vec<i64> {
     out
 }
 
-/// A copy of a primitive array. The Java `Config` record wraps the caller's
-/// arrays by reference; these signatures borrow them, so the wrap sites copy
-/// here. The contract is exactly the copy: `result@ == xs@`.
+/// A copy of a primitive array. The signatures that build a `Config` borrow
+/// the caller's arrays, so they copy here. The contract is exactly the copy:
+/// `result@ == xs@`.
 #[cfg_attr(verus_only, verus_spec(result =>
     ensures result@ == xs@,
 ))]

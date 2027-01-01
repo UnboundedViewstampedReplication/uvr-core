@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.96"
 publish = false
-description = "Verus mirror of the UVR solver's reducer atom (solver/UvrSolver.java) and bounded planner (solver/UvrPlanner.java)."
+description = "Verus mirror of the UVR solver's reducer atom and bounded planner."
 
 # The Verus verification lane: `cargo verus verify --features verus`
 # (`verus/bootstrap.sh` installs the pinned toolchain). Specifications and

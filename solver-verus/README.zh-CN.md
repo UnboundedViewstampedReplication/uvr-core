@@ -1,9 +1,8 @@
 # UVR solver 与 planner 的 Verus 镜像
 
-`solver/` 下 Java 源码的 Rust/Verus 兄弟实现：`UvrSolver.java` 的 reducer 原子——
-操作字母表、合法性规则、`apply_one`、数组辅助函数、`suffix` 与三种 fold 变体——
-以及 `UvrPlanner.java` 的有界 planner，其契约逐条对应镜像。成员关系是并行数组：
-`nodes[i]` 以 `weights[i]` 投票。
+UVR solver 的 Rust/Verus 兄弟实现：reducer 原子——操作字母表、合法性规则、
+`apply_one`、数组辅助函数、`suffix` 与三种 fold 变体——以及有界 planner，其数学
+契约逐条陈述。成员关系是并行数组：`nodes[i]` 以 `weights[i]` 投票。
 
 ## 工具链
 
@@ -42,7 +41,7 @@ cargo test --locked
 
 测试通道报告二十个通过的场景：reducer 的替换、精确缩放往返、独立提名与拒绝测试；
 planner 的添加、移除、替换、移动 leader、无解与坏候选测试；以及七个 overlap 场景，
-覆盖 Java 示例、每个具名拒绝、原子 cast/abort、own-log 选择、活动卫兵与封闭域穷尽检查。
+覆盖既有示例、每个具名拒绝、原子 cast/abort、own-log 选择、活动卫兵与封闭域穷尽检查。
 
 ## Reducer 表面
 
@@ -79,9 +78,9 @@ planner 构造有界重构计划；只有当 reducer 完整消耗候选、且目
 
 ## Runtime-overlap 内核
 
-`overlap` 是经检查的 `solver/UvrOverlap.java` 内核的 Rust/Verus 直接移植。普通
+`overlap` 是经检查的 overlap 内核的直接 Rust/Verus 实现。普通
 Rust 构建擦除 Verus 契约后执行完全相同的函数体。标量数组、固定 witness、具名不变
-结果、`Runtime` 字段和转换卫兵保持 Java 语义；仅增加 Rust 全函数下标与显式数值界。
+结果、`Runtime` 字段和转换卫兵保持原有语义；仅增加 Rust 全函数下标与显式数值界。
 
 几何 witness 是 `valid_paper_pivot`：`active_q` 在**旧 era** 权重下构成严格多数（旧 era 的
 phase two），`prospective_q_prime` 在**新 era** 权重下构成严格多数（crossing ballot 的
@@ -104,23 +103,6 @@ P4/P5。`may_propose_at_new_ballot` 仅在 cast 之后、且 own-log 值等于�
 才允许该值；free report 允许所提供的值。不存在未经证明的 own-log 捷径。
 `may_choose_at_slot`、`may_choose_tail` 与 `response_set_preserved` 保留独立的逐 slot P7
 和固定响应集义务。不增加传输、C ABI、host wiring 或 liveness 机制。
-
-## JML 到 Verus 的映射
-
-- `requires` 变为 `requires`，`ensures` 变为 `ensures`，循环的
-  `maintaining` 变为 `invariant`，`decreasing` 变为 `decreases`。
-- 在规范中被调用的 JML 纯方法（`indexOf`、`weightOf`、`legal`、
-  `primaryNode`、`goalMet`）变为双模对：携带数学值的规范定义，加上一个
-  以桥接子句（`r == <规范函数>(...)`）指向它的可执行函数。
-- Java 的记录按引用别名数组；镜像的签名按借用接收，因此包装点通过
-  `copy_long` 与 `copy_ops` 复制，其契约恰是这次复制（`result@ == xs@`）。
-  同理，planner 被接受的证书按值相等携带候选的操作序列。
-- 空值性子句没有对应物：Rust 没有 null。封闭目标形状的析取对 Rust 枚举
-  是空真的，已略去。
-- `i32::MAX` 范围卫兵是 Rust 镜像事实：可执行下标扫描返回 `isize` 哨兵，
-  计数器是 `i64`，因此 Java `int` 模型的数组界被显式陈述。
-- `view_advance` 陈述针对配置的合法性，而 Java 辅助函数只接收操作，
-  于是 fold 的 `i64` 视图计数器能够按构造器证明其 u32 视图界。
 
 ## 证明形状
 
