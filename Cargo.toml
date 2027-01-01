@@ -34,19 +34,9 @@ exclude = ["maelstrom/", "store/", ".state/", "mise.toml", ".gitmodules"]
 name = "uvr"
 crate-type = ["rlib", "cdylib", "staticlib"]
 
-# The Maelstrom node. A binary, not a second crate: it needs the library and
-# nothing needs it, so it stays out of the published artifact's dependency
-# graph while still being built and tested by `cargo test --all-targets`.
-# Its dependencies (serde, serde_json) are the optional `maelstrom` feature's,
-# so a default-features consumer never builds it.
-[[bin]]
-name = "maelstrom-lin-kv"
-path = "src/bin/maelstrom-lin-kv/main.rs"
-required-features = ["maelstrom"]
-
 # The reconfiguration solver as the administrator's offline tool: given a
 # current and a target configuration file, it prints the legal operation
-# path as a per-slot plan (era and view each slot establishes, riders
+# path as a per-slot plan (era and view each slot establishes, nominations
 # included). The solver is the library's own code, ungated and std-only.
 [[bin]]
 name = "uvr-solve"
@@ -74,8 +64,7 @@ solver-verus = { path = "solver-verus", optional = true }
 
 # `serde` buys derives on the wire types only. It never becomes the wire format:
 # the binary codec in `wire` is normative so the spec §13.1 suffix budget stays
-# deterministic (decision P3). `maelstrom` adds the JSON debug bridge and the
-# Maelstrom node binary. The `serde` lane also carries the plan codec: the
+# deterministic (decision P3). The `serde` lane also carries the plan codec: the
 # JSONL plan artefact the leader's admin ingress accepts.
 [features]
 # The tbio-lifecycle boot-fence example (src/lifecycle/): the boot fence's
@@ -90,12 +79,6 @@ tbio-lifecycle = []
 trace = []
 default = []
 serde = ["dep:serde", "dep:serde_json"]
-# The `maelstrom-lin-kv` application carries the runtime-overlap kernel through
-# the specified C API (`docs/runtime-overlap-c-abi.md`), so `maelstrom` implies
-# `c-abi`: a `maelstrom-lin-kv` build without the kernel is unrepresentable, not
-# merely discouraged. The dependency stays gated by `c-abi` alone, and `default`
-# remains empty.
-maelstrom = ["serde", "dep:serde_json", "c-abi"]
 # The C ABI seams: the replica seam, the solver API and the runtime-overlap
 # kernel (`docs/runtime-overlap-c-abi.md`). The kernel is the `solver-verus`
 # path crate; nothing else follows from the feature.

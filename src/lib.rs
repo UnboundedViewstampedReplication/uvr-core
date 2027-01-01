@@ -18,7 +18,7 @@
 //! Modules: `ids`, `wire`, `configuration`, `journal`, `progress`, `observe`,
 //! `invariant`, `quorum`, `message`, `effects`, `backoff`, `lifecycle`,
 //! `replica`, `ingress`, `plan`, `solve`, `timeout`, `conformance`, plus
-//! `tbio_lifecycle` and `maelstrom_host` under their features; the C ABI seam
+//! `tbio_lifecycle` under its feature; the C ABI seam
 //! is `c_abi` (`src/c-abi-seam.rs`) and the WASM host seam is `wasm_seam`
 //! (`src/wasm-seam.rs`), gated `wasm`. `replica` splits into `normal` (§4),
 //! `view_change` (§9), `transfer` (§4, §10), `reincarnation`
@@ -26,7 +26,7 @@
 //! (`docs/uvr-durability-model.md`).
 
 // `deny`, not `forbid`: `observe` publishes a POD snapshot through a seqlock
-// and `c_abi` and `maelstrom_host` cross the C ABI. Each carries a scoped
+// and `c_abi` crosses the C ABI. Each carries a scoped
 // `#[allow(unsafe_code)]` with a doc comment naming the invariant that makes
 // it sound (`docs/architecture.md` B1). `forbid` would make those exceptions
 // unexpressible and push the unsafety into a separate crate, harder to audit.
@@ -102,10 +102,6 @@ pub mod invariant;
 pub mod journal;
 #[path = "lifecycle-seam.rs"]
 pub mod lifecycle;
-#[cfg(feature = "maelstrom")]
-#[path = "maelstrom-host/mod.rs"]
-#[allow(unsafe_code)]
-pub mod maelstrom_host;
 #[path = "message-model.rs"]
 pub mod message;
 #[path = "observe-facet.rs"]

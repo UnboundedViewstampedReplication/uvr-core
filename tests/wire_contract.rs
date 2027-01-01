@@ -1685,29 +1685,3 @@ fn serde_round_trip_ids() {
         assert_round_trip(tag);
     }
 }
-
-/// The binary-to-JSON debug bridge renders a datagram captured off the *binary* path,
-/// which is the whole point: a JSON-native debug path would exercise the wrong codec
-/// and prove nothing about the encoding that shipped.
-#[cfg(feature = "maelstrom")]
-#[test]
-fn unpack_to_json_renders_a_binary_header() {
-    let header = Header {
-        tag: Tag::PlannedViewChange,
-        view: Ballot::from_parts(Era::new(2), View::new(5)),
-        slot: Slot(77),
-    };
-    let bytes = encode(&header);
-
-    let rendered = uvr::wire::unpack_to_json::<Header>(&bytes).expect("must render");
-    assert!(
-        rendered.contains("PlannedViewChange"),
-        "rendered: {rendered}"
-    );
-    assert!(rendered.contains("77"), "rendered: {rendered}");
-
-    assert!(
-        uvr::wire::unpack_to_json::<Header>(&[0u8; 4]).is_err(),
-        "a short buffer must not render"
-    );
-}

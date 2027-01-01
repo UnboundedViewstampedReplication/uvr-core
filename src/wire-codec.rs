@@ -1005,30 +1005,3 @@ impl Unpack for Header {
         Ok(Header { tag, view, slot })
     }
 }
-
-// ---------------------------------------------------------------------------
-// JSON debug bridge
-// ---------------------------------------------------------------------------
-
-/// Renders a value decoded from the **binary** wire as JSON.
-///
-/// This is the mechanism that lets a debug or simulation harness stress the binary path
-/// while reading JSON: nodes append their raw binary in/out stream to a file and a
-/// post-mortem pass renders it. A JSON-native debug transport would exercise a codec
-/// that never ships and prove nothing about the one that does, which is the mistake W3
-/// was written to undo.
-///
-/// # Errors
-///
-/// As [`Unpack::unpack_from`]. A serialization failure is reported as
-/// [`Malformed::OutOfDomain`] rather than panicking; it is unreachable for the types in
-/// this crate, whose derived `Serialize` impls cover scalars and fieldless enums only,
-/// and stating it as an error arm keeps the bridge total like the rest of the module.
-#[cfg(feature = "maelstrom")]
-pub fn unpack_to_json<T>(bytes: &[u8]) -> Result<String, UnpackError>
-where
-    T: Unpack + serde::Serialize,
-{
-    let value = T::unpack_from(bytes)?;
-    serde_json::to_string(&value).map_err(|_| UnpackError::Malformed(Malformed::OutOfDomain))
-}

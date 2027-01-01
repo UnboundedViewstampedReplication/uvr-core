@@ -18,7 +18,7 @@
 //! dispensable while the logical frontier stands untouched; and a crash wipes the
 //! whole board, because memory is not durability. A host that wants durability
 //! journals the blackboard to disk behind the same [`Journal`] trait, on its own
-//! terms and in its own store: the `maelstrom-lin-kv` bin does exactly this,
+//! terms and in its own store: a host does exactly this,
 //! persisting accepted history through its own durable store. A unit or stress run
 //! that never reclaims at all is a legitimate configuration, not a leak.
 //!
