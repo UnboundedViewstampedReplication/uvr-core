@@ -291,8 +291,10 @@ impl PhaseTwo {
         self.record(to, &outcome);
     }
 
-    /// Submits one reconfiguration operation to `id`, the nomination it rides
-    /// included, as the Planner produced it.
+    /// Submits one reconfiguration operation to `id`, as the Planner
+    /// produced it. The `nomination` pair is inert on this path: the
+    /// pivot is always `None`, and `plan_reconfigure` reads the pair only
+    /// when a pivot arms the request.
     pub fn submit(&mut self, id: NodeId, op: SystemOperation, nomination: Option<(View, u32)>) {
         let outcome = self.harness.reconfigure_planned(id, op, None, nomination);
         assert!(
@@ -316,8 +318,10 @@ impl PhaseTwo {
     }
 
     /// Submits one establishing operation through the non-stop overlap
-    /// transition: the pivot's two vote sets and the nomination that rides
-    /// the operation's commit, as the Planner produced it. The outcome is
+    /// transition: the pivot's two vote sets and the plan's nomination
+    /// pair, which names the planned transition target. The path journals
+    /// only the establishing operation and enters that target by planned
+    /// evidence and install, as the Planner produced it. The outcome is
     /// returned, not asserted: a script states what it expects of it.
     pub fn submit_overlapping(
         &mut self,

@@ -241,9 +241,10 @@ fn rule1_frontiers_violated(old: &Progress, new: &Progress) -> bool {
 /// The one advance past that adjacency is the commit-time nomination walk
 /// (`docs/uvr-fuse.md` §4 step 4, the NOMINATE chapter of
 /// `docs/uvr-protocols.md`): under the per-slot era law a fused slab spans
-/// one era per establishing slot, and the riders the slab carries bump the
-/// serving view across every era the slab's commit establishes, in the one
-/// published transition, so the leader stays stable across the slab's eras.
+/// one era per establishing slot, and the standalone nominations the slab
+/// carries, each in its own slot, bump the serving view across every era
+/// the slab's commit establishes, in the one published transition, so the
+/// leader stays stable across the slab's eras.
 /// The gate admits the walk on the pair's own evidence, never on trust in
 /// how the candidate was built: the pair sits at the §1.3 [`Status::Normal`]
 /// equality (the bump re-selects no history, so `retained` joins `current`),

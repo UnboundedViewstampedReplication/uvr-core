@@ -1077,10 +1077,10 @@ pub enum SystemOperation {
     /// departure route; see [`Configuration::apply`].
     Leave(NodeId),
     /// A view increment carried as a compare-and-swap at a committed slot
-    /// (`docs/uvr-protocols.md`, the NOMINATE chapter). Moves no mass and no
-    /// membership: folded in era it yields the identical configuration, so
-    /// it rides the establishing batch of the era whose positive-weight
-    /// sequence changes, and a node applying it at commit bumps its view
+    /// (`docs/uvr-protocols.md`, the NOMINATE chapter). Standalone, it
+    /// occupies its own slot and leaves the era unchanged: moves no mass
+    /// and no membership, folded in era it yields the identical
+    /// configuration, and a node applying it at commit advances its view
     /// by `offset` when its published view number equals `from`. `from`
     /// names the view number the proposing leader believes the cluster
     /// holds, never a configuration-era claim; `offset` is strictly
@@ -1090,7 +1090,8 @@ pub enum SystemOperation {
         /// commits.
         from: View,
         /// The increment, strictly positive: the least offset that
-        /// re-elects the leader under the era this batch establishes.
+        /// re-elects the leader under the era its own slot folds in, the
+        /// era unchanged.
         offset: u32,
     },
     /// One reconfiguration: the sub-operations fold in order within ONE era, and
