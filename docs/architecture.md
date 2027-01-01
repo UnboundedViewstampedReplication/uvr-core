@@ -329,10 +329,13 @@ the obligation serves is pinned in `docs/uvr-protocols.md` (the solver chapter).
 
 A `lin-kv` node is one process with five surfaces. Two are spoken
 for and belong to the protocol alone: standard output carries the Maelstrom
-wire, and standard error carries the node log, one line per event, where a
-crash, a refusal or a violation must appear. Nothing a cluster administrator asks
-for is ever written to either. The other three are the cluster administrator's: files,
-the address book and the signals.
+wire, and the node log carries one line per event in the file
+`MAELSTROM_UVR_LOG` names, an ordinary diagnostic or a refused address book
+among them. Standard error is not the node log: it carries only crash-class
+lines, a refusal to start, a failed write-through, a crash, a violation or
+an invariant breach, never a log. Nothing a cluster administrator asks for
+is ever written to standard output or standard error. The other three are
+the cluster administrator's: files, the address book and the signals.
 
 ```mermaid
 flowchart LR
@@ -347,7 +350,7 @@ flowchart LR
     end
     NODE[The lin-kv host process]
     WIRE <-->|stdin and stdout| NODE
-    NODE -->|stderr, one line per event| LOG
+    NODE -->|the file MAELSTROM_UVR_LOG, one line per event| LOG
     BOOK -->|read on reload| NODE
     SIGNALS -->|SIGHUP: reload, SIGUSR1: dump| NODE
     NODE -->|one file per node, written whole| DUMP

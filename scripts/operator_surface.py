@@ -21,8 +21,9 @@ behind the host launcher: the address book, held as a map from host name
 to the set that supplied it, and a placeholder where the commit state
 would be read. The operator's file is a JSON object with one member,
 `hosts`, whose value is an array of strings. A file of any other shape
-is refused whole, with one line on stderr naming the reason and the
-file, and the map already held stays; an absent file is the empty set.
+is refused whole, with one line of the node's ordinary log naming the
+reason and the file, and the map already held stays; an absent file is
+the empty set.
 
 Standard library only.
 """
@@ -30,7 +31,6 @@ Standard library only.
 import json
 import os
 import signal
-import sys
 
 # The operator's roster file and the dump directory, by the names
 # `docs/architecture.md` gives them.
@@ -38,15 +38,26 @@ ADDRESS_BOOK = "MAELSTROM_UVR_ADDRESS_BOOK"
 DUMP_DIR = "MAELSTROM_UVR_DUMP_DIR"
 # The one set the operator's file supplies, under the name the dump gives it.
 OPERATOR = "operator"
-# The wrapper's own line on stderr: it names the component that spoke,
-# never the node's log grammar, which belongs to the launcher.
-PREFIX = "maelstrom_driver:"
+# The node's ordinary log sink this surface's refusals are written to,
+# installed by the host launcher before the surface is built. No sink
+# installed means no node log, and the line is discarded exactly as an
+# unset log switch discards an ordinary line.
+_SINK = None
+
+
+def route(sink):
+    """Installs the sink every refusal is written to: one callable taking
+    the reason text — the node's ordinary log line, by the host launcher."""
+    global _SINK
+    _SINK = sink
 
 
 def refuse(reason):
-    """One line on stderr naming why something was refused: the wrapper's
-    refusals and failures, and nothing else."""
-    print(f"{PREFIX} {reason}", file=sys.stderr)
+    """One line in the node's ordinary log naming why something was
+    refused: the wrapper's refusals and failures, and nothing else.
+    Never the error descriptor: a refusal of this surface is ordinary."""
+    if _SINK is not None:
+        _SINK(reason)
 
 
 def read_book(path):

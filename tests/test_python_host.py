@@ -581,5 +581,27 @@ class LinKvLibrarySelection(PythonHostCase):
                              f"{node.label} wrote to stderr")
 
 
+class LinKvStartupRefusal(PythonHostCase):
+    """Scenario six: an invalid address book at startup is an ordinary
+    refusal — one line in the node's log, naming the reason and the file,
+    and no line on the harness's error channel, which crash-class lines
+    alone occupy."""
+
+    def test_an_invalid_address_book_is_refused_in_the_log(self):
+        book = Path(self.directory) / "book.json"
+        book.write_text("this is not JSON", encoding="utf-8")
+        nodes = self.spawn(1, env={"MAELSTROM_UVR_ADDRESS_BOOK": str(book)})
+        node = nodes[0]
+
+        # The refusal fires while the process starts, before `init` opens
+        # the log, and it is still a line of that log once init has run.
+        time.sleep(0.2)
+        self.assertEqual(node.stderr_lines(), [],
+                         "an ordinary refusal is never on stderr")
+        log = node.logfile()
+        self.assertIn("address book", log, log)
+        self.assertIn(str(book), log, log)
+
+
 if __name__ == "__main__":
     unittest.main()

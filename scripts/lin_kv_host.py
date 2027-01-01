@@ -33,12 +33,10 @@ because the seam cannot express them rather than because they were skipped:
 Stdout carries the protocol and nothing else. The node's ordinary diagnostics
 go to the file `MAELSTROM_UVR_LOG` names, one line per event with the node's
 name leading; an unset switch discards them and a path that cannot be opened
-refuses the start. Stderr carries only a refusal to start, a failed
-write-through and an unhandled failure: a crash, a violation or an invariant
-breach, never a log. The replica library writes its own ordinary diagnostics
-on the process's standard error, so while the switch names a file the node
-redirects that descriptor into the file and keeps the descriptor that still
-reaches the harness for its own crash-class lines.
+refuses the start. Ordinary refusals of this host, a refused address book
+among them, are lines of that log, startup ones included. Stderr carries only
+a refusal to start, a failed write-through and an unhandled failure: a
+crash, a violation or an invariant breach, never a log.
 
 Standard library only.
 """
@@ -50,7 +48,6 @@ import selectors
 import struct
 import sys
 import time
-import traceback
 
 import operator_surface
 import uvr_replica_ffi as ffi
@@ -206,49 +203,49 @@ def failed(client_id, request_num, code, text):
 class Log:
     """The node's ordinary diagnostics: one line per event, the node's name
     leading, appended to the file `MAELSTROM_UVR_LOG` names. An unset switch
-    discards them; a path that cannot be opened refuses the start.
+    discards them; a path that cannot be opened refuses the start. A line
+    written before the start opens the file, a startup refusal among them,
+    is held and written when it does.
 
-    The channel law reaches further than this host's own writing: the
-    replica library emits its ordinary diagnostics on the process's standard
-    error, which this host's protocol does not own. When the switch names a
-    file, standard error is redirected into that file for as long as the
-    node runs, so the harness's error channel carries crash-class lines
-    only; this host's own crash lines go to the descriptor it saved, which
-    is the one that still reaches the harness."""
+    Crash-class lines are not this channel's: a refusal to start, a failed
+    write-through and an unhandled failure leave on the process's standard
+    error, the descriptor the harness reads, which the node never
+    redirects."""
 
     def __init__(self, path):
         self.path = path or ""
         self.node = ""
         self.handle = None
-        self.saved = None
+        self.pending = []
 
     def start(self, node):
-        """Opens the switch's file under the node's name and takes the error
-        descriptor with it. Raises `OSError` when the path cannot be
+        """Opens the switch's file under the node's name and writes the
+        lines held before it. Raises `OSError` when the path cannot be
         opened."""
         self.node = node
         if not self.path:
             return
         self.handle = open(self.path, "a", encoding="utf-8")
-        self.saved = os.dup(2)
-        os.dup2(self.handle.fileno(), 2)
+        held, self.pending = self.pending, []
+        for channel, text in held:
+            self.line(channel, text)
 
     def line(self, channel, text):
-        """One diagnostic line, discarded when the switch names no file."""
+        """One diagnostic line, discarded when the switch names no file;
+        held until the start opens the file when the switch names one that
+        is not open yet."""
+        if not self.path:
+            return
         if self.handle is None:
+            self.pending.append((channel, text))
             return
         self.handle.write(f"{self.node} {channel}: {text}\n")
         self.handle.flush()
 
     def crash(self, text):
-        """One crash-class line on the descriptor the harness reads:
-        standard error is the node's log while the switch names a file, so
-        the saved descriptor is the channel that still reaches the
-        operator."""
-        if self.saved is not None:
-            os.write(self.saved, (text + "\n").encode("utf-8", "replace"))
-        else:
-            print(text, file=sys.stderr)
+        """One crash-class line on standard error, the descriptor the
+        harness reads."""
+        print(text, file=sys.stderr)
 
 
 class Identity:
@@ -1368,19 +1365,10 @@ def main(argv=None):
         print(f"lin-kv: {reason}", file=sys.stderr)
         return 2
     log = Log(os.environ.get(LOG_SWITCH, ""))
+    operator_surface.route(lambda reason: log.line("surface", reason))
     surface = LinKvSurface("")
     surface.install()
-    try:
-        return run(api, log, surface)
-    except SystemExit:
-        raise
-    except BaseException:
-        # While the switch names a file, standard error is the node's log:
-        # the traceback is copied to the descriptor that still reaches the
-        # harness, so an unexpected failure is never invisible.
-        if log.saved is not None:
-            log.crash(traceback.format_exc().rstrip())
-        raise
+    return run(api, log, surface)
 
 
 if __name__ == "__main__":
