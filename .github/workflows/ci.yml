@@ -105,12 +105,10 @@ jobs:
           cargo test --locked --manifest-path solver-verus/Cargo.toml
           cargo test --features c-abi --lib --bins --tests
           cargo clippy --all-targets --all-features -- -D warnings
-          # The test lane runs fast first, then slow: the default-feature
-          # run compiles the maelstrom adapter tests to nothing and never
-          # boots the harness (the library, not the harness, is the
-          # deliverable); the second, slower run is the full feature set,
-          # driving the real maelstrom-lin-kv binary end to end and building
-          # the sysadmin_tool operator binary its format tests spawn.
+          # The test lane runs the default-feature library and bins first,
+          # then the all-feature set. The Maelstrom workbench itself is not
+          # a cargo test: the real Python host runs in the image battery
+          # below.
           cargo test --lib --bins --tests
           cargo test --all-features --lib --bins --tests
           # The doc tests under every feature, so a feature-gated module's
@@ -128,10 +126,9 @@ jobs:
           # reports and lab book).
           ! (git ls-files | rg -v '^maelstrom|^study/|^formal/|\.github/' | xargs rg -n 'item[0-9]')
 
-  # The Maelstrom battery, on the tag push: the full feature set drives the
-  # real maelstrom-lin-kv binary end to end, the slow lane a release must
-  # have passed. The publish job waits for it, so a release never publishes
-  # over a red battery.
+  # The full-feature Rust suite, on the tag push. The real Python-host
+  # Maelstrom battery runs from the pre-baked image below, and the publish
+  # job waits for it, so a release never publishes over a red battery.
   release-maelstrom:
     name: release-maelstrom
     if: github.ref_type == 'tag'
@@ -149,7 +146,7 @@ jobs:
 
   # The pre-baked testing image: every tool the nemesis battery needs — the
   # JDK, Leiningen, the harness's Maven dependencies, gnuplot, Python, the
-  # node binary and the C-ABI library — is baked into one image and pushed to
+  # Python node and the C-ABI library — is baked into one image and pushed to
   # GHCR. It builds in parallel with the tag's other lanes; the battery below
   # only pulls it. The image architecture matches the builder's, so the same
   # Dockerfile builds arm64 under colima on the author's Mac and x86 here.
