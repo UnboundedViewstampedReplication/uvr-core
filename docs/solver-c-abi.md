@@ -9,12 +9,7 @@ additional surface in `include/uvr.h`.
 The surface is a shim, not an architecture. The solver is a pure function; the
 Rust family supplies the complete solver C API documented here. Its native
 production implementation and its Verus-proved sibling are siblings within
-that family. The Zig family is the
-other algorithm language family: it has a native Planner, Reducer and
-runtime-overlap kernel, but this document does not claim a Zig Planner-protocol
-C ABI. The Java/OpenJML solver
-is a proof-of-concept expression of the same mathematics, not a third family.
-Lean-to-C is an unadvertised side feasibility spike. The C ABI is the shared
+that family. Lean-to-C is an unadvertised side feasibility spike. The C ABI is the shared
 embedding surface for the algorithmic capabilities; it does not turn host glue
 or a replica application into part of the translated algorithm.
 
@@ -161,8 +156,8 @@ frontiers through its own transitions.
 Python `ctypes` drives the selected core implementation directly: the Rust
 family's `uvr_solve`, `uvr_plan`, `uvr_fold` and `uvr_leader` share one
 caller-buffered, stateless calling convention, while the Reducer and overlap
-kernel also have Zig-family C ABI exports. This document does not claim a Zig
-Planner-protocol C ABI. For the lin-kv workload the Python host owns
+kernel also have Zig-family C ABI exports.
+For the lin-kv workload the Python host owns
 everything a host owns: the JSON protocol, the lin-kv state, the identity
 map, the address book, the clock, the timers and the persistence, and it
 drives the replica seam and the Planner over the library its command line

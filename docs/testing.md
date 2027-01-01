@@ -33,11 +33,9 @@ default in the battery.
 ## Multiple expressions of the algorithm
 
 Each algorithm language family owns native evidence for its own
-implementation. The two families are Rust and Zig. The Rust family contains
+implementation. The Rust family contains
 the native production implementation and its Verus-proved sibling; the Zig
-family contains its native implementation. The Java/OpenJML solver is a
-proof-of-concept expression of the same mathematics, not a third algorithm
-language family. These suites exercise the language-level operations,
+family contains its native implementation. These suites exercise the language-level operations,
 contracts, invariants and finite domains directly. A foreign caller cannot
 replace that evidence: C ABI parity can show equal boundary answers, but it
 cannot show that a language's internal proof obligations or native exhaustive

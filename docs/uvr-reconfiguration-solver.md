@@ -3,11 +3,8 @@
 UVR is constructed over era-and-view where other treatments of Viewstamped
 Replication use epoch-and-view. The reconfiguration solver is the component
 that turns a reconfiguration intent into the plan of reconfiguration
-operations that keeps the crash-safe quorum invariants at every step. Its two
-algorithm language families are Rust and Zig. The Rust family contains the
-native production Planner and its Verus-proved sibling. The Java/OpenJML
-solver is a proof-of-concept expression of the same mathematics, not a third
-family.
+operations that keeps the crash-safe quorum invariants at every step. The Rust family contains the
+native production Planner and its Verus-proved sibling.
 
 ## Scope
 
@@ -20,11 +17,6 @@ OpenJML discharges against the same invariants.
 
 Trusted, outside the proof:
 
-- The JDK and the JVM, bounded by their published specifications. OpenJML's
-  library contracts axiomatise them; hand-written model fields shrink this
-  further but never to nothing.
-- The OpenJML, ESC and SMT stack: a discharged proof is relative to its
-  checker, as every such proof is.
 - Spec adequacy, that the contracts state the algorithm's invariants. That is
   discharged where the Lean theorem lives, not by OpenJML.
 - The host, which must provide the affordances the protocol requires, durable
@@ -100,13 +92,7 @@ quorum arithmetic never has to span both populations at full size.
 
 Within the Rust family, the native production implementation and the
 Verus-proved sibling carry the four-intent Planner contract: the `Intent`
-type, the `uvr_plan` entry and the Verus `Goal` of the same four kinds. The
-Zig family has a native Planner with its own goal interface; this document
-does not claim a Zig Planner-protocol C ABI. The Java/OpenJML proof-of-concept
-still speaks the two-configuration path: it is handed the current membership
-and the goal membership and asked for the establishing path alone. The
-divergence is stated rather than hidden, and this document makes no claim of
-alignment.
+type, the `uvr_plan` entry and the Verus `Goal` of the same four kinds.
 
 A plan is not required to be minimal, only not pathological. The fuse
 construct applies a step atomically, so extra steps cost only extra era and
@@ -118,12 +104,6 @@ so an empty result is a proof that no legal plan exists in that space, and
 wraparound is refused outright rather than clamped or continued.
 
 ## Construction order
-
-Contracts before bodies. The solver's methods are declared with their JML
-invariants while the bodies are stubs that throw `NotImplementedError`, and the
-proof obligations are discharged against that surface before any implementation
-exists. Only then are the bodies written, in whatever loop technology the
-contracts require: the code serves the proof, never the other way round.
 
 ## The invariants maintained
 
@@ -191,8 +171,6 @@ paper's repetitive construct, which is Hoare's iteration rule in the small.
   preservation step is the executable form of the atomic acceptance lemmas; JML
   `maintaining` is the same induction in machine form, and the loop
   `decreasing` is the envelope's finite operation count.
-- The OpenJML discharge: every plan the solver returns yields only histories
-  satisfying those invariants, for all inputs meeting the precondition.
 
 The lemma inventory maps contract for contract: majority intersection to the
 batch postcondition, era-follows-the-log to the per-slot fold, the view-jump

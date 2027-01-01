@@ -17,7 +17,6 @@ study/agent366-papers-offline/
 .lake/
 
 # Zig build cache (regenerable via zig/build.sh); zig test's tmpDir root
-.zig-cache/
 
 # Promptfoo config and cache (panel review)
 .promptfoo/

@@ -160,9 +160,7 @@ pub fn in_reducer_domain(c: &Config) -> bool {
     true
 }
 
-/// The goal predicate, executable form. The contract is the goal predicate
-/// itself plus the per-goal clauses OpenJML carries through the acceptance
-/// path.
+/// The goal predicate, executable form.
 #[cfg_attr(verus_only, verus_spec(result =>
     requires
         start_nodes@.len() == start_weights@.len(),
