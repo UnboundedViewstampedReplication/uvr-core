@@ -155,8 +155,7 @@ frontiers through its own transitions.
 
 Python `ctypes` drives the selected core implementation directly: the Rust
 family's `uvr_solve`, `uvr_plan`, `uvr_fold` and `uvr_leader` share one
-caller-buffered, stateless calling convention, while the Reducer and overlap
-kernel also have Zig-family C ABI exports.
+caller-buffered, stateless calling convention.
 For the lin-kv workload the Python host owns
 everything a host owns: the JSON protocol, the lin-kv state, the identity
 map, the address book, the clock, the timers and the persistence, and it

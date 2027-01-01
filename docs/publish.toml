@@ -5,18 +5,18 @@
 # were last certified as rendered by review of the built site, and a
 # source that changed since must be re-verified and re-stamped.
 
-root = "44842a6e16793e2909ae53799a89d74304b479bf5819fde86aedf1f5da5a06f0"
+root = "dd9332b8cb55f085a924537ce7504a8c8a6d43498a080c37b84c92a0b736db9f"
 
 [pages]
-"architecture.md" = { source = "architecture.md", sha256 = "fa84c4e2162438cdb209901253e44f27fcef6ae7dcd4da81f7b1ebad15bde035" }
+"architecture.md" = { source = "architecture.md", sha256 = "8633ad3c7acfe5a03091bd6526a195ad844f4a06244d8dd029f71e9c8531228f" }
 "clients.md" = { source = "clients.md", sha256 = "9896d4391c1135ca22223d69349d4bd9bf5cff407b7ddc187ee79b12d33b4154" }
 "glossary_terms.md" = { source = "glossary_terms.md", sha256 = "6c82d8022bd369b79249e8058142613a318fb610139065a3849f88447ad3542e" }
-"index.md" = { source = "../README.md", sha256 = "c23286ec1e8623e2c37e974888ff70fb6e56944204cb7c2ce8ce4a395f644de2" }
+"index.md" = { source = "../README.md", sha256 = "9c12710e6db75b34a69c0d39bd03453e63c48bd3fab7f64faddfd4dfb9fe14c4" }
 "phase-two-forever.md" = { source = "phase-two-forever.md", sha256 = "c40167c817fe7e73571e3c30794b0fd3b1df4a46e5d9a006a39fcef6cd1f09fe" }
 "planner-protocol.md" = { source = "planner-protocol.md", sha256 = "730f83d7f6c49574e189c5e7ef2f629f7b8b1cd36bdd1fae51d8572984931727" }
 "runtime-overlap-c-abi.md" = { source = "runtime-overlap-c-abi.md", sha256 = "8e0d35106832ec7d1ae8523d188dfe3b958338259c187672126baf935c4b7af9" }
-"solver-c-abi.md" = { source = "solver-c-abi.md", sha256 = "bfe8ec7b9bd48930cbce4f4c2150e5efa176275db807b30637eac7788c351e6a" }
-"testing.md" = { source = "testing.md", sha256 = "446c36f5cdb5607dcdd2c96f710caa8f5d3412bcc482fafd0ddf8fb64da27749" }
+"solver-c-abi.md" = { source = "solver-c-abi.md", sha256 = "fbcb83894c79f326fd0039e2b48dd3b88309cc8a1f41e1b71e9949b0f9df91c5" }
+"testing.md" = { source = "testing.md", sha256 = "0621d61dabad80e790f2120998047c50bf1f7b69be0b774f9abaf39a67aa6e02" }
 "uvr-application-protocol.md" = { source = "uvr-application-protocol.md", sha256 = "1f7f68ff018986157308f437ef9f6793a987e486d06cef340373c96b0156a577" }
 "uvr-durability-model.md" = { source = "uvr-durability-model.md", sha256 = "d9ea8b8babb641883510589721948ac672d543e09fe453ede9d6b2196a2512de" }
 "uvr-fuse.md" = { source = "uvr-fuse.md", sha256 = "87389c28a709c8407a7fcd51558297b889c5c5dab62faaf983bff4ef564cb2ba" }

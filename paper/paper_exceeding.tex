@@ -499,8 +499,7 @@ The core is a sans-I/O Rust library: the crash-stop lifecycle example is
 \texttt{lifecycle-seam.rs} over the disk seam of \texttt{src/lifecycle/},
 and the \texttt{Stopped} marker, the resilient read and the boot verdict are
 its types.
-The constructive solver carries Java/OpenJML definitions in \texttt{solver/}
-and Rust/Verus proofs in \texttt{solver-verus/}.
+The constructive solver carries Rust/Verus proofs in \texttt{solver-verus/}.
 The model-checked properties are the TLA+ models in \texttt{formal/uvr-tla/}:
 \texttt{VrrCoreEras} for one reconfiguration boundary and
 \texttt{VrrCoreReincarnation} for the reincarnation sequence, whose

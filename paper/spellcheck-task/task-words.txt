@@ -13,8 +13,6 @@
 # both; they are deliberately absent from this list.
 
 JML
-OpenJML
-OpenJML's
 TLA
 TLA+
 Paxos

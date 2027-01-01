@@ -34,8 +34,7 @@ default in the battery.
 
 Each algorithm language family owns native evidence for its own
 implementation. The Rust family contains
-the native production implementation and its Verus-proved sibling; the Zig
-family contains its native implementation. These suites exercise the language-level operations,
+the native production implementation and its Verus-proved sibling. These suites exercise the language-level operations,
 contracts, invariants and finite domains directly. A foreign caller cannot
 replace that evidence: C ABI parity can show equal boundary answers, but it
 cannot show that a language's internal proof obligations or native exhaustive
@@ -48,8 +47,7 @@ For the pivot this means complete transition sequences over valid and refused
 evidence, ballots, guards, casts, aborts and installs, with each next call
 receiving the exact runtime bytes returned by the preceding call. For the
 solver calls, parity is claimed only for exported surfaces: the Rust family
-exports `uvr_solve`, `uvr_plan`, `uvr_fold` and `uvr_leader`; the Zig family
-exports `uvr_fold` and the overlap calls. The Rust Planner and the shared
+exports `uvr_solve`, `uvr_plan`, `uvr_fold` and `uvr_leader`. The Rust Planner and the shared
 Reducer domains include refusals and counter boundaries. Domain bounds and enumeration counts
 are part of the recorded evidence; a choreography is illustrative and does not
 stand in for exhaustion.
@@ -65,8 +63,7 @@ all pairs of three-member quorum masks, and leader indices 0 through 3. The
 parity choreography also drives one stateful sequence through all eight
 overlap calls, named refusal cases, malformed requests and optional C
 pointers. The request sweep and choreography are distinct evidence: the
-former exhausts that bounded opening-message domain, while the Zig native
-suite exhausts the kernel transition lattice.
+former exhausts that bounded opening-message domain.
 
 Deterministic scenario testing and the nemesis battery are separate lanes, and
 only one of them is a Maelstrom run. The deterministic scenario tests
@@ -74,9 +71,8 @@ force-feed a fixed message sequence to one selected core implementation and
 assert the transitions that follow; each implementation carries its own
 deterministic suite, and none of it is called Maelstrom, stress or partition
 testing. A Maelstrom run is a non-deterministic nemesis run under
-`maelstrom/`'s simulated network, and it drives the `lin-kv` node. The Zig
-library exports no host or replica seam, so the `lin-kv` nemesis run uses the
-Rust family.
+`maelstrom/`'s simulated network, and it drives the `lin-kv` node. The
+`lin-kv` nemesis run uses the Rust family.
 
 Browser JavaScript/WASM is a
 different host arrangement with its own host obligations and browser tests;

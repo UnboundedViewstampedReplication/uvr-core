@@ -12,13 +12,12 @@ The solver certifies one thing: code constructed as the algorithm cannot emit
 a plan outside the algorithm. It does not certify a demo, a deployment, or the
 implementation of the rest of the system. The algorithm is stated in the paper
 and proved in Lean and TLA+; the Rust family's novel solver parts are checked
-with Verus, and the Java/OpenJML proof-of-concept carries JML contracts that
-OpenJML discharges against the same invariants.
+with Verus.
 
 Trusted, outside the proof:
 
 - Spec adequacy, that the contracts state the algorithm's invariants. That is
-  discharged where the Lean theorem lives, not by OpenJML.
+  discharged where the Lean theorem lives.
 - The host, which must provide the affordances the protocol requires, durable
   boot markers and identity custody, and must not violate them. Stating the
   host contract is the solver's business; honouring it is the implementer's.
@@ -103,8 +102,6 @@ is not offered. The search is exhaustive over the mover set,
 so an empty result is a proof that no legal plan exists in that space, and
 wraparound is refused outright rather than clamped or continued.
 
-## Construction order
-
 ## The invariants maintained
 
 A plan step is a state of configuration, era, serving view and next slot,
@@ -168,9 +165,7 @@ reduction yields the requested successor configuration. Two proofs meet at the
 paper's repetitive construct, which is Hoare's iteration rule in the small.
 
 - The Lean theorem: any history satisfying the invariants agrees. Its
-  preservation step is the executable form of the atomic acceptance lemmas; JML
-  `maintaining` is the same induction in machine form, and the loop
-  `decreasing` is the envelope's finite operation count.
+  preservation step is the executable form of the atomic acceptance lemmas.
 
 The lemma inventory maps contract for contract: majority intersection to the
 batch postcondition, era-follows-the-log to the per-slot fold, the view-jump
