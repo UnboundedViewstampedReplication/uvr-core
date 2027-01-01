@@ -14,14 +14,22 @@ The heavier TigerBeetle-derived boot-fence example is separate from these
 lightweight harnesses.
 
 This process succeeds the retired C99 launcher as the foreign-host
-demonstration of the C ABI: it owns nothing but stdin's bytes, newline
-framing and the hundred-millisecond polling clock, which is the host's TICK.
-Every complete Maelstrom line goes through `uvr_host_line`, every idle
-hundred milliseconds through `uvr_host_tick`, and EOF through
-`uvr_host_eof` (`src/maelstrom-host/mod.rs`). The launcher behind those
-calls owns the JSON, the identity mapping, the persistence, the timers and
-the lin-kv application, exactly as it did for the C99 launcher; any protocol
-logic written here would be a second expression, and there is none.
+demonstration of the C ABI: it owns stdin's bytes, newline framing, the
+hundred-millisecond polling clock that is the host's TICK, and the
+operator's two signals over this wrapper's own state. Every complete
+Maelstrom line goes through `uvr_host_line`, every idle hundred
+milliseconds through `uvr_host_tick`, and EOF through `uvr_host_eof`
+(`src/maelstrom-host/mod.rs`). The launcher behind those calls owns the
+JSON, the identity mapping, the persistence, the timers and the lin-kv
+application, exactly as it did for the C99 launcher; any protocol logic
+written here would be a second expression, and there is none.
+
+The two signals are this process's, not the launcher's: `SIGHUP` reloads
+this wrapper's address book from disk and `SIGUSR1` writes this wrapper's
+own state to a dump file, each performed by the polling loop between the
+inputs above and never in the handler that records it
+(`scripts/operator_surface.py`). That state is this wrapper's alone and
+unconnected to the application behind the launcher.
 
 The library is named on the command line, never discovered implicitly:
 
@@ -35,6 +43,7 @@ import os
 import select
 import sys
 
+import operator_surface
 import uvr_replica_ffi
 
 # One Maelstrom clock tick is 100 ms of idleness; the launcher counts its
@@ -44,16 +53,19 @@ TICK_SECONDS = 0.1
 CHUNK = 4096
 
 
-def pump(host, source):
+def pump(host, source, surface):
     """The C99 launcher's loop, over one readable stream of stdin bytes.
 
     A hundred milliseconds without bytes is one tick. A line is whatever
     ended in a newline; the launcher is fed every non-empty line as it
     arrived, and its refusal is this process's failure. EOF is fed through
     `uvr_host_eof` and ends the pump; a trailing fragment without its
-    newline is dropped, as the C99 launcher dropped it."""
+    newline is dropped, as the C99 launcher dropped it. The operator's
+    signals are recorded by their handlers and performed here, between the
+    inputs this loop drives (`scripts/operator_surface.py`)."""
     pending = bytearray()
     while True:
+        surface.drain()
         readable, _, _ = select.select([source], [], [], TICK_SECONDS)
         if not readable:
             host.tick()
@@ -87,13 +99,20 @@ def main():
         "library",
         help="the built c-abi library, e.g. target/debug/libuvr.dylib",
     )
+    parser.add_argument(
+        "--name",
+        default="node",
+        help="the node id the state dump file is named by (default: node)",
+    )
     arguments = parser.parse_args()
     try:
         host = uvr_replica_ffi.Host(uvr_replica_ffi.load(arguments.library))
     except uvr_replica_ffi.UvrError as reason:
         parser.error(str(reason))
+    surface = operator_surface.OperatorSurface(arguments.name)
+    surface.install()
     try:
-        return pump(host, sys.stdin)
+        return pump(host, sys.stdin, surface)
     except uvr_replica_ffi.UvrHostLineError:
         # The launcher named the reason on stderr, as it did for the C99
         # launcher.
