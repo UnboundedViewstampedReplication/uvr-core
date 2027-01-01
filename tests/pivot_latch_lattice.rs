@@ -20,11 +20,13 @@
 //! mid-collection is this machine's own property, not only the shield's.
 //!
 //! The arming state, rigged through the public interface only: a fresh
-//! identity provisions as the weight-2 member `n0` of an N-node order
-//! (the rigged quorum: the leader's weight rides in `qII`, the rest of
-//! the membership rides in `qI`), promotes itself to the primary of
-//! `(1, 0)`, proposes the establishing `Increment(n1)` with the pivot,
-//! and the `qII` commit folds era 2 and solicits planned evidence from
+//! identity provisions at the unit weight §8.7.2 fixes for every
+//! founding member, promotes itself to the primary of `(1, 0)`,
+//! proposes the establishing `Increment(n1)` with the pivot of the
+//! era's two tight quorums (§8.7.6: `qI` a view-change quorum under
+//! `config(e+1)`, where the operation raises `n1` to weight 2, `qII` a
+//! commit quorum under `config(e)`, the intersection exactly `n0`), and
+//! the `qII` commit folds era 2 and solicits planned evidence from
 //! `qI − {L}`. The quorum object is swapped per cluster size, the
 //! owner's 3 to 6 sweep, and the fixtures journal on a
 //! `SegmentedBlackboard`, the reference blackboard fulfilment of the
@@ -53,20 +55,28 @@
 //!   that answer at every position short of completion, or never
 //!   (`k + 1`);
 //! - the intruder axis: a planned answer from each `qII`-only member,
-//!   the heavy vote set, delivered before any real answer (one per
+//!   the commit vote set, delivered before any real answer (one per
 //!   distinct intruder plus none; the membership guard is per-delivery
 //!   and position-free, so one materialisation pins it).
 //!
 //! ```text
-//! size | qI − {L}      | qII − {L} | k | k! | 4^k | dup | fence | intruder | cases
-//! -----+---------------+-----------+---+----+-----+-----+-------+----------+------
-//!   3  | n2            | n1        | 1 |  1 |   4 |  2  |   2   |    2     |    32
-//!   4  | n2, n3        | n1        | 2 |  2 |  16 |  2  |   3   |    2     |   384
-//!   5  | n3, n4        | n1, n2    | 2 |  2 |  16 |  2  |   3   |    3     |   576
-//!   6  | n3, n4, n5    | n1, n2    | 3 |  6 |  64 |  2  |   4   |    3     |  9216
+//! size | qI − {L}  | qII − {L}  | k | k! | 4^k | dup | fence | intruder | cases
+//! -----+-----------+------------+---+----+-----+-----+-------+----------+------
+//!   3  | n1        | n2         | 1 |  1 |   4 |  2  |   2   |    2     |    32
+//!   4  | n1        | n2, n3     | 1 |  1 |   4 |  2  |   2   |    3     |    48
+//!   5  | n1, n2    | n3, n4     | 2 |  2 |  16 |  2  |   3   |    3     |   576
+//!   6  | n1, n2    | n3, n4, n5 | 2 |  2 |  16 |  2  |   3   |    4     |   768
 //! ```
 //!
-//! 10208 cases in all. What each arm asserts, and the reason it can fail:
+//! 1424 cases in all. The split is arithmetic, not a choice: under a
+//! unit-weight genesis `qI` must reach `config(e+1)`'s threshold with
+//! `n1` raised to 2 and `qII` must reach `config(e)`'s with every
+//! member at 1, and [`answerer_count`] shows those two bounds meet at
+//! one `k` at every size — so each set weighs exactly its era's
+//! threshold, every vote in it is needed, and the intersection is the
+//! leader alone.
+//!
+//! What each arm asserts, and the reason it can fail:
 //!
 //! 1. the quorum arm: the switch publishes on exactly the delivery whose
 //!    sender is the last first-answerer of `qI − {L}`, and no earlier
@@ -134,7 +144,7 @@ const CASE_TICK: u64 = 100;
 
 /// The lattice's documented extent, cross-checked by the test itself so
 /// the table above and the enumeration cannot drift apart.
-const CASES: u64 = 10_208;
+const CASES: u64 = 1_424;
 
 type TestReplica = Replica<SegmentedBlackboard>;
 
@@ -142,26 +152,31 @@ type TestReplica = Replica<SegmentedBlackboard>;
 // The rigged quorum: the quorum object swapped per cluster size, 3 to 6.
 // ---------------------------------------------------------------------------
 
-/// The `qII − {L}` vote set: the members whose `PrepareOk` commits the
-/// establishing entry, the old era's phase two. Weight 3 of the era-1
-/// threshold for sizes 3 and 4, weight 4 for sizes 5 and 6, the leader's
-/// own weight 2 riding implicitly.
-fn qii_extras(size: u32) -> Vec<NodeId> {
-    if size <= 4 {
-        vec![n(1)]
-    } else {
-        vec![n(1), n(2)]
-    }
+/// The answerer count `k = |qI − {L}|`, the one number both legs of the
+/// §8.7.6 pivot condition pin at once. Genesis is unit weight, so
+/// `qI = {n0, n1, …, nk}` weighs `k + 2` under `config(e+1)` — the
+/// establishing `Increment(n1)` raises `n1` to 2 — and must reach that
+/// era's threshold `(N + 1)/2 + 1`, while `qII = {n0} ∪ {n(k+1), …}`
+/// weighs `N − k` under `config(e)` and must reach `N/2 + 1`. Solving
+/// the two bounds gives this same `k` for every `N`: at even `N = 2m`
+/// both are `m − 1`, at odd `N = 2m + 1` both are `m`. Each set
+/// therefore weighs exactly its era's threshold, every vote in it is
+/// needed, and the two intersect in `n0` alone.
+const fn answerer_count(size: u32) -> u32 {
+    size.div_ceil(2) - 1
 }
 
-/// The `qI − {L}` answerers: the members the latch waits on, everyone the
-/// heavy set does not carry.
+/// The `qII − {L}` vote set: the members whose `PrepareOk` commits the
+/// establishing entry, the old era's phase two — every member of the
+/// succession the leader and the answerers are not.
+fn qii_extras(size: u32) -> Vec<NodeId> {
+    ((answerer_count(size) + 1)..size).map(n).collect()
+}
+
+/// The `qI − {L}` answerers: the members the latch waits on, the first
+/// [`answerer_count`] members of the succession after the leader.
 fn qi_minus_leader(size: u32) -> Vec<NodeId> {
-    let heavy = qii_extras(size);
-    (1..size)
-        .map(n)
-        .filter(|node| !heavy.contains(node))
-        .collect()
+    (1..=answerer_count(size)).map(n).collect()
 }
 
 // The pivot of the size's arming proposal: the intersection is exactly
@@ -213,12 +228,12 @@ fn pivot_of(size: u32) -> Pivot {
     Pivot { q_i, q_ii }
 }
 
-/// The era-1 membership order: the leader carries weight 2, everyone
-/// else weight 1, so the leader is pivotal at every size of the sweep.
+/// The era-1 membership order: every founding member at the unit weight
+/// §8.7.2 fixes for genesis, `n0` first in succession. The pivot carries
+/// no rigged weight — [`answerer_count`] is what the two quorum legs of
+/// §8.7.6 force out of a unit order at each size of the sweep.
 fn order_of(size: u32) -> Vec<Member> {
-    let mut order = vec![member(0, 2)];
-    order.extend((1..size).map(|id| member(id, 1)));
-    order
+    (0..size).map(|id| member(id, 1)).collect()
 }
 
 /// The non-leader members of config(e+1): the announcement round's
