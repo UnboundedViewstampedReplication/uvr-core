@@ -51,6 +51,10 @@ pub const UVR_SOLVE_REFUSED: i32 = 3;
 pub const UVR_SOLVE_TOO_SMALL: i32 = 4;
 /// The call panicked. `out_len` is 0.
 pub const UVR_SOLVE_PANICKED: i32 = 5;
+/// The leader query's own answer: the request is well-formed and the honest
+/// answer is that no leader exists, because the configuration carries no
+/// voter. Not an error; `out_len` is 0.
+pub const UVR_SOLVE_NONE: i32 = 6;
 
 /// The Planner: the legal path of operations from one configuration to
 /// another, or the proof that none exists.
@@ -176,12 +180,56 @@ pub unsafe extern "C" fn uvr_fold(
     )
 }
 
+/// The leader query: the 16-byte identity the view selects under the
+/// configuration, derived by the arithmetic of `voters[view mod |voters|]`
+/// over the era's positive-weight members in configuration order
+/// (`docs/solver-c-abi.md`, the leader query). The request is a
+/// configuration followed by the view, in 4 bytes; the configuration is
+/// admitted by the fold's own invariant check, exactly as for the other
+/// calls. A configuration that names no voter answers `UVR_SOLVE_NONE`. The
+/// call is stateless and host-obligation-free: it resolves nothing and
+/// selects nothing, and two identical requests give identical answers.
+///
+/// # Safety
+///
+/// As for [`uvr_solve`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uvr_leader(
+    req: *const u8,
+    req_len: usize,
+    out: *mut u8,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let mut cursor = UnpackCursor::new(request(req, req_len, UVR_SOLVE_MALFORMED)?);
+        let current = configuration(&mut cursor)?;
+        let view: View = unpack(&mut cursor)?;
+        finished(&cursor)?;
+        Ok(current.primary(view).map(|node| {
+            let mut bytes = Vec::new();
+            pack(&mut bytes, &node);
+            bytes
+        }))
+    }));
+    deliver(
+        result,
+        out,
+        out_cap,
+        out_len,
+        NONE,
+        UVR_SOLVE_TOO_SMALL,
+        UVR_SOLVE_PANICKED,
+    )
+}
+
 /// The work of one call: `Ok(None)` is the call's own negative answer, which
 /// every entry point reports with its own status.
 pub(crate) type Work = Result<Option<Vec<u8>>, i32>;
 
 const NO_PLAN: i32 = UVR_SOLVE_NO_PLAN;
 const REFUSED: i32 = UVR_SOLVE_REFUSED;
+const NONE: i32 = UVR_SOLVE_NONE;
 
 /// Reports the work in the caller's buffer and status. A success is 0 and
 /// `negative` is the call's own answer; `too_small` and `panicked` are the

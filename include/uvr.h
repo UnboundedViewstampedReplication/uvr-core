@@ -197,7 +197,10 @@ enum {
     UVR_SOLVE_MALFORMED = 2,
     UVR_SOLVE_REFUSED = 3,
     UVR_SOLVE_TOO_SMALL = 4,
-    UVR_SOLVE_PANICKED = 5
+    UVR_SOLVE_PANICKED = 5,
+    /* uvr_leader only: well-formed, and no leader exists because the
+     * configuration carries no voter. Not an error; *out_len is 0. */
+    UVR_SOLVE_NONE = 6
 };
 
 /* The Planner: the legal path from one configuration to another. */
@@ -222,6 +225,19 @@ enum {
 };
 int32_t uvr_plan(const uint8_t *req, size_t req_len,
                  uint8_t *out, size_t out_cap, size_t *out_len);
+
+/*
+ * The leader query: the configuration and the view of the ballot go in; the
+ * 16-byte identity the view selects comes out, by the arithmetic
+ * voters[view mod |voters|] over the positive-weight members in
+ * configuration order. The request is the configuration as above followed by
+ * the view in 4 bytes. The call is stateless and resolves nothing and
+ * selects nothing: two identical requests give identical answers, and a
+ * host that wants a different leader asks the Planner. A configuration that
+ * names no voter (the empty membership of era 0) answers UVR_SOLVE_NONE.
+ */
+int32_t uvr_leader(const uint8_t *req, size_t req_len,
+                   uint8_t *out, size_t out_cap, size_t *out_len);
 
 /* The runtime-overlap kernel: the leader's collector across one era
  * boundary (`docs/runtime-overlap-c-abi.md`). Same call shape and same buffer

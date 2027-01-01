@@ -4,8 +4,8 @@
 #![cfg(feature = "c-abi")]
 
 use uvr::c_abi_solve::{
-    UVR_SOLVE_MALFORMED, UVR_SOLVE_NO_PLAN, UVR_SOLVE_OK, UVR_SOLVE_REFUSED, UVR_SOLVE_TOO_SMALL,
-    uvr_fold, uvr_plan, uvr_solve,
+    UVR_SOLVE_MALFORMED, UVR_SOLVE_NO_PLAN, UVR_SOLVE_NONE, UVR_SOLVE_OK, UVR_SOLVE_REFUSED,
+    UVR_SOLVE_TOO_SMALL, uvr_fold, uvr_leader, uvr_plan, uvr_solve,
 };
 use uvr::configuration::Member;
 use uvr::configuration::Snapshot;
@@ -382,4 +382,161 @@ fn the_reducer_refuses_an_illegal_operation() {
     let (status, len) = call(uvr_fold, &fold, &mut out);
     assert_eq!(status, UVR_SOLVE_REFUSED);
     assert_eq!(len, 0);
+}
+
+#[test]
+fn the_reducer_refuses_non_unit_weights_in_genesis_init() {
+    let init = SystemOperation::Init {
+        order: vec![member(9, 1, 2), member(9, 2, 1), member(9, 3, 1)],
+    };
+    let fold = fold_request(
+        0,
+        0,
+        0,
+        &configuration(0, &[]),
+        &[SystemOperation::Void, init],
+    );
+    let mut out = [0u8; 256];
+    let (status, len) = call(uvr_fold, &fold, &mut out);
+    assert_eq!(status, UVR_SOLVE_REFUSED);
+    assert_eq!(len, 0);
+}
+
+/// A leader request: the configuration, then the view of the ballot.
+fn leader_request(current: &[u8], view: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(current);
+    pack(&mut bytes, &View::new(view));
+    bytes
+}
+
+/// The 16 bytes an identity crosses as.
+fn identity(node: u128) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    pack(&mut bytes, &NodeId::new(node));
+    assert_eq!(bytes.len(), 16, "an identity is 16 bytes");
+    bytes
+}
+
+#[test]
+fn the_leader_query_answers_the_view_by_arithmetic() {
+    let config = configuration(1, &[(9, 1, 1), (9, 2, 1), (9, 3, 1)]);
+    let mut out = [0u8; 16];
+    for (view, node) in [(0, 1), (1, 2), (2, 3), (3, 1), (4, 2)] {
+        let request = leader_request(&config, view);
+        let (status, len) = call(uvr_leader, &request, &mut out);
+        assert_eq!((status, len), (UVR_SOLVE_OK, 16), "view {view}");
+        assert_eq!(&out[..len], identity(node), "view {view}");
+    }
+    // Two identical requests give identical answers: the arithmetic is the
+    // request's own property and nothing else exists for it to depend on.
+    let request = leader_request(&config, 4);
+    let mut first = [0u8; 16];
+    let mut second = [0u8; 16];
+    assert_eq!(call(uvr_leader, &request, &mut first), (UVR_SOLVE_OK, 16));
+    assert_eq!(call(uvr_leader, &request, &mut second), (UVR_SOLVE_OK, 16));
+    assert_eq!(first, second);
+}
+
+#[test]
+fn the_leader_query_skips_a_learner() {
+    // A weight-zero learner keeps its succession position and is never a
+    // voter: view 0 skips it and selects the first positive-weight member.
+    let config = configuration(1, &[(9, 1, 0), (9, 2, 1), (9, 3, 1)]);
+    let mut out = [0u8; 16];
+    for (view, node) in [(0, 2), (1, 3), (2, 2)] {
+        let request = leader_request(&config, view);
+        let (status, len) = call(uvr_leader, &request, &mut out);
+        assert_eq!((status, len), (UVR_SOLVE_OK, 16), "view {view}");
+        assert_eq!(&out[..len], identity(node), "view {view}");
+    }
+}
+
+#[test]
+fn the_void_configuration_answers_no_leader() {
+    // Era zero's empty membership is the one admitted configuration that
+    // names no voter: well-formed, not an error, and out_len 0.
+    let request = leader_request(&configuration(0, &[]), 7);
+    let mut out = [0u8; 16];
+    let (status, len) = call(uvr_leader, &request, &mut out);
+    assert_eq!(status, UVR_SOLVE_NONE);
+    assert_eq!(len, 0);
+}
+
+#[test]
+fn a_short_leader_buffer_reports_the_size_needed() {
+    let request = leader_request(&configuration(1, &[(9, 1, 1), (9, 2, 1), (9, 3, 1)]), 1);
+    let (status, needed) = call(uvr_leader, &request, &mut []);
+    assert_eq!(status, UVR_SOLVE_TOO_SMALL);
+    assert_eq!(needed, 16);
+    let mut out = vec![0u8; needed - 1];
+    assert_eq!(call(uvr_leader, &request, &mut out).0, UVR_SOLVE_TOO_SMALL);
+    let mut out = vec![0u8; needed];
+    let (status, written) = call(uvr_leader, &request, &mut out);
+    assert_eq!((status, written), (UVR_SOLVE_OK, needed));
+    assert_eq!(&out[..written], identity(2));
+}
+
+#[test]
+fn malformed_leader_requests_are_refused_by_status() {
+    let config = configuration(1, &[(9, 1, 1), (9, 2, 1), (9, 3, 1)]);
+    let mut out = [0u8; 16];
+    let full = leader_request(&config, 1);
+
+    // The view truncated by one byte.
+    assert_eq!(
+        call(uvr_leader, &full[..full.len() - 1], &mut out).0,
+        UVR_SOLVE_MALFORMED
+    );
+
+    // A byte after the view.
+    let mut trailing = full.clone();
+    trailing.push(0);
+    assert_eq!(call(uvr_leader, &trailing, &mut out).0, UVR_SOLVE_MALFORMED);
+
+    // A configuration outside the fold's invariants: a weight above the
+    // domain the fold keeps.
+    let overweight = leader_request(&configuration(1, &[(9, 1, 1), (9, 2, 1), (9, 3, 3)]), 1);
+    assert_eq!(
+        call(uvr_leader, &overweight, &mut out).0,
+        UVR_SOLVE_MALFORMED
+    );
+
+    // A void era carrying members.
+    let void_with_members = leader_request(&configuration(0, &[(9, 1, 1)]), 0);
+    assert_eq!(
+        call(uvr_leader, &void_with_members, &mut out).0,
+        UVR_SOLVE_MALFORMED
+    );
+
+    // A null request with a length.
+    let mut out_len = 0usize;
+    let status = unsafe { uvr_leader(std::ptr::null(), 1, std::ptr::null_mut(), 0, &mut out_len) };
+    assert_eq!(status, UVR_SOLVE_MALFORMED);
+    assert_eq!(out_len, 0);
+
+    // A zero-length request is malformed, null pointer or not.
+    let status = unsafe {
+        uvr_leader(
+            std::ptr::null(),
+            0,
+            out.as_mut_ptr(),
+            out.len(),
+            &mut out_len,
+        )
+    };
+    assert_eq!(status, UVR_SOLVE_MALFORMED);
+    assert_eq!(call(uvr_leader, &[], &mut out).0, UVR_SOLVE_MALFORMED);
+
+    // A null out_len is accepted.
+    let status = unsafe {
+        uvr_leader(
+            full.as_ptr(),
+            full.len(),
+            out.as_mut_ptr(),
+            out.len(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(status, UVR_SOLVE_OK);
 }
