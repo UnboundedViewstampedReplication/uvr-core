@@ -1,9 +1,11 @@
-"""Glossary lookup resolves every wording an `- alias:` bullet declares.
+"""Glossary alias wordings are declared once and honoured on every path.
 
 An alias bullet may carry several wordings separated by ';'. `index_terms`
 tokenises them, so each wording is a declared alias and a duplicate-guarded
 key; `lookup` must use the same tokenisation, or a wording after the first
-semicolon is declared and guarded yet unreachable by name.
+semicolon is declared and guarded yet unreachable by name. `add`'s duplicate
+guard must use it too, or a semicolon bullet in an import hides a clash
+against an already-indexed wording and the glossary gains a duplicate alias.
 """
 
 import contextlib
@@ -108,6 +110,65 @@ class LookupPreservesExistingBehaviour(FixtureTerms):
         status, out = self.lookup("legality")
         self.assertEqual(status, 1, out)
         self.assertIn("no concept named 'legality'; 1 partial alias hit(s)", out)
+
+
+class AddGuardSharesIndexAliasTokenisation(unittest.TestCase):
+    """`add`'s duplicate guard, on scratch: the terms file as a fixture."""
+
+    FIXTURE = """\
+## T01
+- term: Linear key-value store
+- alias: lin-kv
+- source: fixture
+"""
+
+    def setUp(self):
+        scratch = ROOT / ".tmp"
+        scratch.mkdir(exist_ok=True)
+        temporary = tempfile.TemporaryDirectory(dir=scratch)
+        self.addCleanup(temporary.cleanup)
+        self.terms = Path(temporary.name) / "glossary_terms.md"
+        self.terms.write_text(self.FIXTURE, encoding="utf-8")
+        self.addCleanup(setattr, glossary, "TERMS", glossary.TERMS)
+        glossary.TERMS = self.terms
+        self.imports = Path(temporary.name)
+
+    def run_add(self, alias_bullet):
+        """Append one record whose alias bullet is `alias_bullet`; return the
+        tool's output against the terms file as it then stands."""
+        import_path = self.imports / "import.md"
+        import_path.write_text(
+            "## import\n"
+            "- term: Maelstrom harness\n"
+            f"- alias: {alias_bullet}\n",
+            encoding="utf-8",
+        )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            glossary.add(import_path, "docs/import.md")
+        return out.getvalue()
+
+    def test_a_semicolon_alias_bullet_clashes_with_an_indexed_wording(self):
+        before = self.terms.read_text(encoding="utf-8")
+        for bullet in ("lin-kv; linear KV", "maelstrom runner; lin-kv"):
+            with self.subTest(bullet=bullet):
+                self.terms.write_text(before, encoding="utf-8")
+                out = self.run_add(bullet)
+                self.assertIn("appended: 0", out)
+                self.assertIn("skipped (already present): 1", out)
+                self.assertIn("already indexed as T01", out)
+                self.assertEqual(self.terms.read_text(encoding="utf-8"), before)
+
+    def test_re_adding_the_same_import_appends_once_then_skips(self):
+        before = self.terms.read_text(encoding="utf-8")
+        out = self.run_add("maelstrom runner; lin-kv host")
+        self.assertIn("appended: 1", out)
+        self.assertNotEqual(self.terms.read_text(encoding="utf-8"), before)
+        appended = self.terms.read_text(encoding="utf-8")
+        out = self.run_add("maelstrom runner; lin-kv host")
+        self.assertIn("appended: 0", out)
+        self.assertIn("skipped (already present): 1", out)
+        self.assertEqual(self.terms.read_text(encoding="utf-8"), appended)
 
 
 if __name__ == "__main__":
