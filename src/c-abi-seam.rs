@@ -25,14 +25,18 @@
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
 
-use crate::configuration::{Member, Weight};
+use crate::configuration::{INIT_SLOT, Member, OverlapTable, SystemOperation, VOID_SLOT, Weight};
 use crate::effects::{Effect, Stability};
-use crate::ids::{HostId, NodeId, Operation, OperationId, Slot, Tick};
-use crate::journal::{Journal, JournalView, SegmentedBlackboard};
+use crate::ids::{Ballot, Era, HostId, NodeId, Operation, OperationId, Slot, Tick, View};
+use crate::journal::{Journal, JournalView, LogEntry, Payload, SegmentedBlackboard};
 use crate::message::Message;
-use crate::replica::{Input, PublishOutcome, Replica, TimedInput, ViewChangeKnobs};
-use crate::wire::{Pack, Unpack};
+use crate::progress::Status;
+use crate::replica::{
+    Input, PersistedProgress, PublishOutcome, Replica, TimedInput, ViewChangeKnobs,
+};
+use crate::wire::{Pack, Unpack, UnpackCursor};
 
 type Core = Replica<SegmentedBlackboard>;
 
@@ -40,6 +44,10 @@ type Core = Replica<SegmentedBlackboard>;
 pub struct UvrReplica {
     core: Core,
     effects: VecDeque<CEffect>,
+    /// Why the most recent `uvr_replica_step` refused (returned 2), cleared
+    /// by a successful step and `None` before any refusal; the host reads it
+    /// through `uvr_replica_last_refusal`.
+    last_refusal: Option<String>,
 }
 
 #[repr(C)]
@@ -157,6 +165,7 @@ pub unsafe extern "C" fn uvr_replica_provision(
             Box::into_raw(Box::new(UvrReplica {
                 core,
                 effects: VecDeque::new(),
+                last_refusal: None,
             }))
         })
         .map_err(|reason| format!("{reason:?}"))
@@ -169,6 +178,262 @@ pub unsafe extern "C" fn uvr_replica_provision(
         }
         Err(_) => {
             write_error(error, error_size, "replica construction panicked");
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// Constructs a fresh, fenced joiner over the shared genesis. The identity is
+/// not a genesis member; the host announces its superseded identity with
+/// `UVR_REINCARNATE`, and the serving cluster supplies the missing history.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uvr_replica_join(
+    own: CId,
+    members: *const CMember,
+    member_count: usize,
+    primary_timeout: u64,
+    error: *mut std::ffi::c_char,
+    error_size: usize,
+) -> *mut UvrReplica {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if members.is_null() || member_count == 0 {
+            return Err("a non-empty member array is required".to_string());
+        }
+        let input = unsafe { std::slice::from_raw_parts(members, member_count) };
+        let mut roster = Vec::with_capacity(member_count);
+        for member in input {
+            let system = HostId::new(id(member.system)).ok_or("system identity is zero")?;
+            roster.push(Member {
+                system,
+                node: NodeId(id(member.node)),
+                weight: Weight(member.weight),
+            });
+        }
+        let own = NodeId(id(own));
+        if own == NodeId(0) || roster.iter().any(|member| member.node == own) {
+            return Err(
+                "a fresh joiner identity outside the genesis roster is required".to_string(),
+            );
+        }
+        let table = OverlapTable::genesis()
+            .extend(&SystemOperation::Void, VOID_SLOT)
+            .and_then(|table| {
+                table.extend(
+                    &SystemOperation::Init {
+                        order: roster.clone(),
+                    },
+                    INIT_SLOT,
+                )
+            })
+            .map_err(|reason| format!("{reason:?}"))?;
+        let era = table.current().era;
+        let mut journal = SegmentedBlackboard::new();
+        journal
+            .install_suffix(
+                VOID_SLOT,
+                &[
+                    LogEntry {
+                        slot: VOID_SLOT,
+                        era: Era::INITIAL,
+                        payload: Payload::System(SystemOperation::Void),
+                    },
+                    LogEntry {
+                        slot: INIT_SLOT,
+                        era,
+                        payload: Payload::System(SystemOperation::Init { order: roster }),
+                    },
+                ],
+            )
+            .map_err(|reason| format!("{reason:?}"))?;
+        let view = Ballot::from_parts(era, View::INITIAL);
+        let persisted = PersistedProgress {
+            current: view,
+            retained: view,
+            status: Status::Rejoining,
+            accepted: INIT_SLOT,
+            committed: INIT_SLOT,
+            applied: INIT_SLOT,
+            checkpoint: Slot::NONE,
+            revision: 0,
+            fault: None,
+        };
+        Replica::join(
+            own,
+            journal,
+            persisted,
+            Arc::new(table),
+            Stability::Volatile,
+            ViewChangeKnobs {
+                primary_timeout,
+                view_change_budget: usize::MAX,
+            },
+        )
+        .map(|core| {
+            Box::into_raw(Box::new(UvrReplica {
+                core,
+                effects: VecDeque::new(),
+                last_refusal: None,
+            }))
+        })
+        .map_err(|reason| format!("{reason:?}"))
+    }));
+    match result {
+        Ok(Ok(replica)) => replica,
+        Ok(Err(reason)) => {
+            write_error(error, error_size, &reason);
+            std::ptr::null_mut()
+        }
+        Err(_) => {
+            write_error(error, error_size, "replica construction panicked");
+            std::ptr::null_mut()
+        }
+    }
+}
+
+fn decode_checkpoint_journal(bytes: &[u8]) -> Result<Vec<LogEntry>, String> {
+    let mut entries = Vec::new();
+    let mut offset = 0;
+    while offset < bytes.len() {
+        if bytes.len() - offset < 4 {
+            return Err("the checkpoint journal has a truncated entry length".to_string());
+        }
+        let length = u32::from_be_bytes(
+            bytes[offset..offset + 4]
+                .try_into()
+                .expect("four bytes make one length"),
+        ) as usize;
+        offset += 4;
+        let end = offset
+            .checked_add(length)
+            .ok_or_else(|| "the checkpoint entry length overflows".to_string())?;
+        if end > bytes.len() {
+            return Err("the checkpoint journal has a truncated entry".to_string());
+        }
+        let mut cursor = UnpackCursor::new(&bytes[offset..end]);
+        let entry = LogEntry::unpack(&mut cursor)
+            .map_err(|reason| format!("the checkpoint journal entry is malformed: {reason:?}"))?;
+        cursor.finish().map_err(|reason| {
+            format!("the checkpoint journal entry has trailing bytes: {reason:?}")
+        })?;
+        entries.push(entry);
+        offset = end;
+    }
+    Ok(entries)
+}
+
+fn fold_checkpoint(entries: &[LogEntry], committed: Slot) -> Result<OverlapTable, String> {
+    let mut table = OverlapTable::genesis();
+    for entry in entries {
+        if entry.slot > committed {
+            break;
+        }
+        if let Payload::System(operation) = &entry.payload {
+            table = table.extend(operation, entry.slot).map_err(|reason| {
+                format!(
+                    "the checkpoint history does not fold at slot {}: {reason:?}",
+                    entry.slot.0
+                )
+            })?;
+        }
+    }
+    Ok(table)
+}
+
+/// Restores a complete write-through checkpoint under the continuing identity.
+/// The journal is the same packed u32-length-prefixed encoding returned by
+/// `uvr_replica_journal`; the flat progress record is the host's durable
+/// evidence. The reconstructed replica always starts fenced.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uvr_replica_restore(
+    own: CId,
+    primary_timeout: u64,
+    progress: *const crate::progress::ProgressSnapshot,
+    journal: *const u8,
+    journal_len: usize,
+    error: *mut std::ffi::c_char,
+    error_size: usize,
+) -> *mut UvrReplica {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let own = NodeId(id(own));
+        if own == NodeId(0) {
+            return Err("the restored identity is zero".to_string());
+        }
+        if progress.is_null() {
+            return Err("a progress record is required".to_string());
+        }
+        if journal.is_null() && journal_len != 0 {
+            return Err("the checkpoint journal is null with a nonzero length".to_string());
+        }
+        let snapshot = unsafe { progress.as_ref() }
+            .ok_or_else(|| "the progress record is null".to_string())?;
+        let snapshot = *snapshot;
+        if snapshot.faulted {
+            return Err(
+                "a faulted checkpoint cannot be restored through the flat progress ABI".to_string(),
+            );
+        }
+        let status = Status::from_word(snapshot.status)
+            .ok_or_else(|| "the checkpoint progress status is unknown".to_string())?;
+        let bytes = if journal_len == 0 {
+            &[][..]
+        } else {
+            unsafe { std::slice::from_raw_parts(journal, journal_len) }
+        };
+        let entries = decode_checkpoint_journal(bytes)?;
+        let mut restored = SegmentedBlackboard::new();
+        restored
+            .install_suffix(VOID_SLOT, &entries)
+            .map_err(|reason| {
+                format!("the checkpoint journal is not a contiguous history: {reason:?}")
+            })?;
+        let table = fold_checkpoint(&entries, Slot(snapshot.committed))?;
+        if table.current().config.weight_of(own).is_none() {
+            return Err(
+                "the restored identity is absent from the checkpoint configuration".to_string(),
+            );
+        }
+        let persisted = PersistedProgress {
+            current: Ballot::from_parts(Era::new(snapshot.era), View::new(snapshot.view)),
+            retained: Ballot::from_parts(
+                Era::new(snapshot.retained_era),
+                View::new(snapshot.retained_view),
+            ),
+            status,
+            accepted: Slot(snapshot.accepted),
+            committed: Slot(snapshot.committed),
+            applied: Slot(snapshot.applied),
+            checkpoint: Slot(snapshot.checkpoint),
+            revision: snapshot.revision,
+            fault: None,
+        };
+        Replica::restore_checkpoint(
+            own,
+            restored,
+            persisted,
+            Arc::new(table),
+            Stability::Volatile,
+            ViewChangeKnobs {
+                primary_timeout,
+                view_change_budget: usize::MAX,
+            },
+        )
+        .map(|core| {
+            Box::into_raw(Box::new(UvrReplica {
+                core,
+                effects: VecDeque::new(),
+                last_refusal: None,
+            }))
+        })
+        .map_err(|reason| format!("{reason:?}"))
+    }));
+    match result {
+        Ok(Ok(replica)) => replica,
+        Ok(Err(reason)) => {
+            write_error(error, error_size, &reason);
+            std::ptr::null_mut()
+        }
+        Err(_) => {
+            write_error(error, error_size, "replica restoration panicked");
             std::ptr::null_mut()
         }
     }
@@ -200,18 +465,21 @@ pub unsafe extern "C" fn uvr_replica_free(replica: *mut UvrReplica) {
 /// Applies one host input (`docs/uvr-durability-model.md` §7 and §12;
 /// `docs/architecture.md` S2). Returns 0 when planned and published (or
 /// parked with no effects), and 2 for invalid foreign input or a refused
-/// transition.
+/// transition. A refusal records its reason for `uvr_replica_last_refusal`;
+/// a successful step clears the recorded reason.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *const CInput) -> i32 {
     let Some(replica) = (unsafe { replica.as_mut() }) else {
         return 2;
     };
     let Some(input) = (unsafe { input.as_ref() }) else {
+        replica.last_refusal = Some("the input is null".to_string());
         return 2;
     };
     let payload = if input.payload.data.is_null() && input.payload.len == 0 {
         &[][..]
     } else if input.payload.data.is_null() {
+        replica.last_refusal = Some("the payload is null with a nonzero length".to_string());
         return 2;
     } else {
         unsafe { std::slice::from_raw_parts(input.payload.data, input.payload.len) }
@@ -233,7 +501,10 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
                 from: NodeId(id(input.from)),
                 message,
             },
-            Err(_) => return 2,
+            Err(error) => {
+                replica.last_refusal = Some(format!("the peer payload did not decode: {error:?}"));
+                return 2;
+            }
         },
         3 => Input::Applied {
             slot: Slot(input.slot),
@@ -244,20 +515,47 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
         5 => Input::Checkpointed {
             through: Slot(input.slot),
         },
-        6 => Input::Reincarnate {
-            system: HostId::new(id(input.from)).unwrap(),
-            old: None,
-        },
+        6 => {
+            let old = if payload.is_empty() {
+                None
+            } else if payload.len() == 16 {
+                Some(NodeId(u128::from_be_bytes(
+                    payload.try_into().expect("a sixteen-byte identity"),
+                )))
+            } else {
+                replica.last_refusal = Some(
+                    "the reincarnation payload must be empty or one sixteen-byte identity"
+                        .to_string(),
+                );
+                return 2;
+            };
+            let Some(system) = HostId::new(id(input.from)) else {
+                replica.last_refusal =
+                    Some("the reincarnation system identity is zero".to_string());
+                return 2;
+            };
+            Input::Reincarnate { system, old }
+        }
         7 => match decode_system_operation(payload) {
             Some(operation) => Input::Reconfigure {
                 op: operation,
                 pivot: None,
                 nomination: None,
             },
-            None => return 2,
+            None => {
+                replica.last_refusal = Some("the reconfigure operation is unsupported".to_string());
+                return 2;
+            }
         },
-        _ => return 2,
+        other => {
+            replica.last_refusal = Some(format!("unknown input kind {other}"));
+            return 2;
+        }
     };
+    // A refusal's detail reaches the host through `uvr_replica_last_refusal`
+    // and nowhere else. Ordinary refusals are protocol weather, so they never
+    // write to stderr: that descriptor carries crash, violation, invariant and
+    // panic lines only, and on wasm32 it carries nothing at all.
     let result = catch_unwind(AssertUnwindSafe(|| {
         let journal = replica.core.journal().view();
         let planned = replica
@@ -269,16 +567,11 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
                 },
                 &journal,
             )
-            .map_err(|reason| {
-                eprintln!("C ABI plan refused: {reason:?}");
-            })?;
+            .map_err(|reason| format!("{reason:?}"))?;
         match replica.core.publish(planned) {
             Ok(PublishOutcome::Published { effects, .. }) => Ok(effects),
             Ok(PublishOutcome::Parked { .. }) => Ok(Vec::new()),
-            Err(reason) => {
-                eprintln!("C ABI publish refused: {reason:?}");
-                Err(())
-            }
+            Err(reason) => Err(format!("{reason:?}")),
         }
     }));
     match result {
@@ -288,10 +581,17 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
                     replica.effects.push_back(effect);
                 }
             }
+            replica.last_refusal = None;
             0
         }
-        Ok(Err(())) => 2,
-        Err(_) => 2,
+        Ok(Err(reason)) => {
+            replica.last_refusal = Some(reason);
+            2
+        }
+        Err(_) => {
+            replica.last_refusal = Some("the step panicked".to_string());
+            2
+        }
     }
 }
 
@@ -434,11 +734,35 @@ pub unsafe extern "C" fn uvr_replica_status(replica: *const UvrReplica) -> u32 {
         .unwrap_or(0)
 }
 
+/// Why the most recent `uvr_replica_step` refused (returned 2): a fresh C
+/// string the caller releases with `uvr_string_free`, or NULL when no step
+/// has refused, when the last step succeeded, or for a NULL replica
+/// (`include/uvr.h`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uvr_replica_last_refusal(
+    replica: *const UvrReplica,
+) -> *mut std::ffi::c_char {
+    let Some(replica) = (unsafe { replica.as_ref() }) else {
+        return std::ptr::null_mut();
+    };
+    match &replica.last_refusal {
+        Some(reason) => std::ffi::CString::new(reason.as_str())
+            .expect("a refusal reason has no NUL")
+            .into_raw(),
+        None => std::ptr::null_mut(),
+    }
+}
+
 /// JSON rendering of the current committed configuration and its history
 /// (`docs/uvr-durability-model.md` §8.7.1). This is host-facing observability
 /// only, never a second wire protocol (`docs/architecture.md` W3); free the
 /// returned string with `uvr_string_free`.
-#[cfg(feature = "serde")]
+///
+/// Ungated: the observation is part of the host C ABI surface
+/// (`include/uvr.h`), so `c-abi` implies `serde` in `Cargo.toml` and this
+/// module cannot compile without the JSON lane. The compiler enforces that
+/// law; there is no configuration in which the header declares the symbol and
+/// the build withholds it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_replica_config_json(
     replica: *const UvrReplica,
@@ -471,8 +795,9 @@ pub unsafe extern "C" fn uvr_replica_config_json(
         .into_raw()
 }
 
-/// Releases a string returned by the observation ABI.
-#[cfg(feature = "serde")]
+/// Releases a string returned by the observation ABI
+/// (`uvr_replica_config_json`, `uvr_replica_last_refusal`). Pure ownership
+/// code: no serde is involved, so this free is not feature-gated.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn uvr_string_free(text: *mut std::ffi::c_char) {
     if !text.is_null() {

@@ -156,7 +156,7 @@ fn msrv_is_declared() {
 fn feature_table_declares_the_gated_lanes() {
     let features = table(MANIFEST, "features").expect("[features] table must exist");
 
-    for required in ["default", "serde", "maelstrom", "tbio-lifecycle"] {
+    for required in ["default", "serde", "tbio-lifecycle"] {
         let declared = features
             .lines()
             .map(str::trim)
@@ -166,6 +166,31 @@ fn feature_table_declares_the_gated_lanes() {
             "[features] must declare `{required}`; found table body:\n{features}"
         );
     }
+}
+
+/// The host C ABI's feature law: `c-abi` implies `serde`.
+///
+/// The configuration observation `uvr_replica_config_json` (`include/uvr.h`)
+/// is JSON, and the documented host build is `cargo build --features c-abi`
+/// alone, so the observation must ride that build. `src/c-abi-seam.rs`
+/// enforces the same law at compile time — it cannot compile without
+/// `serde_json` — but only in a lane that builds the C ABI; this assertion
+/// fails in every lane, the default one included, the moment the implication
+/// is dropped from the manifest.
+#[test]
+fn c_abi_implies_serde_for_the_host_observation() {
+    let features = table(MANIFEST, "features").expect("[features] table must exist");
+    let line = features
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("c-abi"))
+        .expect("[features] must declare `c-abi`");
+    assert!(
+        line.contains("\"serde\""),
+        "the `c-abi` feature must imply `serde`: the host's configuration \
+         observation is JSON and the documented host build is \
+         `cargo build --features c-abi` alone. Offending line: {line}"
+    );
 }
 
 /// The complete set of permitted optional `[dependencies]`, in sorted order.

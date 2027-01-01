@@ -5,11 +5,11 @@
 # `git config core.hooksPath .githooks`). Bypassing with --no-verify is a
 # deliberate act reserved for the user's hand.
 #
-# The FAST lane, a branch push: the deterministic checks only — fmt, the
-# default-feature clippy and test lanes, the record checks. It completes in
-# about a minute on a warm tree. The full correctness suite — the
-# all-features maelstrom run, the doc gates — is the
-# RELEASE lane's work. Remote push verification uses these same lanes.
+# The FAST lane, a branch push: the deterministic checks always — fmt, the
+# clippy lanes, and the fast deterministic test suites for every module.
+# Cargo's own lanes always run, and the slow nondeterministic Maelstrom
+# lanes are the RELEASE lane's work. Remote push verification uses these
+# same lanes.
 #
 # The RELEASE lane, a tag push: the full gate, exactly as the CI lanes run
 # it. A release is the one push that must be verified end to end before it
@@ -31,7 +31,9 @@ export RUSTDOCFLAGS="-D warnings"
 # the release lane, a branch alone is the fast lane, and a deletion alone
 # is nothing at all.
 lane=none
-while read -r local_ref local_sha remote_ref remote_sha; do
+# local_ref and remote_sha are part of git's protocol line but unused here;
+# deliberate, read as _ to satisfy shellcheck without renaming the record.
+while read -r _local_ref local_sha remote_ref _remote_sha; do
 	# A deletion pushes no tree: there is nothing to verify.
 	if [ "$local_sha" = "0000000000000000000000000000000000000000" ]; then
 		continue
@@ -73,6 +75,14 @@ if git ls-files | rg -v '^maelstrom|^study/|^formal/|\.github/' | xargs rg -n 'i
 	exit 1
 fi < /dev/null
 
+# The tape-to-timeline crate's lane (ticket 1664): its standalone
+# manifest means `cargo test -p` cannot reach it without a workspace the
+# tree does not have — --manifest-path is the equivalent lane — plus the
+# wasm build check, both with warnings denied by the exports above.
+cargo test --manifest-path uvr-timeline/Cargo.toml
+cargo test --locked --manifest-path solver-verus/Cargo.toml
+make wasm-timeline
+
 if [ "$lane" = "fast" ]; then
 	# The fast lane: the deterministic checks. The serde-feature test run
 	# carries the compliance corpus sync gate, so a branch push proves the
@@ -82,6 +92,9 @@ if [ "$lane" = "fast" ]; then
 	# module that rots fails here too.
 	cargo clippy --all-targets -- -D warnings
 	cargo test --lib --bins --tests --features serde
+	# The shipped C ABI: the solver, planner, overlap and replica seams
+	# are exercised on every push, not only at the PR or release lanes.
+	cargo test --lib --bins --tests --features c-abi
 	cargo check --all-targets --features tbio-lifecycle
 	echo "pre-push: the gate is green, the push proceeds"
 	exit 0

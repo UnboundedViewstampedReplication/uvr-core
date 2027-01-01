@@ -1,6 +1,15 @@
 #!/usr/bin/env python3
 """The ctypes bindings for the replica's C ownership seam (`include/uvr.h`).
 
+The abstract capabilities are solver, fold and pivot. Their concrete
+expressions are the Planner, Reducer and runtime-overlap kernel, exposed
+through the solver and overlap C APIs. The Planner validates candidates
+with the Reducer; the leader drives the overlap pivot during execution;
+the host folds committed reconfiguration operations at the upcall. This
+module wraps the replica seam and the stateless solver, fold, pivot and
+overlap calls. Those exports do not make host obligations part of the three
+mathematical capabilities. See docs/solver-c-abi.md for the component diagram.
+
 Glue, and nothing more: the module loads the built `uvr` library, declares
 the replica seam's C surface exactly as `include/uvr.h` states it, and wraps
 each call thinly: NULL returns are translated into typed errors, buffer
@@ -9,11 +18,6 @@ caller does not own — effects, strings and journals with `uvr_effect_free`
 and `uvr_string_free` and `uvr_journal_free`, replicas with
 `uvr_replica_free`. The Python names are the C names; the module owns no
 global state, one `Api` instance per loaded library.
-
-The same library also exports the Maelstrom host launcher's line seam
-(`uvr_host_line`, `uvr_host_tick`, `uvr_host_eof`, `src/maelstrom-host/mod.rs`),
-and the `Host` class wraps those three calls alone; the launcher, not the
-caller, owns the host state.
 
 The self-check (`--self-check`) provisions three replicas from one roster,
 bootstraps them with one tick, and exchanges one round of messages between
@@ -145,6 +149,15 @@ def bytes_of(value):
     return ctypes.string_at(value.data, value.len)
 
 
+def pack_journal(entries):
+    """The C ABI's packed journal: one big-endian u32 length per entry."""
+    packed = bytearray()
+    for entry in entries:
+        packed.extend(len(entry).to_bytes(4, "big"))
+        packed.extend(entry)
+    return bytes(packed)
+
+
 # The declared discriminants of `uvr_input_kind` and `uvr_effect_kind`
 # (`include/uvr.h`); the Python names are the C names.
 
@@ -177,21 +190,28 @@ class UvrProvisionError(UvrError):
         self.reason = reason
 
 
+class UvrJoinError(UvrError):
+    """`uvr_replica_join` returned NULL: the reason names the refusal."""
+
+    def __init__(self, reason):
+        super().__init__(f"joining refused: {reason}")
+        self.reason = reason
+
+
+class UvrRestoreError(UvrError):
+    """`uvr_replica_restore` returned NULL: the reason names the refusal."""
+
+    def __init__(self, reason):
+        super().__init__(f"restoration refused: {reason}")
+        self.reason = reason
+
+
 class UvrStepError(UvrError):
     """`uvr_replica_step` returned a non-zero status: the input was refused."""
 
     def __init__(self, status):
         super().__init__(f"step refused, status {status}")
         self.status = status
-
-
-class UvrHostLoadError(UvrError):
-    """The library is loaded but the host launcher is missing it: build with
-    `cargo build --features c-abi,maelstrom`."""
-
-
-class UvrHostLineError(UvrError):
-    """`uvr_host_line` refused one line; the reason went to stderr."""
 
 
 def load(path=None):
@@ -206,7 +226,7 @@ def load(path=None):
     if not candidates:
         raise UvrLoadError(
             "no target/debug/libuvr.{dylib,so}: build with"
-            " `cargo build --features c-abi,maelstrom`"
+            " `cargo build --features c-abi`"
         )
     return Api(ctypes.CDLL(candidates[0]))
 
@@ -221,6 +241,17 @@ class Api:
             "uvr_replica_provision": (
                 [UvrId, ctypes.POINTER(UvrMember), ctypes.c_size_t,
                  ctypes.c_uint64, ctypes.c_char_p, ctypes.c_size_t],
+                ctypes.c_void_p,
+            ),
+            "uvr_replica_join": (
+                [UvrId, ctypes.POINTER(UvrMember), ctypes.c_size_t,
+                 ctypes.c_uint64, ctypes.c_char_p, ctypes.c_size_t],
+                ctypes.c_void_p,
+            ),
+            "uvr_replica_restore": (
+                [UvrId, ctypes.c_uint64, ctypes.POINTER(UvrProgress),
+                 ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t,
+                 ctypes.c_char_p, ctypes.c_size_t],
                 ctypes.c_void_p,
             ),
             "uvr_replica_free": ([ctypes.c_void_p], None),
@@ -240,6 +271,7 @@ class Api:
             "uvr_replica_own": ([ctypes.c_void_p], UvrId),
             "uvr_replica_progress": ([ctypes.c_void_p], UvrProgress),
             "uvr_replica_config_json": ([ctypes.c_void_p], ctypes.c_void_p),
+            "uvr_replica_last_refusal": ([ctypes.c_void_p], ctypes.c_void_p),
             "uvr_string_free": ([ctypes.c_void_p], None),
             "uvr_replica_journal": ([ctypes.c_void_p], ctypes.POINTER(UvrBytes)),
             "uvr_journal_free": ([ctypes.POINTER(UvrBytes)], None),
@@ -254,8 +286,8 @@ class Api:
         for name in ("uvr_solve", "uvr_fold", "uvr_plan"):
             signature[name] = (solver, ctypes.c_int32)
         # The runtime-overlap kernel's C API (`docs/runtime-overlap-c-abi.md`):
-        # eight stateless calls over caller-owned buffers, the surface the
-        # `maelstrom-lin-kv` host keeps the boundary and runtime bytes against.
+        # eight stateless calls over caller-owned buffers, the surface a host
+        # keeps the boundary and runtime bytes against.
         overlap = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
                    ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
         for name in (
@@ -270,7 +302,16 @@ class Api:
         ):
             signature[name] = (overlap, ctypes.c_int32)
         for name, (arguments, result) in signature.items():
-            call = getattr(lib, name)
+            try:
+                call = getattr(lib, name)
+            except AttributeError as reason:
+                hint = (
+                    ": the configuration observation is built by"
+                    " `cargo build --features c-abi,serde`"
+                    if name == "uvr_replica_config_json" else ""
+                )
+                raise UvrLoadError(
+                    f"the library does not export {name}{hint}") from reason
             call.argtypes = arguments
             call.restype = result
 
@@ -293,6 +334,41 @@ class Api:
         )
         if not replica:
             raise UvrProvisionError(error.value.decode("utf-8", "replace"))
+        return replica
+
+    def uvr_replica_join(self, own, members, primary_timeout):
+        """One fresh fenced joiner, or `UvrJoinError` with the C reason."""
+        if not members:
+            raise UvrJoinError("an empty roster")
+        roster = (UvrMember * len(members))(*members)
+        error = ctypes.create_string_buffer(256)
+        replica = self.lib.uvr_replica_join(
+            UvrId.of(own),
+            roster,
+            len(roster),
+            primary_timeout,
+            error,
+            len(error),
+        )
+        if not replica:
+            raise UvrJoinError(error.value.decode("utf-8", "replace"))
+        return replica
+
+    def uvr_replica_restore(self, own, progress, journal, primary_timeout):
+        """One restored checkpoint, or `UvrRestoreError` with the C reason."""
+        error = ctypes.create_string_buffer(256)
+        data = (ctypes.c_uint8 * len(journal)).from_buffer_copy(journal)
+        replica = self.lib.uvr_replica_restore(
+            UvrId.of(own),
+            primary_timeout,
+            ctypes.byref(progress),
+            data,
+            len(journal),
+            error,
+            len(error),
+        )
+        if not replica:
+            raise UvrRestoreError(error.value.decode("utf-8", "replace"))
         return replica
 
     def uvr_replica_free(self, replica):
@@ -366,6 +442,18 @@ class Api:
         finally:
             self.lib.uvr_string_free(pointer)
 
+    def uvr_replica_last_refusal(self, replica):
+        """Why the most recent `uvr_replica_step` refused: the reason text,
+        or `None` when no step has refused or the last step succeeded. The
+        string is released before this returns."""
+        pointer = self.lib.uvr_replica_last_refusal(replica)
+        if not pointer:
+            return None
+        try:
+            return ctypes.string_at(pointer).decode("utf-8", "replace")
+        finally:
+            self.lib.uvr_string_free(pointer)
+
     def uvr_string_free(self, pointer):
         """Releases one string the observation ABI returned."""
         self.lib.uvr_string_free(pointer)
@@ -399,47 +487,6 @@ class Api:
         self.lib.uvr_journal_free(pointer)
 
 
-class Host:
-    """The Maelstrom host launcher's line seam of the same library
-    (`src/maelstrom-host/mod.rs`): `uvr_host_line`, `uvr_host_tick` and
-    `uvr_host_eof`. The launcher owns the one host and its responses on
-    stdout; a caller feeds lines and the clock, and may not be a second
-    expression of anything the launcher does."""
-
-    def __init__(self, api):
-        self.lib = api.lib
-        try:
-            line = self.lib.uvr_host_line
-            tick = self.lib.uvr_host_tick
-            eof = self.lib.uvr_host_eof
-        except AttributeError:
-            raise UvrHostLoadError(
-                "the library exports no host launcher: build with"
-                " `cargo build --features c-abi,maelstrom`"
-            ) from None
-        line.argtypes = [ctypes.c_char_p]
-        line.restype = ctypes.c_int
-        tick.argtypes = []
-        tick.restype = None
-        eof.argtypes = []
-        eof.restype = None
-
-    def line(self, line):
-        """One Maelstrom JSON line into the launcher: the bytes are passed as
-        they arrived, the launcher's own lossy decoding is the parsing, and
-        `True` is published or `UvrHostLineError` is raised."""
-        if self.lib.uvr_host_line(bytes(line)) != 0:
-            raise UvrHostLineError("uvr_host_line refused the line")
-
-    def tick(self):
-        """One clock tick, the launcher's TICK."""
-        self.lib.uvr_host_tick()
-
-    def eof(self):
-        """EOF on stdin: the launcher's clean stop."""
-        self.lib.uvr_host_eof()
-
-
 # The kernel's named outcomes, as `include/uvr.h` names them.
 OVERLAP_OK = 0
 OVERLAP_NAMES = {
@@ -464,8 +511,8 @@ class OverlapHost:
     """The host's side of the runtime-overlap C API
     (`docs/runtime-overlap-c-abi.md`): the eight `uvr_overlap_*` calls over
     caller-owned buffers, with the boundary and runtime bytes held between
-    calls exactly as the `maelstrom-lin-kv` vanilla-Rust host holds them. The bytes are
-    the documented layouts; this class decides nothing."""
+    calls exactly as a host holds them. The bytes are the documented layouts;
+    this class decides nothing."""
 
     def __init__(self, api):
         self.lib = api.lib
@@ -549,6 +596,17 @@ class Replica:
         """The handle `uvr_replica_provision` returned."""
         return cls(api, api.uvr_replica_provision(own, members, primary_timeout))
 
+    @classmethod
+    def join(cls, api, own, members, primary_timeout):
+        """A fresh fenced joiner over the shared genesis roster."""
+        return cls(api, api.uvr_replica_join(own, members, primary_timeout))
+
+    @classmethod
+    def restore(cls, api, own, progress, journal, primary_timeout):
+        """A continuing identity restored from one complete checkpoint."""
+        return cls(api, api.uvr_replica_restore(
+            own, progress, journal, primary_timeout))
+
     def step(self, *arguments, **keywords):
         """One host input through `uvr_replica_step`."""
         self._check()
@@ -594,6 +652,12 @@ class Replica:
         """The `uvr_replica_journal` observation, freed on return."""
         self._check()
         return self.api.uvr_replica_journal(self.handle)
+
+    def last_refusal(self):
+        """Why the most recent step refused, or `None`: the observation
+        ABI's reason text, freed before this returns."""
+        self._check()
+        return self.api.uvr_replica_last_refusal(self.handle)
 
     def free(self):
         """`uvr_replica_free`, exactly once: a second call raises."""

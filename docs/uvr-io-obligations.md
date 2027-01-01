@@ -44,7 +44,7 @@ Three separate names, and no two of them are interchangeable:
 
 The cluster number and the host identifier — together the Host
 Coordinate Pair, the record's guard — are the host's configuration and
-survive a crash because an operator wrote them down. The identity is protocol
+survive a crash because a cluster administrator wrote them down. The identity is protocol
 state, and it is minted by the boot that cannot resume one.
 
 The lifecycle words are ruled the same way:
@@ -276,7 +276,7 @@ clean one, error-on-crashed is the contract
 ## UVR termination obligations: what every host owes an embedded replica
 
 UVR is a sans-I/O library embedded through an FFI boundary into any host
-runtime (a Lua runtime, a Zig process, a Rust service). The library owns the
+runtime (a Lua runtime, a Rust service). The library owns the
 protocol; the host owns the event loop, the wire, and the disk. Termination
 is therefore a contract between the two: the library defines the obligations,
 and every future host application, an unbounded set, must meet them to
@@ -315,7 +315,7 @@ makes it clean is that the wire is closed before the state is declared final.
 
 The lifecycle below is stated in marker-agnostic terms; the deployed marker
 transition machine (the boot-gate chapter §2; the code twins:
-`src/lifecycle-seam.rs`, `zig/vsr/superblock.zig`) implements it with the
+`src/lifecycle-seam.rs`) implements it with the
 ordered states `Stopping → Stopped` on shutdown. `Stopping` is advisory
 observability. The mandatory shutdown write is the post-flush `Stopped`
 marker, and `stopped` means the flushed state under it — the marker vouches

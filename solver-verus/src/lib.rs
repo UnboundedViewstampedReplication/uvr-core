@@ -1,39 +1,36 @@
 //! The UVR solver's reducer atom, scalar-array model: the Verus mirror.
 //!
-//! Abstract versus concrete: as in `UvrSolver.java`, this is the concrete
-//! reducer — an explicit iterative fold-left that validates and applies the
-//! plan and computes the resulting configuration and counters. Abstractly
-//! UVR solves to create a plan and folds it over the abstract configuration
-//! structures; the planner half lives in `planner.rs`. The imperative fold
-//! is the shape the prover carries, not a change to the mathematics.
+//! Abstract versus concrete: this is the concrete reducer — an explicit
+//! iterative fold-left that validates and applies the plan and computes the
+//! resulting configuration and counters. Abstractly UVR solves to create a
+//! plan and folds it over the abstract configuration structures; the planner
+//! half lives in `planner.rs`. The imperative fold is the shape the prover
+//! carries, not a change to the mathematics.
 //!
-//! This mirrors `UvrSolver.java` in the `solver/` folder: the operation
-//! alphabet, the legality rules, `applyOne`, the array helpers, `suffix`, and
-//! the three fold variants. The membership is parallel arrays: `nodes[i]`
-//! votes with `weights[i]`. The [`Op`], [`Config`] and [`Result`] records are
-//! data carriers at the boundary; inside the proved core every quantified law
-//! is arithmetic over array slots.
+//! It covers the operation alphabet, the legality rules, `apply_one`, the
+//! array helpers, `suffix`, and the three fold variants. The membership is
+//! parallel arrays: `nodes[i]` votes with `weights[i]`. The [`Op`], [`Config`]
+//! and [`Result`] records are data carriers at the boundary; inside the
+//! proved core every quantified law is arithmetic over array slots.
 //!
 //! The legality rules:
 //!
 //! - Void:      always legal, changes nothing.
 //! - Join:      the node is not yet a member, joins at weight zero.
 //! - Increment: the node is a member with weight below the cap 2.
-//! - Decrement: the node is a member with weight above 0.
+//! - Decrement: the node is a member with weight above 0, and the decrement
+//!   does not take the total weight to zero.
 //! - Leave:     the node is a member at weight 0.
 //! - Double:    global exact scaling by two; legal when every weight <= 1.
 //! - Halve:     global exact scaling by a half; legal when every weight even.
-//! - Nominate:  no membership change and no era advance. A rider immediately
-//!   after an establishing operation stays co-located at that operation's
-//!   slot; a standalone Nominate occupies the next slot of its own. Both move
-//!   the view by a strictly positive offset that must not wrap the u32 view
-//!   domain.
+//! - Nominate:  no membership change and no era advance. It occupies the next
+//!   slot of its own and moves the view by a strictly positive offset that
+//!   must not wrap the u32 view domain.
 //!
-//! The counters are independent: every non-Nominate operation consumed
-//! advances era and slot by one; a Nominate rider advances neither era nor
-//! slot, while a standalone Nominate advances only its slot. Every Nominate
-//! advances the view by its offset. `consumed` counts every operation, riders
-//! included. Primary selection is part of the reducer model: [`primary_node`]
+//! The counters are independent: every operation consumed advances slot by
+//! one, and every operation but a Nominate advances era by one. A Nominate
+//! advances only its slot and its view. `consumed` counts every operation.
+//! Primary selection is part of the reducer model: [`primary_node`]
 //! names the serving primary at a view.
 //!
 //! At the first illegal operation the fold stops making changes and passes
@@ -42,15 +39,14 @@
 //! in three loop shapes: indexed while, for-each with a stop flag, and
 //! head/tail recursion.
 //!
-//! The contracts are the JML contracts clause for clause. The mapping from
-//! JML to Verus, and the handful of facts JML carried implicitly, are set out
-//! in `README.md`. The planner sibling lives in [`planner`], a mirror of
-//! `UvrPlanner.java`, and reuses this reducer as its legality oracle.
+//! The contracts state the mathematical obligations directly. The planner
+//! sibling lives in [`planner`] and reuses this reducer as its legality
+//! oracle.
 
 #![cfg_attr(verus_only, feature(proc_macro_hygiene))]
 // The proof API deliberately uses &Vec rather than slices: spec-mode proof
 // code cannot use the Vec-to-slice Deref coercion. The ordinary range and
-// length forms are kept in the same shape as the proved Java contracts.
+// length forms are kept in the same shape as the proved contracts.
 #![allow(clippy::ptr_arg)]
 #![allow(clippy::manual_range_contains)]
 
@@ -60,11 +56,10 @@ use vstd::prelude::*;
 pub mod overlap;
 pub mod planner;
 
-// The mathematical functions the three pure methods denote. JML lets a pure
-// method be called in a specification and means the method's own value;
-// Verus separates the modes, so each pure method is dual-mode: the spec
-// function below carries the definition and the executable carries
-// `when_used_as_spec`, with the bridge clause in its contract.
+// The mathematical functions the dual-mode pairs denote. Verus separates
+// the modes: the spec function below carries the definition and the
+// executable carries `when_used_as_spec`, with the bridge clause in its
+// contract.
 
 #[cfg(verus_only)]
 verus! {
@@ -86,14 +81,12 @@ pub open spec fn index_from(nodes: &Vec<i64>, node: i64, i: int) -> int
     }
 }
 
-/// The first index of a node, or -1 when absent: the mathematical function
-/// the pure `indexOf` denotes.
+/// The first index of a node, or -1 when absent.
 pub open spec fn first_index(nodes: &Vec<i64>, node: i64) -> int {
     index_from(nodes, node, 0)
 }
 
-/// The weight a node votes with, or -1 when it is not a member: the
-/// mathematical function the pure `weightOf` denotes.
+/// The weight a node votes with, or -1 when it is not a member.
 pub open spec fn weight_value(nodes: &Vec<i64>, weights: &Vec<i64>, node: i64) -> i64 {
     let at = first_index(nodes, node);
     if at < 0 {
@@ -103,8 +96,20 @@ pub open spec fn weight_value(nodes: &Vec<i64>, weights: &Vec<i64>, node: i64) -
     }
 }
 
-/// Whether one operation is legal against this configuration: the
-/// mathematical function the pure `legal` denotes.
+/// The mathematical sum of the first `n` weights.
+pub open spec fn sum_to(weights: &Vec<i64>, n: int) -> int
+    recommends 0 <= n <= weights@.len(),
+    decreases n
+        when 0 <= n <= weights@.len()
+{
+    if n == 0 {
+        0
+    } else {
+        weights@[n - 1] + sum_to(weights, n - 1)
+    }
+}
+
+/// Whether one operation is legal against this configuration.
 pub open spec fn is_legal(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> bool {
     match op {
         Op::Void => true,
@@ -113,7 +118,10 @@ pub open spec fn is_legal(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> bool 
             &&& 0 <= weight_value(nodes, weights, n)
             &&& weight_value(nodes, weights, n) < 2
         },
-        Op::Decrement(n) => weight_value(nodes, weights, n) > 0,
+        Op::Decrement(n) => {
+            &&& weight_value(nodes, weights, n) > 0
+            &&& sum_to(weights, weights@.len() as int) > 1
+        },
         Op::Leave(n) => weight_value(nodes, weights, n) == 0,
         Op::Double => forall|j: int| #![trigger weights@[j]] (0 <= j < weights@.len() ==> weights@[j] <= 1),
         Op::Halve => forall|j: int| #![trigger weights@[j]] (0 <= j < weights@.len() ==> weights@[j] % 2 == 0),
@@ -121,7 +129,7 @@ pub open spec fn is_legal(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> bool 
     }
 }
 
-/// The view movement of one operation: a Nominate rider's offset, zero for
+/// The view movement of one operation: a Nominate's offset, zero for
 /// everything else.
 pub open spec fn view_value(op: Op) -> i64 {
     match op {
@@ -130,21 +138,13 @@ pub open spec fn view_value(op: Op) -> i64 {
     }
 }
 
-/// Whether one operation establishes an era. A Nominate of either placement
-/// leaves the era unchanged.
+/// Whether one operation establishes an era. A Nominate leaves the era
+/// unchanged.
 pub open spec fn establishes_era(op: Op) -> bool {
     match op {
         Op::Nominate(f, o) => false,
         _ => true,
     }
-}
-
-/// Whether one operation occupies a new slot. `carrier` records that the
-/// immediately preceding consumed operation established a slot, so a Nominate
-/// at this point is its co-located rider. Without a carrier the Nominate is
-/// standalone and advances the slot; every other operation advances it.
-pub open spec fn slot_value(op: Op, carrier: bool) -> bool {
-    !matches!(op, Op::Nominate(_f, _o)) || !carrier
 }
 
 /// The number of positive-weight slots among the first `i` weights.
@@ -178,11 +178,10 @@ pub open spec fn kth_positive_from(weights: &Vec<i64>, k: int, i: int) -> int
     }
 }
 
-/// The serving primary at a view: the mathematical function the pure
-/// `primaryNode` denotes. Positive-weight voters in configuration order,
-/// indexed by view modulo their count. No voters means no primary. The cycle
-/// slot is computed in `i64` so the specification and the executable denote
-/// the same modular reduction.
+/// The serving primary at a view. Positive-weight voters in configuration
+/// order, indexed by view modulo their count. No voters means no primary. The
+/// cycle slot is computed in `i64` so the specification and the executable
+/// denote the same modular reduction.
 pub open spec fn primary_value(nodes: &Vec<i64>, weights: &Vec<i64>, view: int) -> i64 {
     let count = positive_count(weights, weights@.len() as int);
     if count == 0 {
@@ -225,9 +224,9 @@ pub struct Config {
 /// unconsumed (empty means the whole plan applied), how many it consumed, and
 /// the counters it advanced. `remaining` is always the suffix of the input at
 /// `consumed`, so its head is the first bad operation. The era, slot and view
-/// counters are independent: a standalone Nominate advances only the slot, a
-/// rider advances only the view, and every other operation advances era and
-/// slot.
+/// counters are independent: every operation advances the slot, every
+/// operation but a Nominate advances the era, and a Nominate advances the
+/// view.
 #[cfg_attr(verus_only, verus_verify)]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Result {
@@ -292,6 +291,35 @@ pub fn weight_of(nodes: &Vec<i64>, weights: &Vec<i64>, node: i64) -> i64 {
     if at < 0 { -1 } else { weights[at as usize] }
 }
 
+/// The total voting mass of a configuration. The floor a `Decrement` must
+/// not cross lives here.
+#[cfg_attr(verus_only, verus_spec(result =>
+    requires
+        weights@.len() < i32::MAX,
+        forall|j: int| #![trigger weights@[j]] (0 <= j < weights@.len() ==> 0 <= weights@[j] <= 2),
+    ensures
+        result as int == sum_to(weights, weights@.len() as int),
+        0 <= result as int <= 2 * weights@.len(),
+))]
+pub fn total(weights: &Vec<i64>) -> i64 {
+    let mut sum = 0i64;
+    let mut i = 0usize;
+    #[cfg_attr(verus_only, verus_spec(
+        invariant
+            0 <= i <= weights@.len(),
+            weights@.len() < i32::MAX,
+            forall|j: int| #![trigger weights@[j]] (0 <= j < weights@.len() ==> 0 <= weights@[j] <= 2),
+            sum as int == sum_to(weights, i as int),
+            0 <= sum as int <= 2 * i as int,
+        decreases weights@.len() - i,
+    ))]
+    while i < weights.len() {
+        sum += weights[i];
+        i += 1;
+    }
+    sum
+}
+
 /// Whether every weight is at most one, so doubling stays in the domain.
 #[cfg_attr(verus_only, verus_spec(result =>
     ensures result <==> (forall|j: int| #![trigger weights@[j]] (0 <= j < weights@.len() ==> weights@[j] <= 1)),
@@ -348,7 +376,8 @@ pub fn all_even(weights: &Vec<i64>) -> bool {
             (result <==> (0 <= weight_value(nodes, weights, n)
                 && weight_value(nodes, weights, n) < 2)),
         op matches Op::Decrement(n) ==>
-            (result <==> weight_value(nodes, weights, n) > 0),
+            (result <==> (weight_value(nodes, weights, n) > 0
+                && sum_to(weights, weights@.len() as int) > 1)),
         op matches Op::Leave(n) ==>
             (result <==> weight_value(nodes, weights, n) == 0),
         op matches Op::Double ==>
@@ -367,7 +396,7 @@ pub fn legal(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> bool {
             let w = weight_of(nodes, weights, n);
             w >= 0 && w < 2
         }
-        Op::Decrement(n) => weight_of(nodes, weights, n) > 0,
+        Op::Decrement(n) => weight_of(nodes, weights, n) > 0 && total(weights) > 1,
         Op::Leave(n) => weight_of(nodes, weights, n) == 0,
         Op::Double => all_at_most_one(weights),
         Op::Halve => all_even(weights),
@@ -375,12 +404,12 @@ pub fn legal(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> bool {
     }
 }
 
-/// The view movement of one operation: a Nominate rider's offset, zero for
-/// everything else. The Java helper takes only the operation; the fold's i64
-/// view counter carries the u32 view bound, so the mirror states legality
-/// against the configuration and derives the bound per constructor. The
-/// configuration bounds the rider only through the contract, so the default
-/// build (contracts erased) sees the parameters as unused.
+/// The view movement of one operation: a Nominate's offset, zero for
+/// everything else. Legality is stated against the configuration while the
+/// fold's i64 view counter carries the u32 view bound, so that bound is
+/// derived per constructor. The configuration bounds the nomination only
+/// through the contract, so the default build (contracts erased) sees the
+/// parameters as unused.
 #[allow(unused_variables)]
 #[cfg_attr(verus_only, verus_spec(result =>
     requires
@@ -400,8 +429,8 @@ pub fn view_advance(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> i64 {
     }
 }
 
-/// Whether one operation establishes an era. A Nominate of either placement
-/// leaves the era unchanged.
+/// Whether one operation establishes an era. A Nominate leaves the era
+/// unchanged.
 #[cfg_attr(verus_only, verus_spec(result =>
     ensures
         result <==> !(op matches Op::Nominate(f, o)),
@@ -409,20 +438,6 @@ pub fn view_advance(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> i64 {
 ))]
 pub fn advances_era(op: Op) -> bool {
     !matches!(op, Op::Nominate(_f, _o))
-}
-
-/// Whether one operation occupies a new slot. `carrier` records that the
-/// immediately preceding consumed operation established a slot, so a Nominate
-/// at this point is its co-located rider. Without a carrier the Nominate is
-/// standalone and advances the slot; every other operation advances it
-/// regardless of `carrier`.
-#[cfg_attr(verus_only, verus_spec(result =>
-    ensures
-        result <==> (!(op matches Op::Nominate(f, o)) || !carrier),
-        result == slot_value(op, carrier),
-))]
-pub fn advances_slot(op: Op, carrier: bool) -> bool {
-    !matches!(op, Op::Nominate(_f, _o)) || !carrier
 }
 
 /// The executable scan for the `k`-th positive-weight slot. A recursive twin
@@ -589,9 +604,9 @@ pub fn remove_at(xs: &[i64], at: usize) -> Vec<i64> {
     out
 }
 
-/// A copy of a primitive array. The Java `Config` record wraps the caller's
-/// arrays by reference; these signatures borrow them, so the wrap sites copy
-/// here. The contract is exactly the copy: `result@ == xs@`.
+/// A copy of a primitive array. The signatures that build a `Config` borrow
+/// the caller's arrays, so they copy here. The contract is exactly the copy:
+/// `result@ == xs@`.
 #[cfg_attr(verus_only, verus_spec(result =>
     ensures result@ == xs@,
 ))]
@@ -800,7 +815,6 @@ pub fn reduce_indexed(c0: Config, ops: &[Op]) -> Result {
     let mut eras: i64 = 0;
     let mut slots: i64 = 0;
     let mut views: i64 = 0;
-    let mut carrier = false;
     #[cfg_attr(verus_only, verus_spec(
         invariant
             0 <= i <= ops@.len(),
@@ -829,11 +843,8 @@ pub fn reduce_indexed(c0: Config, ops: &[Op]) -> Result {
         if advances_era(ops[i]) {
             eras += 1;
         }
-        if advances_slot(ops[i], carrier) {
-            slots += 1;
-        }
+        slots += 1;
         views += advance;
-        carrier = advances_era(ops[i]);
         i += 1;
     }
     Result {
@@ -867,7 +878,6 @@ pub fn reduce_for_each(c0: Config, ops: &[Op]) -> Result {
     let mut slots: i64 = 0;
     let mut views: i64 = 0;
     let mut stopped = false;
-    let mut carrier = false;
     #[cfg_attr(verus_only, verus_spec(iter =>
         invariant
             0 <= consumed <= iter.index(),
@@ -897,11 +907,8 @@ pub fn reduce_for_each(c0: Config, ops: &[Op]) -> Result {
         if advances_era(*op) {
             eras += 1;
         }
-        if advances_slot(*op, carrier) {
-            slots += 1;
-        }
+        slots += 1;
         views += advance;
-        carrier = advances_era(*op);
         consumed += 1;
     }
     Result {
@@ -938,7 +945,6 @@ pub fn fold_left(
     eras: i64,
     slots: i64,
     views: i64,
-    carrier: bool,
 ) -> Result {
     let stop = tail.is_empty() || !legal(&c.nodes, &c.weights, tail[0]);
     if stop {
@@ -956,19 +962,13 @@ pub fn fold_left(
         assert(is_legal(&c.nodes, &c.weights, tail[0]));
     }
     let era_step: i64 = if advances_era(tail[0]) { 1 } else { 0 };
-    let slot_step: i64 = if advances_slot(tail[0], carrier) {
-        1
-    } else {
-        0
-    };
     fold_left(
         apply_one(&c.nodes, &c.weights, tail[0]),
         suffix(&tail, 1),
         consumed + 1,
         eras + era_step,
-        slots + slot_step,
+        slots + 1,
         views + view_advance(&c.nodes, &c.weights, tail[0]),
-        advances_era(tail[0]),
     )
 }
 
@@ -984,5 +984,5 @@ pub fn fold_left(
         result.config.nodes@.len() + result.remaining@.len() < i32::MAX,
 ))]
 pub fn reduce_recursive(c0: Config, ops: Vec<Op>) -> Result {
-    fold_left(c0, ops, 0, 0, 0, 0, false)
+    fold_left(c0, ops, 0, 0, 0, 0)
 }

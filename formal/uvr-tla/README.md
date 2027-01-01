@@ -268,8 +268,9 @@ Leadership is a variable. The initial leader is `a`; a view change hands the
 role to a live positive-weight member that has not been fenced, and the leader
 may itself die. A standalone `Nominate` commits any live positive-weight leader
 position, including the incumbent, at its own slot: slot and view advance while
-era stays unchanged. Membership commits advance the same slot counter; a rider
-has no separate slot transition. Live-leader view changes and standalone
+era stays unchanged. Membership commits advance the same slot counter, so every
+slot above the era count is exactly one standalone nomination
+(`NominateOwnSlot`). Live-leader view changes and standalone
 nominations are rationed by `MaxViews`; replacing a dead leader by `ViewChange`
 is never rationed, because that is the view-change protocol's liveness
 obligation, and it is bounded anyway since each such change consumes a leader
@@ -306,7 +307,7 @@ property holds exactly when every terminal state has committed era 2.
 |---|---|
 | `Crash` | crash-stop: a dead identity stays dead and sends nothing; the victim's crash opens the scenario, further deaths are bounded by `MaxDead`; a leader death raises `crashed` |
 | `ViewChange` | a live, positive-weight, unfenced member takes the leader role; rationed by `MaxViews` only while the leader is alive |
-| `StandaloneNominate` | a strict-majority-supported live leader commits any live, positive-weight, unfenced target at the next slot; view and slot advance, era is unchanged; a rider has no separate slot transition |
+| `StandaloneNominate` | a strict-majority-supported live leader commits any live, positive-weight, unfenced target at the next slot; view and slot advance by one, era is unchanged; every slot above the era count is one nomination |
 | `Bump`, `Announce`, `Ack`, `StandbyDiscard` | fencing, per-era reincarnation announcement by the current leader, per-leader per-era acks from live voters, standby ingress discard |
 | `LeaderCommitEra1` | crossing batch `DECREMENT(Victim)+JOIN(d)`, live leader, strict-majority quorum of the leader's own acks for the current era, mass ≤ 1 asserted, leader recorded |
 | `LeaderCommitEra2` | promotion batch `INCREMENT(d)+LEAVE(Victim)`, same discipline, idempotent recompute by whichever live leader holds the role |
@@ -317,6 +318,7 @@ property holds exactly when every terminal state has committed era 2.
 | `RebornAfterFence` | the reborn identity may hold weight only once the victim identity has been fenced |
 | `SequenceCompletes` | a committed forced sequence is never abandoned before its final era commits |
 | `LeaderIsVoter` | a live leader has positive weight and is not fenced; a dead leader holds the role only until replaced and commits nothing |
+| `NominateOwnSlot` | every slot above the era count is exactly one standalone nomination: a membership commit advances slot and era together, a nomination advances slot by one and leaves the era unchanged, and no other action moves either counter |
 | `Completes` | liveness under weak fairness: the sequence reaches era 2 while the live voters keep a strict majority |
 
 Scenario constants: `Members` (original voting identities), `Victim` (the
@@ -334,7 +336,7 @@ produces on each node.
 | Configuration | Method | Result |
 |---|---|---|
 | `VrrCoreReincarnation3.cfg` | exhaustive, 3 nodes (a:1, b:1, c:1), fixed leader, no further deaths | green: 28 distinct / 221 generated, depth 14, 0.7s |
-| `VrrCoreReincarnationNominate.cfg` | exhaustive, 3 nodes, `MaxViews = 1`, no further deaths | green: 587 distinct / 6,490 generated, depth 18, 0.9s; action coverage records 28 `StandaloneNominate` transitions |
+| `VrrCoreReincarnationNominate.cfg` | exhaustive, 3 nodes, `MaxViews = 1`, no further deaths | green: 587 distinct / 6,490 generated, depth 18, 0.9s; checks `NominateOwnSlot`; action coverage records 28 `StandaloneNominate` transitions |
 | `VrrCoreReincarnation2.cfg` | exhaustive, 2 nodes (a:1, b:1), b crashes and reincarnates as d | green: 35 distinct / 162 generated, depth 11, 0.8s |
 | `VrrCoreReincarnationDouble.cfg` | exhaustive, 3 nodes at double scale (a:2, b:2, c:2) | green: 28 distinct / 221 generated, depth 14, 0.7s |
 | `VrrCoreReincarnationFive.cfg` | exhaustive, 5 nodes (a:1, b:1, c:1, e:1, f:1), f crashes and reincarnates as d, fixed leader | green: 3,406 distinct / 53,078 generated, depth 20, 1.1s |

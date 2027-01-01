@@ -4,7 +4,7 @@ The protocol documents in one place. The reconfiguration-rules chapter
 states the command alphabet, its boundaries, and the era planner; the
 reincarnation chapter states the Crash-Stop-Self-Evict protocol that uses
 them; the reincarnation-gossip chapter states the gossip and witness layer outside the
-main protocol; the solver chapter states the operator's weighted
+main protocol; the solver chapter states the cluster administrator's weighted
 reconfiguration plans; the NOMINATE chapter states the leader-assignment
 letter that rides them; the ingress chapter states the drop ratchet every
 received message passes. Each chapter keeps its own section numbering: a
@@ -603,8 +603,8 @@ the superblock lifecycle.
 - A node outside the cluster, crash-restarted, reincarnated, or cold,
   gossips "I want to join" to **every node it knows about**, including its
   **frontiers**. The gossip runs under the deployment's authenticated
-  transport (paxe with TLS 1.3 PSK), so every identity a sysadmin configured
-  is known; the protocol does not depend on that beyond ordinary
+  transport (paxe with TLS 1.3 PSK), so every identity a cluster administrator
+  configured is known; the protocol does not depend on that beyond ordinary
   authentication.
 - Any node that hears a join gossip responds with what it knows: the current
   era and the cluster configuration.
@@ -716,10 +716,10 @@ caught up. The gossip layer is the outer complement to that mechanism:
   differs from what it last sent. The engine beneath the guard still runs
   the fenced acquisition path of §10.
 - The **address book** is how the node outside the cluster reaches it: the
-  operator-supplied set of host addresses, keyed on the host, that a newly
-  booted or reincarnating server broadcasts to while finding the cluster and the
-  leader. The operator keeps it current when hosts change; membership stays
-  decided by the replicated log.
+  set of host addresses supplied by the cluster administrator, keyed on the
+  host, that a newly booted or reincarnating server broadcasts to while finding
+  the cluster and the leader. The cluster administrator keeps it current when
+  hosts change; membership stays decided by the replicated log.
 - The **witness stream** is the leader-side send-set extension: one stream,
   all phase-twos and commits, serves weight-0 members mid-acquisition,
   persistent witnesses, and a future DR service alike. A DR sink in another
@@ -745,12 +745,22 @@ weight raises first, drains and departures after.
 The fold advances the era at every establishing slot and reports the slot,
 era and view each step establishes; the nominations that keep the leader
 stable arrive in the plans the Planner produces from the host's intents
-(the NOMINATE chapter). The serving view is an argument, a snapshot
-supplied by the operator. The wire shape of a multi-operation step is the fuse
-envelope's (`docs/uvr-fuse.md`): the step's operations pack one per
-consecutive slot, the per-slot eras the fold computed.
+(the NOMINATE chapter). The serving view is an argument, a snapshot read by
+host/CLI mediation from the current committed state. The wire shape of a
+multi-operation step is the fuse envelope's (`docs/uvr-fuse.md`): the step's
+operations pack one per consecutive slot, the per-slot eras the fold computed.
 
-The offline handle is the operator tool:
+The cluster administrator supplies an ordered membership list and the source
+and target host IDs for a leadership move. For a direct nomination request,
+host/CLI mediation validates the membership, reads the current view, calls
+`uvr_leader`, maps the returned identity to a host ID, rejects invalid
+membership or a non-leader source, computes the least positive `(from, offset)`
+pair, and asks the solver/Planner for `Nominate`. The pair is internal solver input, not the cluster
+administrator's interface. In the pivot-armed path it names the planned target
+and does not hide or fuse a standalone `Nominate` log entry. No external TUI
+or API exposes the pair.
+
+The offline solver handle is:
 
 ```sh
 cargo run --bin uvr-solve -- current.txt target.txt 3
@@ -769,14 +779,14 @@ core's ordinary fence and recovery path may select a view, and only outside
 the planned transition. AdminForceView keeps its cold-start and fence role
 alone. A returned plan does not itself send or acknowledge
 messages, commit configurations, or establish leadership. Availability is a
-judgement the operator makes in naming the target: the solver's paths are
+judgement the cluster administrator makes in naming the target: the solver's paths are
 legal under every quorum interpretation of the membership, and the runtime's
 gates re-judge every boundary (Q1) at proposal time, but no solver can make
 a dead voter vote.
 
 ### Reconfiguration plans
 
-A plan is the dumb-operator artefact: compute it once, submit it, and the leader
+A plan is a passive artefact: compute it once, submit it, and the leader
 steps through it while the cluster keeps running normally. `uvr::plan::Plan`
 is the core's serde-free form, the initial membership (order is succession)
 and one batch of operations per era, in commit order.
@@ -810,7 +820,7 @@ An accepted plan is executed by the leader's plan-execution machine: one step
 per era, each proposed through the ordinary reconfiguration gates, until the
 last step commits and the machine clears. A step the gates refuse, the
 cluster changed underneath the plan, aborts the machine with `PlanAborted`
-and the operator re-plans from the configuration that committed. The plan
+and the cluster administrator re-plans from the configuration that committed. The plan
 arrives on the leader's dedicated admin ingress, and the host polls that
 ingress BEFORE the regular client queue on every selection
 (`docs/architecture.md` §Host obligations): reconfigurations are rare, so the
@@ -931,6 +941,10 @@ own slot, folds in the current era and establishes no era of its own, and
 its bump lands at that slot's commit. A zero offset is refused with
 `ConfigError::ZeroNominationOffset`, the jump
 strictly increases (ViewJump's rule).
+
+In the pivot-armed path, `(from, offset)` names the planned target view. The
+pair is internal solver input; it neither hides nor fuses the `Nominate`
+entry, which remains standalone in its own slot.
 
 R13's solitude reserves the scaling eras: `Double` and `Halve` preserve
 the positive-weight sequence elementwise, a positive weight stays

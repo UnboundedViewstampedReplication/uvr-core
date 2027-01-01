@@ -2,20 +2,18 @@ import UVR.Core.Leader
 import UVR.ViewJump
 
 /-!
-# Rider and standalone nomination
+# Standalone nomination
 
 A nomination advances the view by a positive offset to any in-range leader
-position; it needs no membership plan. A nomination riding at the end of a
-membership sequence is co-located with that sequence's final slot and takes
-the era established there. A standalone nomination instead occupies the next
-slot of its own and leaves the era unchanged.
+position; it needs no membership plan. A nomination occupies the next slot
+of its own and leaves the era unchanged.
 
-In either placement the nomination is effective only when its bumped ballot
-is chosen at its placement slot. The standalone case therefore advances the
-slot without establishing an era. Both placements strictly increase the view.
-The standalone ballot also satisfies `ViewJump.Rule` under that rule's usual
-freshness and entitlement premises, and an effective placement satisfies both
-era bounds used by the era-indexed history conditions.
+The nomination is effective only when its bumped ballot is chosen at its
+placement slot. The standalone case therefore advances the slot without
+establishing an era. The ballot strictly increases the view, satisfies
+`ViewJump.Rule` under that rule's usual freshness and entitlement premises,
+and an effective placement satisfies both era bounds used by the
+era-indexed history conditions.
 -/
 
 namespace Nominate
@@ -46,8 +44,7 @@ theorem legal_selects {A : Type} [Inhabited A] (voters : List A)
   unfold UVR.Leader.leaderAt
   rw [h.2.2]
 
-/-- The placement coordinates relevant to a nomination. For a rider, the input
-state is already at the end of its membership sequence. -/
+/-- The placement coordinates relevant to a nomination. -/
 structure State where
   slot : Nat
   era : Nat
@@ -56,23 +53,11 @@ structure State where
 /-- The ballot at a placement. -/
 def ballot (s : State) : UVR.Ballot := (s.era, s.view)
 
-/-- Apply a nomination at the end of a membership sequence. The slot and era
-are those established by the sequence; only the view moves. -/
-def rider (membershipEnd : State) (n : Command) : State :=
-  { membershipEnd with view := membershipEnd.view + n.offset }
-
 /-- Apply a standalone nomination in its own next slot. Its era is unchanged. -/
 def standalone (previous : State) (n : Command) : State where
   slot := previous.slot + 1
   era := previous.era
   view := previous.view + n.offset
-
-/-- A rider adds no slot and no era movement to its membership sequence. -/
-theorem rider_co_located (membershipEnd : State) (n : Command) :
-    (rider membershipEnd n).slot = membershipEnd.slot ∧
-      (rider membershipEnd n).era = membershipEnd.era ∧
-        (rider membershipEnd n).view = membershipEnd.view + n.offset :=
-  ⟨rfl, rfl, rfl⟩
 
 /-- A standalone nomination has slot weight one and era weight zero. -/
 theorem standalone_own_slot (previous : State) (n : Command) :
@@ -80,15 +65,6 @@ theorem standalone_own_slot (previous : State) (n : Command) :
       (standalone previous n).era = previous.era ∧
         (standalone previous n).view = previous.view + n.offset :=
   ⟨rfl, rfl, rfl⟩
-
-/-- A positive rider is a strict view jump from the membership sequence's
-final ballot, within the era that sequence established. -/
-theorem rider_strict (membershipEnd : State) (n : Command)
-    (hpositive : 0 < n.offset) :
-    UVR.ballotLt (ballot membershipEnd) (ballot (rider membershipEnd n)) := by
-  exact Prod.Lex.right membershipEnd.era (by
-    change membershipEnd.view < membershipEnd.view + n.offset
-    omega)
 
 /-- A positive standalone nomination is a strict view jump within its
 unchanged era. -/
@@ -122,14 +98,13 @@ theorem standalone_rule {C A V : Type} (voters : List C)
   entitlement := hent
 
 /-- A placement is effective when its own slot carries its era and chooses
-its bumped ballot. For a standalone placement this is the new next slot; for
-a rider it is the membership sequence's existing final slot. -/
+its bumped ballot. For a standalone placement this is the new next slot. -/
 def Effective {A V : Type} (P : Paxos A UVR.Ballot V) (s : State) : Prop :=
   P.eInst s.slot = s.era ∧ P.chosen s.slot (ballot s)
 
 /-- An effective placement meets the proposal/choice era bounds of
 `Paxos.EraLe` and `Paxos.P7`. This is the history-consistency obligation for
-both placements; in particular, a standalone nomination needs no era bump. -/
+a standalone nomination, which needs no era bump. -/
 theorem effective_era_bounds {A V : Type} (P : Paxos A UVR.Ballot V)
     (hera : P.era = UVR.era) (s : State) (h : Effective P s) :
     P.era (ballot s) ≤ P.eInst s.slot ∧ P.eInst s.slot ≤ P.era (ballot s) + 1 := by

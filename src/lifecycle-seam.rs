@@ -59,8 +59,7 @@ pub struct CopyState {
     pub marker: Marker,
 }
 
-/// The four superblock copies a restart reads (§2). Exactly four, as the
-/// vendored TigerBeetle store's `superblock_copies`.
+/// The four superblock copies a restart reads (§2).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SuperblockCopies {
     /// The four copies, in their on-disk order.
@@ -78,11 +77,11 @@ pub enum RestartClass {
     NotStopped,
 }
 
-/// Why a restart refused (`docs/uvr-io-obligations.md`, the boot-gate chapter §2; the refusals of the Zig twin's `open`).
+/// Why a restart refused (`docs/uvr-io-obligations.md`, the boot-gate chapter §2).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RestartRefusal {
     /// No identity cohort reaches the open threshold, 2 of 4: the marker
-    /// set is torn beyond the resilient read (`QuorumLost` in the twin).
+    /// set is torn beyond the resilient read (`QuorumLost`).
     QuorumLost,
     /// The replacement identity is zero or repeats the superseded identity.
     InvalidReplacement(NodeId),
@@ -135,8 +134,7 @@ impl SuperblockCopies {
                 ));
             }
         }
-        // The winner is the highest-identity working cohort (the Zig
-        // store's rule, the canonical reading). A minted identity is a
+        // The winner is the highest-identity working cohort. A minted identity is a
         // UUIDv7, so identity order is mint time order: the newest life
         // that reaches the threshold wins. A lone stale or superseded copy
         // cannot impose its identity, and one erroneous disk block is not

@@ -34,7 +34,7 @@ fn config(order: Vec<Member>) -> Configuration {
     .expect("the configuration is legal")
 }
 
-/// The operator's replacement plan: the target with `old`'s seat and
+/// The cluster administrator's replacement plan: the target with `old`'s seat and
 /// weight under the fresh identity, the exhaustive path folded at the
 /// running view into one plain establishing batch per path operation.
 fn plan_replacement(start: &Configuration, old: NodeId, new: NodeId) -> Plan {

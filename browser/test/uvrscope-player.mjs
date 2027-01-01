@@ -1,0 +1,329 @@
+/**
+ * The player battery: the state machine, the refill law and the closed
+ * event alphabet (`browser/web/uvrscope/player.mjs`). Quiet load, step
+ * as one event time, speed that never moves the playhead, the hold at
+ * the buffer's end, the 80 % refill trigger, and events validated on
+ * dispatch AND on handling.
+ */
+import { test, assert, assertEqual, assertThrows } from "./harness.mjs";
+import {
+  PACING,
+  PLAYER_COMMANDS,
+  PLAYER_SPEEDS,
+  REFILL_THRESHOLD,
+  createPlayer,
+  reducePlayerState,
+  validatePlayerEvent,
+  publishPlayerEvent,
+  subscribePlayerEvent,
+  deliverPlayerEvent,
+  pacingRatio,
+  playheadStep,
+  flightWallMs,
+  pacedWallMs,
+} from "../web/uvrscope/player.mjs";
+
+/** A ten-second buffer with four distinct event times. */
+function freshPlayer() {
+  return createPlayer({ eventTimes: [100, 200, 350], bufferMs: 10_000 });
+}
+
+/**
+ * Registers this battery's tests with the shared harness.
+ *
+ * @returns {void}
+ */
+export function registerUvrscopePlayerTests() {
+  test("uvrscope.player.alphabet-and-speeds-are-closed-sets", () => {
+    assertEqual(PLAYER_COMMANDS.length, 6, "six commands, no magic strings");
+    assert(Object.isFrozen(PLAYER_COMMANDS), "the command set is frozen");
+    assertEqual(PLAYER_SPEEDS.length, 5, "five speeds, the closed set");
+    assertEqual(REFILL_THRESHOLD, 0.8, "the refill threshold is the standing 80 %");
+    assert(
+      validatePlayerEvent({ command: "teleport" }).length > 0,
+      "an unknown command is refused by the validator",
+    );
+    assert(
+      validatePlayerEvent({ command: "speed", speed: 2 }).length > 0,
+      "a speed outside the closed set is refused by the validator",
+    );
+    assertEqual(validatePlayerEvent({ command: "step" }).length, 0, "a well-formed command passes");
+    assertThrows(
+      () => freshPlayer().apply(/** @type {any} */ ({ command: "teleport" })),
+      "the state machine refuses an unknown command by name",
+    );
+  });
+
+  test("uvrscope.player.quiet-load-rests-paused-at-zero", () => {
+    const player = freshPlayer();
+    const state = player.state();
+    assertEqual(state.phase, "paused", "nothing plays before the operator says so");
+    assertEqual(state.playheadMs, 0, "the playhead rests at zero");
+    assertEqual(state.speed, 1, "the default speed is 1");
+    assert(Object.isFrozen(state), "the state snapshot is frozen");
+  });
+
+  test("uvrscope.player.step-advances-exactly-one-event-time", () => {
+    const player = freshPlayer();
+    assertEqual(player.apply({ command: "step" }).playheadMs, 100, "the first step lands on the first event");
+    assertEqual(player.apply({ command: "step" }).playheadMs, 200, "one step is one distinct event time, ties included");
+    assertEqual(player.apply({ command: "step" }).playheadMs, 350, "the next step lands on the next time");
+    assertEqual(player.apply({ command: "step" }).playheadMs, 350, "past the last event the step holds");
+    assertEqual(player.state().phase, "paused", "stepping keeps the player paused");
+  });
+
+  test("uvrscope.player.speed-change-never-moves-the-playhead", () => {
+    const player = freshPlayer();
+    player.apply({ command: "scrub", playheadMs: 500 });
+    const before = player.state().playheadMs;
+    player.apply({ command: "speed", speed: 4 });
+    assertEqual(player.state().playheadMs, before, "the playhead stands still through a speed change");
+    assertEqual(player.state().speed, 4, "the speed lands");
+    player.apply({ command: "speed", speed: 0.1 });
+    assertEqual(player.state().playheadMs, before, "slower does not move it either");
+    assertEqual(player.state().speed, 0.1, "the slow speed lands");
+    assertThrows(() => player.apply({ command: "speed", speed: 3 }), "a speed outside the set is refused");
+  });
+
+  test("uvrscope.player.advance-scales-by-speed-and-holds-at-the-buffer-end", () => {
+    const player = freshPlayer();
+    player.apply({ command: "speed", speed: 0.5 });
+    player.apply({ command: "play" });
+    assertEqual(player.state().phase, "playing", "play starts the player");
+    player.advance(100);
+    assertEqual(player.state().playheadMs, 50, "half speed advances half the wall time");
+    player.apply({ command: "speed", speed: 4 });
+    player.advance(2_500);
+    assertEqual(player.state().playheadMs, 10_000, "the playhead lands exactly on the buffer's end");
+    assertEqual(player.state().phase, "paused", "the player holds at the buffer's end, never past it");
+    player.advance(10_000);
+    assertEqual(player.state().playheadMs, 10_000, "advancing past the end changes nothing");
+  });
+
+  test("uvrscope.player.play-at-the-buffer-end-holds-quiet", () => {
+    const player = freshPlayer();
+    player.apply({ command: "scrub", playheadMs: 10_000 });
+    player.apply({ command: "play" });
+    assertEqual(player.state().phase, "paused", "there is nothing left to play, so play holds");
+  });
+
+  test("uvrscope.player.scrub-clamps-and-preserves-the-phase", () => {
+    const player = freshPlayer();
+    assertEqual(player.apply({ command: "scrub", playheadMs: -50 }).playheadMs, 0, "scrub below zero clamps up");
+    assertEqual(player.apply({ command: "scrub", playheadMs: 99_999 }).playheadMs, 10_000, "scrub past the end clamps down");
+    assertThrows(() => player.apply({ command: "scrub", playheadMs: Number.NaN }), "a non-finite scrub is refused");
+
+    const second = freshPlayer();
+    second.apply({ command: "play" });
+    second.apply({ command: "scrub", playheadMs: 123 });
+    assertEqual(second.state().phase, "playing", "scrubbing does not change the phase");
+    assertEqual(second.state().playheadMs, 123, "the scrub lands");
+  });
+
+  test("uvrscope.player.seed-commit-resets-to-zero-and-pauses", () => {
+    const player = freshPlayer();
+    player.apply({ command: "play" });
+    player.advance(1_000);
+    player.apply({ command: "seed", seed: "another-seed" });
+    assertEqual(player.state().playheadMs, 0, "a seed commit rewinds to t=0");
+    assertEqual(player.state().phase, "paused", "a seed commit pauses; nothing auto-starts");
+    assertThrows(() => player.apply(/** @type {any} */ ({ command: "seed", seed: 42 })), "a non-string seed is refused");
+  });
+
+  test("uvrscope.player.refill-fires-at-eighty-percent-and-never-twice", () => {
+    const player = freshPlayer();
+    assertEqual(player.takeRefill(), null, "no refill below the threshold");
+    player.apply({ command: "play" });
+    player.advance(7_999);
+    assertEqual(player.takeRefill(), null, "still below the threshold");
+    player.advance(1);
+    assertEqual(player.takeRefill(), 1, "at exactly 80 % the buffer asks for slab one");
+    assertEqual(player.takeRefill(), null, "the request is not repeated while it is in flight");
+    player.noteRefill({ eventTimes: [10_100, 10_200], bufferMs: 20_000 });
+    assertEqual(player.state().nextIndex, 2, "the arrived slab advances the next index");
+    player.advance(8_000);
+    assertEqual(player.takeRefill(), 2, "at 80 % of the grown window it asks for slab two");
+    player.noteExhausted();
+    assertEqual(player.state().exhausted, true, "a refusal marks the buffer exhausted");
+    assertEqual(player.takeRefill(), null, "an exhausted buffer never asks again");
+  });
+
+  test("uvrscope.player.events-are-validated-on-dispatch-and-on-handling", () => {
+    const target = new EventTarget();
+
+    let reached = 0;
+    /** @type {unknown} */
+    let seenDetail = null;
+    const unsubscribe = subscribePlayerEvent(target, "uvrscope:command", (detail) => {
+      reached += 1;
+      seenDetail = detail;
+    });
+
+    assertThrows(
+      () => publishPlayerEvent(target, "uvrscope:command", /** @type {any} */ ({ command: "reboot" })),
+      "an invalid detail is refused before dispatch",
+    );
+    assertEqual(reached, 0, "nothing reached the handler through the refused dispatch");
+
+    publishPlayerEvent(target, "uvrscope:command", { command: "pause" });
+    assertEqual(reached, 1, "a valid detail reaches the handler");
+    assertEqual(/** @type {{ command: string }} */ (seenDetail)?.command, "pause", "the handler receives the detail");
+
+    const message = assertThrows(
+      () => deliverPlayerEvent(
+        "uvrscope:playhead",
+        /** @type {any} */ ({ playheadMs: "soon" }),
+        () => {
+          reached += 1;
+        },
+      ),
+      "handling re-validates and fails closed",
+    );
+    assert(/playheadMs/.test(message), `the handling refusal names the field, got: ${message}`);
+
+    unsubscribe();
+    publishPlayerEvent(target, "uvrscope:command", { command: "step" });
+    assertEqual(reached, 1, "unsubscribe detaches the listener");
+  });
+
+  test("uvrscope.player.play-advances-by-elapsed-time-not-by-events", () => {
+    const frames = [16.7, 16.7, 16.7, 16.7];
+    // Two tapes: one with NO event times, one densely packed. The
+    // two-clock law: the playhead is elapsed play time through the
+    // pacing, never gated or stepped by where events sit.
+    const eventless = createPlayer({ eventTimes: [], bufferMs: 100_000 });
+    eventless.apply({ command: "play" });
+    const dense = createPlayer({ eventTimes: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], bufferMs: 100_000 });
+    dense.apply({ command: "play" });
+
+    let expected = 0;
+    for (const wall of frames) {
+      const step = playheadStep(wall, 1);
+      expected += step;
+      eventless.advance(wall * pacingRatio());
+      dense.advance(wall * pacingRatio());
+    }
+    assertEqual(eventless.state().playheadMs, expected, "the playhead is the elapsed sweep through the pacing, exactly");
+    assertEqual(dense.state().playheadMs, expected, "dense events neither step nor slow the sweep");
+    assert(
+      Math.abs(dense.state().playheadMs - eventless.state().playheadMs) < 1e-12,
+      "event density cannot move the clock",
+    );
+  });
+
+  test("uvrscope.player.pause-freezes-mid-motion-and-resume-continues", () => {
+    const player = createPlayer({ eventTimes: [100, 200, 350], bufferMs: 10_000 });
+    player.apply({ command: "play" });
+    player.advance(180);
+    const mid = player.state().playheadMs;
+    assertEqual(mid, 180, "the sweep lands where the logical contract says");
+
+    player.apply({ command: "pause" });
+    assertEqual(player.state().playheadMs, mid, "pause itself moves nothing");
+    player.advance(pacedWallMs(5_000));
+    assertEqual(player.state().playheadMs, mid, "a paused player eats no elapsed time — the mid-motion point holds byte-stably");
+
+    player.apply({ command: "play" });
+    player.advance(pacedWallMs(20));
+    assertEqual(
+      player.state().playheadMs,
+      mid + playheadStep(20, 1),
+      "resume continues FROM the frozen point, never restarting",
+    );
+  });
+
+  test("uvrscope.player.speed-scales-pacing-duration-not-event-count", () => {
+    const flightLogicalMs = 500;
+    const at1 = flightWallMs(flightLogicalMs, 1);
+    const at4 = flightWallMs(flightLogicalMs, 4);
+    const atQuarter = flightWallMs(flightLogicalMs, 0.25);
+    assert(at1 > 0, "a flight takes a real duration of play time");
+    assertEqual(at4 * 4, at1, "durations DIVIDE by 4 at speed 4 (exact, power-of-two pacing)");
+    assertEqual(atQuarter * 0.25, at1, "durations divide by 0.25 at speed 0.25, too");
+    const atTenth = flightWallMs(flightLogicalMs, 0.1);
+    assert(
+      Math.abs(atTenth * 0.1 - at1) < 1e-9,
+      "the tenth speed stretches duration tenfold (within float dust)",
+    );
+    assertEqual(
+      playheadStep(16.7, 4),
+      (playheadStep(16.7, 1) / 0.25),
+      "the sweep's logical step scales exactly with the speed multiplier",
+    );
+
+    // Events never multiply: the STEP trajectory is byte-identical at
+    // every speed — one step is one event time, speed or no speed.
+    const steps = (/** @type {number} */ speed) => {
+      const player = createPlayer({ eventTimes: [100, 200, 350], bufferMs: 10_000 });
+      player.apply({ command: "speed", speed });
+      const seen = [];
+      for (let index = 0; index < 4; index += 1) {
+        seen.push(player.apply({ command: "step" }).playheadMs);
+      }
+      return seen;
+    };
+    assertEqual(JSON.stringify(steps(4)), JSON.stringify(steps(1)), "speed 4 walks the same event trajectory");
+    assertEqual(JSON.stringify(steps(0.1)), JSON.stringify(steps(1)), "speed 0.1 walks the same event trajectory");
+  });
+
+  test("uvrscope.player.display-clock-is-one-to-one-at-the-beats", () => {
+    // DESIGN v3, R2/R5: THE PLAYHEAD IS DISPLAY MS. The 1:100 mapping
+    // RETIRES (it warped pacing twice with the warp and turned a
+    // 29 973-logical-ms tape into ~50 minutes of video — the operator's
+    // silence, cause 1). Display time accrues only at the beats; the
+    // player's clock is 1 display-ms per wall-ms and speed divides
+    // display durations.
+    assert(!("logicalMsPerPlayMs" in PACING), "the 1:100 constant is gone — the warp owns the mapping");
+    assertEqual(PACING.displayMsPerWallMs, 1, "the display clock: one display-ms per wall-ms");
+    assertEqual(pacingRatio(), 1, "the ratio is 1 at speed 1");
+    assertEqual(PACING.beats.glideMs, 400, "G: one message exchange's glide");
+    assertEqual(PACING.beats.tickMs, 120, "T: the tick-space beat (the display tick grid)");
+    assertEqual(PACING.beats.timeoutMs, 300, "Theta: the timeout breath");
+    assertEqual(PACING.beats.dropHoldMs, 200, "H: the drop hold");
+
+    // The worked example's footprint plays 1:1: G + T = 520 display ms
+    // = 520 wall-ms at speed 1 — pacing lives in the ROWS (the warp),
+    // not in a second mapping here.
+    assertEqual(
+      flightWallMs(PACING.beats.glideMs + PACING.beats.tickMs),
+      520,
+      "the glide+tick footprint accrues in exactly 520 wall-ms",
+    );
+    assertEqual(pacedWallMs(400), 400, "a glide's footprint accrues 1:1");
+    assertEqual(playheadStep(120, 4), 480, "speed scales display durations only (T x 4)");
+    assertEqual(flightWallMs(520, 0.1), 5_200, "speed 0.1 stretches a beat tenfold");
+
+    assertEqual(PACING.frameGapGuardMs, 500, "the frame-gap bound stands");
+    assertEqual(PACING.easing, "linear", "the one easing stands");
+    assertEqual(PACING.framesPerSecond, 60, "the reference frame rate stands");
+
+    // Linearity: the sweep doubles exactly when the play time doubles.
+    assertEqual(playheadStep(200, 1), 2 * playheadStep(100, 1), "the sweep is linear in play time, exactly");
+  });
+
+  test("uvrscope.player.frame-gap-guard-bounds-a-background-tab-gap", () => {
+    // RE-BASED by design Q6-D1: the guard used to ZERO the advance —
+    // with the render churn gone it still guards, but by BOUNDING the
+    // gap (clamped to 500 ms), never by stalling the clock.
+    assertEqual(pacedWallMs(600), pacedWallMs(500), "a 600 ms gap is clamped to the guard");
+    assert(pacedWallMs(600) > 0, "a long gap still advances — the stall mechanism is dead");
+    assertEqual(pacedWallMs(501), pacedWallMs(500), "the bound is exact at the guard");
+    assertEqual(pacedWallMs(16.7), playheadStep(16.7, 1), "an ordinary frame is paced by the ratio alone");
+    assertEqual(pacedWallMs(-5), 0, "a frame that ran backwards advances nothing");
+
+    const guarded = createPlayer({ eventTimes: [], bufferMs: 10_000 });
+    guarded.apply({ command: "play" });
+    guarded.advance(pacedWallMs(600));
+    assertEqual(
+      guarded.state().playheadMs,
+      playheadStep(500, 1),
+      "the bounded gap advances exactly the guard's worth",
+    );
+    guarded.advance(pacedWallMs(100));
+    assert(
+      guarded.state().playheadMs > playheadStep(500, 1),
+      "the next honest frame keeps the sweep moving",
+    );
+  });
+
+}

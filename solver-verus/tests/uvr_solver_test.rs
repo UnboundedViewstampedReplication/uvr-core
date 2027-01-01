@@ -203,3 +203,101 @@ fn standalone_nomination() {
         "consecutiveStandaloneNominations: each nomination occupies its own slot",
     );
 }
+
+#[test]
+fn standalone_nominate_placements() {
+    // Every placement of a standalone Nominate: at the head, in the middle of
+    // establishing operations, and at the tail. Whatever sits around it, the
+    // nomination occupies its own slot, leaves the era alone and moves the
+    // view. The head case is the Nominate followed by establishing ops.
+    let c0 = config(&[1, 2, 3], &[1, 1, 1]);
+
+    let first = all_three(
+        &c0,
+        &[Op::Nominate(20, 5), Op::Join(4), Op::Increment(4)],
+        "standaloneFirst",
+    );
+    check(
+        first.consumed == 3 && first.remaining.is_empty(),
+        "standaloneFirst: the whole sequence was consumed",
+    );
+    check(
+        first.eras == 2 && first.slots == 3 && first.views == 5,
+        "standaloneFirst: nomination takes a slot, establishing ops take era and slot",
+    );
+
+    let middle = all_three(
+        &c0,
+        &[Op::Join(4), Op::Nominate(20, 5), Op::Increment(4)],
+        "standaloneMiddle",
+    );
+    check(
+        middle.consumed == 3 && middle.remaining.is_empty(),
+        "standaloneMiddle: the whole sequence was consumed",
+    );
+    check(
+        middle.eras == 2 && middle.slots == 3 && middle.views == 5,
+        "standaloneMiddle: a nomination between establishing ops still takes its own slot",
+    );
+
+    let last = all_three(
+        &c0,
+        &[Op::Join(4), Op::Increment(4), Op::Nominate(20, 5)],
+        "standaloneLast",
+    );
+    check(
+        last.consumed == 3 && last.remaining.is_empty(),
+        "standaloneLast: the whole sequence was consumed",
+    );
+    check(
+        last.eras == 2 && last.slots == 3 && last.views == 5,
+        "standaloneLast: a trailing nomination takes the next slot, era unmoved",
+    );
+}
+
+#[test]
+fn decrement_at_total_floor() {
+    // The total-weight floor: a decrement that would take the total weight to
+    // zero is refused, matching the Rust/C ABI's `TotalWouldBeZero`. The floor
+    // sits at zero, not at one: a configuration left holding a single unit of
+    // mass is still legal.
+    let lone = all_three(&config(&[1], &[1]), &[Op::Decrement(1)], "decrementAtFloor");
+    check(
+        lone.consumed == 0
+            && lone.remaining.len() == 1
+            && matches!(lone.remaining[0], Op::Decrement(_)),
+        "decrementAtFloor: the lone unit of mass is refused, not spent",
+    );
+    check(
+        lone.eras == 0 && lone.slots == 0 && lone.views == 0,
+        "decrementAtFloor: no counter moved",
+    );
+    check(
+        lone.config.weights == vec![1],
+        "decrementAtFloor: membership is the last good state",
+    );
+
+    let silent = all_three(
+        &config(&[1, 2], &[1, 0]),
+        &[Op::Decrement(1)],
+        "decrementAtFloorSilentMember",
+    );
+    check(
+        silent.consumed == 0 && silent.remaining.len() == 1,
+        "decrementAtFloorSilentMember: a zero-weight member cannot carry the floor either",
+    );
+
+    let one_left = all_three(
+        &config(&[1, 2], &[1, 1]),
+        &[Op::Decrement(1)],
+        "decrementToOneRemaining",
+    );
+    check(
+        one_left.consumed == 1 && one_left.remaining.is_empty(),
+        "decrementToOneRemaining: one unit left is still above the floor",
+    );
+    check(
+        one_left.config.weights == vec![0, 1],
+        "decrementToOneRemaining: the decrement applied",
+    );
+}

@@ -364,8 +364,9 @@ impl<J: Journal> Replica<J> {
                 // predecessors sharing the entry's era are the head of the
                 // maximal same-era run the commit fold glues as ONE
                 // establishing batch, so the perimeter judges the candidate
-                // inside that run's fold and the per-op refusal that would
-                // name a rider solitary never fires. The fold's rule is
+                // inside that run's fold — and a nomination candidate
+                // lands its own per-entry seat there, R15 refusing its
+                // batch form, never a co-located one. The fold's rule is
                 // mirrored exactly: the batch fold first, the per-entry
                 // fallback on a batch refusal.
                 let mut run: Vec<SystemOperation> = Vec::new();
@@ -634,7 +635,7 @@ impl<J: Journal> Replica<J> {
         // own view can carry (`docs/uvr-fuse.md` §4 step 4): a run the
         // view cannot carry defers, the committed frontier stops at the
         // last folded slot, and the tail commits once the view has
-        // walked — the nomination rider's bump is what carries the whole
+        // walked — the nomination's bump is what carries the whole
         // slab in one advance.
         let (config, committed, _stopped, bump) =
             match self.fold_committed(journal, &[], self.progress.committed(), committed, true) {

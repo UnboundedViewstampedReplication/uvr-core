@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>UVR WASM diagnostic batteries</title>
+    <link rel="icon" type="image/svg+xml" href="icons/topology-star-ring-3.svg">
+    <style>
+      table.junit { border-collapse: collapse; margin: 12px 0; }
+      table.junit th, table.junit td {
+        border: 1px solid #222; padding: 4px 10px;
+        text-align: left; vertical-align: top;
+      }
+      table.junit td.fail { color: #b00020; font-weight: 700; }
+      @media print {
+        body { margin: 6mm; font-size: 10pt; }
+        table.junit { width: 100%; }
+        table.junit tr { break-inside: avoid; }
+        table.junit thead { display: table-header-group; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>UVR WASM diagnostic batteries</h1>
+    </header>
+    <main>
+      <p id="summary" role="status" aria-live="polite"></p>
+      <div id="results"></div>
+    </main>
+    <script type="module" src="test/browser-entry.mjs"></script>
+  </body>
+</html>

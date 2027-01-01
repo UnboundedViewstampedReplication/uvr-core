@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>UVRScope — the tape, replayed</title>
+    <link rel="stylesheet" href="uvrscope.css">
+    <!--
+      Scene skeleton ported from RaftScope,
+      <https://github.com/ongardie/raftscope> (index.html): the defs
+      markers, #ring, #pause, #messages, #servers and .logs groups.
+
+      Copyright (c) 2014 Stanford University
+
+      Permission to use, copy, modify, and distribute this software for any
+      purpose with or without fee is hereby granted, provided that the above
+      copyright notice and this permission notice appear in all copies.
+
+      THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR(S) DISCLAIM ALL WARRANTIES
+      WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+      MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL AUTHORS BE LIABLE FOR
+      ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+      WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+      ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+      OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+    -->
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to the scene</a>
+    <header class="page-header">
+      <h1>UVRScope</h1>
+      <p>
+        A replicated universe's tape, replayed as SVG: the scene is a pure
+        function of (tape, playhead), so scrubbing and rolling back are
+        replay. Nothing starts until you press a control.
+      </p>
+    </header>
+    <main id="main">
+      <section aria-labelledby="scene-heading">
+        <h2 id="scene-heading">Scene</h2>
+        <svg
+          id="scene"
+          class="scene"
+          role="img"
+          aria-label="The cluster on its ring with messages in flight, and each replica's log window on the right."
+        ></svg>
+        <p id="status" class="status-line" role="status" aria-live="polite">Loading the fixture tape…</p>
+      </section>
+      <section aria-labelledby="controls-heading">
+        <h2 id="controls-heading">Playback</h2>
+        <uvrscope-player id="player"></uvrscope-player>
+      </section>
+    </main>
+    <footer class="page-footer">
+      <p>
+        Rendering ported from
+        <a href="https://github.com/ongardie/raftscope">RaftScope</a> under
+        its ISC licence — the verbatim notice is in
+        <a href="web/uvrscope/LICENSE.raftscope">LICENSE.raftscope</a>.
+        This page's tape is generated live by the Worker service from the
+        default seed; the committed fixture tapes cut from the same
+        generator back the batteries.
+      </p>
+    </footer>
+    <script type="module" src="web/uvrscope/page.mjs"></script>
+  </body>
+</html>

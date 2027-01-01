@@ -1,0 +1,9 @@
+name = "leancspike"
+defaultTargets = ["hello"]
+
+[[lean_exe]]
+name = "hello"
+root = "Hello"
+
+[[lean_lib]]
+name = "Bridge"

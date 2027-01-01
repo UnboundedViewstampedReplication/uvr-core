@@ -7,7 +7,7 @@ conforms by implementing the abstract host interface, running the corpus,
 and passing every case. The Rust reference runner (`tests/compliance.rs`)
 does exactly this through the crate's public sans-I/O interface and is
 part of the repository's gates; nothing in the corpus is expressed in
-Rust, so a Zig, Lua, or any other implementation runs the same files over
+Rust, so any conforming implementation runs the same files over
 its own bindings.
 
 The key words MUST, MUST NOT, SHOULD, and MAY are to be interpreted as

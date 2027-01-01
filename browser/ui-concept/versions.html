@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UVR cluster explorer</title>
+<link rel="stylesheet" href="./versions.css">
+<main>
+  <nav aria-label="Design versions">
+    <a href="./index.html">Original</a>
+    <a href="?v=2">2 · Orbit</a>
+    <a href="?v=3">3 · Night watch</a>
+    <a href="?v=4">4 · Signal lanes</a>
+  </nav>
+  <header>
+    <h1>UVR cluster explorer</h1>
+    <p>Follow a client write as three replicas agree. Select a replica to crash it.</p>
+  </header>
+  <section class="explorer" aria-label="Cluster replay">
+    <div class="status">
+      <strong id="phase" role="status"></strong>
+      <span id="commit"></span>
+    </div>
+    <div class="stage">
+      <canvas aria-hidden="true"></canvas>
+      <div class="endpoint client">
+        <span class="terminal" aria-hidden="true">›_</span>
+        <span>Client</span>
+      </div>
+      <div class="endpoint replica" data-host="A">
+        <button class="node" type="button"><span>A</span></button>
+        <span class="role"></span>
+      </div>
+      <div class="endpoint replica" data-host="B">
+        <button class="node" type="button"><span>B</span></button>
+        <span class="role"></span>
+      </div>
+      <div class="endpoint replica" data-host="C">
+        <button class="node" type="button"><span>C</span></button>
+        <span class="role"></span>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="play" type="button">Pause</button>
+      <button id="restart" type="button">Reset cluster</button>
+      <span id="hint"></span>
+    </div>
+  </section>
+  <details id="advanced">
+    <summary>Advanced controls</summary>
+    <div class="advanced-content">
+      <div class="advanced-controls">
+        <label>Scenario
+          <select id="scenario">
+            <option value="normal">Normal operation</option>
+            <option value="failover">Leader failover</option>
+            <option value="reincarnate">Crash-stop reincarnation</option>
+            <option value="isolate">Network isolation</option>
+            <option value="accounting">State sync accounting</option>
+          </select>
+        </label>
+        <label>Speed
+          <select id="speed">
+            <option value="0.25">¼×</option><option value="0.5">½×</option>
+            <option value="1" selected>1×</option><option value="2">2×</option>
+          </select>
+        </label>
+        <button id="step" type="button">Next event</button>
+      </div>
+      <label class="timeline">Logical time <output id="time"></output>
+        <input id="scrub" type="range" min="0" step="1" value="0">
+      </label>
+      <p id="note"></p>
+      <div class="inspection">
+        <section><h2>Replica ledgers</h2><ul id="ledgers"></ul></section>
+        <section><h2>Next events</h2><ol id="queue"></ol></section>
+      </div>
+    </div>
+  </details>
+  <footer>Illustrative replay of UVR scenarios</footer>
+</main>
+<script type="module" src="./versions.mjs"></script>
+</html>

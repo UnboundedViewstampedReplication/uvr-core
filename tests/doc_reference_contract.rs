@@ -251,7 +251,12 @@ fn build_registry(root: &Path) -> Registry {
     }
 }
 
-/// Every Rust source file under the scanned roots.
+/// Every Rust source file under the scanned roots. A root the checkout
+/// does not carry — Git tracks no empty directory, so a clean
+/// materialisation has no `examples/` — contributes no sources to check;
+/// a root that does exist is walked exhaustively, and a root that exists
+/// but cannot be read still fails the contract loudly rather than
+/// silently shrinking it.
 fn collect_sources(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -265,7 +270,12 @@ fn collect_sources(root: &Path) -> Vec<PathBuf> {
         }
     }
     for top in ["src", "tests", "examples"] {
-        walk(&root.join(top), &mut out);
+        let dir = root.join(top);
+        match fs::read_dir(&dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => panic!("walk {}: {e}", dir.display()),
+            Ok(_) => walk(&dir, &mut out),
+        }
     }
     out
 }

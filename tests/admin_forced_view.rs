@@ -207,7 +207,7 @@ fn client_stream_survives_a_forced_view_change() {
 // ---------------------------------------------------------------------------
 // 9. The forced fence into the established-but-unentered era: a committed
 //    reconfiguration has advanced the overlap table past the current view's era,
-//    and the operator forces the view change into that established era.
+//    and the cluster administrator forces the view change into that established era.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -231,7 +231,7 @@ fn admin_force_view_into_the_established_era() {
         "the view has not entered era 2"
     );
 
-    // The operator forces a view into the established-but-unentered era.
+    // The cluster administrator forces a view into the established-but-unentered era.
     // The target names era 2, view 1, the first view past the current
     // one, in the new era.
     let target = Ballot::from_parts(Era::new(2), View::new(1));

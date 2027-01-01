@@ -8,7 +8,7 @@
 //!
 //! File format, one record per line:
 //!   era `u32` view `u32`      the deployment's running era and view
-//!   node `u128` `u16` `u32`    identity, host identifier and weight
+//!   node `u128` `u128` `u32`    identity, host identifier and weight
 //!
 //! The solver is the library's own: this binary is the administrator's
 //! offline handle on exactly the code the cluster runs.

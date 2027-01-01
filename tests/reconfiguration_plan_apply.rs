@@ -430,7 +430,7 @@ fn leader_crash_discards_the_machine_and_the_new_leader_continues_nothing() {
     assert_eq!(h.diagnostic(n(1)), Some(Diagnostic::None));
     h.assert_safety();
 
-    // The dumb-operator contract: the operator re-solicits the remaining
+    // The dumb-operator contract: the cluster administrator re-solicits the remaining
     // plan against the configuration that committed; the new leader
     // validates and executes it.
     let remaining = Plan {

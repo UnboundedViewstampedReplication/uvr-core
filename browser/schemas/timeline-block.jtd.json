@@ -1,0 +1,13 @@
+{
+  "properties": {
+    "contract": { "type": "string" },
+    "index": { "type": "uint32" },
+    "logical_from": { "type": "uint32" },
+    "logical_to": { "type": "uint32" },
+    "display_from": { "type": "uint32" },
+    "display_to": { "type": "uint32" },
+    "first_seq": { "type": "uint32" },
+    "last_seq": { "type": "uint32" },
+    "rows": { "elements": {} }
+  }
+}

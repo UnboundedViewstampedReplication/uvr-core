@@ -1,0 +1,91 @@
+{
+  "discriminator": "_type",
+  "mapping": {
+    "tick": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" }
+      }
+    },
+    "put": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" },
+        "src_at": { "type": "uint32" },
+        "subject": { "type": "string" },
+        "draw": {
+          "discriminator": "kind",
+          "mapping": {
+            "server": {
+              "properties": {
+                "node": { "type": "uint32" },
+                "label": { "type": "string" },
+                "role": { "enum": ["primary", "follower"] },
+                "down": { "type": "boolean" },
+                "view": { "type": "uint32" },
+                "tint": { "type": "uint32" }
+              }
+            },
+            "lead": {
+              "properties": {
+                "node": { "type": "uint32" },
+                "window": { "type": "uint32" }
+              }
+            },
+            "ball": {
+              "properties": {
+                "from": { "type": "uint32" },
+                "to": { "type": "uint32" }
+              }
+            },
+            "drop": {
+              "properties": {
+                "from": { "type": "uint32" },
+                "to": { "type": "uint32" }
+              }
+            },
+            "cell": {
+              "properties": {
+                "node": { "type": "uint32" },
+                "slot": { "type": "uint32" },
+                "view": { "type": "uint32" },
+                "tint": { "type": "uint32" },
+                "committed": { "type": "boolean" },
+                "applied": { "type": "boolean" }
+              }
+            },
+            "words": {
+              "properties": {
+                "text": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "take": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" },
+        "src_at": { "type": "uint32" },
+        "subject": { "type": "string" }
+      }
+    },
+    "move": {
+      "properties": {
+        "at": { "type": "uint32" },
+        "seq": { "type": "uint32" },
+        "src_at": { "type": "uint32" },
+        "subject": { "type": "string" },
+        "keys": {
+          "elements": {
+            "properties": {
+              "at": { "type": "uint32" },
+              "v": { "type": "float64" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

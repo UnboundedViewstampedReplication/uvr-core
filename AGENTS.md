@@ -42,8 +42,11 @@ No instruction conflicts with Andon; if one appears to, Andon wins.
 This repository presents a mathematical argument; it is not a software project
 with an explanatory paper attached. That argument is expressed in several
 notations: English prose and definitions, the paper's formal mathematics, Lean
-proofs, TLA+ models, and executable implementations including Java with JML,
-Rust and Verus. Other faithful expressions may follow. Each carries the same
+proofs, TLA+ models, and executable implementations in the Rust algorithm
+language family. That family contains the native production implementation
+and its Verus-proved sibling; those are siblings within one family.
+Lean-to-C is an unadvertised side feasibility
+spike. Other faithful expressions may follow. Each carries the same
 invariants and transitions; none is a licence to reshape the argument for its
 own convenience.
 
@@ -111,7 +114,7 @@ see [docs/testing.md](docs/testing.md). The discipline in brief:
 - Commit when the full suite is green. Do not accumulate a large uncommitted tree: a long-lived staged diff is unreviewable and destroys the bisect point that made it safe.
 - A commit message describes the change as delivered. It does not enumerate pending
   chores, releases, or review steps, and it carries no internal tracking identifiers.
-- We have fast library tests and slow maelstrom tests commit when the fast check runs yet run the slow test before any push. 
+- We have fast library tests and slow nemesis tests; commit when the fast check runs yet run the slow test before any push.
 - You are FORBIDDEN to push on a dirty working tree. Period. 
 - You are FORBIDDEN to stash or move aside any work on a dirty working tree unless explicity ask to by the user and that must be done in a manner that makes todo items so that the work is not lost. 
 - The user may ask to park work by a branch and tag that is not going into main you MUST raise a gh issue naming the parted tag as future work. 
@@ -127,11 +130,12 @@ You MUST use the skill gh-actions-poll if it is installed. You are FOBRIDDEN fro
   purpose-named log under `.tmp/`, clobbered on reruns, before any `head`,
   `tail`, or `grep`; never inspect a raw tail with no saved log.
 - Lint, typecheck, and test locally. CI is the slowest feedback available; it is a gate,
-  not a loop. Run `cargo test --features maelstrom` locally before any push: the
-  default-feature run never boots the Maelstrom harness, so a push without the
-  feature run has not exercised the adapter integration.
+  not a loop. Run the fast lanes before any push: the pre-push hook's own set — fmt,
+  clippy, the `serde` and `c-abi` test lanes — is the local
+  minimum, and none of them is a Maelstrom run: only a nemesis run under
+  `maelstrom/` is.
 - Logging, tracing, and diagnostics are first-class and are added with the code, not
-  after it. A refusal that cannot show an operator why is a refusal nobody can act on.
+  after it. A refusal that cannot show a cluster administrator why is a refusal nobody can act on.
 - The pre-push hook runs the verification gate before anything reaches the
   remote, and the lane follows what is being pushed: activate once with
   `git config core.hooksPath .githooks`. A branch push runs the fast lane —
@@ -235,11 +239,11 @@ proof auditors' doc comments. The paper's build (tectonic) is unchanged.
 
 ### The Rust toolchain pin does not move
 
-The repository pins `rust-toolchain.toml` to `1.96.0`. This pin is load-bearing. Agents must not bump the toolchain, switch channels, or run `rustup update` on a working checkout. A toolchain move requires an operator ruling. Downstream repositories in the lua-lunet family pin the same channel.
+The repository pins `rust-toolchain.toml` to `1.96.0`. This pin is load-bearing. Agents must not bump the toolchain, switch channels, or run `rustup update` on a working checkout. A toolchain move requires a ruling from the cluster administrator. Downstream repositories in the lua-lunet family pin the same channel.
 
 ### Submodules
 
-- `maelstrom/`, Rust Maelstrom test harness. Retained. Unrelated to the paper. To be run on push as it is with IO and we are SANS-IO so its a feature that does as nemesis test so a search for bugs in both the core lib and its own example host app `maelstrom-lin-kv`
+- `maelstrom/`, the Clojure/Leiningen Jepsen workbench (`maelstrom/project.clj`, invoked `mise exec -- lein run test`; `Makefile`:12, 200-205). Retained. Unrelated to the paper. It is used ONLY for the non-deterministic nemesis tests: a run under that workbench is a Maelstrom run, and nothing else in this repository is one. The node under test is the `lin-kv` node, so a run there searches for bugs in both the core library and its own example host application. The workbench has IO while this library is SANS-IO, which is why it runs as a nemesis test rather than as a lane of the library's own suite.
 - No `tools/` submodules. The four exploratory tool submodules (tla2tools, veil,
   LeanLTL, lean-auto) were removed after the survey concluded.
 

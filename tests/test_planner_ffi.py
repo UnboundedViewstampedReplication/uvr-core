@@ -157,7 +157,7 @@ class PlannerProtocol(unittest.TestCase):
 
     def assert_leader_holds(self, members, leader, era, view, operations):
         """After each step's quiesce, the serving leader holds: a step is its
-        establishing operation followed by the nomination that rides it, and
+        establishing operation, and
         the view the fold reports at the group's last slot is the one whose
         primary is checked under the configuration the group reached."""
         committed = self.steps(era, view, 10, members, operations)

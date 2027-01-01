@@ -1,0 +1,9 @@
+{
+  "properties": {
+    "host": { "type": "string" },
+    "seq": { "type": "uint32" },
+    "applied_slot": { "type": "uint32" },
+    "saved_at": { "type": "uint32" },
+    "journal_b64": { "type": "string" }
+  }
+}

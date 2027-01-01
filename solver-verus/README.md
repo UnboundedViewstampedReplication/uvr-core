@@ -1,10 +1,10 @@
 # UVR solver and planner, Verus mirror
 
-A Rust/Verus sibling of the `solver/` Java sources: the reducer atom of
-`UvrSolver.java` — the operation alphabet, legality rules, `apply_one`, array
-helpers, `suffix`, and three fold variants — and the bounded planner of
-`UvrPlanner.java`, with the contracts mirrored clause for clause. The
-membership is parallel arrays: `nodes[i]` votes with `weights[i]`.
+A Rust/Verus sibling of the UVR solver: the reducer atom — the operation
+alphabet, legality rules, `apply_one`, array helpers, `suffix`, and three fold
+variants — and the bounded planner, with the mathematical contracts stated
+clause for clause. The membership is parallel arrays: `nodes[i]` votes with
+`weights[i]`.
 
 ## Toolchain
 
@@ -46,7 +46,7 @@ crate sources.
 The test lane reports twenty passing scenarios: the reducer's replacement,
 exact scaling round trip, standalone-nomination and refusal tests; the
 planner's add, remove, replacement, move leader, no plan and bad candidate
-tests; and seven overlap scenarios covering the Java examples, every named
+tests; and seven overlap scenarios covering the worked examples, every named
 refusal, atomic cast/abort, own-log selection, live guards and exhaustive
 closed-domain checks.
 
@@ -57,19 +57,18 @@ The legality rules:
 - Void:      always legal, changes nothing.
 - Join:      the node is not yet a member, joins at weight zero.
 - Increment: the node is a member with weight below the cap 2.
-- Decrement: the node is a member with weight above 0.
+- Decrement: the node is a member with weight above 0, and the decrement does
+  not take the total weight to zero.
 - Leave:     the node is a member at weight 0.
 - Double:    global exact scaling by two; legal when every weight <= 1.
 - Halve:     global exact scaling by a half; legal when every weight even.
-- Nominate: no membership change and no era advance. A rider immediately after
-  an establishing operation stays co-located at that operation's slot; a
-  standalone Nominate occupies the next slot of its own. Both move the view by
-  a strictly positive offset that must not wrap the u32 view domain.
+- Nominate: no membership change and no era advance. It occupies the next slot
+  of its own and moves the view by a strictly positive offset that must not
+  wrap the u32 view domain.
 
-The counters are independent: every non-Nominate operation consumed advances
-era and slot by one; a Nominate rider advances neither era nor slot, while a
-standalone Nominate advances only its slot. Every Nominate advances the view by
-its offset. `consumed` counts every operation, riders included. Primary
+The counters are independent: every operation consumed advances slot by one,
+and every operation but a Nominate advances era by one. A Nominate advances
+only its slot and its view. `consumed` counts every operation. Primary
 selection belongs to the reducer model: `primary_node` names the serving
 primary at a view — positive-weight voters in configuration order, indexed by
 view modulo their count — and MoveLeader and Replace certify exactly that
@@ -96,11 +95,11 @@ implementation exists.
 
 ## Runtime-overlap kernel
 
-`overlap` is the direct Rust/Verus port of the checked `solver/UvrOverlap.java`
+`overlap` is the direct Rust/Verus implementation of the checked overlap
 kernel. The ordinary Rust build executes the same function bodies with the
 Verus contracts erased. The scalar arrays, fixed witnesses, named unchanged
-outcomes, `Runtime` fields and transition guards retain their Java meanings;
-only Rust's total indexing and explicit numeric bounds are added.
+outcomes, `Runtime` fields and transition guards retain their original
+meanings; only Rust's total indexing and explicit numeric bounds are added.
 
 The geometric witness is `valid_paper_pivot`: `active_q` is a strict majority
 under the **old-era** weights (phase two of the old era), `prospective_q_prime`
@@ -131,31 +130,10 @@ own-log shortcut. `may_choose_at_slot`, `may_choose_tail` and
 `response_set_preserved` retain the separate per-slot P7 and fixed-response-set
 obligations. No transport, C ABI, host wiring or liveness machinery is added.
 
-## JML to Verus mapping
-
-- `requires` becomes `requires`, `ensures` becomes `ensures`, loop
-  `maintaining` becomes `invariant`, `decreasing` becomes `decreases`.
-- A JML pure method called from a specification (`indexOf`, `weightOf`,
-  `legal`, `primaryNode`, `goalMet`) becomes a dual-mode pair: a specification
-  definition carrying the mathematical value, and an executable whose contract
-  bridges to it (`r == <spec fn>(...)`).
-- The Java records alias arrays by reference; the mirror's signatures borrow
-  them, so wrap sites copy through `copy_long` and `copy_ops`, whose contracts
-  are exactly the copy (`result@ == xs@`). The planner's accepted certificate
-  carries the candidate's operations by value equality for the same reason.
-- Nullness clauses have no counterpart: Rust has no null. The sealed-goal
-  shape disjunctions are vacuous for a Rust enum and are dropped.
-- The `i32::MAX` range guards are Rust-mirror facts: the executable index
-  scans return `isize` sentinels and the counters are `i64`, so the Java `int`
-  model's array bounds are stated explicitly.
-- `view_advance` states legality against the configuration, where the Java
-  helper takes only the operation, so the fold's `i64` view counter can prove
-  its u32 view bound per constructor.
-
 ## Proof shape
 
-The mathematical functions `first_index`, `weight_value`, `is_legal`,
-`view_value`, `establishes_era`, `slot_value`, `positive_count`,
+The mathematical functions `first_index`, `weight_value`, `sum_to`, `is_legal`,
+`view_value`, `establishes_era`, `positive_count`,
 `kth_positive_from` and `primary_value` are specification definitions; the executables carry matching
 contracts. `index_of_from` and `kth_positive` are recursive executable scans
 whose contracts are the recursive specifications directly, which avoids an

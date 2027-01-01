@@ -390,7 +390,7 @@ fn assert_journal_unchanged_and_refused(h: &Harness, id: NodeId) {
 
 /// The 3-node two-step reincarnation shape
 /// (`docs/uvr-protocols.md`, the reincarnation chapter §5, the weight-1 row)
-/// submitted as an operator plan: `[Decrement(old), Join(new)]` followed by
+/// submitted as a cluster administrator plan: `[Decrement(old), Join(new)]` followed by
 /// `[Increment(new), Leave(old)]`. Both are pure establishing batches; the
 /// host crosses their era boundaries by leader-preserving view changes.
 fn reincarnation_shape_plan() -> Plan {
@@ -1146,7 +1146,7 @@ fn client_operations_are_not_blocked_by_the_fuse_round() {
 // ---------------------------------------------------------------------------
 // 11. The full forced schedule, end to end through the fuse path (§8 of
 //     `docs/uvr-fuse.md`): the canonical two-era 3-node split and the
-//     six-era 5-node weighted sequence, submitted as one operator plan,
+//     six-era 5-node weighted sequence, submitted as one cluster administrator plan,
 //     one round trip per era, the overlap table and the final configuration
 //     asserted at every row.
 // ---------------------------------------------------------------------------

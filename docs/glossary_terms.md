@@ -3988,3 +3988,120 @@ the shape of one example, not a specification of UVR.
 - class: pragmatics; scope
 - meaning: Nobody selects a view or a primary: `primary(view)` is a ballot outcome derivable by the documented arithmetic (ℓ(v) = voters[v mod |voters|] over the era's positive-weight voters), so no component, host, solver, replica core or Planner, exercises a choice. The leader query answers the derivation read-only; the nomination that carries the assignment across a boundary is placed by the Planner and committed at its slot, and a membership change never moves the leader.
 - source: Coordinator ruling of 30 December 2026 (recorded pending)
+
+## T103
+- term: Pivot capability (abstract)
+- first: User terminology ruling, 31 December 2026
+- class: abstract mechanism; reconfiguration.
+- meaning: The mathematical capability that carries the leader's work across an era boundary while preserving the agreement invariants. The pivot accounts for phase-one promises under the crossing ballot, phase-two acceptances under the relevant instance eras, and the leader's casting vote. It composes with the contiguous-slot, ballot-order, promise-fence, quorum-intersection and value-selection laws; those are the algorithm's premises and guarantees, not extra conditions external to the argument.
+- relation: abstract capability expressed concretely by the runtime-overlap kernel; its evidence and atomic casting step are described by Runtime pivot (T89), Leader overlap (T90), Active witness (T91), Prospective witness (T92), Crossing ballot (T87) and Crossing slot (T88).
+- deps: abstract solver capability (E272); abstract fold over configuration structures (E273); adjacent-era quorum intersection (E05); phase-one and phase-two evidence (E35).
+- source: User terminology ruling, 31 December 2026; `docs/solver-c-abi.md`; `docs/runtime-overlap-c-abi.md`; `docs/uvr-durability-model.md` §8.7
+
+## T104
+- term: Experimental host arrangement
+- first: User architecture ruling, 31 December 2026
+- class: host obligation; scope.
+- meaning: A language-specific harness supplies transport, time, application state, persistence and other host obligations around an algorithm implementation. The Python Maelstrom harness and browser JavaScript/WebAssembly demonstration are separate arrangements chosen to make embedding visible; neither arrangement is part of the solver, fold or pivot mathematics. The C ABI is the shared embedding seam for the algorithmic capabilities, and a host may choose among implementations without changing its own obligations.
+- relation: Python Maelstrom host selects an algorithm implementation through FFI; browser JavaScript supplies a distinct WebAssembly host; TigerBeetle-derived boot-fence work is a separate, heavier host-obligation example.
+- deps: solver (E272); fold (E273); pivot capability (T103); host (T20)
+- source: User architecture ruling, 31 December 2026; `docs/decision-log.md` rulings 27–29
+## T105
+- term: lin-kv binary
+- first: docs/architecture.md, Mathematical capabilities and concrete components; AGENTS.md, Submodules
+- class: concrete component; scope.
+- meaning: The one executable that implements the linear key-value node. It serves three contexts: demonstrating different algorithm backends, deterministic force-fed scenario tests, and Maelstrom nemesis runs. Its name carries no "maelstrom", and only the last of those three is a Maelstrom run.
+- alias: lin-kv; linear KV node; the lin-kv application
+- relation: the node under test of the nemesis workbench (Maelstrom run); the subject of the deterministic scenario tests (deterministic scenario test). The record that named it by its former name is Maelstrom lin-kv app (T99).
+- deps: Maelstrom run; deterministic scenario test
+- source: User terminology ruling, 1 January 2027; docs/architecture.md; docs/testing.md; AGENTS.md
+
+## T106
+- term: Maelstrom run
+- first: AGENTS.md, Submodules; docs/testing.md, Multiple expressions of the algorithm
+- class: correctness; scope.
+- meaning: A non-deterministic run under the maelstrom/ Clojure and Leiningen Jepsen workbench, driven by its nemesis. It is the only thing in this repository called a Maelstrom run: the cargo maelstrom feature lane, the deterministic scenario tests and the browser battery are not. The node under test is the lin-kv host; the Zig library exports no host or replica seam.
+- alias: Maelstrom; nemesis run
+- relation: runs the lin-kv binary (lin-kv binary); never the deterministic scenario test (deterministic scenario test).
+- deps: lin-kv binary; deterministic scenario test
+- source: User terminology ruling, 1 January 2027; docs/architecture.md; docs/testing.md; AGENTS.md
+
+## T107
+- term: Deterministic scenario test
+- first: docs/testing.md, Multiple expressions of the algorithm
+- class: correctness; scope.
+- meaning: A test that force-feeds a fixed message sequence to one selected core implementation and asserts the transitions that follow, for example cluster reconfiguration and the closed-message happy path. It is deterministic, it may run against any expression, and it is never called Maelstrom, stress or partition testing.
+- alias: force-fed scenario test; scenario test
+- relation: one of the three contexts of the lin-kv binary (lin-kv binary); distinct from a Maelstrom run (Maelstrom run).
+- deps: lin-kv binary; Maelstrom run
+- source: User terminology ruling, 1 January 2027; docs/architecture.md; docs/testing.md; AGENTS.md
+
+## T108
+- term: Named algorithm expressions
+- first: docs/architecture.md, Mathematical capabilities and concrete components
+- class: expression; scope.
+- meaning: The two expressions of solver, fold and pivot that exist today: Rust Verus (solver-verus/) and Zig (zig/uvr/). The demonstration matrix names exactly those two and claims nothing about any other language.
+- alias: demonstration matrix; the two named expressions
+- relation: the concrete faces of abstract solver (E272), abstract fold over configuration structures (E273) and pivot capability (T103); the wider language siblings are recorded as Language-sibling solver/planners (E192).
+- deps: abstract solver capability (E272); abstract fold over configuration structures (E273); pivot capability (T103)
+- source: User terminology ruling, 1 January 2027; docs/architecture.md; docs/testing.md; AGENTS.md
+
+## T109
+- term: Algorithm language family
+- first: User expression-boundary ruling, 1 January 2027
+- class: expression; scope.
+- meaning: UVR names exactly two algorithm language families, Rust and Zig. The Rust family holds the native production implementation and its Verus-proved sibling; those two are siblings inside one family, not separate families. Zig is the other family. Lean-to-C remains an unadvertised side feasibility spike and is not a third family.
+- alias: language family
+- relation: the surface over the native Rust expression and its Verus sibling (Concrete expression (T07)); the two expressions the demonstration matrix names (Named algorithm expressions (T108)).
+- deps: Concrete expression (T07); Named algorithm expressions (T108)
+- source: User expression-boundary ruling, 1 January 2027; docs/architecture.md
+
+## T110
+- term: Decision record location
+- first: User decision-record ruling, 1 January 2027
+- class: scope.
+- meaning: The only valid decision logs are the Step 5 logbooks under the operator's logbook directory, outside the repository. The former in-repository decision log (`docs/decision-log.md`) is retired and deleted; repository documentation states timeless target-state facts only, so a Decision record section in the documentation states the target state and is not a log.
+- alias: decision log; decision logs; Step 5 logbook
+- relation: Experimental host arrangement (T104) cites `docs/decision-log.md` rulings 27–29 as its historical source; the citation stands and the log it names is retired.
+- deps: Experimental host arrangement (T104)
+- source: User decision-record ruling, 1 January 2027; AGENTS.md
+
+## T111
+- term: Cluster administrator
+- first: User administrator-terminology ruling, 1 January 2027
+- class: human role; scope.
+- meaning: The human who chooses cluster intent and supplies administrative commands. Distinct from the software host, the solver/Planner and `SystemOperation`.
+- alias: administrator
+- relation: states intent to host/CLI mediation; the human role named by Administrator leadership move (T112); distinct from host (T20), Planner (T03) and `SystemOperation`
+- deps: Administrator leadership move (T112); host (T20); Planner (T03)
+- source: User administrator-terminology ruling, 1 January 2027; docs/planner-protocol.md; docs/solver-c-abi.md; docs/uvr-protocols.md; docs/architecture.md
+
+## T112
+- term: Administrator leadership move
+- first: User administrator-terminology ruling, 1 January 2027
+- class: human-facing intent; reconfiguration.
+- meaning: The human-facing intent: given an ordered membership list, move leadership from host ID A to host ID B. Host/CLI mediation validates the membership, reads the current view, queries `uvr_leader` for the leader identity, maps identity to host ID, rejects invalid membership or a non-leader source, computes the least positive offset selecting the target, and asks the solver/Planner for the `Nominate`. No external API is required by this record.
+- relation: the administrator-facing form of move-leadership intent (T75); uses Derivable leader (T101) over Ordered membership (E15), and asks for the standalone placement in Own-slot nomination placement (T78) and The fold's nomination seat (T79)
+- deps: Derivable leader (T101); Ordered membership (E15); Own-slot nomination placement (T78); The fold's nomination seat (T79); move-leadership intent (T75)
+- source: User administrator-terminology ruling, 1 January 2027; docs/planner-protocol.md; docs/solver-c-abi.md; docs/uvr-protocols.md; docs/architecture.md
+
+## T113
+- term: Planner nomination pair
+- first: User administrator-terminology ruling, 1 January 2027
+- class: solver input; reconfiguration.
+- meaning: The internal `(from, offset)` pair: `from` is the expected current view/CAS condition; `offset` is strictly positive and yields `v' = from + offset`. It is solver input, not the administrator's interface. In the pivot-armed path the same pair names the planned transition target; it does not create or hide a `SystemOperation::Nominate` log entry. No external TUI or API exposes the pair.
+- alias: nomination pair
+- relation: the internal pair behind Administrator leadership move (T112); its compare-and-swap condition and positive view advance relate to Compare-and-swap nomination (E199), Least leader-preserving view offset (E81), Own-slot nomination placement (T78) and The fold's nomination seat (T79)
+- deps: Administrator leadership move (T112); Derivable leader (T101); Least leader-preserving view offset (E81); Own-slot nomination placement (T78); The fold's nomination seat (T79)
+- source: User administrator-terminology ruling, 1 January 2027; docs/planner-protocol.md; docs/solver-c-abi.md; docs/uvr-protocols.md; docs/architecture.md
+
+## T114
+- term: Operator (human role)
+- first: User administrator-terminology ruling, 1 January 2027
+- class: retired terminology; human role.
+- meaning: Retired/EXTINCT terminology for the cluster administrator; retained only as a historical alias. Mathematical operators, `SystemOperation` and code identifiers are not retired.
+- alias: operator
+- relation: historical alias of Cluster administrator (T111); does not rename mathematical operators, `SystemOperation` or code identifiers
+- deps: Cluster administrator (T111)
+- source: User administrator-terminology ruling, 1 January 2027; docs/planner-protocol.md; docs/solver-c-abi.md; docs/uvr-protocols.md; docs/architecture.md
+- status: EXTINCT

@@ -3,27 +3,21 @@
 UVR is constructed over era-and-view where other treatments of Viewstamped
 Replication use epoch-and-view. The reconfiguration solver is the component
 that turns a reconfiguration intent into the plan of reconfiguration
-operations that keeps the crash-safe quorum invariants at every step. It exists in Java
-and in Rust. Both are written to be the algorithm: the types and the iteration
-admit no plan that violates the invariants.
+operations that keeps the crash-safe quorum invariants at every step. The Rust family contains the
+native production Planner and its Verus-proved sibling.
 
 ## Scope
 
 The solver certifies one thing: code constructed as the algorithm cannot emit
 a plan outside the algorithm. It does not certify a demo, a deployment, or the
 implementation of the rest of the system. The algorithm is stated in the paper
-and proved in Lean and TLA+; the solver code carries JML contracts that
-OpenJML discharges against the same invariants.
+and proved in Lean and TLA+; the Rust family's novel solver parts are checked
+with Verus.
 
 Trusted, outside the proof:
 
-- The JDK and the JVM, bounded by their published specifications. OpenJML's
-  library contracts axiomatise them; hand-written model fields shrink this
-  further but never to nothing.
-- The OpenJML, ESC and SMT stack: a discharged proof is relative to its
-  checker, as every such proof is.
 - Spec adequacy, that the contracts state the algorithm's invariants. That is
-  discharged where the Lean theorem lives, not by OpenJML.
+  discharged where the Lean theorem lives.
 - The host, which must provide the affordances the protocol requires, durable
   boot markers and identity custody, and must not violate them. Stating the
   host contract is the solver's business; honouring it is the implementer's.
@@ -68,31 +62,36 @@ that the operations before it have licensed, and a replay through the same fold
 reaches the same tail ballot. The refusal rules live in the fold alone: one
 rule, one home.
 
-**Construct.** The host states an intent, never a target configuration, a
-view, a ballot or a nomination, and the Planner turns the intent into the
-target itself. Four intents cover the intent contract, and there is no fifth
-(`docs/planner-protocol.md`): add a node, remove a node, replace a node, and
-move the leadership. A membership intent's plan is the sequence of
-establishing operations whose application reaches the intent's target while
-every intermediate step stays legal, the Planner places the nomination that
-re-elects the serving leader after every establishing operation that is not
-a scaling operation, and the serving leader therefore holds through every
-boundary of the path: a membership change never moves the leader. A
-move-the-leadership intent's plan is the single nomination whose offset
-selects the identity the intent names, on unchanged membership. Whether an
-add is a fresh seat or a replacement of a known identity is decided before
-the intent is stated, by the host's identity-table lookup, not by the
+**Construct.** The cluster administrator supplies an ordered membership list
+and the source and target host IDs for a leadership move. For a direct
+nomination request, host/CLI mediation validates membership, reads the current
+view, calls `uvr_leader`, maps the returned identity to a host ID, rejects
+invalid membership or a non-leader source, computes the least positive
+`(from, offset)` pair, and asks the solver/Planner for `Nominate`. The pair is internal solver input, not the
+administrator's interface. In the pivot-armed path it names the planned target
+and does not hide or fuse the standalone `Nominate` log entry. No external
+TUI or API exposes the pair.
+
+For the four-intent Planner protocol, the host states an intent rather than a
+target configuration or a precomputed `(from, offset)` pair, and the Planner
+turns the intent into the target itself. Four intents cover the intent
+contract, and there is no fifth (`docs/planner-protocol.md`): add a node,
+remove a node, replace a node, and move the leadership. A membership intent's plan is the
+sequence of establishing operations whose application reaches the intent's
+target while every intermediate step stays legal, the Planner places the
+nomination that re-elects the serving leader after every establishing
+operation that is not a scaling operation, and the serving leader therefore
+holds through every boundary of the path: a membership change never moves the
+leader. A move-the-leadership intent's plan is the single nomination whose
+offset selects the identity the intent names, on unchanged membership.
+Whether an add is a fresh seat or a replacement of a known identity is decided
+before the intent is stated, by the host's identity-table lookup, not by the
 solver. Replacing the entire membership is one-in-one-out, repeated, so the
 quorum arithmetic never has to span both populations at full size.
 
-The expressions do not yet speak this contract with one voice. The Rust
-expression and the Verus-proved expression carry the four-intent Planner
-contract: the `Intent` type, the `uvr_plan` entry, the Verus `Goal` of the
-same four kinds. The Java/OpenJML expression still speaks the two-configuration path:
-it is handed the current membership and the goal membership and asked for
-the establishing path alone. The divergence is deliberate and unresolved;
-the reconciliation belongs to the operators of the repository, not to this
-document, and no claim of alignment is made here.
+Within the Rust family, the native production implementation and the
+Verus-proved sibling carry the four-intent Planner contract: the `Intent`
+type, the `uvr_plan` entry and the Verus `Goal` of the same four kinds.
 
 A plan is not required to be minimal, only not pathological. The fuse
 construct applies a step atomically, so extra steps cost only extra era and
@@ -102,14 +101,6 @@ applies the plan by running the same reducer, and what cannot be reconstructed
 is not offered. The search is exhaustive over the mover set,
 so an empty result is a proof that no legal plan exists in that space, and
 wraparound is refused outright rather than clamped or continued.
-
-## Construction order
-
-Contracts before bodies. The solver's methods are declared with their JML
-invariants while the bodies are stubs that throw `NotImplementedError`, and the
-proof obligations are discharged against that surface before any implementation
-exists. Only then are the bodies written, in whatever loop technology the
-contracts require: the code serves the proof, never the other way round.
 
 ## The invariants maintained
 
@@ -150,7 +141,7 @@ has seven parts:
   the protocol already names. A step that evicts the serving leader from
   the voter sequence admits no offset that re-elects the evicted: it
   carries no nomination, and the leadership passes to the arithmetic's
-  choice; the operator moves the leadership before removing the member
+  choice; the cluster administrator moves the leadership before removing the member
   that serves it.
 - **Identity discipline.** Identity minting, nonreuse and the host association
   are host obligations, not solver concerns. The solver never looks at a host
@@ -163,7 +154,7 @@ has seven parts:
   endpoints: the total never falls below one, so a majority set exists at
   every era and a single-voter era is legal, its sole voter its own
   majority. Arithmetic is the fold's whole holding on availability: whether
-  the members a plan needs are reachable on the day is the operator's
+  the members a plan needs are reachable on the day is the cluster administrator's
   judgement, stated with the intent, and no plan makes a dead member vote.
 
 ## The proof composition
@@ -174,11 +165,7 @@ reduction yields the requested successor configuration. Two proofs meet at the
 paper's repetitive construct, which is Hoare's iteration rule in the small.
 
 - The Lean theorem: any history satisfying the invariants agrees. Its
-  preservation step is the executable form of the atomic acceptance lemmas; JML
-  `maintaining` is the same induction in machine form, and the loop
-  `decreasing` is the envelope's finite operation count.
-- The OpenJML discharge: every plan the solver returns yields only histories
-  satisfying those invariants, for all inputs meeting the precondition.
+  preservation step is the executable form of the atomic acceptance lemmas.
 
 The lemma inventory maps contract for contract: majority intersection to the
 batch postcondition, era-follows-the-log to the per-slot fold, the view-jump
@@ -192,11 +179,11 @@ allow.
 
 - **Runtime solver.** Embedded in the leader process: given the configuration
   and the run, it validates and constructs in place, so the leader can decide
-  a reconfiguration, for example on a reincarnation request, without an
-  operator.
-- **Offline.** The same code as operator tooling: the `uvr-solve` binary and
-  the C ABI surface a driver script exercises. Nothing in this repository
-  packages a page or a front end on top of them, and none is promised here.
+  a reconfiguration, for example on a reincarnation request, without a
+  cluster administrator.
+- **Offline.** The same solver code behind the `uvr-solve` binary and the C ABI
+  surface a driver script exercises. Nothing in this repository packages a page
+  or a front end on top of them, and none is promised here.
 
 ## What the code is for
 

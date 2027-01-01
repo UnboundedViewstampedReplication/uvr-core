@@ -89,8 +89,8 @@ fn encode<T: Pack>(value: &T) -> Vec<u8> {
 /// structure, not the bytes.
 ///
 /// Byte-for-byte rather than a round trip: a round trip passes when the encoder and the
-/// decoder share a mistake. This is the assertion that a host writing a decoder in C or
-/// LuaJIT from the specification will agree with.
+/// decoder share a mistake. This is the assertion that a host writing a decoder in C
+/// from the specification will agree with.
 #[test]
 fn header_golden_vector() {
     assert_eq!(
@@ -1626,7 +1626,7 @@ fn golden_bodies_refuse_trailing_bytes() {
 /// drift into disagreeing about which fields exist or in what order.
 ///
 /// The format is `serde_json`, a `[dev-dependencies]` entry. It is deliberately *not*
-/// reachable from `[dependencies]` without the `maelstrom` feature: what W3 protects is a
+/// reachable from `[dependencies]` without the `serde` feature: what W3 protects is a
 /// consumer's dependency set, and a dev-dependency is build-time tooling for `cargo test`
 /// that no downstream crate resolves. Asserting against a real format keeps this test
 /// about our derives; a hand-rolled `Serializer` would test serde.
@@ -1684,30 +1684,4 @@ fn serde_round_trip_ids() {
     for tag in ALL_TAGS {
         assert_round_trip(tag);
     }
-}
-
-/// The binary-to-JSON debug bridge renders a datagram captured off the *binary* path,
-/// which is the whole point: a JSON-native debug path would exercise the wrong codec
-/// and prove nothing about the encoding that shipped.
-#[cfg(feature = "maelstrom")]
-#[test]
-fn unpack_to_json_renders_a_binary_header() {
-    let header = Header {
-        tag: Tag::PlannedViewChange,
-        view: Ballot::from_parts(Era::new(2), View::new(5)),
-        slot: Slot(77),
-    };
-    let bytes = encode(&header);
-
-    let rendered = uvr::wire::unpack_to_json::<Header>(&bytes).expect("must render");
-    assert!(
-        rendered.contains("PlannedViewChange"),
-        "rendered: {rendered}"
-    );
-    assert!(rendered.contains("77"), "rendered: {rendered}");
-
-    assert!(
-        uvr::wire::unpack_to_json::<Header>(&[0u8; 4]).is_err(),
-        "a short buffer must not render"
-    );
 }

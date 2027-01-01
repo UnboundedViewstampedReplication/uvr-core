@@ -68,7 +68,7 @@ fn standalone_solver_emits_the_replacement_schedule() {
 
 #[test]
 fn standalone_solver_reaches_the_one_voter_target_by_the_drain() {
-    // The solver's paths are legality only, availability the operator's
+    // The solver's paths are legality only, availability the cluster administrator's
     // judgement (`docs/planner-protocol.md`); a one-voter era is legal and
     // the drained members leave at weight zero
     // (`docs/uvr-protocols.md`, the NOMINATE chapter).

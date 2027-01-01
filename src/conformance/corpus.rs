@@ -667,10 +667,6 @@ impl Executor {
 
     /// The post-input capture: the exact delivery sequence of the drain,
     /// and the full post record of every identity the cluster ever knew.
-    /// The conformance host's settling window over HTTP
-    /// (`docs/uvr-host-compliance.md` §8.2); [`Executor::run_case`] runs
-    /// this same code, so the served capture and the in-process capture are
-    /// one capture by construction.
     pub fn capture(&mut self) -> Expect {
         let deliveries = self.drain();
         let post = self.known.iter().map(|id| self.post_of(*id)).collect();

@@ -2,7 +2,7 @@
 # Build with: docker build -f Dockerfile.maelstrom -t uvr-core-maelstrom .
 # The image architecture matches the Docker daemon's native architecture.
 
-# Build stage: compile the Rust binary
+# Build stage: compile the Rust C ABI library
 FROM rust:1.96-slim AS builder
 
 # Install required tools
@@ -13,8 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Copy and build the Rust project
 WORKDIR /usr/src/uvr-core
 COPY . .
-RUN cargo build --release --features maelstrom --bin maelstrom-lin-kv \
-    && cargo build --release --features c-abi,maelstrom
+RUN cargo build --release --features c-abi
 
 # Runtime stage: minimal image with Java and Leiningen
 FROM eclipse-temurin:25-jdk-jammy
@@ -22,8 +21,8 @@ FROM eclipse-temurin:25-jdk-jammy
 # Install Leiningen, gnuplot and Python
 #
 # gnuplot is Jepsen's latency/rate plots: without it the checkers still run
-# but the overall verdict degrades to `:valid? :unknown`. Python drives the
-# C-ABI line-pump lane.
+# but the overall verdict degrades to `:valid? :unknown`. Python runs the
+# lin-kv node over the C ABI.
 ENV LEIN_VERSION=2.11.2
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
@@ -37,15 +36,13 @@ RUN curl -fsSL https://raw.githubusercontent.com/technomancy/leiningen/${LEIN_VE
     -o /usr/local/bin/lein \
     && chmod +x /usr/local/bin/lein
 
-# Copy entrypoint script, Maelstrom submodule and compiled binary
+# Copy entrypoint script, Python host, Maelstrom submodule and C ABI library
 WORKDIR /usr/src/uvr-core
 COPY docker-entrypoint.sh /usr/src/uvr-core/docker-entrypoint.sh
-COPY --from=builder /usr/src/uvr-core/target/release/maelstrom-lin-kv /usr/local/bin/
-# The C-ABI library for the Python lane, placed at the path the checked-in
-# launcher (scripts/maelstrom_node) names. ctypes reads the platform's
-# library format whatever the file name, so the launcher keeps its one
-# spelling and discovers nothing.
-COPY --from=builder /usr/src/uvr-core/target/release/libuvr.so /usr/src/uvr-core/target/debug/libuvr.dylib
+# The C ABI library for scripts/lin-kv, placed at the path the Python host
+# resolves. ctypes reads the platform's library format whatever the file
+# name, so the host keeps its one spelling and discovers nothing.
+COPY --from=builder /usr/src/uvr-core/target/release/libuvr.so /usr/src/uvr-core/target/debug/libuvr.so
 COPY scripts/ /usr/src/uvr-core/scripts/
 COPY maelstrom/ ./maelstrom/
 

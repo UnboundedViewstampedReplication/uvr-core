@@ -351,6 +351,29 @@ fn init_refuses_duplicate_node_ids() {
     );
 }
 
+#[test]
+fn init_refuses_every_weight_outside_the_unit_genesis_rule() {
+    let void = Configuration::void()
+        .apply(&SystemOperation::Void, VOID_SLOT)
+        .expect("Void");
+    for (position, weight) in [0, 2, 3, u32::MAX].into_iter().enumerate() {
+        let index = position % 3;
+        let node = [N0, N1, N2][index];
+        let mut order = members(&[N0, N1, N2]);
+        order[index].weight = Weight(weight);
+        let result = void.apply(&SystemOperation::Init { order }, INIT_SLOT);
+        let expected = if weight > MAX_WEIGHT {
+            ConfigError::WeightCapExceeded {
+                node,
+                cap: MAX_WEIGHT,
+            }
+        } else {
+            ConfigError::NonUnitInitialWeight { node, weight }
+        };
+        assert_eq!(result, Err(expected));
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 2a. The membership cap: a validation-cost bound, not a protocol limit
 // ---------------------------------------------------------------------------

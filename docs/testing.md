@@ -12,26 +12,67 @@ The crate publishes a proof ladder (Lean), TLA+ models, a Maelstrom
 fault-injection harness and this test corpus. No layer claims the code is
 bug-free. The claim is narrower and honest: a reasonable implementation of an
 algorithm that has a proof, demonstrated by executable evidence a reader can
-check against the artefacts. The Lean proofs are driven by the Leanstral
-harness ([RUNPOD.md](../RUNPOD.md)) against an OpenAI-compatible pod
-endpoint; it is the dedicated lane for the proof obligations the general
-agents are forbidden from. The runbook is [RUNPOD-SMOKE.md](../RUNPOD-SMOKE.md),
-entry `just runpod-smoke`. When a Maelstrom run fails, the first thing to try
-is the `maelstrom-lin-kv` node's trace switch: run the node locally with
-`MAELSTROM_UVR_TRACE` set to a file path and read the per-message trace it
-appends there — every peer message the node receives, every effect it routes,
-the retransmission summary, in the process log's one-line grammar. The trace
-band never touches the node's stdout or stderr: stdout is the Maelstrom wire
-and stderr is the node log the harness captures, where crashes, refusals and
+check against the artefacts. When a Maelstrom run fails, the first thing to try
+is the `lin-kv` node's log switch: run the node with `MAELSTROM_UVR_LOG` set
+to a file path and read the node log it appends there — one line per event,
+the node's name leading, in the process log's one-line grammar. The log never
+touches the node's stdout or stderr: stdout is the Maelstrom wire and stderr
+is the crash class the harness captures, where crashes, refusals and
 violations must appear clearly and never drown in volume — the channels
-belong to the application's protocol, not to logging, so the band is bound to
-a file by nature, not by preference. It is also voluminous — a busy node
-writes megabytes over a run, and the disk available where the node runs
-cannot be assumed, cloud or otherwise, so the trace cannot be on by default:
-a little unfortunate, but simply a consequence of the application's special
-nature. It is therefore off by default in the battery.
+belong to the application's protocol, not to logging, so the log is bound to
+a file by nature, not by preference. An unset switch discards the log, a path
+that cannot be opened refuses the start, and the log is therefore off by
+default in the battery.
 
 ## The three styles
+
+## Multiple expressions of the algorithm
+
+Each algorithm language family owns native evidence for its own
+implementation. The Rust family contains
+the native production implementation and its Verus-proved sibling. These suites exercise the language-level operations,
+contracts, invariants and finite domains directly. A foreign caller cannot
+replace that evidence: C ABI parity can show equal boundary answers, but it
+cannot show that a language's internal proof obligations or native exhaustive
+domains were exercised.
+
+The shared C ABI has a separate black-box role. A Python harness sends the
+same encoded requests to each implementation that exports the call and
+compares statuses and response bytes across the complete shared finite domain.
+For the pivot this means complete transition sequences over valid and refused
+evidence, ballots, guards, casts, aborts and installs, with each next call
+receiving the exact runtime bytes returned by the preceding call. For the
+solver calls, parity is claimed only for exported surfaces: the Rust family
+exports `uvr_solve`, `uvr_plan`, `uvr_fold` and `uvr_leader`. The Rust Planner and the shared
+Reducer domains include refusals and counter boundaries. Domain bounds and enumeration counts
+are part of the recorded evidence; a choreography is illustrative and does not
+stand in for exhaustion.
+
+The pivot ABI is stateless per call: its request contains the explicit
+boundary or runtime bytes and its response returns the next runtime bytes and
+verdict. A host retains those bytes between calls, so the protocol is a
+sequence of pure transitions rather than hidden library state. The direct
+Python driver exercises those transitions without taking over native tests.
+The pivot parity domain exhausts 1,119,744 three-member `uvr_overlap_open`
+requests: all six identity orders, all old/new weight vectors in `{0,1,2}^3`,
+all pairs of three-member quorum masks, and leader indices 0 through 3. The
+parity choreography also drives one stateful sequence through all eight
+overlap calls, named refusal cases, malformed requests and optional C
+pointers. The request sweep and choreography are distinct evidence: the
+former exhausts that bounded opening-message domain.
+
+Deterministic scenario testing and the nemesis battery are separate lanes, and
+only one of them is a Maelstrom run. The deterministic scenario tests
+force-feed a fixed message sequence to the Rust core implementation and
+assert the transitions that follow; each implementation carries its own
+deterministic suite, and none of it is called Maelstrom, stress or partition
+testing. A Maelstrom run is a non-deterministic nemesis run under
+`maelstrom/`'s simulated network, and it drives the `lin-kv` node. The
+`lin-kv` nemesis run uses the Rust family.
+
+Browser JavaScript/WASM is a
+different host arrangement with its own host obligations and browser tests;
+it does not change the algorithmic parity boundary.
 
 **Manual choreographies.** Hand-scripted message choreographies
 (`tests/nonstop_overlap_protocol.rs`, `tests/view_change.rs`,
@@ -114,20 +155,18 @@ the generator omits it without loss.
 
 ## The matrix
 
-Styles across the replica's statuses (`uvr::progress::Status`), with what
-holds today. A cell naming a file holds; a cell naming a ticket is the
-acknowledged gap, tracked in the ticket database and not yet written — the
-suite carries no deliberately failing test, so a gap is a ticket, never a red
-test in `tests/`.
+Styles across the replica's statuses (`uvr::progress::Status`), with the
+evidence each role carries. A cell naming a file holds; a cell naming a gap is
+an acknowledged absence, not a deliberately failing test in `tests/`.
 
 | Role / status | Manual choreography | Exhaustive domain | Property (pruned) |
 |---|---|---|---|
-| Primary (Normal, leading) | `normal_operation.rs`, `nominate_leader_assignment.rs` | tag matrices + `replica_contract.rs`; **backing-down proof: `tests/exhaustive_backdown.rs`, the 324-case lattice (PR #230)** | **pivot-latch property: `tests/pivot_latch_lattice.rs`, 10,208 cases at sizes 3/4/5/6** (axes: sender ∈ {A,B,C(,D)}, ballot = current or higher, slot = current or gapped; the latch fires exactly when the quorum completes) |
+| Primary (Normal, leading) | `normal_operation.rs`, `nominate_leader_assignment.rs` | tag matrices + `replica_contract.rs`; **backing-down proof: `tests/exhaustive_backdown.rs`, the 324-case lattice** | **pivot-latch property: `tests/pivot_latch_lattice.rs`, 10,208 cases at sizes 3/4/5/6** (axes: sender ∈ {A,B,C(,D)}, ballot = current or higher, slot = current or gapped; the latch fires exactly when the quorum completes) |
 | Backup (Normal, following) | `normal_operation.rs` | tag matrices (`exhaustive_prepare.rs`, `exhaustive_commit.rs`, …) | covered by the model-layer properties transitively |
-| View-change participant | `view_change.rs`, `admin_forced_view.rs` | `exhaustive_start_view_change.rs`, `exhaustive_do_view_change.rs`, `exhaustive_start_view.rs` | gap (low priority: not novel, the exhaustive matrices carry it) |
-| Joining standby (weight 0) | `learner_acquisition.rs`, `gossip_reincarnation.rs` | `exhaustive_gossip_request.rs`, `exhaustive_reincarnation.rs`; **ingress-guard ratchet: `tests/exhaustive_backdown.rs`, which names the eight drops** | gap (the non-voter ingress is the remaining edge of #206; the boot-fence carve-out refuses the ratchet whole, a higher ballot is never obeyed) |
+| View-change participant | `view_change.rs`, `admin_forced_view.rs` | `exhaustive_start_view_change.rs`, `exhaustive_do_view_change.rs`, `exhaustive_start_view.rs` | gap (the exhaustive matrices carry the non-novel view-change properties) |
+| Joining standby (weight 0) | `learner_acquisition.rs`, `gossip_reincarnation.rs` | `exhaustive_gossip_request.rs`, `exhaustive_reincarnation.rs`; **ingress-guard ratchet: `tests/exhaustive_backdown.rs`, which names the eight drops** | gap (the non-voter ingress is the remaining edge; the boot-fence carve-out refuses the ratchet whole, a higher ballot is never obeyed) |
 | Rejoining / Replaying | `cold_start.rs`, `higher_view_transfer.rs` | `exhaustive_new_state.rs`, `exhaustive_get_state.rs` | gap (transfer is exercised by the compliance corpus) |
-| Leader mid non-stop overlap (the pivot) | `nonstop_overlap_protocol.rs`, `pivot_matrix.rs`, `leave_pivot_qi.rs` | none beyond the general matrices | `tests/pivot_latch_lattice.rs` (the cell above), licensed by the landed exhaustive lattice |
+| Leader mid non-stop overlap (the pivot) | `nonstop_overlap_protocol.rs`, `pivot_matrix.rs`, `leave_pivot_qi.rs` | none beyond the general matrices | `tests/pivot_latch_lattice.rs` (the cell above), licensed by the exhaustive lattice |
 | Phase-two steady state (growth, shrink, the nominated change of leader, the clean patch) | `phase_two_support.rs`, over `tests/support/phase_two.rs` | the guard's negative control in the same file | gap |
 
 The solver and the pivot are the novel contributions, and the licence chain
@@ -147,47 +186,3 @@ files (`configuration_contract.rs`, `journal_contract.rs`, `wire_contract.rs`,
 `ids_contract.rs`) pin the folds, the blackboard and the codec. The compliance
 corpus (`docs/uvr-host-compliance.md`) replays committed reference behaviour
 and gates drift on every push.
-
-## Run records and seals
-
-A run record is evidence only for the exact bytes it names. The seal
-covers the proof inputs a check consumes, in one folder; nothing else;
-the toolchain (TLC jar, OpenJML, Lean) is outside the seal by ruling.
-Every pull request to main checks each committed record against its
-folder (`scripts/seal.py <folder> --check <record>`); a stale record
-fails the pull request, and the remedy is a fresh record behind a
-passing run of the lane, never an edit to the record.
-`scripts/seal.py` computes a folder's seal: every regular file included
-by default, exclusion by naming only (the folder's committed `.seal`
-file, plus the record itself when it lives inside the folder — both
-configuration and record, never sealed inputs), files sorted by path
-bytes, each file hashed streamed, and the seal is one SHA-256 over the
-`sha256sum`-shaped lines `{file-sha256}  {path}` in that order. A check
-is run by its caller, and the record is written only when the caller
-chained it behind success — `complex-stuff && scripts/seal.py <folder>
---record <record.json>` — so a record exists only for bytes whose check
-passed, and a failed check writes nothing. The record follows
-[schemas/seal.jtd.json](../schemas/seal.jtd.json) and is checked by the
-committed validator [generated/seal.py](../generated/seal.py) (generated
-from it by `jtd-codegen`, so an evidence check needs no codegen
-dependency), reached as `validate_seal` through the barrel
-[generated/__init__.py](../generated/__init__.py). In a record, `files`
-is a JSON array in the seal's order: a `values` map is forbidden, because
-JSON objects give no key order. The record carries `_type`; unknown keys
-are rejected; numbers are numbers and free text is a string, with no
-human-writable representations of containers inside string fields. The
-64-hex digest content and the ISO timestamps are prose obligations rather
-than schema forms — RFC 8927 has no regex, no ordering and no patterned
-content, so the seal itself is what enforces them. `scripts/seal.py
-<folder> --check <record.json>` holds (exit 0) while the folder's bytes
-match the record, and mismatches (exit 1) with `+` added, `-` removed and
-`~` changed per path and both seals; the remedy for a changed input is a
-new record, never an edited one. The records under
-`formal/uvr-lean/evidence/` that no value-preserving `_type` insertion alone
-can make valid — the five `validation.json` files (`checkpoint`,
-`normal-log`, `shared-model`, `view-fence`, `view-selection`), the baseline
-manifests (`baseline/original-sha256.json`, `baseline/ladder-contract.json`)
-and the TLC run records and toolchain manifest (`evidence/tlc/*.cfg.json`,
-`evidence/tlc/toolchain.json`) — stay outside the format and are historic,
-not evidence for current files; nothing under `evidence/` is rewritten by
-the mechanic, and a record made valid by `_type` alone may gain it.

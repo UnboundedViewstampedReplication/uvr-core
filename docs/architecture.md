@@ -3,6 +3,43 @@
 `uvr-core` is a SANS-I/O library with a C ABI, not a framework. It never tells the host
 what to do.
 
+## Mathematical capabilities and concrete components
+
+The abstract capabilities are solver, fold and pivot. This instantiation
+expresses them as the Planner, Reducer and runtime-overlap kernel. The
+Planner checks candidate plans through the Reducer before returning one.
+The leader runs the overlap kernel during the runtime pivot; at the
+eventual committed reconfiguration upcall, each replica's host runs the
+Reducer to compute the resulting configuration and counters. The C APIs
+make these components embeddable; their [component and execution
+diagram](solver-c-abi.md#the-pivots-c-api-and-its-place-in-execution)
+distinguishes the solver subsystem from the pivot kernel.
+
+The algorithm language family is Rust. The Rust family contains
+the native production implementation and its Verus-proved sibling; those are
+siblings inside one family, not separate families. The demonstration matrix
+names the implementations within that family:
+
+| Family | Expression | Location | Expresses |
+| --- | --- | --- | --- |
+| Rust | native production implementation | `src/` | the integrated replica core, Planner and Reducer, with the runtime-overlap kernel reached through the proved sibling |
+| Rust | Verus-proved sibling | `solver-verus/` | the proved Planner, Reducer and runtime-overlap kernel |
+
+The matrix records the implemented expressions. Lean-to-C is an unadvertised
+side feasibility spike, not another algorithm language family.
+
+Host obligations surround these capabilities. The Python `lin-kv` host is the
+modular embedding arrangement: it drives the Rust family's replica seam and
+Planner over its C ABI, while the direct Python drivers reach the Reducer and
+the runtime-overlap kernel over the same ABI. The
+browser takes a
+different route: it builds the integrated Rust replica core to WebAssembly
+and supplies browser transport, clocks and demo storage around its
+message-driven replica interface. That page demonstrates browser integration;
+it does not demonstrate interchangeable algorithm modules or a production
+host architecture. The separate TigerBeetle-derived boot-fence example
+demonstrates heavier host machinery.
+
 Section references are to `docs/uvr-durability-model.md`. Rulings are the decision
 record at the end of this document.
 
@@ -35,7 +72,7 @@ These are host policy. We ship a default and a trait; we do not ship a choice.
 
 ## We do not ship configurations
 
-We write protocols in Rust. A design decision that *precludes* a legal host policy is a
+We write protocols in the Rust family. A design decision that *precludes* a legal host policy is a
 defect, and is to be reported as one.
 
 ## The clock is externalised
@@ -86,9 +123,8 @@ the recommendation is documented on `ViewChangeKnobs`.
 | `plan` | the plan artefact: one operation batch per era, in commit order, validated once on the way in | §8.7.2, `docs/uvr-protocols.md` (the solver chapter) |
 | `solve_adapter` | the production fold mapped onto the Verus-proved reducer and back; the append-only identity table; compiled under `c-abi` | P3 |
 | `c_abi` | the replica's C ownership seam: the plan/publish/confirm handshake over flat C buffers, borrowed pointers, no Rust callback | §7, §12, S2 |
-| `c_abi_solve` | the solver's C API: `uvr_solve` (the Planner) and `uvr_fold` (the Reducer); every value crosses as `wire` bytes, nothing retained between calls | Q3, `docs/solver-c-abi.md` |
+| `c_abi_solve` | the solver's C API: `uvr_solve` (path search), `uvr_plan` (Planner protocol), `uvr_fold` (Reducer) and `uvr_leader` (leader query); every value crosses as `wire` bytes, nothing retained between calls | Q3, `docs/solver-c-abi.md` |
 | `c_abi_overlap` | the overlap kernel's C API shim: decode, refuse what the kernel's contracts presuppose, call, encode; `uvr_overlap_open` checks the era boundary's target view | Q3, `docs/runtime-overlap-c-abi.md` |
-| `maelstrom_host` | the `maelstrom-lin-kv` host: the §12 plan/publish/confirm loop, driving the replica natively and the C ABI seam; feature `maelstrom` implies `c-abi` | §12, W3, P3, `docs/uvr-io-obligations.md` |
 
 ## Module dependency graph
 
@@ -140,15 +176,6 @@ graph TD
     c_abi_overlap --> c_abi_solve
     c_abi_overlap --> wire
 
-    maelstrom_host --> c_abi
-    maelstrom_host --> c_abi_overlap
-    maelstrom_host --> replica
-    maelstrom_host --> solve
-    maelstrom_host --> wire
-    maelstrom_host --> effects
-    maelstrom_host --> journal
-    maelstrom_host --> progress
-
     classDef closed fill:#eee,stroke:#333,stroke-width:2px;
     class invariant closed;
 ```
@@ -180,21 +207,19 @@ The three C ABI shards are consumers, compiled only under `c-abi`, and the graph
 keeps its direction: edges point from the shards into the core they serve, never
 the reverse. `c_abi` is the replica's ownership seam, the plan/publish/confirm
 handshake over flat C buffers with no Rust callback and nothing retained (S2).
-`c_abi_solve` exposes the Planner and the Reducer as `uvr_solve` and `uvr_fold`,
-every value crossing as `wire` bytes. `c_abi_overlap` is the overlap kernel's shim;
+`c_abi_solve` exposes the path search, Planner protocol, Reducer and leader
+query as `uvr_solve`, `uvr_plan`, `uvr_fold` and `uvr_leader`, every value
+crossing as `wire` bytes. `c_abi_overlap` is the overlap kernel's shim;
 it holds no decision of its own, and `uvr_overlap_open` refuses a boundary whose
 target view does not select its leader under the voters rule.
 
-`maelstrom_host` is the `maelstrom-lin-kv` host, the C ABI's driver: the §12
-plan/publish/confirm loop under Maelstrom's simulated network, driving the replica
-natively and, through the seam, the same core as a foreign caller reaches it. The
-`maelstrom` feature implies `c-abi` (P3), so the `maelstrom-lin-kv` host always
-carries the seam, the shards and the kernel it drives; a kernel-less
-`maelstrom-lin-kv` build is unrepresentable. The graph draws edges only to modules
-it tracks: `c_abi` also imports `message`, and the `maelstrom-lin-kv` host also
-carries `lifecycle`, `message` and its own store behind the same `Journal` trait. Those
-modules sit outside this graph's perimeter as drawn; their absence from the edges is
-an exclusion of the drawing, not of the dependency.
+The `lin-kv` host is not a module of this crate: it is Python
+(`scripts/lin_kv_host.py`), outside the graph, and it reaches the core
+through the shards above, driving the replica seam and the Planner and
+leaving the Reducer and the kernel to the direct Python drivers. The graph
+draws edges only to modules it tracks: `c_abi` also imports `message`, and
+that absence from the edges is an exclusion of the drawing, not of the
+dependency.
 
 The graph above is acyclic, and stays so by ruling. A proposed edge that would create a
 cycle is a signal that a responsibility is in the wrong module.
@@ -300,16 +325,19 @@ the obligation serves is pinned in `docs/uvr-protocols.md` (the solver chapter).
 
 ### The host process and its surfaces
 
-A `maelstrom-lin-kv` node is one process with five surfaces. Two are spoken
+A `lin-kv` node is one process with five surfaces. Two are spoken
 for and belong to the protocol alone: standard output carries the Maelstrom
-wire, and standard error carries the node log, one line per event, where a
-crash, a refusal or a violation must appear. Nothing an administrator asks
-for is ever written to either. The other three are the administrator's: files,
-the address book and the signals.
+wire, and the node log carries one line per event in the file
+`MAELSTROM_UVR_LOG` names, an ordinary diagnostic or a refused address book
+among them. Standard error is not the node log: it carries only crash-class
+lines, a refusal to start, a failed write-through, a crash, a violation or
+an invariant breach, never a log. Nothing a cluster administrator asks for
+is ever written to standard output or standard error. The other three are
+the cluster administrator's: files, the address book and the signals.
 
 ```mermaid
 flowchart LR
-    subgraph outside[The operator]
+    subgraph outside[The cluster administrator]
         BOOK[The address book file]
         SIGNALS[Signals]
         DUMP[The state dump files]
@@ -320,7 +348,7 @@ flowchart LR
     end
     NODE[The lin-kv host process]
     WIRE <-->|stdin and stdout| NODE
-    NODE -->|stderr, one line per event| LOG
+    NODE -->|the file MAELSTROM_UVR_LOG, one line per event| LOG
     BOOK -->|read on reload| NODE
     SIGNALS -->|SIGHUP: reload, SIGUSR1: dump| NODE
     NODE -->|one file per node, written whole| DUMP
@@ -328,15 +356,15 @@ flowchart LR
 
 ### The admin signal surface
 
-POSIX signals are the node's admin surface. An administrator, or a test
+POSIX signals are the node's admin surface. A cluster administrator, or a test
 harness standing as one, controls and observes a node by signal and file, and
 never by a protocol message: the protocol has no admin message, and the wire
-and the node log carry nothing an administrator asks for. The surface is two
+and the node log carry nothing a cluster administrator asks for. The surface is two
 signals:
 
 | Signal | Action | Named by |
 | --- | --- | --- |
-| `SIGHUP` | Reload the address book from the operator's file. | `MAELSTROM_UVR_ADDRESS_BOOK` |
+| `SIGHUP` | Reload the address book from the cluster administrator's file. | `MAELSTROM_UVR_ADDRESS_BOOK` |
 | `SIGUSR1` | Write the state dump to a file. | `MAELSTROM_UVR_DUMP_DIR` |
 
 The meanings follow the convention of long-running daemons: `SIGHUP` is the
@@ -361,19 +389,20 @@ node's `init` is acted on with the node's pre-init state.
 
 ### The address book
 
-The host maintains an address book: the operator-supplied set of host addresses,
-keyed and sorted on the host, by which a newly booted or reincarnating server
-finds the cluster and the leader, broadcasting to it while outside the cluster
-protocol. The operator keeps it current when hosts change; it is not membership,
+The host maintains an address book: the set of host addresses supplied by the
+cluster administrator, keyed and sorted on the host, by which a newly booted or
+reincarnating server finds the cluster and the leader, broadcasting to it while
+outside the cluster protocol. The cluster administrator keeps it current when
+hosts change; it is not membership,
 which the replicated log decides, and a listed host that is not yet online
 drops a few packets, which is harmless and expected.
 
-The book is the union of three sets, and the operator's file supplies only the
+The book is the union of three sets, and the cluster administrator's file supplies only the
 last: the roster the node started with, the hosts the node has learned since,
-and the hosts the operator names. A name the operator lists that the node has
+and the hosts the cluster administrator names. A name the cluster administrator lists that the node has
 learned already appears once.
 
-The operator's file is named by `MAELSTROM_UVR_ADDRESS_BOOK` and is a JSON
+The cluster administrator's file is named by `MAELSTROM_UVR_ADDRESS_BOOK` and is a JSON
 object with one member, `hosts`, whose value is an array of strings, each one
 host address as the node's transport names it, the same names the node's
 roster uses:
@@ -382,20 +411,20 @@ roster uses:
 { "hosts": ["n0", "n1", "n2", "n3", "n4"] }
 ```
 
-A reload replaces the operator's set whole. The node reads the file, refuses
+A reload replaces the cluster administrator's set whole. The node reads the file, refuses
 any file that is not exactly this shape, a member other than `hosts`, a value
 other than an array of strings, or text that is not JSON, and keeps the set it
 held: a refused reload writes one line to the node log naming the reason and
 the file, and loads nothing, never part of the file. An absent file is the
 empty set. The hosts the node learned and the roster it started with are not
-the operator's to remove.
+the cluster administrator's to remove.
 
 Two events reload the book. `SIGHUP` reloads it at once, whatever the node is
 doing. A leader about to resend a proposal it holds re-reads the file first,
-so a host the operator has added is reached by the resend without a signal.
+so a host the cluster administrator has added is reached by the resend without a signal.
 
 **Growing the cluster ahead of time.** To take a cluster of three to five, the
-operator writes the five-host file, signals `SIGHUP` to each of the three
+cluster administrator writes the five-host file, signals `SIGHUP` to each of the three
 running nodes, and only then starts the fourth and fifth. From that moment
 every running node broadcasts to all five hosts: a start, a rejoining node or
 a reincarnating one reaches the leader whether the leader sits among the
@@ -452,6 +481,9 @@ empty.
 | `address_book` | The in-memory book by its three sets: `{"roster": […], "learned": […], "operator": […], "all": […]}`, each sorted, `all` being their union. | the host |
 | `kv_pairs` | The number of keys in the key-value state. | the application |
 
+The `operator` key in the `address_book` JSON shape is a retained schema
+identifier for the set supplied by the cluster administrator.
+
 The slot and ballot numbers are integers. A slot that is none is written
 `0`, the sentinel the wire header uses for a message that speaks about no slot.
 The target ballot of an era transition is its `[era, view]` pair.
@@ -465,8 +497,8 @@ node keeps: it is the acceptance state of each slot under its ballot
 (`docs/uvr-durability-model.md`, the promise fence), and the ballot the node
 has entered and not left, `current`, is the fence the dump gives. The last
 phase-one message the node accepted and the last phase-two message it
-released are traffic, which the trace file records message by message
-(`MAELSTROM_UVR_TRACE`); the node keeps no last of either.
+released are traffic, which belongs to the node's diagnostics stream rather
+than to its state; the node keeps no last of either.
 
 ### The VRR default
 
@@ -600,13 +632,12 @@ requires the encoded size of a candidate history suffix to be computable exactly
 is sent.
 
 **Decision.** A binary big-endian codec in `wire` is normative. `serde` derives sit behind
-the `serde` feature. A binary-to-JSON debug bridge sits behind `maelstrom`.
+the `serde` feature.
 
 **Rationale.** Binary on the wire makes the §13.1 suffix budget deterministic, a
 serializer whose output length depends on number formatting cannot answer "does this
 suffix fit". Serde derives behind a feature let a host impose its own encoding without
-forking. The debug bridge means the *binary* path is the one under test while the failure
-output is still readable; a JSON-native debug path would exercise the wrong codec.
+forking.
 
 **Consequence.** Two encoders to keep in step, and a round-trip property test is
 mandatory rather than optional.
@@ -901,15 +932,21 @@ reconfiguration moves that arithmetic mid-plan, so one component has to own the 
 assignment across it. The solver C API (`docs/solver-c-abi.md`) makes a reconfiguration a
 request to the Planner and takes the fold's slot, era and view as the answer.
 
-**Decision.** The Planner owns every computation of a reconfiguration: the path from the
-current configuration to the host's target, and the nomination each boundary of that path
-carries. The path's nomination keeps the serving leader: a membership change never moves the
-leader. A change of leader is an intent in its own right, planned by the Planner on the
-host's request, never a side effect of a membership change. The host states one intent of the four (add a node, remove a node, replace a
-node, move the leadership) and the current configuration (`docs/planner-protocol.md`);
-the target configuration is the Planner's construction from that intent, never part of the
-request, and a host that names a target configuration rather than an intent has taken the
-Planner's work (Q4). The host never requests a view, a ballot or a nomination.
+**Decision.** At the cluster-administrator boundary, the cluster administrator supplies
+an ordered membership list and, for a leadership move, the source and target
+host IDs. For a direct nomination request, host/CLI mediation validates the
+membership, reads the current view, calls `uvr_leader`, maps the returned
+identity to a host ID, rejects invalid membership or a non-leader source,
+computes the least positive `(from, offset)` pair, and asks the solver/Planner
+for the corresponding `Nominate`. The pair is internal solver input, not the
+cluster administrator's interface. For the four-intent Planner protocol,
+mediation states one intent and the current configuration; the target
+configuration remains the Planner's construction from that intent
+(`docs/planner-protocol.md`). The Planner owns the path and
+the nominations a four-intent request carries. The path's nomination keeps
+the serving leader: a membership change never moves the leader. A change of
+leader is an intent in its own right, planned by the Planner on the
+administrator's request, never a side effect of a membership change.
 The replica core reads the nomination the plan carries, commits it at its slot, and computes
 no view of its own: no function of the core selects a view, a primary or a transition
 ballot. The arithmetic is written once, in `src/solve.rs` and the fold it shares with
@@ -933,21 +970,23 @@ for every membership change: the paper's non-stop reconfiguration keeps the serv
 leader. A host that could ask for an arbitrary configuration would be choosing a path of
 its own by another name.
 
-**Decision.** The Planner's request is the current configuration and exactly one intent
-(`docs/planner-protocol.md`): add a node, remove a node, replace a node, or move the
-leadership from one identity to another. There is no fifth intent. The three membership
+**Decision.** The Planner's request is the serving ballot, the current
+configuration and exactly one intent (`docs/planner-protocol.md`): add a node,
+remove a node, replace a node, or move the leadership from one identity to
+another. There is no fifth intent. The three membership
 intents always keep the serving leader across every boundary of their path. Only a
 move-leadership intent moves the leader, and it changes no membership. The host decides
 which intent it states: a replace intent comes from the leader's lookup of an announcing
 node's host identifier in its identity table, an add intent from the same lookup finding
-nothing, and a remove or move-leadership intent from the operator. The replica core
+nothing, and a remove or move-leadership intent from the cluster administrator. The replica core
 commits the plan and selects nothing (Q3).
 
 **Consequence.** A member is never stopped while it is the leader: to take a leader out
-of service the operator first moves the leadership to another voter, waits for the
+of service the cluster administrator first moves the leadership to another voter, waits for the
 plan's nomination to commit, and only then stops the member. A membership change and a
-change of leader never occur in one plan. A host that names a target configuration rather
-than an intent has taken the Planner's work.
+change of leader never occur in one plan. The internal `(from, offset)` pair names the
+planned target in the pivot-armed path and does not hide or fuse the standalone `Nominate`
+log entry. No external TUI or API exposes the pair.
 
 ### Application boundary
 
@@ -1145,16 +1184,14 @@ moving registry version, and a `default-features = false` consumer never builds 
 **Consequence.** `serde`, `serde_json` and `solver-verus` remain `optional = true`
 under `[dependencies]`, `[dependencies]` names exactly that allowlist, asserted by
 `tests/manifest_contract.rs`, and `cargo tree -e normal --no-default-features` still
-prints the crate alone. The `maelstrom` feature implies `c-abi`, so the
-`maelstrom-lin-kv` host always carries the kernel it drives and a kernel-less
-`maelstrom-lin-kv` build is unrepresentable; `c-abi` remains the only feature that
+prints the crate alone. `c-abi` remains the only feature that
 declares the dependency, and
 the `default` feature set is unchanged.
 
 **Publication consequence.** The path dependency names a first-party crate with
 `publish = false`. Cargo therefore refuses to package or publish `uvr-core` while that
 declaration is present, even though the dependency is optional. This is the accepted
-trade for one verified kernel shared by the C ABI and the `maelstrom-lin-kv` host.
+trade for one verified kernel behind the C ABI.
 A registry release requires a separate packaging decision; the dependency must not
 be removed or replaced silently to obtain a publishable package.
 
@@ -1171,7 +1208,7 @@ is phase one and runs only on leader crash; normal operation's accept work is ph
 two; the commit is phase three. Steady state is phase two alone — nomination moves
 leadership without any failover, and reconfiguration advances the era without a view
 change. A cold-start cluster is commissioned at the zero ballot, era zero and view
-zero, with the membership given by the administrator and the leader already named by
+zero, with the membership given by the cluster administrator and the leader already named by
 the configuration order: the genesis phase one is preordained rather than executed,
 so no initial start view change ever runs. Every phase-two decision's quorum family
 must overlap with that genesis phase one and with any future phase one that a leader

@@ -16,13 +16,9 @@ study/agent366-papers-offline/
 # Lean build artifacts (regenerable via lake build)
 .lake/
 
-# Zig build cache (regenerable via zig/build.sh); zig test's tmpDir root
-.zig-cache/
-
 # Promptfoo config and cache (panel review)
 .promptfoo/
 
-.zigcache
 
 # Local tool state and Python bytecode, never source.
 .verdent/
@@ -53,7 +49,9 @@ paper/*.log
 paper/upaxos_quorum_overlaps.pdf
 
 # Local planner proof and test output.
-/solver/runs/planner-*.log
-.zig/
 .leanstral/
-zig/toolchain/
+
+# Browser page set: the generated wasm artifact and npm-derived dev tooling.
+browser/wasm/
+browser/node_modules/
+browser/.bin/

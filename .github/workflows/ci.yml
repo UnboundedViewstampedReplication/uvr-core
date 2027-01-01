@@ -38,12 +38,33 @@ jobs:
     name: ${{ github.ref_type == 'tag' && 'Release gate' || 'Fast gate' }}
     if: github.event_name == 'push' && !github.event.deleted
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.ref_type == 'tag' && 45 || 4 }}
+    # The fast lane grew past the original four-minute bound: it now runs
+    # the timeline and Verus suites, the wasm build and both feature test
+    # lanes, all cold on a fresh runner. The bound is generous and still
+    # finite; the tag path keeps its own larger bound.
+    timeout-minutes: ${{ github.ref_type == 'tag' && 45 || 10 }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
         with:
           components: rustfmt, clippy
+          # The hook's `make wasm-timeline` lane builds for this target;
+          # without it installed the gate fails on a missing std rather
+          # than on the tree it is meant to judge.
+          targets: wasm32-unknown-unknown
+      # The hook's record checks shell out to ripgrep, and the runner
+      # image does not carry it: absent, each check reads as clean. The
+      # tool must be present for a negative result to mean anything.
+      - name: Ensure ripgrep
+        shell: bash
+        run: |
+          if ! command -v rg >/dev/null; then
+            if [ "${{ runner.os }}" = "Linux" ]; then
+              sudo apt-get update && sudo apt-get install --yes ripgrep
+            else
+              brew install ripgrep
+            fi
+          fi
       - name: Verify the pushed ref
         run: printf '%s %s %s %s\n' "$GITHUB_REF" "$GITHUB_SHA" "$GITHUB_REF" "$GITHUB_SHA" | .githooks/pre-push
 
@@ -96,35 +117,19 @@ jobs:
           set -euo pipefail
           cargo test --features serde --test compliance -- --ignored export_corpus
           git diff --exit-code -- tests/compliance/corpus
-      # The seal records: a record is evidence only for the exact bytes it
-      # names, so every committed record is checked against its folder here,
-      # exactly as the local lanes check it. A stale record fails the pull
-      # request; the remedy is a fresh record behind a passing run of the
-      # lane, never an edit to the record itself.
-      - name: The seal records hold
-        shell: bash
-        run: |
-          set -euo pipefail
-          for f in scripts solver solver-verus/src formal/uvr-lean/UVR formal/uvr-tla; do
-            python3 scripts/seal.py "$f" --check "$f/seal.json"
-          done
       # The repository verification gate, run exactly as it is run locally.
       - name: Verification gate
         shell: bash
         run: |
           set -euo pipefail
           cargo fmt --check
+          cargo test --locked --manifest-path solver-verus/Cargo.toml
+          cargo test --features c-abi --lib --bins --tests
           cargo clippy --all-targets --all-features -- -D warnings
-          # The test lane runs fast first, then slow: the default-feature
-          # run compiles the maelstrom adapter tests to nothing and never
-          # boots the harness (the library, not the harness, is the
-          # deliverable); the second, slower run is the full feature set,
-          # driving the real maelstrom-lin-kv binary end to end and building
-          # the sysadmin_tool operator binary its format tests spawn. The `uvr`
-          # demo example is excluded from both: it links the vendored
-          # TigerBeetle static library, which build.sh builds on the host
-          # that packages tagged releases, and no runner checkout carries
-          # that artifact.
+          # The test lane runs the default-feature library and bins first,
+          # then the all-feature set. The Maelstrom workbench itself is not
+          # a cargo test: the real Python host runs in the image battery
+          # below.
           cargo test --lib --bins --tests
           cargo test --all-features --lib --bins --tests
           # The doc tests under every feature, so a feature-gated module's
@@ -142,35 +147,9 @@ jobs:
           # reports and lab book).
           ! (git ls-files | rg -v '^maelstrom|^study/|^formal/|\.github/' | xargs rg -n 'item[0-9]')
 
-  zig:
-    name: zig
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      # The tbio-core toolchain release carries the pinned Zig 0.14.1 binary
-      # and vendored stdx for each supported host; cache it across runs so a
-      # PR lane does not re-download the ~75MB archive every time.
-      - name: Cache tbio-core toolchain
-        uses: actions/cache@v4
-        with:
-          path: .zig/tb-0.17.9
-          key: tbio-toolchain-0.14.1-${{ runner.os }}-${{ runner.arch }}
-      # The vendored Zig suite: bootstrap fetches the pinned tbio-core
-      # toolchain into .zig/ (gitignored; nothing on the build path depends
-      # on scratch space), then build.sh compiles the static library and
-      # runs the module tests over the real IO layer.
-      - name: Bootstrap and run the vendored Zig suite
-        shell: bash
-        run: |
-          set -euo pipefail
-          make zig
-
-  # The Maelstrom battery, on the tag push: the full feature set drives the
-  # real maelstrom-lin-kv binary end to end, the slow lane a release must
-  # have passed. The publish job waits for it, so a release never publishes
-  # over a red battery.
+  # The full-feature Rust suite, on the tag push. The real Python-host
+  # Maelstrom battery runs from the pre-baked image below, and the publish
+  # job waits for it, so a release never publishes over a red battery.
   release-maelstrom:
     name: release-maelstrom
     if: github.ref_type == 'tag'
@@ -188,7 +167,7 @@ jobs:
 
   # The pre-baked testing image: every tool the nemesis battery needs — the
   # JDK, Leiningen, the harness's Maven dependencies, gnuplot, Python, the
-  # node binary and the C-ABI library — is baked into one image and pushed to
+  # Python node and the C-ABI library — is baked into one image and pushed to
   # GHCR. It builds in parallel with the tag's other lanes; the battery below
   # only pulls it. The image architecture matches the builder's, so the same
   # Dockerfile builds arm64 under colima on the author's Mac and x86 here.

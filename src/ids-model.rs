@@ -49,7 +49,7 @@
 //! Each type below carries `#[cfg_attr(feature = "serde", derive(...))]` so the default
 //! build contains no trace of serde and a consumer's non-optional dependency set stays
 //! empty (W3, enforced by `tests/manifest_contract.rs`). Serde exists for a host that
-//! wants its own encoding and for the `maelstrom` debug bridge. It is never the wire
+//! wants its own encoding. It is never the wire
 //! format: the normative encoding is the binary codec in [`crate::wire`], because only a
 //! fixed-width encoding makes the §13.1 suffix budget an exact sum (W4).
 
@@ -62,8 +62,8 @@ use core::num::NonZeroU128;
 /// The core compares identities for equality and hashes them; the boot
 /// gate alone reads their mint order: a minted identity is a UUIDv7, so
 /// the higher identity is the more recently minted life, and the boot's
-/// winner cohort is the highest-identity working cohort (the Zig store's
-/// rule). A replacement identity is a fresh mint, and the core never
+/// winner cohort is the highest-identity working cohort. A replacement
+/// identity is a fresh mint, and the core never
 /// derives one from a predecessor.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -80,7 +80,7 @@ const _: () = assert!(align_of::<NodeId>() == align_of::<u128>());
 /// 128 bits, the width of the ratified type law: the same width as the
 /// [`NodeId`] identity it names, so the pair travels on the wire and on disk
 /// at one width, with no dual-width seam for a host to straddle. The bits
-/// are the operator's to choose freely (a datacentre and rack packing, for
+/// are the cluster administrator's to choose freely (a datacentre and rack packing, for
 /// example); the core assigns them no order and no meaning beyond equality.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]

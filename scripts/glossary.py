@@ -77,6 +77,18 @@ def split_list(value: str):
     return [p for p in parts if p]
 
 
+def alias_keys(value: str):
+    """One `- alias:` bullet -> the wordings it declares, folded as index keys.
+    A bullet may name several wordings separated by ';'; a parenthetical
+    annotation is not part of a wording."""
+    keys = []
+    for part in split_list(value):
+        alias = fold(normalise(part.split("(")[0]))
+        if alias:
+            keys.append(alias)
+    return keys
+
+
 def index_terms(text: str):
     """term and alias (normalised and case-folded) -> code, over the file as it
     stands. An alias bullet may name several wordings separated by ';'."""
@@ -89,10 +101,8 @@ def index_terms(text: str):
         elif current and line.startswith("- term: "):
             by_key.setdefault(fold(normalise(line[len("- term: "):])), current)
         elif current and line.startswith("- alias: "):
-            for part in split_list(line[len("- alias: "):]):
-                alias = fold(normalise(part.split("(")[0]))
-                if alias:
-                    by_key.setdefault(alias, current)
+            for alias in alias_keys(line[len("- alias: "):]):
+                by_key.setdefault(alias, current)
     return by_key
 
 
@@ -155,7 +165,8 @@ def add(import_path: Path, source: str) -> int:
                 skipped.append(f"{title!r} already indexed as {clash}")
                 continue
             for alias in rec.get("alias", []):
-                hit = existing.get(fold(normalise(alias.split("(")[0])))
+                hit = next((existing[key] for key in alias_keys(alias)
+                            if key in existing), None)
                 if hit:
                     skipped.append(f"{title!r} alias {alias!r} already indexed as {hit}")
                     break
@@ -163,6 +174,9 @@ def add(import_path: Path, source: str) -> int:
                 code = next_code(used)
                 used.add(code)
                 existing.setdefault(fold(normalise(title)), code)
+                for alias in rec.get("alias", []):
+                    for key in alias_keys(alias):
+                        existing.setdefault(key, code)
                 out.write(f"\n## {code}\n")
                 out.write(f"- term: {title}\n")
                 for key in ("first", "class", "meaning", "alias", "relation",
@@ -237,11 +251,12 @@ def lookup(name: str, case_sensitive: bool = False) -> int:
             if fold(normalise(line[len("- term: "):]), case_sensitive) == want:
                 code = current
         elif current and code is None and line.startswith("- alias: "):
-            alias = fold(normalise(line[len("- alias: "):].split("(")[0]), case_sensitive)
-            if alias == want:
-                code = current
-            elif want in alias:
-                aliases_hit += 1
+            for part in split_list(line[len("- alias: "):]):
+                alias = fold(normalise(part.split("(")[0]), case_sensitive)
+                if alias == want:
+                    code = current
+                elif want in alias:
+                    aliases_hit += 1
     if code:
         mark = " (EXTINCT)" if code in extinct else ""
         print(f"{name} -> {code}{mark}")

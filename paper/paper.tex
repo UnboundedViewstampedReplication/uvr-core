@@ -46,11 +46,11 @@ UVR breaks this trilemma by replacing Crash-Recovery (CR) with Crash-Stop-Reinca
 Its planner constructs reducer-checked reconfiguration plans whose adjacent eras preserve crash-consistent quorums
 and whose nomination operations advance the view to retain a stable leader.
 Each replica applies the plan using the normal Viewstamped Replication (VR) phase-two protocol.
-A Fuse envelope replicates the bounded plan in one consensus round trip, while the stable leader uses casting votes to avoid a pipeline stall.
+An envelope replicates the bounded plan in one consensus round trip, while the stable leader uses casting votes to avoid a pipeline stall.
 Only if the leader crashes does the leadership change through the standard VR view change protocol. 
 Both Raft and (multi-)Paxos rely upon writes to stable storage on the quorum voting path.
 UVR is ``diskless'' as it writes a boot fence marker upon start up that is overwritten upon clean shutdown so that a node crash can be detected to initiate reincarnation.
-The accompanying artefacts include Java/OpenJML and Rust/Verus solver/planners, a Rust implementation of UVR,
+The accompanying artefacts include Rust/Verus solver/planners, a Rust implementation of UVR,
 a formal specification written in Lean 4 with its safety theorem checked, bounded TLA+ models,
 and a Maelstrom fault injection harness.
 \end{abstract}
@@ -100,10 +100,10 @@ A crashed host resumes with a fresh identity and joins at zero voting weight.
 It receives replicated state as a standby before committed operations give it positive weight.
 The leader's planner constructs a reducer-checked plan that joins the fresh identity, retires the old identity and preserves adjacent-era quorum intersections.
 Nomination operations advance the view to retain the stable leader.
-The plan runs through ordinary VR phase two beside normal client traffic; in a five-member cluster of the Chubby or ZooKeeper size, sized to survive two simultaneous failures, a Fuse envelope typically carries its consecutive operations in one unfragmented datagram per recipient~\cite{chandra2007,zookeeper}.
+The plan runs through ordinary VR phase two beside normal client traffic; in a five-member cluster of the Chubby or ZooKeeper size, sized to survive two simultaneous failures, an envelope typically carries its consecutive operations in one unfragmented datagram per recipient~\cite{chandra2007,zookeeper}.
 
 Turner supplies the UPaxos quorum and agreement theory.
-UVR adds the constructive planner, the nomination operation and fused execution.
+UVR adds the constructive planner, the nomination operation and atomic execution.
 The ballot pairs configuration era with VR view, and Dijkstra's repetitive construct organises the proof that each packed operation preserves the protocol invariant.
 
 Unbounded Paxos (UPaxos) solves for non-stop cluster reconfiguration using crash-consistent quorums and a leader casting votes.
@@ -134,7 +134,7 @@ Section~\ref{sec:background} defines the era--view ballot and its leader-selecti
 UVR applies Michael \emph{et al.}'s suggestion of generating a fresh identity on diskless crash resumption~\cite{diskless-tr}.
 The planner turns reincarnation into a target that admits the fresh identity and evicts the old identity.
 Ordinary VR phase two commits those membership operations, so crash replacement adds no separate agreement-recovery path.
-Because replacement may cross several eras, Fuse carries the multi-slot plan in one request--response round, followed by commit.
+Because replacement may cross several eras, the envelope carries the multi-slot plan in one request--response round, followed by commit.
 
 The UVR planner constructs plans that preserve crash-consistent quorums.
 Given a committed configuration and a target, it emits zero-weight joins and leaves,
@@ -144,7 +144,7 @@ committed configuration. Complete success produces a fresh immutable configurati
 refusal preserves the last published configuration. Every intermediate era is
 legal, adjacent quorum families intersect, and a nomination operation advances the view to preserve the stable leader.
 
-The second contribution is the Fuse envelope, which packs multi-slot reconfiguration operations into one unfragmented datagram per recipient.
+The second contribution is the envelope, which packs multi-slot reconfiguration operations into one unfragmented datagram per recipient.
 It adds no second accept protocol: each acceptor applies the operations in order through the ordinary guards and configuration reducer.
 The head guard admits or refuses the whole envelope, the per-slot fold preserves the invariants and the tail establishes the tail promise.
 Section~\ref{sec:solver} states this finite induction as a repetitive construct in the style of Hoare and Dijkstra~\cite{hoare1969,ewd720}.
@@ -155,7 +155,7 @@ immutable configurations, total transition functions, exhaustive matches and
 named refusals. The same configuration reducer validates proposed transitions and executes
 committed ones. Exhaustive transition matrices and generated reconfiguration
 streams exercise those public paths; Maelstrom exercises the integrated
-replicated key-value node under faults. OpenJML and Verus check sibling reducer/planner
+replicated key-value node under faults. Verus checks sibling reducer/planner
 contracts, Lean proves arithmetic and agreement lemmas, and TLA+ checks finite safety models.
 Each layer states and checks its properties through the accompanying public artefacts. A
 failed host restarts under a fresh logical
@@ -166,7 +166,7 @@ Section~\ref{sec:background} states the system model, and
 Section~\ref{sec:protocol} defines dynamic membership, identity and quorum
 obligations. Sections~\ref{sec:csr} and~\ref{sec:five-node-reincarnation}
 develop three- and five-voter replacement schedules.
-Section~\ref{sec:solver} presents the solver, Fuse and the repetitive
+Section~\ref{sec:solver} presents the solver, the envelope and the repetitive
 construct. Section~\ref{sec:rejoin-gossip} describes state acquisition before
 voting. Section~\ref{sec:discussion} discusses deployment and scope.
 
@@ -215,7 +215,7 @@ host's obligations explicit~\cite{howard2020}. Howard and Mortier settle the
 Paxos-versus-Raft comparison with an inductive safety argument stated in
 prose~\cite{howard2020}. UVR goes further. Its reconfiguration step, which
 Raft and Paxos each handle by a bounded pipeline or a stop-the-world change,
-is a single fused commit under a stable leader, and that step's safety is a
+is a single atomic commit under a stable leader, and that step's safety is a
 theorem checked by Lean 4~\cite{lean4} rather than a sketch.
 
 It retains the standard Viewstamped Replication Revisited (VRR) phase-two protocol for both normal client operations and cluster reconfiguration operations.
@@ -268,8 +268,8 @@ It acquires voting authority only when committed reconfiguration gives it positi
 
 The plan withdraws the old identity's weight before removing it and grants the replacement's weight through unit-mass operations.
 Each boundary preserves adjacent-era quorum intersection.
-A nomination operation supplies the least positive view offset that retains the serving leader in the new ordered voter sequence.
-Ordinary VR phase two applies the same configuration reducer at every replica, and a Fuse envelope carries the bounded plan in one reconfiguration round.
+A nomination operation supplies the least positive view offset that retains the leader in the new ordered voter sequence.
+Ordinary VR phase two applies the same configuration reducer at every replica, and an envelope carries the bounded plan in one reconfiguration round.
 Only leader crash invokes standard VR view change; orderly nomination needs no such failover.
 This permits rolling security patching and rebooting without taking the cluster offline.
 
@@ -319,7 +319,7 @@ Command & Argument & Effect and law \\
 \code{DECREMENT} & a member & withdraws one unit of voting mass; the \code{LEAVE} follows at weight zero \\
 \code{DOUBLE} & the configuration & doubles every weight: exact scaling preserves the strict-majority family \\
 \code{HALVE} & the configuration & halves every weight: exact scaling preserves the strict-majority family \\
-\code{NOMINATE} & current view, positive offset & advances the view without changing membership, era or slot; a zero offset is refused \\
+\code{NOMINATE} & current view, positive offset & advances the view without changing membership or era; the command occupies its own slot, and a zero offset is refused \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -373,9 +373,7 @@ continuity of a host.
 The record uses replicated, checksummed superblock copies and
 a resilient read allowing for half the writes to fail rather than trusting one flag. It follows
 TigerBeetle's spaced-write and double-write patterns. The record is the
-\emph{lifecycle superblock}: the accompanying code includes a Zig
-implementation of it for the boot fence, over the TigerBeetle direct
-block device I/O stack~\cite{tbio-license}. These writes concern
+\emph{lifecycle superblock}. These writes concern
 clean-stop classification, not the agreement path.
 Real storage can lose acknowledged writes or return a successful flush for
 data that never reached durable media~\cite{par,norris2024}; production
@@ -414,7 +412,7 @@ at a slot only under a ballot whose era the slot's own prefix has
 established, and a slot is chosen under its own era or the one directly
 after it. Together $e(b) \le e(i) \le e(b) + 1$, which makes the phase-one quorum
 family of the ballot's era intersect the phase-two quorum family of the
-slot's era. A fused slab changes the era within one round trip, and the era
+slot's era. An atomic slab changes the era within one round trip, and the era
 still follows the log slot by slot, since each slot of the slab carries the
 ballot that the operations before it have licensed. The Lean development
 states this as \code{ErasFollowTheLog} and proves it from the history's
@@ -605,91 +603,14 @@ Doubling and exact halving preserve the majority family. Each of the four interv
 \section{Reconfiguration as a Repetitive Construct}\label{sec:solver}
 The schedules of Sections~\ref{sec:csr} and~\ref{sec:five-node-reincarnation}
 were presented as separate committed eras. This section shows how the solver
-constructs such a schedule, how Fuse transports it, and why the fused accept
+constructs such a schedule, how the leader is held through it, how ordinary
+execution runs it one operation per message, and why the envelope's accept
 path preserves the same invariants as the sequence of individual operations.
 The quorum geometry and era-based agreement argument are Turner's; the
-constructive solver, identity lifecycle and fused execution presented here are
+constructive solver, identity lifecycle and atomic execution presented here are
 the present work's.
 
-\subsection{The Repetitive Construct}
-Dijkstra's repetitive construct states a loop by an invariant $P$, a guard $B$
-and a body $S$~\cite{ewd720,ewd1215}:
-\begin{align}
-\{P\} &\quad \text{before entry,}\label{eq:loop-entry}\\
-\{P \wedge B\}\, S\, \{P\} &\quad \text{after each body step,}\label{eq:loop-body}\\
-\{P \wedge \neg B\} &\quad \text{at exit.}\label{eq:loop-exit}
-\end{align}
-This is the Rule of Iteration stated by Hoare~\cite{hoare1969}. Preservation and termination
-are separate obligations: an invariant can hold forever around a loop that
-never exits. Here the termination argument is immediate because the envelope
-carries a finite operation count. The interesting obligation is preservation
-at each accept step.
-
-\subsection{One Message Step per Iteration}
-The sans-I/O core maps an input and the published state to a new state and a
-list of effects. An exhaustive match selects the clause for each input class;
-guards reject inputs that would violate the protocol's preconditions. Fuse is
-a wire encoding over that function, not a second consensus protocol:
-$\code{fuse}(c_1,\ldots,c_n)$ denotes the phase-two operations
-$\code{phase-2}(c_1),\ldots,\code{phase-2}(c_n)$ at consecutive slots.
-
-The envelope carries the first slot and the head ballot. It does not assign
-one shared ballot to every packed slot. The solver folds the schedule before
-transmission and computes each slot's ballot from the configuration history;
-the acceptor performs the same fold and arrives at the same tail ballot. An
-era advances at each establishing operation, while a nomination operation folds
-in the current era.
-
-The construct maps directly onto the implementation:
-\begin{itemize}
-\item $S$ applies the next packed operation through the ordinary accept path.
-The next-slot guard, operation legality, ballot promise and era guard are
-evaluated against the state produced by the preceding operations.
-\item $B$ says that another packed operation remains.
-\item $P$ includes consecutive slots, non-retreating ballots, the operation
-fold's legality, the within-era and adjacent-era quorum
-intersections~\eqref{eq:same}--\eqref{eq:adjacent}, and any leader-assignment
-condition carried by the schedule.
-\end{itemize}
-The entry assertion is the head guard. A datagram arrives whole or not at all,
-so there is no network interleaving inside the envelope. If the head ballot or
-slot is stale, the entire envelope is refused without applying a prefix. The
-exit assertion is the tail promise:
-\begin{equation*}
-\code{state.promise} \leftarrow \code{tail.ballot}.
-\end{equation*}
-An acceptor has accepted at every packed ballot up to the tail and must not
-subsequently accept below it, just as a promise at that ballot covers every
-lower ballot~\cite{pms}.
-
-\subsection{Telescoping to the Head and the Tail}
-The head fixes the entry assertion, the body performs the per-slot fold, and
-the tail fixes the exit assertion. Two evidence-composition results make the
-network consequence explicit~\cite{uvr-core}.
-
-In the accept direction, suppose a fixed response set is a quorum at the first
-era and remains eligible across each boundary. If every member acknowledges
-the whole envelope, every packed slot has quorum-backed evidence. The
-preservation premise is necessary: a response set can be a majority before an
-equal-total swap and a minority afterwards. The Lean theorem establishes this
-finite accept-direction induction under that premise. The Rust acceptor performs
-the corresponding per-slot fold, while the Verus sibling verifies the reducer's
-loop-preservation and termination obligations over the operation sequence.
-
-In the commit direction, the next-slot guard makes acceptance by one acceptor
-downward closed: accepting the last slot of a contiguous range implies having
-accepted every earlier slot in that range. Under a fixed quorum family, a
-quorum's acceptance of the tail therefore supplies chosen evidence for every
-slot, and the commit of the tail can advance the whole range. A responder
-with a gap is the negative control.
-
-Neither result replaces the leader's phase-one authority. The ordinary leader
-obtains that authority before issuing the packed proposals; Fuse only changes
-how their phase-two messages are transported. The atomic behaviour under
-analysis is the envelope boundary, not an assumption that a leader or network
-cannot fail elsewhere.
-
-\subsection{The Solver: Constructing a Legal Reconfiguration}
+\subsection{Constructing the Reconfiguration}
 The schedule is computed rather than hand-configured. Given the serving
 configuration and a target, the constructive solver emits joins and leaves at
 weight zero, unit increments and decrements, and exact doubling or halving.
@@ -724,12 +645,12 @@ computes a new plan from the new committed state. After a leader failure, the
 successor computes the remaining path from the last configuration whose
 transition completed.
 
-The Java/JML and Rust/Verus solver/planners are sibling expressions of this
+The Rust/Verus solver/planners are sibling expressions of this
 bounded construction. Both explore a finite candidate space and pass every
 candidate through the configuration reducer: the search proposes, but the
 reducer decides whether each step is legal. For operator-directed
 reconfiguration, construction is offline, followed by submission to the
-serving leader, which validates the plan against its
+leader, which validates the plan against its
 committed configuration and performs the real calculation in memory before
 commitment. Reincarnation is the same planning problem with the old identity
 replaced by a fresh identity. The leader receives the announcement, forms the
@@ -737,30 +658,124 @@ replacement plan, checks it through the reducer and transmits the resulting
 operations; the runtime then replays that calculation as the operations are
 applied.
 
-Companion OpenJML and Verus proofs cover reducer, loop-bound and
+Companion Verus proofs cover reducer, loop-bound and
 quorum-arithmetic contracts, while Lean~4 establishes the weighted-overlap
-arithmetic and the explicitly hypothesised reincarnation, agreement and Fuse
-results. Bounded TLA+ models provide supporting finite-state evidence for
-ordinary operation, era transition and reincarnation~\cite{uvr-core}.
+arithmetic and the explicitly hypothesised reincarnation, agreement and
+atomic-acceptance results. Bounded TLA+ models provide supporting
+finite-state evidence for ordinary operation, era transition and
+reincarnation~\cite{uvr-core}.
 
 \subsection{Holding the Leader: The View Advance}
+UVR retains the leader through reconfiguration. Leadership changes through the ordinary view-change protocol only when the leader fails; an operator may change leadership deliberately, without changing membership, by issuing a nomination command. Reconfiguration must not otherwise change the leader. This stable-leader invariant is part of UVR, not an optimisation.
+
 A ballot is the pair $b = (\mathit{era}, \mathit{view})$ under the lexicographic order; a host may carry it as one scalar wherever the encoding is strictly monotone into a well-founded strict total order, and the agreement proof does not know which representation the wire carried~\cite{uvr-core}. Under the view's era configuration the leader is a ballot outcome, not a function of membership:
 \begin{equation*}
 \ell(v) = \mathit{voters}[\,v \bmod |\mathit{voters}|\,],
 \end{equation*}
-the positive-weight sequence in membership order. A boundary that changes that sequence moves the arithmetic mid-plan: at an unmoved view number the new arithmetic may name a different node, and no node can independently compute a stable leader through the transition. The nomination operation settles the assignment at the committed slot itself. The command $\code{Nominate}\{\mathit{from}, u\}$ occupies its own slot in the schedule, separate from every establishing batch, which carries no nomination (a zero offset is refused), and a node applies it as a compare-and-swap: serving the view $\mathit{from}$, it publishes $\code{Ballot}\{\mathit{era}', \mathit{from} + u\}$, the era component being the era in force. The emission names the least positive offset re-electing the serving leader,
+the positive-weight sequence in membership order. A boundary that changes that sequence moves the arithmetic mid-plan: at an unmoved view number the new arithmetic may name a different node, and no node can independently compute a stable leader through the transition. The nomination operation settles the assignment at the committed slot itself. The command $\code{Nominate}\{\mathit{from}, u\}$ occupies its own slot in the schedule, separate from every establishing batch, which carries no nomination (a zero offset is refused), and a node applies it as a compare-and-swap: serving the view $\mathit{from}$, it publishes $\code{Ballot}\{\mathit{era}', \mathit{from} + u\}$, the era component being the era in force. The emission names the least positive offset re-electing the leader,
 \begin{equation*}
 u = \min\{\,u' > 0 : \ell_{\mathit{next}}(v + u') = \ell_{\mathit{prev}}(v)\,\}.
 \end{equation*}
-The nomination operation occupies its own slot, so there is no era in which the modulo rule names the wrong leader and none in which the advance has not yet landed. A new leader committing an old leader's nomination finds the compare-and-swap stale and commits it as a no-op. A step that evicts the serving leader cannot re-elect it, and names the era-entering advance alone. Agreement does not require consecutive view numbers, because the abstract agreement theorem quantifies over no intermediate ballots. The executable nomination operation supplies the operational leader assignment, and the era map supplies the adjacency discipline~\cite{uvr-core}. Scaling boundaries are the remaining case: doubling and halving preserve every entry of the positive-weight sequence, so the leader never moves at one; the view advances to the least view past the running one that selects the same leader. Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} record the view advance at each boundary of the two replacement schedules, the leader held stable throughout: $B$ for the three-voter schedule, $n_1$ for the five-voter one, each counted from serving view 1, the least view electing the leader under the opening arithmetic. At each boundary the parenthesised figure is the view's advance.
+Without telescoping (\S\ref{sec:telescoping}), the plan executes one operation at a time and may be interrupted between operations. A standalone Nominate is therefore committed at each boundary to retain the leader in the new voter sequence. After a leader failure, the successor computes the remaining path from the last configuration whose transition completed rather than continuing a stale plan.
+
+UVR adopts the convention that reconfiguration preserves the leader. The constructive solver therefore emits a standalone Nominate in its own slot after every establishing boundary, using the least positive offset that selects the same leader in the next voter sequence. An intentional leadership change is a separate standalone Nominate in an unchanged era, issued after reconfiguration completes. This convention is operational rather than mathematical: agreement and quorum intersection do not require it, but it makes interrupted reconfiguration comprehensible and avoids recovering membership and leadership simultaneously.
+
+A new leader committing an old leader's nomination finds the compare-and-swap stale and commits it as a no-op. A step that evicts the leader cannot re-elect it, and names the era-entering advance alone. Agreement does not require consecutive view numbers, because the abstract agreement theorem quantifies over no intermediate ballots. The executable nomination operation supplies the operational leader assignment, and the era map supplies the adjacency discipline~\cite{uvr-core}. Scaling boundaries are the remaining case: doubling and halving preserve every entry of the positive-weight sequence, so the leader never moves at one; the view advances to the least view past the running one that selects the same leader. Tables~\ref{tab:reincarnationweights} and~\ref{tab:weights} record the view advance at each boundary of the two replacement schedules, the leader held stable throughout: $B$ for the three-voter schedule, $n_1$ for the five-voter one, each counted from serving view 1, the least view electing the leader under the opening arithmetic. At each boundary the parenthesised figure is the view's advance.
+
+\subsection{Sequential Execution and Dijkstra's Iterative Device}
+Ordinary execution advances the schedule one operation per message. The
+sans-I/O core maps an input and the published state to a new state and a
+list of effects. An exhaustive match selects the clause for each input class;
+guards reject inputs that would violate the protocol's preconditions. A
+phase-two message therefore carries a single operation, so the plan advances
+one operation at a time, and an interruption between messages leaves it
+between operations. The envelope is a wire encoding over that function, not a
+second consensus protocol: $\code{fuse}(c_1,\ldots,c_n)$ denotes the phase-two
+operations $\code{phase-2}(c_1),\ldots,\code{phase-2}(c_n)$ at consecutive
+slots.
+
+The envelope carries the first slot and the head ballot. It does not assign
+one shared ballot to every packed slot. The solver folds the schedule before
+transmission and computes each slot's ballot from the configuration history;
+the acceptor performs the same fold and arrives at the same tail ballot. An
+era advances at each establishing operation, while a nomination operation folds
+in the current era.
+
+Dijkstra's repetitive construct states a loop by an invariant $P$, a guard $B$
+and a body $S$~\cite{ewd720,ewd1215}:
+\begin{align}
+\{P\} &\quad \text{before entry,}\label{eq:loop-entry}\\
+\{P \wedge B\}\, S\, \{P\} &\quad \text{after each body step,}\label{eq:loop-body}\\
+\{P \wedge \neg B\} &\quad \text{at exit.}\label{eq:loop-exit}
+\end{align}
+The construct maps directly onto the implementation:
+\begin{itemize}
+\item $S$ applies the next packed operation through the ordinary accept path.
+The next-slot guard, operation legality, ballot promise and era guard are
+evaluated against the state produced by the preceding operations.
+\item $B$ says that another packed operation remains.
+\item $P$ includes consecutive slots, non-retreating ballots, the operation
+fold's legality, the within-era and adjacent-era quorum
+intersections~\eqref{eq:same}--\eqref{eq:adjacent}, and any leader-assignment
+condition carried by the schedule.
+\end{itemize}
+The entry assertion is the head guard. A datagram arrives whole or not at all,
+so there is no network interleaving inside the envelope. If the head ballot or
+slot is stale, the entire envelope is refused without applying a prefix. The
+exit assertion is the tail promise:
+\begin{equation*}
+\code{state.promise} \leftarrow \code{tail.ballot}.
+\end{equation*}
+An acceptor has accepted at every packed ballot up to the tail and must not
+subsequently accept below it, just as a promise at that ballot covers every
+lower ballot~\cite{pms}.
+
+These are the Rule of Iteration stated by Hoare~\cite{hoare1969}. Preservation and termination
+are separate obligations: an invariant can hold forever around a loop that
+never exits. Here the termination argument is immediate because the envelope
+carries a finite operation count. The interesting obligation is preservation
+at each accept step.
+
+\subsection{Telescoping with Dijkstra's Iterative Device}\label{sec:telescoping}
+The head fixes the entry assertion, the body performs the per-slot fold, and
+the tail fixes the exit assertion. Two evidence-composition results make the
+network consequence explicit~\cite{uvr-core}.
+
+In the accept direction, suppose a fixed response set is a quorum at the first
+era and remains eligible across each boundary. If every member acknowledges
+the whole envelope, every packed slot has quorum-backed evidence. The
+preservation premise is necessary: a response set can be a majority before an
+equal-total swap and a minority afterwards. The Lean theorem establishes this
+finite accept-direction induction under that premise. The Rust acceptor performs
+the corresponding per-slot fold, while the Verus sibling verifies the reducer's
+loop-preservation and termination obligations over the operation sequence.
+
+In the commit direction, the next-slot guard makes acceptance by one acceptor
+downward closed: accepting the last slot of a contiguous range implies having
+accepted every earlier slot in that range. Under a fixed quorum family, a
+quorum's acceptance of the tail therefore supplies chosen evidence for every
+slot, and the commit of the tail can advance the whole range. A responder
+with a gap is the negative control.
+
+Telescoping transports this same canonical sequence in one atomic slab. Each
+standalone Nominate remains in its own slot at its boundary. Atomicity
+prevents interleaving within the slab; it does not change the canonical plan,
+and Nominates are not coalesced. Telescoping therefore optimises transport and
+round trips; it does not weaken the stable-leader invariant.
+
+Neither result replaces the leader's phase-one authority. The ordinary leader
+obtains that authority before issuing the packed proposals; telescoping only changes
+how their phase-two messages are transported. The atomic behaviour under
+analysis is the envelope boundary, not an assumption that a leader or network
+cannot fail elsewhere.
 
 \subsection{The Reincarnation Budget}
 The solver computes the schedule before emission and the leader packs one
-envelope per recipient. One request--response round collects the fused
+envelope per recipient. One request--response round collects the envelope's
 acknowledgements, after which the leader broadcasts the commit. The
 three-voter schedule has no scaling boundary: its nomination operations carry both
 era transitions inside that reconfiguration round. The five-voter schedule
-also uses fused unit-mass batches, but its exact scaling boundaries require
+also packs its unit-mass batches into one envelope, but its exact scaling boundaries require
 the leader-preserving view changes described above.
 
 The joining node announces itself on startup to request admission. That
@@ -817,14 +832,14 @@ phase-two operation that is higher than any historic phase-one and
 phase-two operations that they have acknowledged; Lamport's TLA
 specification carries this requirement although ``Paxos Made Simple''
 is ambiguous on the point~\cite{pms,lamport2019-turing}. Intuitively, a
-leader may be thought of as putting a tiny phase-one operation fused to
+leader may be thought of as putting a tiny phase-one operation attached to
 the front of every phase-two operation, pre-emptively forward-fixing
 any dropped phase-one messages. A minority replica that missed the
 phase-one message of a new leadership will accept the phase-two
 operations, if it has not accepted at any higher ballot, and the
 leader's right to send at $v$ was earned from a quorum response from
 the majority members by the ordinary phase-one. So the processing of a
-fused slab of accept messages where the ballot
+telescoping slab of accept messages where the ballot
 $b = (\mathit{era}, \mathit{view})$ advances has the consequence
 that once the leader commits, all replicas have promised to the new
 ballot. They are instantaneously in the new configuration era with
@@ -992,13 +1007,13 @@ Turner's \emph{Unbounded Pipelining in Dynamically Reconfigurable Paxos
 Clusters} supplies the era-based agreement argument, quorum geometry,
 casting-vote construction and the withholding of the leader's own
 promise~\cite{turner}. The present work applies that machinery to identity
-replacement and supplies the constructive solver, nomination operation and fused
+replacement and supplies the constructive solver, nomination operation and telescoping
 wire execution needed to run it as one replacement schedule. The formal
 results here preserve those origins explicitly: Turner's agreement theorem is
 instantiated under stated history invariants rather than replaced by a new
 normal-case consensus argument.
 
-The explanation of Fuse uses the iteration rule of Hoare and Dijkstra's
+The explanation of telescoping uses the iteration rule of Hoare and Dijkstra's
 repetitive construct as organising language~\cite{hoare1969,ewd720,ewd1215}. Their role
 is stated precisely in Section~\ref{sec:solver}.
 The technique is used to explain the executable induction, not to claim that

@@ -1,6 +1,6 @@
 [package]
 name = "uvr-core"
-version = "0.21.4"
+version = "0.22.0"
 edition = "2024"
 # One toolchain rule, recorded beside the fields it governs: CI builds with
 # exactly the toolchain the crate is built and released with locally,
@@ -12,7 +12,7 @@ edition = "2024"
 # once. Edition 2024 requires 1.85, which sets this floor; clippy's msrv
 # lints enforce it, so a newer API cannot creep in unnoticed.
 rust-version = "1.96"
-description = "Sans-io Viewstamped Replication Revisited core (normal operation, view change, recovery, state transfer) with a C ABI for LuaJIT FFI."
+description = "Sans-io Viewstamped Replication Revisited core (normal operation, view change, recovery, state transfer) with a C ABI for Python ctypes FFI."
 repository = "https://github.com/UnboundedViewstampedReplication/uvr-core"
 license = "MIT"
 readme = "README.md"
@@ -28,26 +28,16 @@ exclude = ["maelstrom/", "store/", ".state/", "mise.toml", ".gitmodules"]
 
 # `name = "uvr"` deliberately differs from the package name. The cdylib and
 # staticlib artifacts are named after the lib target, and the C ABI symbol
-# prefix and the shared-object name a LuaJIT host dlopens are `uvr`, not
+# prefix and the shared-object name a Python host dlopens are `uvr`, not
 # `uvr_core`.
 [lib]
 name = "uvr"
 crate-type = ["rlib", "cdylib", "staticlib"]
 
-# The Maelstrom node. A binary, not a second crate: it needs the library and
-# nothing needs it, so it stays out of the published artifact's dependency
-# graph while still being built and tested by `cargo test --all-targets`.
-# Its dependencies (serde, serde_json) are the optional `maelstrom` feature's,
-# so a default-features consumer never builds it.
-[[bin]]
-name = "maelstrom-lin-kv"
-path = "src/bin/maelstrom-lin-kv/main.rs"
-required-features = ["maelstrom"]
-
 # The reconfiguration solver as the administrator's offline tool: given a
 # current and a target configuration file, it prints the legal operation
-# path as a per-slot plan (era and view each slot establishes, riders
-# included). The solver is the library's own code, ungated and std-only.
+# path as a per-slot plan (era and view each slot establishes).
+# The solver is the library's own code, ungated and std-only.
 [[bin]]
 name = "uvr-solve"
 path = "src/bin/uvr-solve/main.rs"
@@ -59,16 +49,6 @@ path = "src/bin/uvr-solve/main.rs"
 [[bin]]
 name = "timeout-policy"
 path = "src/bin/timeout-policy/main.rs"
-
-# The TigerBeetle-superblock durability demo (examples/uvr-reincarnation/).
-# It links the static library extracted from TigerBeetle's own superblock
-# source, which build.sh in that directory compiles with TigerBeetle's pinned
-# Zig. Feature-gated so the default build, `make check`, and consumers never
-# need the Zig toolchain; it carries no dependencies.
-[[example]]
-name = "uvr-reincarnation"
-path = "examples/uvr-reincarnation/main.rs"
-required-features = ["uvr"]
 
 # Every entry is optional, so a consumer's non-optional dependency set is empty
 # and `default-features = false` pulls in zero transitive crates. Enforced by
@@ -84,12 +64,9 @@ solver-verus = { path = "solver-verus", optional = true }
 
 # `serde` buys derives on the wire types only. It never becomes the wire format:
 # the binary codec in `wire` is normative so the spec §13.1 suffix budget stays
-# deterministic (decision P3). `maelstrom` adds the JSON debug bridge and the
-# Maelstrom node binary. The `serde` lane also carries the plan codec: the
+# deterministic (decision P3). The `serde` lane also carries the plan codec: the
 # JSONL plan artefact the leader's admin ingress accepts.
 [features]
-# Gates examples/uvr-reincarnation only; no dependencies behind it.
-uvr = []
 # The tbio-lifecycle boot-fence example (src/lifecycle/): the boot fence's
 # contract ([`BootFence`], with its [`FenceWord`]) and the least
 # implementation of both (FileBootFence over the Disk seam). No
@@ -102,16 +79,19 @@ tbio-lifecycle = []
 trace = []
 default = []
 serde = ["dep:serde", "dep:serde_json"]
-# The `maelstrom-lin-kv` application carries the runtime-overlap kernel through
-# the specified C API (`docs/runtime-overlap-c-abi.md`), so `maelstrom` implies
-# `c-abi`: a `maelstrom-lin-kv` build without the kernel is unrepresentable, not
-# merely discouraged. The dependency stays gated by `c-abi` alone, and `default`
-# remains empty.
-maelstrom = ["serde", "dep:serde_json", "c-abi"]
 # The C ABI seams: the replica seam, the solver API and the runtime-overlap
 # kernel (`docs/runtime-overlap-c-abi.md`). The kernel is the `solver-verus`
-# path crate; nothing else follows from the feature.
-c-abi = ["dep:solver-verus"]
+# path crate, and the seam's configuration observation
+# (`uvr_replica_config_json`, `include/uvr.h`) is JSON, so `c-abi` also
+# implies `serde`: the documented host build is `cargo build --features
+# c-abi` and it exports every symbol the header declares. Nothing else
+# follows from the feature.
+c-abi = ["dep:solver-verus", "serde"]
+# The browser/WASM host seam (`src/wasm-seam.rs`, `browser/`): `wasm` implies
+# `c-abi`, and that implication is what follows from it — the WASM host
+# marshals the replica C ABI (`include/uvr.h`), so a `wasm` build without the
+# seam it hosts is unrepresentable. Nothing else follows from the feature.
+wasm = ["c-abi"]
 
 # Build-time tooling for `cargo test`, not a consumer's supply chain: nothing here
 # reaches a crate that depends on `uvr-core`, and the [dependencies] gate above is

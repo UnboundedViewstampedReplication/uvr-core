@@ -18,17 +18,23 @@ fn node(system: u128) -> NodeId {
 /// A configuration built through the public fold: init at weight 1, then the
 /// alphabet adjusts each member to its named weight.
 fn configuration(members: &[(u128, u32)]) -> Configuration {
+    // Genesis carries the unit weight §8.7.2 fixes for every founding
+    // member; `Init` refuses anything else by name. The named weight is
+    // reached the supported way, one `Increment` or `Decrement` per unit
+    // of difference, and each of those is an establishing operation of
+    // its own era — which is why the caller's fold below starts at
+    // `current.era()` rather than at era 1.
     let order: Vec<Member> = members
         .iter()
-        .map(|(system, weight)| Member {
+        .map(|(system, _)| Member {
             system: uvr::ids::HostId::new(*system).expect("non-zero"),
             node: node(*system),
-            weight: uvr::configuration::Weight(*weight),
+            weight: uvr::configuration::Weight(1),
         })
         .collect();
     let mut built = Configuration::void()
         .apply(&SystemOperation::Init { order }, INIT_SLOT)
-        .expect("the init is legal");
+        .expect("the unit genesis is legal");
     for (system, weight) in members {
         let node = node(*system);
         loop {
@@ -64,7 +70,11 @@ fn assert_legal_path(current: &Configuration, target: &Configuration) -> Vec<Ste
         shape(target),
         "the path reaches the target"
     );
-    let steps = solve::fold(&path, current, (Era::new(1), View::new(0), Slot(10)))
+    // The fold's start era is the configuration it walks from: a target
+    // reached through the alphabet sits in the era those establishing
+    // operations advanced it to, and the step it emits for the first
+    // path operation is that era's successor.
+    let steps = solve::fold(&path, current, (current.era(), View::new(0), Slot(10)))
         .expect("the fold accepts a legal path");
     assert_eq!(steps.len(), path.len(), "one step per path operation");
     let mut before = current.clone();
@@ -263,7 +273,7 @@ fn a_weight_above_the_domain_is_unrepresentable() {
 
 #[test]
 fn a_singleton_target_reaches_one_voter_by_the_drain_schedule() {
-    // The solver's paths are legality only, availability the operator's
+    // The solver's paths are legality only, availability the cluster administrator's
     // judgement (`docs/planner-protocol.md`): a one-voter era is legal, and
     // `the drained intermediate's sole voter is its own commit quorum`
     // (`docs/uvr-protocols.md`, the NOMINATE chapter). The search plans the

@@ -17,7 +17,7 @@
 //! complement identity: two families fail to intersect iff some quorum of one has a
 //! complement that is a quorum of the other. Every refusal carries the **witness**,
 //! the two disjoint subsets that violate the obligation, because a refusal that
-//! cannot show the operator *why* is a refusal nobody can act on.
+//! cannot show the cluster administrator *why* is a refusal nobody can act on.
 //! [`configuration::MAX_MEMBERS`] bounds the enumeration at `2^16` predicate
 //! evaluations, which is what makes the cap a validation-cost bound rather than a
 //! protocol limit.
@@ -69,7 +69,7 @@ pub enum R2Direction {
 /// Why a configuration or a proposed reconfiguration was refused by the gate.
 ///
 /// Every intersection refusal carries the **witness**: the two disjoint subsets that
-/// violate the obligation. A refusal that cannot show the operator *why* is a refusal
+/// violate the obligation. A refusal that cannot show the cluster administrator *why* is a refusal
 /// nobody can act on, so the witness is part of the error type, not a log line. The
 /// subsets are inclusion-minimal, neither has a proper subset that is a quorum of
 /// its claimed family, so the witness names exactly the members whose votes cannot

@@ -1,5 +1,21 @@
 # The runtime-overlap C API
 
+## Abstract pivot, concrete overlap kernel
+
+Solver, fold and pivot are the three abstract capabilities. Here the
+Planner expresses the solver, the Reducer expresses the fold, and the
+runtime-overlap kernel expresses the pivot. The pivot is the leader's
+runtime crossing of an era boundary, including evidence admission, the
+deferred self-promise, the casting vote and certified resumption. Overlap
+names this concrete kernel and the quorum relationship it checks.
+
+The Planner checks candidates through the Reducer before returning a plan.
+During execution the leader drives the pivot through `uvr_overlap_*`;
+after reconfiguration commits, each replica's host uses `uvr_fold` at the
+upcall to compute the committed configuration and counters. The
+[component diagram](solver-c-abi.md#the-pivots-c-api-and-its-place-in-execution)
+shows these separate C API surfaces and their order in the demonstration.
+
 The runtime-overlap kernel (`solver-verus/src/overlap.rs`, described in
 `solver-verus/README.md`) is the leader's collector across one era boundary: it
 admits the planned phase-one evidence, detects readiness, performs the one
@@ -227,14 +243,16 @@ no implicit discovery of the library.
 make overlap-driver
 ```
 
-## The `maelstrom-lin-kv` host
+## The `lin-kv` host
 
-The `maelstrom-lin-kv` application — the vanilla-Rust host
-(`src/maelstrom-host/`) and the Python Maelstrom driver that pumps the same
-host launcher over this API — is the kernel's host in the sense of the table
-above. It keeps the boundary and the runtime bytes between calls, derives the
-boundary from the committed configuration at the solicitation, and runs the
-whole sequence through these calls; it holds no overlap decision of its own.
+The kernel's host, as the table above defines one, is the direct Python
+driver: `scripts/overlap_driver.py` keeps the boundary and the runtime bytes
+between calls, derives the boundary from the committed configuration at the
+solicitation, and runs the whole sequence through these calls; it holds no
+overlap decision of its own. The `lin-kv` host does not open the kernel
+itself: `uvr_replica_step` carries `pivot: None` for every reconfigure
+input, so the host never derives a boundary and the collector never opens
+(`scripts/lin_kv_host.py`, the duties the seam cannot express).
 
 - **Planned-evidence collection.** Every planned answer that crosses the host
   is offered with `uvr_overlap_promise`. Only `UVR_OVERLAP_OK` counts: a
@@ -251,22 +269,19 @@ whole sequence through these calls; it holds no overlap decision of its own.
   the new ballot: the announcement is withheld and the attempt degrades to the
   ordinary path. New-ballot proposals are free slots and certify trivially.
 
-Each verdict is named on the host's diagnostics stream (`overlap: ...`), so a
-refusal shows an operator why. The integration reproductions
-(`tests/overlap_lin_kv_assembly.rs`) drive the assembled `maelstrom-lin-kv` over its public
-paths and fail if it skips evidence collection, advances the promise early,
-counts duplicate, out-of-set or stale evidence, or installs without the proved
-selection certificate.
+Each verdict is checked by the driver itself: skipped evidence collection, an
+early promise, duplicate, out-of-set or stale evidence counted, or an install
+without the proved selection certificate each end the script non-zero, so a
+refusal shows a cluster administrator what was refused.
 
-The Python driver declares the same eight calls beside the replica seam in
-`scripts/uvr_replica_ffi.py`, so a foreign host drives the `maelstrom-lin-kv`
-application and the kernel
-through one loaded library.
+For the Rust library, the Python bindings declare the same eight calls beside
+the replica seam in `scripts/uvr_replica_ffi.py`, so one loaded library carries
+the replica seam and the kernel for a foreign caller.
 
 ## Implementation surface
 
 - Header: `include/uvr.h`, the `uvr_overlap_*` declarations and their
-  constants beside `uvr_solve` and `uvr_fold`.
+  constants beside the solver calls.
 - Shim: `src/c-abi-overlap.rs`, behind the `c-abi` feature, exported from the
   same `staticlib` and `cdylib` targets. It decodes, checks well-formedness,
   calls the kernel and encodes; it holds no decision of its own.

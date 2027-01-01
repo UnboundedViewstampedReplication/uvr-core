@@ -7,7 +7,7 @@ operations run uninterrupted during cluster membership changes.
 It allows all hosts in a cluster to be security patched while the normal workload runs non-stop.
 UVR replaces Crash-Recovery (CR) with Crash-Stop-Reincarnation (CSR) in all crash scenarios.
 UVR rotates the leadership in a predictable ordering when a leader crashes. It also allows the
-operator to promote any replica to be the leader.
+cluster administrator to promote any replica to be the leader.
 These characteristics make it simpler to operate in production than Raft or (multi-)Paxos.
 Alternative Crash-Recovery algorithms rely upon writes to stable storage on the critical path.
 
@@ -88,40 +88,38 @@ The testing regime of three test styles, the role matrix, and the
 exhaustive guard-proofs licence are stated
 in [docs/testing.md](docs/testing.md).
 
-The Lean proofs are driven by the Leanstral harness (`src/leanstral_harness/`,
-[RUNPOD.md](RUNPOD.md)), which runs the committed Lean proof tasks against an
-OpenAI-compatible pod endpoint. It is the dedicated lane for the proof
-obligations the general agents are forbidden from. The runbook is
-[RUNPOD-SMOKE.md](RUNPOD-SMOKE.md); the entry point is `just runpod-smoke`.
-
-The `maelstrom-lin-kv` host is the worked example of the planner protocol
-(`docs/planner-protocol.md`) and the runtime-overlap C ABI
-(`docs/runtime-overlap-c-abi.md`), exercised under Maelstrom partitions, crashes and pauses.
+The `lin-kv` host is the worked example of the planner protocol
+(`docs/planner-protocol.md`), exercised under Maelstrom partitions, crashes
+and pauses; the runtime-overlap C ABI (`docs/runtime-overlap-c-abi.md`) has
+its own direct driver.
 
 ## Artefacts
 
 Each claim in the paper has its code in this repository, or in a sibling
 repository of the [organisation](https://github.com/orgs/UnboundedViewstampedReplication/repositories).
-One mathematics, several expressions: the paper, the Rust core, the Java/OpenJML
-and Rust/Verus sources, the Lean proofs, the TLA+ models and the
-`maelstrom-lin-kv` application are
-deliberately slightly diverged expressions. Vocabulary-level differences between
-them are legitimate; the invariants are the same, and
+One mathematics, several expressions: the paper, the Rust family (the native
+production core and its Verus-proved sibling), the Lean proofs, the TLA+
+models and the Python `lin-kv` application are deliberately slightly diverged
+expressions. Native Rust and Rust Verus are siblings inside the Rust family.
+Lean-to-C is an unadvertised side feasibility spike, not a third family.
+Vocabulary-level differences between them are legitimate; the invariants are
+the same, and
 [docs/glossary_terms.md](docs/glossary_terms.md) is the cross-walk.
 
-- **Rust core and solver.** `src/` and `src/solve.rs`; tests under `tests/`.
+- **Rust family.** The native production core and solver in `src/`, with the
+  Verus-proved sibling in `solver-verus/`; tests under `tests/`.
 - **Lean formalisation.** `formal/uvr-lean/`.
 - **TLA+ models.** `formal/uvr-tla/`.
 - **Documentation.** `docs/`; [docs/architecture.md](docs/architecture.md) is the map.
 - **Glossary.** [docs/glossary_terms.md](docs/glossary_terms.md) with the fragments and the readme (`docs/glossary_fragments.md`, `docs/glossary_readme.md`); the paper's sentences frozen into searchable records, append-only with sources.
-- **Planner protocol.** [docs/planner-protocol.md](docs/planner-protocol.md); the protocol between a host and the solver, behind `uvr_solve` and `uvr_fold`.
+- **Planner protocol.** [docs/planner-protocol.md](docs/planner-protocol.md); the protocol between a host and the solver, behind `uvr_plan`, `uvr_solve`, `uvr_fold` and `uvr_leader`.
 - **C API specifications.** [docs/solver-c-abi.md](docs/solver-c-abi.md) for the solver and [docs/runtime-overlap-c-abi.md](docs/runtime-overlap-c-abi.md) for the runtime-overlap kernel.
 - **Maelstrom harness.** `maelstrom/`; the `lin-kv` node checked for
   linearisability under partitions, crashes and pauses.
 - **UPaxos.** [upaxos-membership](https://github.com/UnboundedViewstampedReplication/upaxos-membership),
   Turner's reconfiguration work that UVR builds on.
 - **Boot fence.** [tbio-core](https://github.com/UnboundedViewstampedReplication/tbio-core),
-  the Zig I/O subsystem behind the `tbio-lifecycle` feature.
+  the I/O subsystem behind the `tbio-lifecycle` feature.
 - **Paper.** `paper/` and `paper/build.sh`, which writes the PDFs and
   reading copies to `docs/site/`.
 
@@ -157,21 +155,19 @@ This project uses the following open-source tools for testing and validation:
   checker. Licensed under the [Eclipse Public
   License 1.0](https://www.eclipse.org/legal/epl-v10.html).
 
-The `maelstrom-lin-kv` binary implements a [Fly.io Distributed Systems
-Challenge](https://fly.io/dist-sys/) style linearizable key-value store using this
+The `lin-kv` node implements a [Fly.io Distributed Systems
+Challenge](https://fly.io/dist-sys/) style linearisable key-value store using this
 core, allowing it to be tested against Maelstrom's `lin-kv` workload and
 Knossos checker under network partitions, process kills, and pauses. When a
-Maelstrom run fails, the first thing to try is the node's trace switch: set
-`MAELSTROM_UVR_TRACE` to a file path and the node appends its per-message
-trace there — it never writes to the binary's spoken-for channels, stdout
-(the Maelstrom wire) and stderr (the harness's node log, where crashes,
-refusals and violations must appear clearly and never drown in volume),
-because the channels belong to the application's protocol, not to logging:
-the trace is bound to a file by nature, not by preference. A busy node
-writes megabytes over a run and the disk available where it runs cannot be
-assumed — cloud or otherwise — so the trace cannot be on by default: a
-little unfortunate, but simply a consequence of the application's special
-nature.
+Maelstrom run fails, the first thing to try is the node's log switch: set
+`MAELSTROM_UVR_LOG` to a file path and the node appends its diagnostics
+there — one line per event, the node's name leading. The log itself never
+touches the node's spoken-for channels, stdout (the Maelstrom wire) and
+stderr (the harness's node log, where crashes, refusals and violations must
+appear clearly and never drown in volume), because the channels belong to the
+application's protocol, not to logging: the log is bound to a file by nature,
+not by preference. An unset switch discards it, and a path that cannot be
+opened refuses the start.
 
 ## Licence
 

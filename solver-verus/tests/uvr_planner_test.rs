@@ -197,7 +197,7 @@ fn replacement() {
         from == 0 && offset == 2,
         "replacement: rider elects the requested newcomer",
     );
-    let reduced = replay_all_three(&c0, &certificate, 6, 6, 2, "replacement");
+    let reduced = replay_all_three(&c0, &certificate, 6, 7, 2, "replacement");
     check(
         reduced.config.nodes == vec![1, 3, 4],
         "replacement: node 4 replaces node 2",

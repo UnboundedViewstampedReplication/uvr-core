@@ -209,7 +209,7 @@ impl Configuration {
     /// The member identity ([`NodeId`]) is minted, not assigned — no operation or
     /// convention can pack an ordinal into it. Ordering intent therefore lives in two
     /// places and only these: the positions the plan authors, and the [`HostId`]
-    /// coordinate, whose bits the operator chooses freely (a datacentre and rack
+    /// coordinate, whose bits the cluster administrator chooses freely (a datacentre and rack
     /// packing, for example) should the host wish to derive its plan positions from a
     /// sortable coordinate. Mapping a host identifier to an address is the host's
     /// job; security is the host's job.
@@ -479,6 +479,24 @@ impl Configuration {
                 for (index, member) in order.iter().enumerate() {
                     if order[..index].iter().any(|other| other.node == member.node) {
                         return Err(ConfigError::DuplicateNode(member.node));
+                    }
+                }
+                // Genesis fixes every initial voter at unit weight (§8.7.2).
+                // `Init` crosses the public wire seam as `Member` records, so
+                // enforce the mathematical rule here instead of trusting a
+                // caller to leave the redundant weight field at one.
+                for member in order {
+                    if member.weight.0 > MAX_WEIGHT {
+                        return Err(ConfigError::WeightCapExceeded {
+                            node: member.node,
+                            cap: MAX_WEIGHT,
+                        });
+                    }
+                    if member.weight.0 != 1 {
+                        return Err(ConfigError::NonUnitInitialWeight {
+                            node: member.node,
+                            weight: member.weight.0,
+                        });
                     }
                 }
                 Ok(Configuration {
@@ -899,6 +917,16 @@ pub enum ConfigError {
         /// The cap that was exceeded: always [`MAX_WEIGHT`].
         cap: u32,
     },
+    /// [`SystemOperation::Init`] carried a weight other than its required
+    /// unit weight. Initial membership begins at weight 1; later changes use
+    /// [`SystemOperation::Increment`], [`SystemOperation::Double`] and
+    /// [`SystemOperation::Halve`].
+    NonUnitInitialWeight {
+        /// The member whose genesis weight was not one.
+        node: NodeId,
+        /// The supplied weight, either 0 or 2 after the weight-domain check.
+        weight: u32,
+    },
     /// [`SystemOperation::Decrement`] on a member already at weight 0. A learner has no weight to give
     /// up; the departure route ends here and continues with [`SystemOperation::Leave`]. Distinct from
     /// [`ConfigError::NotAMember`] because the host's next action differs.
@@ -1049,10 +1077,10 @@ pub enum SystemOperation {
     /// departure route; see [`Configuration::apply`].
     Leave(NodeId),
     /// A view increment carried as a compare-and-swap at a committed slot
-    /// (`docs/uvr-protocols.md`, the NOMINATE chapter). Moves no mass and no
-    /// membership: folded in era it yields the identical configuration, so
-    /// it rides the establishing batch of the era whose positive-weight
-    /// sequence changes, and a node applying it at commit bumps its view
+    /// (`docs/uvr-protocols.md`, the NOMINATE chapter). Standalone, it
+    /// occupies its own slot and leaves the era unchanged: moves no mass
+    /// and no membership, folded in era it yields the identical
+    /// configuration, and a node applying it at commit advances its view
     /// by `offset` when its published view number equals `from`. `from`
     /// names the view number the proposing leader believes the cluster
     /// holds, never a configuration-era claim; `offset` is strictly
@@ -1062,7 +1090,8 @@ pub enum SystemOperation {
         /// commits.
         from: View,
         /// The increment, strictly positive: the least offset that
-        /// re-elects the leader under the era this batch establishes.
+        /// re-elects the leader under the era its own slot folds in, the
+        /// era unchanged.
         offset: u32,
     },
     /// One reconfiguration: the sub-operations fold in order within ONE era, and

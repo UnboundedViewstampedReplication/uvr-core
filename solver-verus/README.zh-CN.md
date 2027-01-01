@@ -1,9 +1,8 @@
 # UVR solver 与 planner 的 Verus 镜像
 
-`solver/` 下 Java 源码的 Rust/Verus 兄弟实现：`UvrSolver.java` 的 reducer 原子——
-操作字母表、合法性规则、`apply_one`、数组辅助函数、`suffix` 与三种 fold 变体——
-以及 `UvrPlanner.java` 的有界 planner，其契约逐条对应镜像。成员关系是并行数组：
-`nodes[i]` 以 `weights[i]` 投票。
+UVR solver 的 Rust/Verus 兄弟实现：reducer 原子——操作字母表、合法性规则、
+`apply_one`、数组辅助函数、`suffix` 与三种 fold 变体——以及有界 planner，其数学
+契约逐条陈述。成员关系是并行数组：`nodes[i]` 以 `weights[i]` 投票。
 
 ## 工具链
 
@@ -42,7 +41,7 @@ cargo test --locked
 
 测试通道报告二十个通过的场景：reducer 的替换、精确缩放往返、独立提名与拒绝测试；
 planner 的添加、移除、替换、移动 leader、无解与坏候选测试；以及七个 overlap 场景，
-覆盖 Java 示例、每个具名拒绝、原子 cast/abort、own-log 选择、活动卫兵与封闭域穷尽检查。
+覆盖既有示例、每个具名拒绝、原子 cast/abort、own-log 选择、活动卫兵与封闭域穷尽检查。
 
 ## Reducer 表面
 
@@ -51,17 +50,15 @@ planner 的添加、移除、替换、移动 leader、无解与坏候选测试�
 - Void：      总是合法，不改变任何东西。
 - Join：      节点尚不是成员，以权重零加入。
 - Increment： 节点是成员且权重低于上限 2。
-- Decrement： 节点是成员且权重高于 0。
+- Decrement： 节点是成员且权重高于 0，且该减量不会使总权重归零。
 - Leave：     节点是权重为 0 的成员。
 - Double：    全局精确放大两倍；当所有权重 <= 1 时合法。
 - Halve：     全局精确缩小一半；当所有权重为偶数时合法。
-- Nominate：不改变成员关系，也不推进 era。紧跟在建立操作之后的 rider 与该操作的
-  slot 共置；独立 Nominate 则独占下一个 slot。两者都以严格为正的偏移移动视图，
-  且不得回绕 u32 视图域。
+- Nominate：不改变成员关系，也不推进 era。它独占自己的下一个 slot，并以严格为正的
+  偏移移动视图，且不得回绕 u32 视图域。
 
-计数器彼此独立：每消耗一个非 Nominate 操作，era 与 slot 各推进一；Nominate rider
-两者均不推进，独立 Nominate 只推进 slot。每个 Nominate 都按其偏移推进视图。
-`consumed` 计入每个操作，包括 rider。主节点选择属于 reducer 模型：`primary_node`
+计数器彼此独立：每消耗一个操作，slot 推进一；除 Nominate 外的每个操作 era 推进一。
+Nominate 只推进其 slot 与其视图。`consumed` 计入每个操作。主节点选择属于 reducer 模型：`primary_node`
 在某个视图上指明在任主节点——按配置顺序排列的正权重投票者，以视图对其个数取模来
 索引——MoveLeader 与 Replace 在最终视图上认证的正是该选择。
 
@@ -81,9 +78,9 @@ planner 构造有界重构计划；只有当 reducer 完整消耗候选、且目
 
 ## Runtime-overlap 内核
 
-`overlap` 是经检查的 `solver/UvrOverlap.java` 内核的 Rust/Verus 直接移植。普通
+`overlap` 是经检查的 overlap 内核的直接 Rust/Verus 实现。普通
 Rust 构建擦除 Verus 契约后执行完全相同的函数体。标量数组、固定 witness、具名不变
-结果、`Runtime` 字段和转换卫兵保持 Java 语义；仅增加 Rust 全函数下标与显式数值界。
+结果、`Runtime` 字段和转换卫兵保持原有语义；仅增加 Rust 全函数下标与显式数值界。
 
 几何 witness 是 `valid_paper_pivot`：`active_q` 在**旧 era** 权重下构成严格多数（旧 era 的
 phase two），`prospective_q_prime` 在**新 era** 权重下构成严格多数（crossing ballot 的
@@ -107,27 +104,10 @@ P4/P5。`may_propose_at_new_ballot` 仅在 cast 之后、且 own-log 值等于�
 `may_choose_at_slot`、`may_choose_tail` 与 `response_set_preserved` 保留独立的逐 slot P7
 和固定响应集义务。不增加传输、C ABI、host wiring 或 liveness 机制。
 
-## JML 到 Verus 的映射
-
-- `requires` 变为 `requires`，`ensures` 变为 `ensures`，循环的
-  `maintaining` 变为 `invariant`，`decreasing` 变为 `decreases`。
-- 在规范中被调用的 JML 纯方法（`indexOf`、`weightOf`、`legal`、
-  `primaryNode`、`goalMet`）变为双模对：携带数学值的规范定义，加上一个
-  以桥接子句（`r == <规范函数>(...)`）指向它的可执行函数。
-- Java 的记录按引用别名数组；镜像的签名按借用接收，因此包装点通过
-  `copy_long` 与 `copy_ops` 复制，其契约恰是这次复制（`result@ == xs@`）。
-  同理，planner 被接受的证书按值相等携带候选的操作序列。
-- 空值性子句没有对应物：Rust 没有 null。封闭目标形状的析取对 Rust 枚举
-  是空真的，已略去。
-- `i32::MAX` 范围卫兵是 Rust 镜像事实：可执行下标扫描返回 `isize` 哨兵，
-  计数器是 `i64`，因此 Java `int` 模型的数组界被显式陈述。
-- `view_advance` 陈述针对配置的合法性，而 Java 辅助函数只接收操作，
-  于是 fold 的 `i64` 视图计数器能够按构造器证明其 u32 视图界。
-
 ## 证明形状
 
-数学函数 `first_index`、`weight_value`、`is_legal`、`view_value`、
-`establishes_era`、`slot_value`、`positive_count`、`kth_positive_from` 与
+数学函数 `first_index`、`weight_value`、`sum_to`、`is_legal`、`view_value`、
+`establishes_era`、`positive_count`、`kth_positive_from` 与
 `primary_value` 是规范定义；可执行函数携带相匹配的契约。`index_of_from` 与 `kth_positive`
 是递归可执行扫描，其契约直接就是递归规范，从而避开带提前返回的循环证明。
 需要显式触发器的量词带有显式槽位触发器。此外，工具链以自己的方式决定了

@@ -104,35 +104,30 @@ pub(in crate::replica) enum CommitFold {
 /// logical accepts.
 pub const FUSE_MAX_OPS: usize = 7;
 
-/// The nomination riders one covered run carried, applied as the CAS bump
-/// (`docs/uvr-protocols.md`, the NOMINATE chapter): `running` is the view the node
+/// The commit-time CAS bump of the standalone nominations the folded run
+/// carried (`docs/uvr-protocols.md`, the NOMINATE chapter): `running` is the view the node
 /// serves, `None` when it is not [`crate::progress::Status::Normal`] and no nomination can match it.
-/// Each rider CAS-predicates on the running view number, the prior bumps
-/// of the same advance included, and its bump enters the era the carrying
-/// run established, so the view lands in the new arithmetic directly. An
+/// A nomination has only its own seat: it occupies its own slot and
+/// establishes no era, so `era` is the fold's own answer at that slot —
+/// the era the folded table holds there — and never a batch's. Each
+/// nomination CAS-predicates on the running view number, the prior bumps
+/// of the same advance included, and advances the view by `offset`. An
 /// overflowing `from + offset` is inert: the view space's exhaustion is
 /// the nomination's own dead end, never the node's.
 fn run_nominations(running: Option<Ballot>, ops: &[SystemOperation], era: Era) -> Option<Ballot> {
     let mut running = running;
     for op in ops {
-        let riders: &[SystemOperation] = match op {
-            SystemOperation::Nominate { .. } => std::slice::from_ref(op),
-            SystemOperation::Batch(sub) => sub.as_slice(),
-            _ => continue,
+        let SystemOperation::Nominate { from, offset } = op else {
+            continue;
         };
-        for rider in riders {
-            let SystemOperation::Nominate { from, offset } = rider else {
-                continue;
-            };
-            let Some(view) = running else {
-                continue;
-            };
-            if view.view() != *from {
-                continue;
-            }
-            if let Some(number) = from.get().checked_add(*offset) {
-                running = Some(Ballot::from_parts(era, View::new(number)));
-            }
+        let Some(view) = running else {
+            continue;
+        };
+        if view.view() != *from {
+            continue;
+        }
+        if let Some(number) = from.get().checked_add(*offset) {
+            running = Some(Ballot::from_parts(era, View::new(number)));
         }
     }
     running
@@ -144,10 +139,10 @@ impl<J: Journal> Replica<J> {
     /// `overlay` supplies the entries an in-transition install adds to the
     /// picture, exactly as in [`crate::replica::Replica::applied_walk`]. Returns the
     /// folded table, the frontier the fold actually covered, whether the
-    /// era window stopped the fold short of `through`, and the nomination
-    /// bump the covered runs carried (`docs/uvr-protocols.md`, the NOMINATE chapter): the
-    /// view a serving node publishes after the riders its commit covered,
-    /// `None` when no rider matched the node's view. The receiver's own
+    /// era window stopped the fold short of `through`, and the CAS bump of
+    /// the nominations the advance covered (`docs/uvr-protocols.md`, the NOMINATE chapter): the
+    /// view a serving node publishes after the nominations its commit covered,
+    /// `None` when no nomination matched the node's view. The receiver's own
     /// table back when the advance covers no system operation: the fold is
     /// the identity, no allocation.
     ///
@@ -175,11 +170,12 @@ impl<J: Journal> Replica<J> {
     /// `paced` engages the §8.7.3 era window (W1, `docs/uvr-fuse.md` §4
     /// step 4): the fold advances only as far as the node's own serving
     /// view can carry — an extension may establish at most one era past
-    /// the running ballot's era — except that a run whose nomination rider
-    /// matches the running view redeems its own advance, the bump landing
-    /// the serving view at the run's era in the same advance and the
-    /// window walking with it, so the solver's ridered schedules commit a
-    /// whole slab in one advance however many eras it spans. A run the
+    /// the running ballot's era — except that a run carrying a nomination
+    /// whose CAS matches the running view redeems its own advance, the bump
+    /// landing the serving view at the era the fold answers with in the
+    /// same advance and the window walking with it, so the solver's
+    /// nomination-carrying schedules commit a whole slab in one advance
+    /// however many eras it spans. A run the
     /// view cannot carry DEFERS: the fold stops before it, `stopped`
     /// marks the deferral, and the tail commits once the durable view has
     /// walked into the era the folded table established, the paced
@@ -210,8 +206,8 @@ impl<J: Journal> Replica<J> {
         let mut window_stopped = false;
         let current = self.progress.current();
         // The nomination CAS runs over the node's published view, and only
-        // a serving node can match a rider's `from` (the bump is the serving
-        // leader's instrument, never a fenced or electing node's).
+        // a serving node can match a nomination's `from` (the bump is the
+        // serving leader's instrument, never a fenced or electing node's).
         let mut running = (self.progress.status() == Status::Normal).then_some(current);
         let mut bumped: Option<Ballot> = None;
         while let Some(next) = slot.next() {
@@ -260,7 +256,7 @@ impl<J: Journal> Replica<J> {
                 // The tentative extension: the run folds through the batch
                 // applier as one era's establishing operation, the genesis
                 // pair and a refused batch falling to the per-entry fold.
-                let (extended, riders, end) = if ops.len() >= 2 {
+                let (extended, folded, end) = if ops.len() >= 2 {
                     if end > through {
                         return Err(CommitFold::SplitBatch);
                     }
@@ -280,7 +276,7 @@ impl<J: Journal> Replica<J> {
                     (extended, vec![op.clone()], next)
                 };
                 let established = extended.current().era;
-                let nominated = run_nominations(running, &riders, established);
+                let nominated = run_nominations(running, &folded, established);
                 if paced {
                     // The era the node's own view can carry: one past the
                     // running ballot's era while it serves, one past the
@@ -369,7 +365,7 @@ impl<J: Journal> Replica<J> {
         }
         // Gate 5: the fold's preconditions (§8.7.2). A schedule, the fuse
         // slab's shape, folds its establishing operations per slot through
-        // the table while a nomination rides its own non-establishing slot
+        // the table while a nomination takes its own non-establishing slot
         // (`docs/uvr-fuse.md` §1); a single batch entry folds as one slot,
         // the batch applier's own rule (R15 refuses a batch that carries a
         // nomination).
@@ -859,8 +855,8 @@ impl<J: Journal> Replica<J> {
         }
         // The explode: the schedule folds through the per-slot fold, one op
         // at its own slot, each precondition judged in-era at its point in
-        // the sequence — the rider folds to the identical configuration
-        // beside its carrier, never a solitary refusal — the same perimeter
+        // the sequence — a nomination folds to the identical configuration
+        // at its own seat, dependent on no carrier — the same perimeter
         // an individual `Prepare`'s system entry meets. A refusal anywhere
         // refuses the whole envelope (§3 step 4: never a partial fold). The
         // folded configuration is the validation's witness; the candidate

@@ -1491,6 +1491,28 @@ impl<J: Journal> Replica<J> {
         Self::reopen_fenced(own, journal, persisted, config, stability, knobs)
     }
 
+    /// Restores a complete write-through checkpoint under the continuing
+    /// identity. The host has durably recorded the whole journal and progress
+    /// after every published step, so this is not an amnesiac blank boot: the
+    /// accepted frontiers must agree and the replica always reopens fenced.
+    /// Volatile protocol bookkeeping is reconstructed by the ordinary
+    /// [`Replica::resume`] path; application replay remains the host's duty.
+    ///
+    /// # Refusals
+    ///
+    /// As [`Replica::resume`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn restore_checkpoint(
+        own: NodeId,
+        journal: J,
+        persisted: PersistedProgress,
+        config: Arc<OverlapTable>,
+        stability: Stability,
+        knobs: ViewChangeKnobs,
+    ) -> Result<Self, LifecycleRefusal> {
+        Self::reopen_fenced(own, journal, persisted, config, stability, knobs)
+    }
+
     /// The reincarnation of a crashed identity: the saved identity is
     /// dead, and the host supplies a fresh replacement. The core writes
     /// nothing; the host's store performs the mandatory joining dirty

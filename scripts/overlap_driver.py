@@ -2,16 +2,24 @@
 """The ctypes bindings and driver for the runtime-overlap C API
 (`docs/runtime-overlap-c-abi.md`).
 
+Solver, fold and pivot are the abstract capabilities; Planner, Reducer and
+runtime-overlap kernel are their concrete expressions. This driver
+exercises the pivot's overlap C API directly, playing the leader's host
+during evidence collection, casting and certified resumption. Planning and
+the eventual commit-side fold are separate interactions, illustrated in
+docs/solver-c-abi.md.
+
 Glue, and nothing more. The bindings load the built library and declare the
 eight `uvr_overlap_*` calls. The driver then plays the host: it keeps the
 boundary and the runtime bytes exactly as a host would keep them, walks the
-collect, cast and install sequence of the Java example boundary, and offers the
+collect, cast and install sequence, and offers the
 mutations. Every status, returned state and guard is checked; any
 surprise ends the script with a non-zero status. The script holds no protocol
 logic and no state beyond the bytes the calls return. Standard library only.
 """
 
 import ctypes
+import argparse
 import glob
 import os
 import struct
@@ -56,8 +64,10 @@ CALLS = (
 )
 
 
-def load():
+def load(path=None):
     """The `c-abi` library cargo built: the shared object on this platform."""
+    if path:
+        return ctypes.CDLL(path)
     candidates = sorted(
         glob.glob(os.path.join(ROOT, "target", "debug", "libuvr.dylib"))
         + glob.glob(os.path.join(ROOT, "target", "debug", "libuvr.so"))
@@ -178,7 +188,7 @@ class Host:
 
 
 def boundary(host):
-    """The Java example boundary: three nodes, the leader is the third."""
+    """The boundary: three nodes, the leader is the third."""
     return host.boundary([10, 20, 30], [1, 1, 1], [0, 1, 2], [1, 0, 1], [0, 1, 1], 2, 4, 0, 5, 1, 7)
 
 
@@ -338,7 +348,10 @@ def refusals(host, surface, empty, state, cast_bytes):
 
 
 def main():
-    host = Host(bind(load()))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--library", help="C ABI shared library to exercise")
+    arguments = parser.parse_args()
+    host = Host(bind(load(arguments.library)))
     surface, empty, state, cast_bytes = sequence(host)
     refusals(host, surface, empty, state, cast_bytes)
     print(f"all {host.checks} statuses as expected")
