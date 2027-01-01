@@ -113,14 +113,14 @@ public final class UvrPlannerTest {
         UvrSolver.Op.Nominate nominate = (UvrSolver.Op.Nominate) certificate.operations()[6];
         check(nominate.from() == 0 && nominate.offset() == 2,
             "replacement: rider elects the requested newcomer");
-        UvrSolver.Result reduced = replayAllThree(c0, certificate, 6, 6, 2, "replacement");
+        UvrSolver.Result reduced = replayAllThree(c0, certificate, 6, 7, 2, "replacement");
         check(Arrays.equals(reduced.config().nodes(), new long[]{1, 3, 4}),
             "replacement: node 4 replaces node 2");
         check(Arrays.equals(reduced.config().weights(), new long[]{1, 1, 2}),
             "replacement: voting weight transferred");
         check(UvrSolver.primaryNode(reduced.config().nodes(), reduced.config().weights(),
             reduced.views()) == 4, "replacement: final primary is node 4");
-        System.out.println("replacement: consumed 7, eras 6, slots 6, views 2, membership [1,3,4], primary 4");
+        System.out.println("replacement: consumed 7, eras 6, slots 7, views 2, membership [1,3,4], primary 4");
     }
 
     static void noLegalPlan() {

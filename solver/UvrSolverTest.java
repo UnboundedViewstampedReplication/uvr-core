@@ -118,8 +118,8 @@ public final class UvrSolverTest {
     }
 
     static void nominationAndCounters() {
-        // A replacement followed by a nomination rider: the rider consumes an
-        // operation and moves only the view, never era or slot.
+        // A replacement followed by a nomination: the nomination consumes an
+        // operation, takes a slot of its own and moves the view, never the era.
         UvrSolver.Config c0 = config(new long[]{1, 2, 3}, new long[]{1, 1, 1});
         UvrSolver.Op[] plan = ops(
             new UvrSolver.Op.Join(4),
@@ -129,11 +129,11 @@ public final class UvrSolverTest {
             new UvrSolver.Op.Nominate(20, 5));
         UvrSolver.Result r = allThree(c0, plan, "nomination");
         check(r.remaining().length == 0, "nomination: the whole plan was consumed");
-        check(r.consumed() == 5, "nomination: five operations including the rider");
-        check(r.eras() == 4 && r.slots() == 4 && r.views() == 5,
-            "nomination: era and slot 4, view advanced by the rider's 5");
+        check(r.consumed() == 5, "nomination: five operations including the nomination");
+        check(r.eras() == 4 && r.slots() == 5 && r.views() == 5,
+            "nomination: era 4, slot 5, view advanced by the nomination's 5");
         check(Arrays.equals(r.config().nodes(), new long[]{1, 2, 4}), "nomination: membership still replaced");
-        System.out.println("nomination: consumed 5, eras 4, slots 4, views 5");
+        System.out.println("nomination: consumed 5, eras 4, slots 5, views 5");
     }
 
     static void standaloneNomination() {
@@ -166,6 +166,73 @@ public final class UvrSolverTest {
         System.out.println("standaloneNomination: every leader selectable; two standalone nominations occupy two slots");
     }
 
+    /// Every placement of a standalone Nominate: at the head, in the middle of
+    /// establishing operations, and at the tail. Whatever sits around it, the
+    /// nomination occupies its own slot, leaves the era alone and moves the
+    /// view. The head case is the Nominate followed by establishing ops.
+    static void standalonePlacements() {
+        UvrSolver.Config c0 = config(new long[]{1, 2, 3}, new long[]{1, 1, 1});
+
+        UvrSolver.Result first = allThree(c0, ops(
+            new UvrSolver.Op.Nominate(20, 5),
+            new UvrSolver.Op.Join(4),
+            new UvrSolver.Op.Increment(4)), "standaloneFirst");
+        check(first.consumed() == 3 && first.remaining().length == 0,
+            "standaloneFirst: the whole sequence was consumed");
+        check(first.eras() == 2 && first.slots() == 3 && first.views() == 5,
+            "standaloneFirst: nomination takes a slot, establishing ops take era and slot");
+
+        UvrSolver.Result middle = allThree(c0, ops(
+            new UvrSolver.Op.Join(4),
+            new UvrSolver.Op.Nominate(20, 5),
+            new UvrSolver.Op.Increment(4)), "standaloneMiddle");
+        check(middle.consumed() == 3 && middle.remaining().length == 0,
+            "standaloneMiddle: the whole sequence was consumed");
+        check(middle.eras() == 2 && middle.slots() == 3 && middle.views() == 5,
+            "standaloneMiddle: a nomination between establishing ops still takes its own slot");
+
+        UvrSolver.Result last = allThree(c0, ops(
+            new UvrSolver.Op.Join(4),
+            new UvrSolver.Op.Increment(4),
+            new UvrSolver.Op.Nominate(20, 5)), "standaloneLast");
+        check(last.consumed() == 3 && last.remaining().length == 0,
+            "standaloneLast: the whole sequence was consumed");
+        check(last.eras() == 2 && last.slots() == 3 && last.views() == 5,
+            "standaloneLast: a trailing nomination takes the next slot, era unmoved");
+
+        System.out.println("standalonePlacements: head, middle and tail nominations each occupy their own slot");
+    }
+
+    /// The total-weight floor: a decrement that would take the total weight to
+    /// zero is refused, matching the Rust/C ABI's `TotalWouldBeZero`. The floor
+    /// sits at zero, not at one: a configuration left holding a single unit of
+    /// mass is still legal.
+    static void decrementAtTotalFloor() {
+        UvrSolver.Result lone = allThree(config(new long[]{1}, new long[]{1}),
+            ops(new UvrSolver.Op.Decrement(1)), "decrementAtFloor");
+        check(lone.consumed() == 0 && lone.remaining().length == 1
+            && lone.remaining()[0] instanceof UvrSolver.Op.Decrement,
+            "decrementAtFloor: the lone unit of mass is refused, not spent");
+        check(lone.eras() == 0 && lone.slots() == 0 && lone.views() == 0,
+            "decrementAtFloor: no counter moved");
+        check(Arrays.equals(lone.config().weights(), new long[]{1}),
+            "decrementAtFloor: membership is the last good state");
+
+        UvrSolver.Result silent = allThree(config(new long[]{1, 2}, new long[]{1, 0}),
+            ops(new UvrSolver.Op.Decrement(1)), "decrementAtFloorSilentMember");
+        check(silent.consumed() == 0 && silent.remaining().length == 1,
+            "decrementAtFloorSilentMember: a zero-weight member cannot carry the floor either");
+
+        UvrSolver.Result oneLeft = allThree(config(new long[]{1, 2}, new long[]{1, 1}),
+            ops(new UvrSolver.Op.Decrement(1)), "decrementToOneRemaining");
+        check(oneLeft.consumed() == 1 && oneLeft.remaining().length == 0,
+            "decrementToOneRemaining: one unit left is still above the floor");
+        check(Arrays.equals(oneLeft.config().weights(), new long[]{0, 1}),
+            "decrementToOneRemaining: the decrement applied");
+
+        System.out.println("decrementAtFloor: a decrement to total zero refused; one unit remaining still legal");
+    }
+
     static void badNomination() {
         UvrSolver.Config c0 = config(new long[]{1, 2, 3}, new long[]{1, 1, 1});
         UvrSolver.Result r = allThree(c0, ops(new UvrSolver.Op.Nominate(20, 0)), "badNomination");
@@ -193,6 +260,8 @@ public final class UvrSolverTest {
         badJoin();
         nominationAndCounters();
         standaloneNomination();
+        standalonePlacements();
+        decrementAtTotalFloor();
         badNomination();
         primaryRotation();
         System.out.println("ALL TESTS PASSED");

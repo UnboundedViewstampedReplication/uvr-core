@@ -19,21 +19,19 @@
 //! - Void:      always legal, changes nothing.
 //! - Join:      the node is not yet a member, joins at weight zero.
 //! - Increment: the node is a member with weight below the cap 2.
-//! - Decrement: the node is a member with weight above 0.
+//! - Decrement: the node is a member with weight above 0, and the decrement
+//!   does not take the total weight to zero.
 //! - Leave:     the node is a member at weight 0.
 //! - Double:    global exact scaling by two; legal when every weight <= 1.
 //! - Halve:     global exact scaling by a half; legal when every weight even.
-//! - Nominate:  no membership change and no era advance. A rider immediately
-//!   after an establishing operation stays co-located at that operation's
-//!   slot; a standalone Nominate occupies the next slot of its own. Both move
-//!   the view by a strictly positive offset that must not wrap the u32 view
-//!   domain.
+//! - Nominate:  no membership change and no era advance. It occupies the next
+//!   slot of its own and moves the view by a strictly positive offset that
+//!   must not wrap the u32 view domain.
 //!
-//! The counters are independent: every non-Nominate operation consumed
-//! advances era and slot by one; a Nominate rider advances neither era nor
-//! slot, while a standalone Nominate advances only its slot. Every Nominate
-//! advances the view by its offset. `consumed` counts every operation, riders
-//! included. Primary selection is part of the reducer model: [`primary_node`]
+//! The counters are independent: every operation consumed advances slot by
+//! one, and every operation but a Nominate advances era by one. A Nominate
+//! advances only its slot and its view. `consumed` counts every operation.
+//! Primary selection is part of the reducer model: [`primary_node`]
 //! names the serving primary at a view.
 //!
 //! At the first illegal operation the fold stops making changes and passes
@@ -103,6 +101,20 @@ pub open spec fn weight_value(nodes: &Vec<i64>, weights: &Vec<i64>, node: i64) -
     }
 }
 
+/// The mathematical sum of the first `n` weights: the function the pure
+/// Java `sumTo` denotes.
+pub open spec fn sum_to(weights: &Vec<i64>, n: int) -> int
+    recommends 0 <= n <= weights@.len(),
+    decreases n
+        when 0 <= n <= weights@.len()
+{
+    if n == 0 {
+        0
+    } else {
+        weights@[n - 1] + sum_to(weights, n - 1)
+    }
+}
+
 /// Whether one operation is legal against this configuration: the
 /// mathematical function the pure `legal` denotes.
 pub open spec fn is_legal(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> bool {
@@ -113,7 +125,10 @@ pub open spec fn is_legal(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> bool 
             &&& 0 <= weight_value(nodes, weights, n)
             &&& weight_value(nodes, weights, n) < 2
         },
-        Op::Decrement(n) => weight_value(nodes, weights, n) > 0,
+        Op::Decrement(n) => {
+            &&& weight_value(nodes, weights, n) > 0
+            &&& sum_to(weights, weights@.len() as int) > 1
+        },
         Op::Leave(n) => weight_value(nodes, weights, n) == 0,
         Op::Double => forall|j: int| #![trigger weights@[j]] (0 <= j < weights@.len() ==> weights@[j] <= 1),
         Op::Halve => forall|j: int| #![trigger weights@[j]] (0 <= j < weights@.len() ==> weights@[j] % 2 == 0),
@@ -121,7 +136,7 @@ pub open spec fn is_legal(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> bool 
     }
 }
 
-/// The view movement of one operation: a Nominate rider's offset, zero for
+/// The view movement of one operation: a Nominate's offset, zero for
 /// everything else.
 pub open spec fn view_value(op: Op) -> i64 {
     match op {
@@ -130,21 +145,13 @@ pub open spec fn view_value(op: Op) -> i64 {
     }
 }
 
-/// Whether one operation establishes an era. A Nominate of either placement
-/// leaves the era unchanged.
+/// Whether one operation establishes an era. A Nominate leaves the era
+/// unchanged.
 pub open spec fn establishes_era(op: Op) -> bool {
     match op {
         Op::Nominate(f, o) => false,
         _ => true,
     }
-}
-
-/// Whether one operation occupies a new slot. `carrier` records that the
-/// immediately preceding consumed operation established a slot, so a Nominate
-/// at this point is its co-located rider. Without a carrier the Nominate is
-/// standalone and advances the slot; every other operation advances it.
-pub open spec fn slot_value(op: Op, carrier: bool) -> bool {
-    !matches!(op, Op::Nominate(_f, _o)) || !carrier
 }
 
 /// The number of positive-weight slots among the first `i` weights.
@@ -225,9 +232,9 @@ pub struct Config {
 /// unconsumed (empty means the whole plan applied), how many it consumed, and
 /// the counters it advanced. `remaining` is always the suffix of the input at
 /// `consumed`, so its head is the first bad operation. The era, slot and view
-/// counters are independent: a standalone Nominate advances only the slot, a
-/// rider advances only the view, and every other operation advances era and
-/// slot.
+/// counters are independent: every operation advances the slot, every
+/// operation but a Nominate advances the era, and a Nominate advances the
+/// view.
 #[cfg_attr(verus_only, verus_verify)]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Result {
@@ -292,6 +299,35 @@ pub fn weight_of(nodes: &Vec<i64>, weights: &Vec<i64>, node: i64) -> i64 {
     if at < 0 { -1 } else { weights[at as usize] }
 }
 
+/// The total voting mass of a configuration: the function the pure Java
+/// `total` denotes. The floor a `Decrement` must not cross lives here.
+#[cfg_attr(verus_only, verus_spec(result =>
+    requires
+        weights@.len() < i32::MAX,
+        forall|j: int| #![trigger weights@[j]] (0 <= j < weights@.len() ==> 0 <= weights@[j] <= 2),
+    ensures
+        result as int == sum_to(weights, weights@.len() as int),
+        0 <= result as int <= 2 * weights@.len(),
+))]
+pub fn total(weights: &Vec<i64>) -> i64 {
+    let mut sum = 0i64;
+    let mut i = 0usize;
+    #[cfg_attr(verus_only, verus_spec(
+        invariant
+            0 <= i <= weights@.len(),
+            weights@.len() < i32::MAX,
+            forall|j: int| #![trigger weights@[j]] (0 <= j < weights@.len() ==> 0 <= weights@[j] <= 2),
+            sum as int == sum_to(weights, i as int),
+            0 <= sum as int <= 2 * i as int,
+        decreases weights@.len() - i,
+    ))]
+    while i < weights.len() {
+        sum += weights[i];
+        i += 1;
+    }
+    sum
+}
+
 /// Whether every weight is at most one, so doubling stays in the domain.
 #[cfg_attr(verus_only, verus_spec(result =>
     ensures result <==> (forall|j: int| #![trigger weights@[j]] (0 <= j < weights@.len() ==> weights@[j] <= 1)),
@@ -348,7 +384,8 @@ pub fn all_even(weights: &Vec<i64>) -> bool {
             (result <==> (0 <= weight_value(nodes, weights, n)
                 && weight_value(nodes, weights, n) < 2)),
         op matches Op::Decrement(n) ==>
-            (result <==> weight_value(nodes, weights, n) > 0),
+            (result <==> (weight_value(nodes, weights, n) > 0
+                && sum_to(weights, weights@.len() as int) > 1)),
         op matches Op::Leave(n) ==>
             (result <==> weight_value(nodes, weights, n) == 0),
         op matches Op::Double ==>
@@ -367,7 +404,7 @@ pub fn legal(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> bool {
             let w = weight_of(nodes, weights, n);
             w >= 0 && w < 2
         }
-        Op::Decrement(n) => weight_of(nodes, weights, n) > 0,
+        Op::Decrement(n) => weight_of(nodes, weights, n) > 0 && total(weights) > 1,
         Op::Leave(n) => weight_of(nodes, weights, n) == 0,
         Op::Double => all_at_most_one(weights),
         Op::Halve => all_even(weights),
@@ -375,12 +412,12 @@ pub fn legal(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> bool {
     }
 }
 
-/// The view movement of one operation: a Nominate rider's offset, zero for
+/// The view movement of one operation: a Nominate's offset, zero for
 /// everything else. The Java helper takes only the operation; the fold's i64
 /// view counter carries the u32 view bound, so the mirror states legality
 /// against the configuration and derives the bound per constructor. The
-/// configuration bounds the rider only through the contract, so the default
-/// build (contracts erased) sees the parameters as unused.
+/// configuration bounds the nomination only through the contract, so the
+/// default build (contracts erased) sees the parameters as unused.
 #[allow(unused_variables)]
 #[cfg_attr(verus_only, verus_spec(result =>
     requires
@@ -400,8 +437,8 @@ pub fn view_advance(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> i64 {
     }
 }
 
-/// Whether one operation establishes an era. A Nominate of either placement
-/// leaves the era unchanged.
+/// Whether one operation establishes an era. A Nominate leaves the era
+/// unchanged.
 #[cfg_attr(verus_only, verus_spec(result =>
     ensures
         result <==> !(op matches Op::Nominate(f, o)),
@@ -409,20 +446,6 @@ pub fn view_advance(nodes: &Vec<i64>, weights: &Vec<i64>, op: Op) -> i64 {
 ))]
 pub fn advances_era(op: Op) -> bool {
     !matches!(op, Op::Nominate(_f, _o))
-}
-
-/// Whether one operation occupies a new slot. `carrier` records that the
-/// immediately preceding consumed operation established a slot, so a Nominate
-/// at this point is its co-located rider. Without a carrier the Nominate is
-/// standalone and advances the slot; every other operation advances it
-/// regardless of `carrier`.
-#[cfg_attr(verus_only, verus_spec(result =>
-    ensures
-        result <==> (!(op matches Op::Nominate(f, o)) || !carrier),
-        result == slot_value(op, carrier),
-))]
-pub fn advances_slot(op: Op, carrier: bool) -> bool {
-    !matches!(op, Op::Nominate(_f, _o)) || !carrier
 }
 
 /// The executable scan for the `k`-th positive-weight slot. A recursive twin
@@ -800,7 +823,6 @@ pub fn reduce_indexed(c0: Config, ops: &[Op]) -> Result {
     let mut eras: i64 = 0;
     let mut slots: i64 = 0;
     let mut views: i64 = 0;
-    let mut carrier = false;
     #[cfg_attr(verus_only, verus_spec(
         invariant
             0 <= i <= ops@.len(),
@@ -829,11 +851,8 @@ pub fn reduce_indexed(c0: Config, ops: &[Op]) -> Result {
         if advances_era(ops[i]) {
             eras += 1;
         }
-        if advances_slot(ops[i], carrier) {
-            slots += 1;
-        }
+        slots += 1;
         views += advance;
-        carrier = advances_era(ops[i]);
         i += 1;
     }
     Result {
@@ -867,7 +886,6 @@ pub fn reduce_for_each(c0: Config, ops: &[Op]) -> Result {
     let mut slots: i64 = 0;
     let mut views: i64 = 0;
     let mut stopped = false;
-    let mut carrier = false;
     #[cfg_attr(verus_only, verus_spec(iter =>
         invariant
             0 <= consumed <= iter.index(),
@@ -897,11 +915,8 @@ pub fn reduce_for_each(c0: Config, ops: &[Op]) -> Result {
         if advances_era(*op) {
             eras += 1;
         }
-        if advances_slot(*op, carrier) {
-            slots += 1;
-        }
+        slots += 1;
         views += advance;
-        carrier = advances_era(*op);
         consumed += 1;
     }
     Result {
@@ -938,7 +953,6 @@ pub fn fold_left(
     eras: i64,
     slots: i64,
     views: i64,
-    carrier: bool,
 ) -> Result {
     let stop = tail.is_empty() || !legal(&c.nodes, &c.weights, tail[0]);
     if stop {
@@ -956,19 +970,13 @@ pub fn fold_left(
         assert(is_legal(&c.nodes, &c.weights, tail[0]));
     }
     let era_step: i64 = if advances_era(tail[0]) { 1 } else { 0 };
-    let slot_step: i64 = if advances_slot(tail[0], carrier) {
-        1
-    } else {
-        0
-    };
     fold_left(
         apply_one(&c.nodes, &c.weights, tail[0]),
         suffix(&tail, 1),
         consumed + 1,
         eras + era_step,
-        slots + slot_step,
+        slots + 1,
         views + view_advance(&c.nodes, &c.weights, tail[0]),
-        advances_era(tail[0]),
     )
 }
 
@@ -984,5 +992,5 @@ pub fn fold_left(
         result.config.nodes@.len() + result.remaining@.len() < i32::MAX,
 ))]
 pub fn reduce_recursive(c0: Config, ops: Vec<Op>) -> Result {
-    fold_left(c0, ops, 0, 0, 0, 0, false)
+    fold_left(c0, ops, 0, 0, 0, 0)
 }

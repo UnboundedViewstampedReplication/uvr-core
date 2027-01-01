@@ -57,19 +57,18 @@ The legality rules:
 - Void:      always legal, changes nothing.
 - Join:      the node is not yet a member, joins at weight zero.
 - Increment: the node is a member with weight below the cap 2.
-- Decrement: the node is a member with weight above 0.
+- Decrement: the node is a member with weight above 0, and the decrement does
+  not take the total weight to zero.
 - Leave:     the node is a member at weight 0.
 - Double:    global exact scaling by two; legal when every weight <= 1.
 - Halve:     global exact scaling by a half; legal when every weight even.
-- Nominate: no membership change and no era advance. A rider immediately after
-  an establishing operation stays co-located at that operation's slot; a
-  standalone Nominate occupies the next slot of its own. Both move the view by
-  a strictly positive offset that must not wrap the u32 view domain.
+- Nominate: no membership change and no era advance. It occupies the next slot
+  of its own and moves the view by a strictly positive offset that must not
+  wrap the u32 view domain.
 
-The counters are independent: every non-Nominate operation consumed advances
-era and slot by one; a Nominate rider advances neither era nor slot, while a
-standalone Nominate advances only its slot. Every Nominate advances the view by
-its offset. `consumed` counts every operation, riders included. Primary
+The counters are independent: every operation consumed advances slot by one,
+and every operation but a Nominate advances era by one. A Nominate advances
+only its slot and its view. `consumed` counts every operation. Primary
 selection belongs to the reducer model: `primary_node` names the serving
 primary at a view — positive-weight voters in configuration order, indexed by
 view modulo their count — and MoveLeader and Replace certify exactly that
@@ -154,8 +153,8 @@ obligations. No transport, C ABI, host wiring or liveness machinery is added.
 
 ## Proof shape
 
-The mathematical functions `first_index`, `weight_value`, `is_legal`,
-`view_value`, `establishes_era`, `slot_value`, `positive_count`,
+The mathematical functions `first_index`, `weight_value`, `sum_to`, `is_legal`,
+`view_value`, `establishes_era`, `positive_count`,
 `kth_positive_from` and `primary_value` are specification definitions; the executables carry matching
 contracts. `index_of_from` and `kth_positive` are recursive executable scans
 whose contracts are the recursive specifications directly, which avoids an
