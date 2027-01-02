@@ -146,7 +146,7 @@ pub struct TimedInput {
 /// the serialized interval requires (§7, §11, §12).
 ///
 /// Every variant is dispatched by an exhaustive match in
-/// [`Replica::plan`]; a variant whose handler is future work is refused
+/// [`Replica::transition`]; a variant whose handler is future work is refused
 /// with the named refusal the input class earns today. Adding a variant is a compile
 /// error at every dispatch site, which is the point: no input is ever
 /// silently absorbed.
@@ -708,7 +708,7 @@ impl JournalMutation {
 /// Carries the base `revision` the candidate was computed against (§12's
 /// stale-plan rejection), the candidate [`crate::progress::Progress`], the journal mutation,
 /// the [`PersistenceIntent`], and the effects to release on publication.
-/// Constructed only by [`Replica::plan`]; the one escape hatch is the
+/// Constructed only by [`Replica::transition`]; the one escape hatch is the
 /// documented gate-testing hook below.
 #[derive(Clone, Debug)]
 pub struct PlannedTransition {
