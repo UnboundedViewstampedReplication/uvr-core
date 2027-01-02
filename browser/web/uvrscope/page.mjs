@@ -23,7 +23,7 @@
  * the seed comes from the seed element (the recorded story's seed on
  * the live pipe initially; `DEFAULT_SEED` on the fixture corpora).
  * `onBufferEnd: "hold"` (default) holds by the player's own clamp;
- * `"loop"` re-opens explicitly. Quiet load: one paint at playhead zero,
+ * `"loop"` re-opens explicitly. Quiet load: one paint at video zero,
  * no dispatch, until the operator presses a control.
  *
  * Carried under the RaftScope port's ISC carriage law (decision-log
@@ -45,6 +45,8 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 import { DEFAULT_SEED } from "../tape/rng.mjs";
+import { parsePlaybackConfig } from "./playback-config.mjs";
+import { compilePlanFromBlocks, overlayBalls } from "./display-plan.mjs";
 import {
   COMMAND_EVENT,
   PLAYHEAD_EVENT,
@@ -61,7 +63,7 @@ import {
   readFixtureSlabs,
   tapeOpenFrame,
 } from "./transport.mjs";
-import { displayEnd, factRowTimes, readTimelineBlocks } from "./timeline-contract.mjs";
+import { readTimelineBlocks } from "./timeline-contract.mjs";
 import { createFixtureTransform, createTimelineTransform } from "./transform-seam.mjs";
 
 /** The committed tape fixture: the mock transport's blocks. */
@@ -82,11 +84,11 @@ const STORY_TAPE_URL = new URL("../tape/story-tape-uvr-default.json", import.met
  */
 
 /**
- * The page's handle: where the playhead is, which end law runs, and
+ * The page's handle: where the video clock is, which end law runs, and
  * how to detach the subscriptions.
  *
  * @typedef {object} UvrscopePage
- * @property {() => number} playhead the current playhead, logical ms
+ * @property {() => number} videoMs the current video time, display ms
  * @property {BufferEnd} bufferEnd the end law this page runs
  * @property {() => void} stop detach every subscription and close the seams
  */
@@ -170,19 +172,21 @@ export function defaultOpenFrame(topology) {
 }
 
 /**
- * The page-owned status projection. Tape words are facts, never the authority
- * for transport phase or the exact frame playhead.
+ * The page-owned status projection. The prefix names BOTH clocks —
+ * video time (the slider's axis) and tape time (`tapeAt(videoMs)`) —
+ * and tape words append facts only: they never override the phase,
+ * video time or tape time.
  *
  * @param {object} spec
  * @param {"playing" | "paused"} spec.phase
- * @param {number} spec.playheadMs
- * @param {number} spec.bufferFromMs
- * @param {number} spec.bufferMs
+ * @param {number} spec.videoMs the video clock
+ * @param {number} spec.tapeMs tape time at the video clock
+ * @param {number} spec.planEnd the compiled plan's video end
  * @param {string} [spec.words]
  * @returns {string}
  */
-export function playbackStatus({ phase, playheadMs, bufferFromMs, bufferMs, words }) {
-  const prefix = `${phase} · playhead ${(playheadMs / 1000).toFixed(3)} s of ${(bufferFromMs / 1000).toFixed(3)}–${(bufferMs / 1000).toFixed(3)} s buffered`;
+export function playbackStatus({ phase, videoMs, tapeMs, planEnd, words }) {
+  const prefix = `${phase} · video ${(videoMs / 1000).toFixed(3)} s of ${(planEnd / 1000).toFixed(3)} s · tape ${tapeMs.toFixed(3)} ms`;
   if (typeof words !== "string" || words.length === 0) {
     return prefix;
   }
@@ -215,11 +219,11 @@ export function refillFailureStatus(fault) {
 /**
  * The visible status for an exhausted tape.
  *
- * @param {number} playheadMs
+ * @param {number} videoMs the video clock at exhaustion
  * @returns {string}
  */
-export function exhaustedStatus(playheadMs) {
-  return `tape exhausted at display ${(playheadMs / 1000).toFixed(3)} s`;
+export function exhaustedStatus(videoMs) {
+  return `tape exhausted at display ${(videoMs / 1000).toFixed(3)} s`;
 }
 
 /**
@@ -271,6 +275,13 @@ export async function bootUvrscope(doc = document, options = {}) {
     throw new Error("uvrscope.html is missing its #scene, #status or uvrscope-player");
   }
 
+  // D1/D13: parse, validate and freeze the author's thirteen
+  // attributes BEFORE any Worker is constructed and before any
+  // animation frame exists. A malformed declaration fails closed by
+  // name here — the loud catch below shows it in #status, no rAF and
+  // no transport follow.
+  const config = parsePlaybackConfig(host);
+
   // THE DEFAULT IS THE LIVE STORY PIPE: the real Worker (which spools
   // THE story from the scenario channel) and the REAL wasm transform.
   // `pipeline: "story"` keeps the pre-recorded tape, `pipeline:
@@ -312,8 +323,10 @@ export async function bootUvrscope(doc = document, options = {}) {
   /** @type {import("./renderer.mjs").TimelineRow[]} */
   let rows = [];
   let resolver = createEmptyResolver();
+  /** @type {import("./display-plan.mjs").DisplayPlan | null} the compiled display plan */
+  let plan = null;
   /** @type {ReturnType<typeof createPlayer>} */
-  let player = createPlayer({ eventTimes: [], bufferMs: 1 });
+  let player = createPlayer({ beats: [], end: 1, tapeAt: (videoMs) => videoMs, tapeEnd: 1 });
   let refillPending = false;
   let generation = 0;
   /** @type {string | null} */
@@ -330,62 +343,73 @@ export async function bootUvrscope(doc = document, options = {}) {
   }
 
   /**
-   * Installs a resolved TIMELINE: blocks, the flat row stream, the
-   * resolver over them. Blocks only — the PLAYER is grown through
-   * `noteRefill` on refill (recreating it would leave the component
-   * bound to a stale instance: the observed clamp/max staleness), and
-   * created fresh only by an OPEN.
+   * Installs a resolved TIMELINE and compiles the display plan over
+   * it: blocks, the flat row stream, the resolver, and the frozen
+   * plan (append-only when a previous plan is supplied). Blocks only —
+   * the PLAYER is grown through `noteRefill` on refill (recreating it
+   * would leave the component bound to a stale instance: the observed
+   * clamp/max staleness), and created fresh only by an OPEN.
    *
    * @param {import("./timeline-contract.mjs").TimelineBlock[]} nextBlocks
-   * @returns {void}
+   * @param {import("./display-plan.mjs").DisplayPlan | null} [previousPlan] the prior plan on refill (append-only compile)
+   * @returns {import("./display-plan.mjs").DisplayPlan} the frozen plan just installed
    */
-  const installTimeline = (nextBlocks) => {
+  const installTimeline = (nextBlocks, previousPlan = null) => {
     blocks = nextBlocks;
     rows = /** @type {import("./timeline-contract.mjs").TimelineRow[]} */ (
       blocks.flatMap((block) => block.rows)
     );
+    plan = compilePlanFromBlocks(blocks, config, previousPlan);
     resolver = createRowResolver(rows);
+    return plan;
   };
 
   /**
-   * An OPEN creates the player over the fresh buffer: FACT-row
-   * instants (ticks are never stepped) and the buffer end at the last
-   * block's `to`.
+   * An OPEN creates the player over the fresh plan: the plan's display
+   * beats, its video end, and its tape axis for the refill law.
    *
+   * @param {import("./display-plan.mjs").DisplayPlan} compiled
    * @returns {void}
    */
-  const installPlayer = () => {
-    const last = blocks[blocks.length - 1];
+  const installPlayer = (compiled) => {
     player = createPlayer({
-      eventTimes: factRowTimes(blocks),
-      bufferMs: last === undefined ? 1 : displayEnd(last),
+      beats: compiled.beats,
+      end: compiled.end,
+      tapeAt: compiled.tapeAt,
+      tapeEnd: compiled.tapeEnd,
     });
   };
 
   /**
-   * Folds nothing: resolves the display at the playhead, upserts it
-   * into the DOM (identity-preserving), and speaks the `words` subject
-   * into the live region.
+   * Strict `Scene(x)`: resolve facts at `tapeAt(videoMs)`, overlay the
+   * active ball clips at `videoMs`, upsert into the DOM
+   * (identity-preserving), and speak the `words` subject into the live
+   * region. No preview, no look-ahead.
    *
-   * @param {number} playheadMs
+   * @param {number} videoMs
    * @param {"playing" | "paused"} phase
    * @returns {void}
    */
-  const draw = (playheadMs, phase) => {
-    if (blocks.length === 0) {
+  const draw = (videoMs, phase) => {
+    if (plan === null) {
       return;
     }
-    const display = resolver.at(playheadMs);
-    renderer.apply(display, { paused: phase !== "playing", t: playheadMs });
+    const tapeMs = plan.tapeAt(videoMs);
+    const display = resolver.at(tapeMs);
+    overlayBalls(display, plan, videoMs);
+    renderer.apply(display, {
+      paused: phase !== "playing",
+      t: videoMs,
+      tapeMs,
+      arcWindowMs: config.timeoutArcWindowMs,
+    });
     const wordsEntry = display.get("words");
     const wordsDraw = wordsEntry === undefined ? null : wordsEntry.draw;
-    const first = blocks[0];
-    const last = blocks[blocks.length - 1];
     const playback = playbackStatus({
       phase,
-      playheadMs,
-      bufferFromMs: first?.display_from ?? 0,
-      bufferMs: last === undefined ? 1 : displayEnd(last),
+      videoMs,
+      tapeMs,
+      planEnd: plan.end,
       words: wordsDraw !== null && wordsDraw.kind === "words" ? wordsDraw.text : undefined,
     });
     status.textContent = statusNotice === null ? playback : `${statusNotice} · ${playback}`;
@@ -408,6 +432,17 @@ export async function bootUvrscope(doc = document, options = {}) {
         seed: requestedSeed,
         topology,
         scenario: scenarioForPipeline(pipeline),
+        // The four HTML-author host timeout attributes ride the open
+        // frame to the generator: tape_open -> schema -> backend ->
+        // generator -> createTimeoutHost. Absent (fixture corpora) the
+        // generator keeps its defaults; present they are validated by
+        // the same JTD contract at every seam.
+        timeouts: {
+          heartbeat_interval_ms: config.heartbeatIntervalMs,
+          election_timeout_unit_ms: config.electionTimeoutUnitMs,
+          election_alarm_min_ms: config.alarmMinMs,
+          election_alarm_max_ms: config.alarmMaxMs,
+        },
       })),
     );
     if (openGeneration !== generation) return;
@@ -417,17 +452,18 @@ export async function bootUvrscope(doc = document, options = {}) {
     }
     tapeBuffer = [reply];
     runId = reply.run_id;
-    installTimeline(seam.transform(tapeBuffer));
-    installPlayer();
-    host.attach(player, { seed: requestedSeed });
-    draw(player.state().playheadMs, player.state().phase);
+    const compiled = installTimeline(seam.transform(tapeBuffer));
+    installPlayer(compiled);
+    host.attach(player, { seed: requestedSeed, config });
+    draw(player.state().videoMs, player.state().phase);
   };
 
   /**
-   * The refill law: at 80 % of the buffered window ask for the next
-   * TAPE block, transform the whole buffer ONCE (I7), and splice the
-   * new timeline blocks on — the prefix never moves because the seam
-   * serves the same frozen objects. The latch releases in `finally`
+   * The refill law: at 80 % of the buffered TAPE extent ask for the
+   * next TAPE block, transform the whole buffer ONCE (I7), and
+   * recompile the plan APPEND-ONLY — the previous plan's fact map and
+   * clip windows are preserved byte-for-byte, so every previously
+   * available `Scene(x)` is unchanged. The latch releases in `finally`
    * and a rejected send releases the player's latch too (Q6-D2); the
    * real service generates forever, and the fixture mock's named
    * refusal marks the tape exhausted (design §5).
@@ -449,33 +485,33 @@ export async function bootUvrscope(doc = document, options = {}) {
       if (refillGeneration !== generation) return;
       if (reply._type !== "slab") {
         player.noteExhausted();
-        statusNotice = exhaustedStatus(player.state().playheadMs);
-        draw(player.state().playheadMs, player.state().phase);
+        statusNotice = exhaustedStatus(player.state().videoMs);
+        draw(player.state().videoMs, player.state().phase);
         if (onBufferEnd === "loop") {
           refillPending = false;
           await open(seed);
         }
         return;
       }
-      const prefixLength = blocks.length;
+      const previousPlan = plan;
       tapeBuffer.push(reply);
       const grown = seam.transform(tapeBuffer);
-      const spliced = grown.slice(prefixLength);
-      installTimeline(grown); // the prefix is byte-identical on growth (I7)
-      const grownLast = grown[grown.length - 1];
+      const compiled = installTimeline(grown, previousPlan); // append-only: the prefix never moves (I7)
       player.noteRefill({
-        eventTimes: factRowTimes(spliced),
-        bufferMs: grownLast === undefined ? player.state().bufferMs : displayEnd(grownLast),
+        beats: compiled.beats,
+        end: compiled.end,
+        tapeAt: compiled.tapeAt,
+        tapeEnd: compiled.tapeEnd,
       });
       statusNotice = null;
       host.sync();
-      draw(player.state().playheadMs, player.state().phase);
+      draw(player.state().videoMs, player.state().phase);
     } catch (fault) {
       // Q6-D2: never leave either latch set on a rejected send.
       if (refillGeneration === generation) {
         player.noteRefillFailed();
         statusNotice = refillFailureStatus(fault);
-        draw(player.state().playheadMs, player.state().phase);
+        draw(player.state().videoMs, player.state().phase);
       }
       console.error("refill rejected", fault);
     } finally {
@@ -484,7 +520,7 @@ export async function bootUvrscope(doc = document, options = {}) {
   };
 
   const playheadSubscription = subscribePlayerEvent(host, PLAYHEAD_EVENT, (detail) => {
-    draw(detail.playheadMs, detail.phase);
+    draw(detail.videoMs, detail.phase);
     void maybeRefill();
   });
   const seedSubscription = subscribePlayerEvent(host, COMMAND_EVENT, (detail) => {
@@ -492,7 +528,7 @@ export async function bootUvrscope(doc = document, options = {}) {
       statusNotice = null;
       void open(detail.seed).catch((fault) => {
         statusNotice = bootRefusalStatus(fault);
-        draw(player.state().playheadMs, "paused");
+        draw(player.state().videoMs, "paused");
         console.error("uvrscope failed to boot", fault);
       });
     } else {
@@ -503,7 +539,7 @@ export async function bootUvrscope(doc = document, options = {}) {
   await open(seed);
 
   return {
-    playhead: () => player.state().playheadMs,
+    videoMs: () => player.state().videoMs,
     bufferEnd: onBufferEnd,
     stop: () => {
       generation += 1;

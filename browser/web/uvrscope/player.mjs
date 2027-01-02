@@ -29,6 +29,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 import { clamp } from "./geometry.mjs";
+import { DEFAULT_PLAYBACK_CONFIG } from "./playback-config.mjs";
 
 /**
  * The player's closed command alphabet — this ticket's FICTIONAL
@@ -45,43 +46,35 @@ export const PLAYER_SPEEDS = Object.freeze([1, 2, 4]);
 /** The refill trigger: the buffer asks at 80 % of its window (entry 26). */
 export const REFILL_THRESHOLD = 0.8;
 
-/**
- * The one pacing contract. Tape and timeline share logical milliseconds; the
- * browser owns only the rendered frame grid and the original wall-to-model
- * base. There are no display beats and no second time warp.
- *
- * @type {Readonly<{
- *   logicalMsPerWallMs: number,
- *   framesPerSecond: number,
- *   frameGapRebaseMs: number,
- *   electionTimeoutMs: number,
- *   timeoutArcWindowMs: number,
- *   easing: string,
- * }>}
- */
-export const PACING = Object.freeze({
-  logicalMsPerWallMs: 0.01,
-  framesPerSecond: 60,
-  frameGapRebaseMs: 500,
-  electionTimeoutMs: 100,
-  timeoutArcWindowMs: 200,
-  easing: "linear",
-});
+/** One deterministic Play frame at the default declaration's frame rate. */
+export const FRAME_MS = 1000 / DEFAULT_PLAYBACK_CONFIG.framesPerSecond;
 
-/** One deterministic Play frame at the pinned frame rate. */
-export const FRAME_MS = 1000 / PACING.framesPerSecond;
+/**
+ * The video milliseconds one published Play frame advances: the
+ * browser-owned frame clock's `R × m / F` (UX.md's
+ * `DISPLAY_MS_PER_FRAME`). Speed changes this step for subsequent
+ * frames only; they never move the current video time and never
+ * recompile the display plan.
+ *
+ * @param {number} speed the closed speed set's multiplier (1, 2, 4)
+ * @param {Readonly<{ displayMsPerWallSecond: number, framesPerSecond: number }>} [config] the frozen playback configuration
+ * @returns {number} display milliseconds
+ */
+export function videoFrameStep(speed, config = DEFAULT_PLAYBACK_CONFIG) {
+  return (config.displayMsPerWallSecond * speed) / config.framesPerSecond;
+}
 
 /**
  * The fixed frame clock. `requestAnimationFrame` supplies timestamps; this
  * clock decides when a whole frame has elapsed. Half frames publish nothing,
- * 120 Hz callbacks produce 60 Play frames per second, and a gap of 500 ms or
- * more rebases without advancing.
+ * a 120 Hz callback stream yields 60 Play frames per second at the default
+ * `F`, and a gap of `frameGapRebaseMs` or more rebases without advancing.
  *
- * @param {Readonly<{ framesPerSecond: number, frameGapRebaseMs: number }>} [pacing]
+ * @param {Readonly<{ framesPerSecond: number, frameGapRebaseMs: number }>} [config] the frozen playback configuration
  * @returns {{ reset: (now: number) => void, tick: (now: number) => number }}
  */
-export function createFrameClock(pacing = PACING) {
-  const quantumMs = 1000 / pacing.framesPerSecond;
+export function createFrameClock(config = DEFAULT_PLAYBACK_CONFIG) {
+  const quantumMs = 1000 / config.framesPerSecond;
   /** @type {number | null} */
   let lastAt = null;
   let carryMs = 0;
@@ -100,7 +93,7 @@ export function createFrameClock(pacing = PACING) {
         return 0;
       }
       lastAt = now;
-      if (wallMs + 1e-7 >= pacing.frameGapRebaseMs) {
+      if (wallMs + 1e-7 >= config.frameGapRebaseMs) {
         carryMs = 0;
         return 0;
       }
@@ -110,41 +103,6 @@ export function createFrameClock(pacing = PACING) {
       return frames;
     },
   };
-}
-
-/**
- * The original wall-to-model base: logical milliseconds per wall millisecond
- * at speed 1.
- *
- * @param {Readonly<{ logicalMsPerWallMs: number }>} [pacing]
- * @returns {number}
- */
-export function pacingRatio(pacing = PACING) {
-  return pacing.logicalMsPerWallMs;
-}
-
-/**
- * The logical window one slice of wall time is worth at one speed.
- *
- * @param {number} wallMs elapsed wall time
- * @param {number} [speed] the closed speed set's multiplier
- * @param {Readonly<{ logicalMsPerWallMs: number }>} [pacing]
- * @returns {number} logical milliseconds
- */
-export function playheadStep(wallMs, speed = 1, pacing = PACING) {
-  return wallMs * pacingRatio(pacing) * speed;
-}
-
-/**
- * How much wall time a logical span takes at one speed.
- *
- * @param {number} logicalMs the logical span
- * @param {number} [speed] the closed speed set's multiplier
- * @param {Readonly<{ logicalMsPerWallMs: number }>} [pacing]
- * @returns {number} wall milliseconds
- */
-export function flightWallMs(logicalMs, speed = 1, pacing = PACING) {
-  return logicalMs / pacingRatio(pacing) / speed;
 }
 
 /** The command bus's event name. */
@@ -159,7 +117,7 @@ export const PLAYHEAD_EVENT = "uvrscope:playhead";
  *
  * @typedef {{ command: "play" | "pause" | "step" }
  *   | { command: "speed", speed: number }
- *   | { command: "scrub", playheadMs: number }
+ *   | { command: "scrub", videoMs: number }
  *   | { command: "seed", seed: string }} CommandDetail
  */
 
@@ -167,7 +125,7 @@ export const PLAYHEAD_EVENT = "uvrscope:playhead";
  * One playhead detail: where the player is, in words a receiver can
  * check.
  *
- * @typedef {{ playheadMs: number, phase: "playing" | "paused", speed: number }} PlayheadDetail
+ * @typedef {{ videoMs: number, phase: "playing" | "paused", speed: number }} PlayheadDetail
  */
 
 /**
@@ -175,9 +133,9 @@ export const PLAYHEAD_EVENT = "uvrscope:playhead";
  *
  * @typedef {object} PlayerState
  * @property {"playing" | "paused"} phase
- * @property {number} playheadMs
+ * @property {number} videoMs the video clock's current position (the plan's axis)
  * @property {number} speed
- * @property {number} bufferMs the buffered window's end
+ * @property {number} bufferMs the compiled plan's video end (the slider maximum)
  * @property {number} nextIndex the slab index the buffer asks for next
  * @property {boolean} awaitingRefill a request is in flight
  * @property {boolean} exhausted the backend has no more slabs to give
@@ -215,7 +173,7 @@ export function validatePlayerEvent(detail) {
     pause: ["command"],
     step: ["command"],
     speed: ["command", "speed"],
-    scrub: ["command", "playheadMs"],
+    scrub: ["command", "videoMs"],
     seed: ["command", "seed"],
   };
   const keys = allowed[record.command] ?? ["command"];
@@ -232,8 +190,8 @@ export function validatePlayerEvent(detail) {
     }
   }
   if (record.command === "scrub") {
-    if (typeof record.playheadMs !== "number" || !Number.isFinite(record.playheadMs)) {
-      errors.push(`playheadMs: must be a finite number, got ${JSON.stringify(record.playheadMs)}`);
+    if (typeof record.videoMs !== "number" || !Number.isFinite(record.videoMs)) {
+      errors.push(`videoMs: must be a finite number, got ${JSON.stringify(record.videoMs)}`);
     }
   }
   if (record.command === "seed") {
@@ -258,8 +216,8 @@ export function validatePlayheadEvent(detail) {
   const record = /** @type {Record<string, unknown>} */ (detail);
   /** @type {string[]} */
   const errors = [];
-  if (typeof record.playheadMs !== "number" || !Number.isFinite(record.playheadMs) || record.playheadMs < 0) {
-    errors.push(`playheadMs: must be a finite number of at least 0, got ${JSON.stringify(record.playheadMs)}`);
+  if (typeof record.videoMs !== "number" || !Number.isFinite(record.videoMs) || record.videoMs < 0) {
+    errors.push(`videoMs: must be a finite number of at least 0, got ${JSON.stringify(record.videoMs)}`);
   }
   if (record.phase !== "playing" && record.phase !== "paused") {
     errors.push(`phase: ${JSON.stringify(record.phase)} is outside the closed set`);
@@ -345,14 +303,17 @@ export function subscribePlayerEvent(target, type, handler) {
 }
 
 /**
- * The pure state machine: one command in, one frozen state out.
+ * The pure state machine: one command in, one frozen state out. Step
+ * selects the next distinct display beat greater than the current
+ * video time and stays paused; scrub clamps video time to the plan and
+ * pauses; seed resets video time to zero and stays paused.
  *
  * @param {PlayerState} state the current state
  * @param {CommandDetail} detail the command
- * @param {readonly number[]} eventTimes the tape's distinct event times, ascending
+ * @param {readonly number[]} beats the plan's display beats, ascending
  * @returns {PlayerState} the next state
  */
-export function reducePlayerState(state, detail, eventTimes) {
+export function reducePlayerState(state, detail, beats) {
   const errors = validatePlayerEvent(detail);
   if (errors.length > 0) {
     throw new Error(`invalid player command: ${JSON.stringify(errors[0])}`);
@@ -361,15 +322,15 @@ export function reducePlayerState(state, detail, eventTimes) {
     case "play":
       return structuralState({
         ...state,
-        phase: state.playheadMs >= state.bufferMs ? "paused" : "playing",
+        phase: state.videoMs >= state.bufferMs ? "paused" : "playing",
       });
     case "pause":
       return structuralState({ ...state, phase: "paused" });
     case "step": {
-      const next = eventTimes.find((time) => time > state.playheadMs);
+      const next = beats.find((beat) => beat > state.videoMs);
       return structuralState({
         ...state,
-        playheadMs: next === undefined ? state.playheadMs : next,
+        videoMs: next === undefined ? state.videoMs : next,
         phase: "paused",
       });
     }
@@ -378,11 +339,11 @@ export function reducePlayerState(state, detail, eventTimes) {
     case "scrub":
       return structuralState({
         ...state,
-        playheadMs: clamp(detail.playheadMs, 0, state.bufferMs),
+        videoMs: clamp(detail.videoMs, 0, state.bufferMs),
         phase: "paused",
       });
     case "seed":
-      return structuralState({ ...state, playheadMs: 0, phase: "paused" });
+      return structuralState({ ...state, videoMs: 0, phase: "paused" });
     default:
       throw new Error(`invalid player command: ${JSON.stringify(/** @type {{ command: string }} */ (detail).command)}`);
   }
@@ -411,36 +372,51 @@ function mergeTimes(existing, added) {
 }
 
 /**
- * The player instance: the state machine bound to one buffer's shape.
- * The buffer ALREADY holds slab zero when the player is created
- * (`nextIndex` starts at 1), matching the opened transport.
+ * The player instance: the state machine bound to one compiled
+ * display plan's explicit shape — beats, the plan's video end, and the
+ * tape axis (`tapeAt`/`tapeEnd`) the 80 % refill law reads. There is
+ * no silent default equating video time with tape time; a direct unit
+ * test constructs an identity plan explicitly. The buffer ALREADY
+ * holds slab zero when the player is created (`nextIndex` starts at 1),
+ * matching the opened transport.
  *
  * @param {object} spec
- * @param {readonly number[]} spec.eventTimes the buffered tape's distinct event times, ascending
- * @param {number} spec.bufferMs the buffered window's end
+ * @param {readonly number[]} spec.beats the plan's display beats, ascending
+ * @param {number} spec.end the plan's video end
+ * @param {(videoMs: number) => number} spec.tapeAt the plan's tape-time inverse
+ * @param {number} spec.tapeEnd the buffered tape's logical extent
  * @returns {{
  *   state: () => PlayerState,
  *   apply: (detail: CommandDetail) => PlayerState,
- *   advance: (logicalMs: number) => PlayerState,
+ *   advance: (videoMs: number) => PlayerState,
  *   takeRefill: () => number | null,
- *   noteRefill: (arrived: { eventTimes: readonly number[], bufferMs: number }) => void,
+ *   noteRefill: (arrived: { beats: readonly number[], end: number, tapeAt: (videoMs: number) => number, tapeEnd: number }) => void,
  *   noteExhausted: () => void,
  *   noteRefillFailed: () => void,
- *   eventTimes: () => readonly number[],
+ *   beats: () => readonly number[],
  * }}
  */
-export function createPlayer({ eventTimes, bufferMs }) {
-  if (!Number.isFinite(bufferMs) || bufferMs <= 0) {
-    throw new Error(`createPlayer: bufferMs must be a positive finite window, got ${String(bufferMs)}`);
+export function createPlayer({ beats, end, tapeAt, tapeEnd }) {
+  if (!Number.isFinite(end) || end <= 0) {
+    throw new Error(`createPlayer: end must be a positive finite plan end, got ${String(end)}`);
+  }
+  if (typeof tapeAt !== "function") {
+    throw new Error("createPlayer: tapeAt must be the plan's tape-time inverse");
+  }
+  if (!Number.isFinite(tapeEnd) || tapeEnd <= 0) {
+    throw new Error(`createPlayer: tapeEnd must be a positive finite tape extent, got ${String(tapeEnd)}`);
   }
   /** @type {number[]} */
-  let times = mergeTimes([], eventTimes);
+  let beatList = mergeTimes([], beats);
+  /** @type {(videoMs: number) => number} */
+  let tapeAxis = tapeAt;
+  let tapeExtent = tapeEnd;
   /** @type {PlayerState} */
   let state = structuralState({
     phase: "paused",
-    playheadMs: 0,
+    videoMs: 0,
     speed: 1,
-    bufferMs,
+    bufferMs: end,
     nextIndex: 1,
     awaitingRefill: false,
     exhausted: false,
@@ -450,22 +426,22 @@ export function createPlayer({ eventTimes, bufferMs }) {
     state: () => state,
 
     apply: (detail) => {
-      state = reducePlayerState(state, detail, times);
+      state = reducePlayerState(state, detail, beatList);
       return state;
     },
 
-    advance: (logicalMs) => {
+    advance: (videoMs) => {
       if (state.phase !== "playing") {
         return state;
       }
-      if (!Number.isFinite(logicalMs) || logicalMs < 0) {
-        throw new Error(`advance: logicalMs must be a finite duration, got ${String(logicalMs)}`);
+      if (!Number.isFinite(videoMs) || videoMs < 0) {
+        throw new Error(`advance: videoMs must be a finite duration, got ${String(videoMs)}`);
       }
-      const moved = state.playheadMs + logicalMs;
+      const moved = state.videoMs + videoMs;
       if (moved >= state.bufferMs) {
-        state = structuralState({ ...state, playheadMs: state.bufferMs, phase: "paused" });
+        state = structuralState({ ...state, videoMs: state.bufferMs, phase: "paused" });
       } else {
-        state = structuralState({ ...state, playheadMs: moved });
+        state = structuralState({ ...state, videoMs: moved });
       }
       return state;
     },
@@ -474,7 +450,9 @@ export function createPlayer({ eventTimes, bufferMs }) {
       if (state.exhausted || state.awaitingRefill) {
         return null;
       }
-      if (state.playheadMs < REFILL_THRESHOLD * state.bufferMs) {
+      // The refill law is transport policy over the TAPE extent: at
+      // 80 % of the buffered tape the buffer asks for the next slab.
+      if (tapeAxis(state.videoMs) < REFILL_THRESHOLD * tapeExtent) {
         return null;
       }
       state = structuralState({ ...state, awaitingRefill: true });
@@ -482,10 +460,12 @@ export function createPlayer({ eventTimes, bufferMs }) {
     },
 
     noteRefill: (arrived) => {
-      times = mergeTimes(times, arrived.eventTimes);
+      beatList = mergeTimes(beatList, arrived.beats);
+      tapeAxis = arrived.tapeAt;
+      tapeExtent = arrived.tapeEnd;
       state = structuralState({
         ...state,
-        bufferMs: arrived.bufferMs,
+        bufferMs: arrived.end,
         nextIndex: state.nextIndex + 1,
         awaitingRefill: false,
       });
@@ -502,7 +482,7 @@ export function createPlayer({ eventTimes, bufferMs }) {
       state = structuralState({ ...state, awaitingRefill: false });
     },
 
-    eventTimes: () => times,
+    beats: () => beatList,
   };
 }
 
@@ -520,13 +500,14 @@ const elementBase = /** @type {typeof HTMLElement} */ (
 
 /**
  * `<uvrscope-player>`: the light-DOM controls — play/pause, step, the
- * closed speed set, the time slider over the buffer, and the seed
- * element. Quiet on connect: nothing dispatches and nothing animates
+ * closed speed set, the time slider over the compiled plan, and the
+ * seed element. Quiet on connect: nothing dispatches and nothing animates
  * until the operator acts (NO auto-start). Every user action reduces
  * the state machine first, then publishes a validated command event
  * and a validated playhead event; while playing, a `requestAnimationFrame`
- * loop advances the playhead by whole 60 Hz logical frames and holds at the
- * buffer's end.
+ * loop advances video time by whole configured frame quanta
+ * (`R × m / F`) and holds exactly at the plan's end. The frozen
+ * configuration the page parsed reaches this clock through `attach`.
  */
 export class UvrscopePlayer extends elementBase {
   constructor() {
@@ -535,8 +516,10 @@ export class UvrscopePlayer extends elementBase {
     this.player = null;
     /** @type {number} */
     this.frame = 0;
+    /** @type {import("./playback-config.mjs").PlaybackConfig} the frozen playback configuration */
+    this.config = DEFAULT_PLAYBACK_CONFIG;
     /** @type {ReturnType<typeof createFrameClock>} */
-    this.frameClock = createFrameClock();
+    this.frameClock = createFrameClock(DEFAULT_PLAYBACK_CONFIG);
     /** @type {boolean} */
     this.wired = false;
     /** @type {string} */
@@ -565,15 +548,22 @@ export class UvrscopePlayer extends elementBase {
   /**
    * Binds the player instance and draws the controls. Re-binding
    * swaps the instance under the same listeners (`this.player` is
-   * read at event time).
+   * read at event time). The page passes the frozen configuration it
+   * parsed from the element's thirteen attributes; it reaches the
+   * frame clock and the per-frame video step.
    *
    * @param {ReturnType<typeof createPlayer>} player the state machine
-   * @param {{ seed?: string }} [settings] the seed element's initial string
+   * @param {{ seed?: string, config?: import("./playback-config.mjs").PlaybackConfig }} [settings] the seed element's initial string and the frozen configuration
    * @returns {void}
    */
   attach(player, settings) {
     this.player = player;
     this.seed = settings?.seed ?? this.seed;
+    if (settings?.config !== undefined) {
+      this.config = settings.config;
+      this.frameClock = createFrameClock(settings.config);
+      this.stopLoop();
+    }
     this.render();
     this.wire();
     if (this.seedInput !== null && settings?.seed !== undefined) {
@@ -598,10 +588,10 @@ export class UvrscopePlayer extends elementBase {
     const state = player.state();
     if (this.slider !== null) {
       this.slider.max = String(state.bufferMs);
-      this.slider.value = String(state.playheadMs);
+      this.slider.value = String(state.videoMs);
     }
     if (this.output !== null) {
-      this.output.value = `${(state.playheadMs / 1000).toFixed(3)} s of ${(state.bufferMs / 1000).toFixed(3)} s`;
+      this.output.value = `${(state.videoMs / 1000).toFixed(3)} s of ${(state.bufferMs / 1000).toFixed(3)} s`;
     }
     if (this.toggleButton !== null) {
       this.toggleButton.textContent = state.phase === "playing" ? "Pause" : "Play";
@@ -727,7 +717,7 @@ export class UvrscopePlayer extends elementBase {
     });
 
     this.slider.addEventListener("input", () => {
-      run(/** @type {CommandDetail} */ ({ command: "scrub", playheadMs: Number(this.slider?.value ?? 0) }));
+      run(/** @type {CommandDetail} */ ({ command: "scrub", videoMs: Number(this.slider?.value ?? 0) }));
     });
 
     this.speedSelect.addEventListener("change", () => {
@@ -757,17 +747,18 @@ export class UvrscopePlayer extends elementBase {
     }
     const state = player.state();
     publishPlayerEvent(this, PLAYHEAD_EVENT, {
-      playheadMs: state.playheadMs,
+      videoMs: state.videoMs,
       phase: state.phase,
       speed: state.speed,
     });
   }
 
   /**
-   * The play loop: consume whole 60 Hz frame quanta, map each through the
-   * original wall-to-model base and current speed, publish once per rendered
-   * frame and hold exactly at the buffer's end. A gap of 500 ms or more
-   * rebases without advance.
+   * The play loop: consume whole configured frame quanta from the
+   * frozen configuration, advance video time by `R × m / F` per
+   * quantum, publish once per rendered frame and hold exactly at the
+   * plan's end. A callback gap at or above `frameGapRebaseMs` rebases
+   * without advance; paused wall time never accumulates.
    *
    * @returns {void}
    */
@@ -784,8 +775,9 @@ export class UvrscopePlayer extends elementBase {
       }
       const frames = this.frameClock.tick(now);
       if (frames > 0) {
+        const quantum = videoFrameStep(player.state().speed, this.config);
         for (let index = 0; index < frames; index += 1) {
-          player.advance(playheadStep(FRAME_MS, player.state().speed));
+          player.advance(quantum);
         }
         this.publishPlayhead();
         this.sync();

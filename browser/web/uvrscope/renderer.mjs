@@ -44,7 +44,6 @@
  * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
-import { PACING } from "./player.mjs";
 import {
   ARC_WIDTH,
   LOGS,
@@ -345,17 +344,21 @@ export function leadArcPath(circle, v) {
 }
 
 /**
- * The original per-server timeout-arc rule. The primary's infinite alarm is
- * full; a stopped server's zero alarm is empty; every other server drains
- * linearly over two original 100 ms election-timeout intervals.
+ * The original per-server timeout-arc rule, driven by TAPE time. The
+ * primary's infinite alarm is full; a stopped server's zero alarm is
+ * empty; every other server drains linearly over the configured
+ * window (`2 × electionTimeoutUnitMs`, from the frozen declaration).
+ * Because a fact hold freezes tape time while video time advances, a
+ * hold freezes the countdown — arcs never read video time.
  *
- * @param {number} alarmMs the server's alarm instant
- * @param {number} nowMs the current logical playhead
+ * @param {number} alarmMs the server's alarm instant (tape time)
+ * @param {number} nowMs the current tape time (`tapeAt(videoMs)`)
  * @param {boolean} primary whether the server is currently primary
  * @param {boolean} down whether the server is stopped
+ * @param {number} windowMs the configured arc denominator (`2 × electionTimeoutUnitMs`)
  * @returns {number} the clamped arc fraction
  */
-export function timeoutArcFraction(alarmMs, nowMs, primary, down) {
+export function timeoutArcFraction(alarmMs, nowMs, primary, down, windowMs) {
   if (primary) {
     return 1;
   }
@@ -365,7 +368,7 @@ export function timeoutArcFraction(alarmMs, nowMs, primary, down) {
   if (!Number.isFinite(alarmMs) || !Number.isFinite(nowMs)) {
     return 0;
   }
-  return clamp((alarmMs - nowMs) / PACING.timeoutArcWindowMs, 0, 1);
+  return clamp((alarmMs - nowMs) / windowMs, 0, 1);
 }
 
 /**
@@ -399,11 +402,14 @@ function setText(node, text) {
  * in place every frame — zero teardown, no signature gate (Q6-B and
  * Q6-C are dead by construction). The only removals are semantic
  * `take`s and cells that leave the moved log window. `viewState.t` is
- * the frame's playhead — the lerp reads it; `viewState.paused` drives
+ * the frame's VIDEO time — ball-clip fraction keys are read against it;
+ * `viewState.tapeMs` is `tapeAt(videoMs)` — timeout arcs count down in
+ * tape time; `viewState.arcWindowMs` is the configured arc
+ * denominator; `viewState.paused` drives
  * the pause glyph and the paused direction arrows.
  *
  * @param {SVGSVGElement} root the scene's SVG element
- * @returns {{ apply: (display: Display, viewState: { paused: boolean, t: number }) => { created: number, updated: number, removed: number, drawn: number } }}
+ * @returns {{ apply: (display: Display, viewState: { paused: boolean, t: number, tapeMs: number, arcWindowMs: number }) => { created: number, updated: number, removed: number, drawn: number } }}
  */
 export function createTimelineRenderer(root) {
   /** The persistent subject -> element cache: the identity law lives here. */
@@ -531,7 +537,7 @@ export function createTimelineRenderer(root) {
    * @param {string} kind
    * @param {DisplayEntry} entry
    * @param {number} serverCount
-   * @param {{ paused: boolean, t: number }} viewState
+   * @param {{ paused: boolean, t: number, tapeMs: number, arcWindowMs: number }} viewState
    * @param {number} firstSlot
    * @param {Map<number, import("./timeline-contract.mjs").TimelineDraw>} serverStates
    * @returns {void}
@@ -584,10 +590,11 @@ export function createTimelineRenderer(root) {
       const server = serverStates.get(draw.node);
       const lastKey = entry.keys?.[entry.keys.length - 1];
       const fraction = timeoutArcFraction(
-        lastKey?.at ?? viewState.t,
-        viewState.t,
+        lastKey?.at ?? viewState.tapeMs,
+        viewState.tapeMs,
         server?.kind === "server" && server.role === "primary",
         server?.kind === "server" && server.down,
+        viewState.arcWindowMs,
       );
       element.setAttribute("d", leadArcPath(serverSpec(draw.node, count), fraction));
       return;

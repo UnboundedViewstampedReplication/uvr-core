@@ -14,9 +14,9 @@ import {
   deliverPlayerEvent,
 } from "../web/uvrscope/player.mjs";
 
-/** A ten-thousand-logical-ms buffer with three distinct event times. */
+/** A ten-thousand-display-ms plan with three distinct beats and an explicit identity tape axis. */
 function freshPlayer() {
-  return createPlayer({ eventTimes: [100, 200, 350], bufferMs: 10_000 });
+  return createPlayer({ beats: [100, 200, 350], end: 10_000, tapeAt: (videoMs) => videoMs, tapeEnd: 10_000 });
 }
 
 /** Registers this battery's tests with the shared harness. */
@@ -40,7 +40,6 @@ export function registerUvrscopePlayerTests() {
     const player = freshPlayer();
     const state = player.state();
     assertEqual(state.phase, "paused", "nothing plays before the operator says so");
-    assertEqual(state.playheadMs, 0, "the playhead rests at logical zero");
     assertEqual(state.speed, 1, "the default speed is 1x");
     assert(Object.isFrozen(state), "the state snapshot is frozen");
   });
@@ -62,7 +61,7 @@ export function registerUvrscopePlayerTests() {
     player.advance(1);
     assertEqual(player.takeRefill(), 1, "at exactly 80 % the buffer asks for slab one");
     assertEqual(player.takeRefill(), null, "the request is not repeated while it is in flight");
-    player.noteRefill({ eventTimes: [10_100, 10_200], bufferMs: 20_000 });
+    player.noteRefill({ beats: [10_100, 10_200], end: 20_000, tapeAt: (videoMs) => videoMs, tapeEnd: 20_000 });
     assertEqual(player.state().nextIndex, 2, "the arrived slab advances the next index");
     player.advance(8_000);
     assertEqual(player.takeRefill(), 2, "at 80 % of the grown window it asks for slab two");
@@ -95,14 +94,14 @@ export function registerUvrscopePlayerTests() {
     const message = assertThrows(
       () => deliverPlayerEvent(
         "uvrscope:playhead",
-        /** @type {any} */ ({ playheadMs: "soon" }),
+        /** @type {any} */ ({ videoMs: "soon" }),
         () => {
           reached += 1;
         },
       ),
       "handling re-validates and fails closed",
     );
-    assert(/playheadMs/.test(message), `the handling refusal names the field, got: ${message}`);
+    assert(/videoMs/.test(message), `the handling refusal names the field, got: ${message}`);
 
     unsubscribe();
     publishPlayerEvent(target, "uvrscope:command", { command: "step" });

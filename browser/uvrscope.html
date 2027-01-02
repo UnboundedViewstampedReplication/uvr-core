@@ -48,7 +48,22 @@
       </section>
       <section aria-labelledby="controls-heading">
         <h2 id="controls-heading">Playback</h2>
-        <uvrscope-player id="player"></uvrscope-player>
+        <uvrscope-player
+          id="player"
+          data-playback-display-ms-per-wall-second="10"
+          data-playback-frames-per-second="60"
+          data-playback-frame-gap-rebase-ms="500"
+          data-display-fact-hold-ms="0"
+          data-message-min-motion-ms="250"
+          data-message-motion-scale-percent="100"
+          data-message-tail-hold-ms="100"
+          data-message-gap-ms="0"
+          data-message-easing="linear"
+          data-heartbeat-interval-ms="50"
+          data-election-timeout-unit-ms="100"
+          data-election-alarm-min-ms="100"
+          data-election-alarm-max-ms="200">
+        </uvrscope-player>
       </section>
     </main>
     <footer class="page-footer">

@@ -14,6 +14,43 @@ import { createFixtureTransport } from "../web/uvrscope/transport.mjs";
 import { createTimelineTransform } from "../web/uvrscope/transform-seam.mjs";
 import { loadFixtureSlabs } from "./uvrscope-fixtures.mjs";
 
+/**
+ * The thirteen-attribute default declaration, exactly as
+ * `uvrscope.html` carries it (UX.md's author-facing declaration). A
+ * test host without it is a malformed page and refuses to boot — which
+ * is itself the D1/D13 contract.
+ *
+ * @type {Readonly<Record<string, string>>}
+ */
+export const PLAYBACK_DECLARATION = Object.freeze({
+  "data-playback-display-ms-per-wall-second": "10",
+  "data-playback-frames-per-second": "60",
+  "data-playback-frame-gap-rebase-ms": "500",
+  "data-display-fact-hold-ms": "0",
+  "data-message-min-motion-ms": "250",
+  "data-message-motion-scale-percent": "100",
+  "data-message-tail-hold-ms": "100",
+  "data-message-gap-ms": "0",
+  "data-message-easing": "linear",
+  "data-heartbeat-interval-ms": "50",
+  "data-election-timeout-unit-ms": "100",
+  "data-election-alarm-min-ms": "100",
+  "data-election-alarm-max-ms": "200",
+});
+
+/**
+ * Declares the default playback attributes on a test host element.
+ *
+ * @param {import("../web/uvrscope/player.mjs").UvrscopePlayer} host
+ * @returns {import("../web/uvrscope/player.mjs").UvrscopePlayer} the same host
+ */
+function declarePlayback(host) {
+  for (const [name, value] of Object.entries(PLAYBACK_DECLARATION)) {
+    host.setAttribute(name, value);
+  }
+  return host;
+}
+
 /** Registers the page battery. */
 export function registerUvrscopePageTests() {
   test("uvrscope.page.named-refill-and-boot-failures-are-visible", () => {
@@ -54,7 +91,7 @@ export function registerUvrscopePageTests() {
     const { UvrscopePlayer } = await import("../web/uvrscope/player.mjs");
     const doc = document.implementation.createHTMLDocument("uvrscope-refill-controls-test");
     doc.body.innerHTML = '<svg id="scene"></svg><p id="status"></p>';
-    const host = new UvrscopePlayer();
+    const host = declarePlayback(new UvrscopePlayer());
     host.id = "player";
     doc.body.appendChild(host);
     const slabs = await loadFixtureSlabs();
@@ -75,7 +112,7 @@ export function registerUvrscopePageTests() {
       assertEqual(slider.value, "8000", "the refill preserves the exact playhead");
       assert(output.value.includes("20.000 s"), `the Time output names the grown buffer: ${output.value}`);
       assertEqual(host.player?.state().bufferMs, 20000, "the player owns the grown buffer");
-      assertEqual(host.player?.state().playheadMs, 8000, "the refill does not move the playhead");
+      assertEqual(host.player?.state().videoMs, 8000, "the refill does not move the video clock");
     } finally {
       page?.stop();
       host.remove();
@@ -90,7 +127,7 @@ export function registerUvrscopePageTests() {
     for (const mode of /** @type {const} */ (["failure", "exhaustion"])) {
       const doc = document.implementation.createHTMLDocument(`uvrscope-${mode}-test`);
       doc.body.innerHTML = '<svg id="scene"></svg><p id="status"></p>';
-      const host = new UvrscopePlayer();
+      const host = declarePlayback(new UvrscopePlayer());
       host.id = "player";
       doc.body.appendChild(host);
       const transport = mode === "failure"
@@ -131,7 +168,7 @@ export function registerUvrscopePageTests() {
     const { UvrscopePlayer } = await import("../web/uvrscope/player.mjs");
     const doc = document.implementation.createHTMLDocument("uvrscope-seed-reset-test");
     doc.body.innerHTML = '<svg id="scene"></svg><p id="status"></p>';
-    const host = new UvrscopePlayer();
+    const host = declarePlayback(new UvrscopePlayer());
     host.id = "player";
     doc.body.appendChild(host);
     const slabs = await loadFixtureSlabs();
@@ -152,10 +189,10 @@ export function registerUvrscopePageTests() {
       applySeed.click();
       await new Promise((resolve) => setTimeout(resolve, 0));
       assertEqual(host.player?.state().phase, "paused", "Apply seed remains paused");
-      assertEqual(host.player?.state().playheadMs, 0, "Apply seed resets to logical zero");
+      assertEqual(host.player?.state().videoMs, 0, "Apply seed resets to video zero");
       assertEqual(slider.value, "0", "the Time control resets to zero");
       assertEqual(toggle.textContent, "Play", "the toggle never shows an automatic restart");
-      assertEqual(page.playhead(), 0, "the page handle agrees with the reset playhead");
+      assertEqual(page.videoMs(), 0, "the page handle agrees with the reset video time");
     } finally {
       page?.stop();
       host.remove();

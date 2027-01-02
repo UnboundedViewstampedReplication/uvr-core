@@ -152,9 +152,10 @@ function withNemesis(substrate) {
  * @param {string} [spec.runId] the run id stamped into every envelope
  * @param {number} [spec.slabMs] the slab window, logical ms; defaults to the standing 100 (about 10 s of play)
  * @param {{ cut_at: number, fault_arm_at: number, heal_at: number }} [spec.scenario] the scripted nemesis (ticket 1670); a scenario records at SCENARIO_SLAB_MS
+ * @param {{ heartbeat_interval_ms: number, election_timeout_unit_ms: number, election_alarm_min_ms: number, election_alarm_max_ms: number }} [spec.timeouts] the HTML-author host timeout configuration; absent the generator keeps its defaults
  * @returns {Promise<TapeGenerator>}
  */
-export async function createTapeGenerator({ bytes, storage, seed = DEFAULT_SEED, runId = "tape", slabMs = DEFAULT_SLAB_MS, scenario }) {
+export async function createTapeGenerator({ bytes, storage, seed = DEFAULT_SEED, runId = "tape", slabMs = DEFAULT_SLAB_MS, scenario, timeouts }) {
   if (!Number.isInteger(slabMs) || slabMs < 1 || slabMs > 0xffffffff) {
     throw new Error(`slab_ms must be a uint32 of at least 1, got ${String(slabMs)}`);
   }
@@ -254,7 +255,19 @@ export async function createTapeGenerator({ bytes, storage, seed = DEFAULT_SEED,
     onSend: (wrapper, effect, at) => timeoutHost?.send(wrapper, effect, at),
   });
   if (scenario !== undefined) {
-    timeoutHost = createTimeoutHost({ assembly, rng, onEvent: collect });
+    timeoutHost = createTimeoutHost({
+      assembly,
+      rng,
+      onEvent: collect,
+      config: timeouts === undefined
+        ? undefined
+        : {
+          heartbeatIntervalMs: timeouts.heartbeat_interval_ms,
+          electionTimeoutUnitMs: timeouts.election_timeout_unit_ms,
+          alarmMinMs: timeouts.election_alarm_min_ms,
+          alarmMaxMs: timeouts.election_alarm_max_ms,
+        },
+    });
   }
   const run = createRunClock({
     assembly,

@@ -9,6 +9,7 @@ import { registerUvrscopeGeometryTests } from "./uvrscope-geometry.mjs";
 import { registerUvrscopeTimelineTests } from "./uvrscope-timeline.mjs";
 import { registerUvrscopeRendererTests } from "./uvrscope-renderer.mjs";
 import { registerUvrscopePlayerTests } from "./uvrscope-player.mjs";
+import { registerUvrscopeDisplayPlanTests } from "./uvrscope-display-plan.mjs";
 import { registerUvrscopePageTests } from "./uvrscope-page.mjs";
 import { registerUvrscopeTransportTests } from "./uvrscope-transport.mjs";
 import { registerHostTimeoutTests } from "./host-timeouts.mjs";
@@ -24,6 +25,7 @@ export function registerUvrscopeTests() {
   registerUvrscopeTimelineTests();
   registerUvrscopeRendererTests();
   registerUvrscopePlayerTests();
+  registerUvrscopeDisplayPlanTests();
   registerUvrscopePageTests();
   registerUvrscopeTransportTests();
   registerHostTimeoutTests();

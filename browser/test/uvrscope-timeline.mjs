@@ -478,11 +478,16 @@ export function registerUvrscopeTimelineTests() {
     assert(startKey !== undefined && endKey !== undefined, "the keys exist");
     const midTarget = (startKey.at + endKey.at) / 2;
 
-    const player = createPlayer({ eventTimes: factRowTimes(blocks), bufferMs: 100_000 });
+    const player = createPlayer({
+      beats: factRowTimes(blocks),
+      end: 100_000,
+      tapeAt: (videoMs) => videoMs,
+      tapeEnd: 100_000,
+    });
     player.apply({ command: "play" });
     player.advance(midTarget);
-    const mid = player.state().playheadMs;
-    assert(mid > startKey.at && mid < endKey.at, `the playhead sits mid-keys, got ${String(mid)}`);
+    const mid = player.state().videoMs;
+    assert(mid > startKey.at && mid < endKey.at, `the video clock sits mid-keys, got ${String(mid)}`);
     assertEqual(
       lerpKeys(keys, mid),
       (mid - startKey.at) / (endKey.at - startKey.at),
@@ -491,9 +496,9 @@ export function registerUvrscopeTimelineTests() {
     const bytesAtPause = JSON.stringify(displayBytes(resolveDisplay(rows, mid)));
     player.apply({ command: "pause" });
     player.advance(4_000);
-    assertEqual(player.state().playheadMs, mid, "a paused player eats no elapsed time");
+    assertEqual(player.state().videoMs, mid, "a paused player eats no elapsed time");
     assertEqual(
-      JSON.stringify(displayBytes(resolveDisplay(rows, player.state().playheadMs))),
+      JSON.stringify(displayBytes(resolveDisplay(rows, player.state().videoMs))),
       bytesAtPause,
       "the mid-move display is byte-stable across the pause",
     );
@@ -637,8 +642,8 @@ export function registerUvrscopeTimelineTests() {
     assertEqual(clock.tick(-5), 0, "a backwards frame still advances nothing");
 
     // D2: a REJECTED refill clears the latch on both sides.
-    const player = createPlayer({ eventTimes: [0], bufferMs: 10_000 });
-    player.apply({ command: "scrub", playheadMs: 9_000 });
+    const player = createPlayer({ beats: [0], end: 10_000, tapeAt: (videoMs) => videoMs, tapeEnd: 10_000 });
+    player.apply({ command: "scrub", videoMs: 9_000 });
     assertEqual(player.takeRefill(), 1, "the first ask fires at 80 %");
     assertEqual(player.takeRefill(), null, "the latch holds while in flight");
     player.noteRefillFailed();

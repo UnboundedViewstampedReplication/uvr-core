@@ -63,7 +63,7 @@ export const TAPE_SERVICE_CONFIG = Object.freeze({
 /**
  * The request union as B0 pins it (narrowed after validation).
  *
- * @typedef {{ _type: "tape_open", seed: string, topology: { members: Array<{ system: string, node: string, weight: number }> }, scenario?: { cut_at: number, fault_arm_at: number, heal_at: number } }
+ * @typedef {{ _type: "tape_open", seed: string, topology: { members: Array<{ system: string, node: string, weight: number }> }, scenario?: { cut_at: number, fault_arm_at: number, heal_at: number }, timeouts?: { heartbeat_interval_ms: number, election_timeout_unit_ms: number, election_alarm_min_ms: number, election_alarm_max_ms: number } }
  *   | { _type: "tape_next", run_id: string, index: number }} TapeRequest
  */
 
@@ -197,6 +197,29 @@ export async function createTapeBackend({ bytes, fetchBytes = fetchUvr, storage,
             "tape_open: scenario instants must satisfy cut_at <= fault_arm_at <= heal_at",
           );
         }
+        // The host timeout semantic law: the same election constraints
+        // the page's declaration enforces, re-checked at the seam
+        // (unit <= min <= max <= 2 × unit, heartbeat < min, the
+        // uint32 arc window).
+        const timeouts = frame.timeouts;
+        if (timeouts !== undefined) {
+          const unit = timeouts.election_timeout_unit_ms;
+          const min = timeouts.election_alarm_min_ms;
+          const max = timeouts.election_alarm_max_ms;
+          const heartbeat = timeouts.heartbeat_interval_ms;
+          if (
+            !(
+              Number.isInteger(unit) && Number.isInteger(min) && Number.isInteger(max) && Number.isInteger(heartbeat) &&
+              unit >= 1 && unit <= min && min <= max && max <= 2 * unit &&
+              heartbeat < min && 2 * unit <= 0xffffffff
+            )
+          ) {
+            return refuse(
+              "",
+              "tape_open: timeouts must satisfy unit <= min <= max <= 2 × unit, heartbeat < min, 2 × unit <= 4294967295",
+            );
+          }
+        }
         // Restart at t=0 (entry 25): every open discards every live
         // universe — the old run_ids go stale by construction.
         for (const run of runs.values()) {
@@ -214,6 +237,7 @@ export async function createTapeBackend({ bytes, fetchBytes = fetchUvr, storage,
           runId,
           slabMs,
           scenario,
+          timeouts: frame.timeouts,
         });
         runs.set(runId, { generator, nextIndex: 1 });
         return answer(generator.generate());

@@ -90,8 +90,33 @@ export function validate(instance) {
           }
         }
       }
+      if ("timeouts" in instance) {
+        if (instance["timeouts"] === null || typeof instance["timeouts"] !== "object" || Array.isArray(instance["timeouts"])) {
+          e.push({instancePath: "" + "/timeouts", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/timeouts" + "/properties"});
+        } else {
+          if (!("election_alarm_max_ms" in instance["timeouts"])) e.push({instancePath: "" + "/timeouts", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/timeouts" + "/properties/election_alarm_max_ms"});
+          else {
+            if (typeof instance["timeouts"]["election_alarm_max_ms"] !== "number" || !Number.isInteger(instance["timeouts"]["election_alarm_max_ms"]) || instance["timeouts"]["election_alarm_max_ms"] < 0 || instance["timeouts"]["election_alarm_max_ms"] > 4294967295) e.push({instancePath: "" + "/timeouts" + "/election_alarm_max_ms", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/timeouts" + "/properties/election_alarm_max_ms" + "/type"});
+          }
+          if (!("election_alarm_min_ms" in instance["timeouts"])) e.push({instancePath: "" + "/timeouts", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/timeouts" + "/properties/election_alarm_min_ms"});
+          else {
+            if (typeof instance["timeouts"]["election_alarm_min_ms"] !== "number" || !Number.isInteger(instance["timeouts"]["election_alarm_min_ms"]) || instance["timeouts"]["election_alarm_min_ms"] < 0 || instance["timeouts"]["election_alarm_min_ms"] > 4294967295) e.push({instancePath: "" + "/timeouts" + "/election_alarm_min_ms", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/timeouts" + "/properties/election_alarm_min_ms" + "/type"});
+          }
+          if (!("election_timeout_unit_ms" in instance["timeouts"])) e.push({instancePath: "" + "/timeouts", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/timeouts" + "/properties/election_timeout_unit_ms"});
+          else {
+            if (typeof instance["timeouts"]["election_timeout_unit_ms"] !== "number" || !Number.isInteger(instance["timeouts"]["election_timeout_unit_ms"]) || instance["timeouts"]["election_timeout_unit_ms"] < 0 || instance["timeouts"]["election_timeout_unit_ms"] > 4294967295) e.push({instancePath: "" + "/timeouts" + "/election_timeout_unit_ms", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/timeouts" + "/properties/election_timeout_unit_ms" + "/type"});
+          }
+          if (!("heartbeat_interval_ms" in instance["timeouts"])) e.push({instancePath: "" + "/timeouts", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/timeouts" + "/properties/heartbeat_interval_ms"});
+          else {
+            if (typeof instance["timeouts"]["heartbeat_interval_ms"] !== "number" || !Number.isInteger(instance["timeouts"]["heartbeat_interval_ms"]) || instance["timeouts"]["heartbeat_interval_ms"] < 0 || instance["timeouts"]["heartbeat_interval_ms"] > 4294967295) e.push({instancePath: "" + "/timeouts" + "/heartbeat_interval_ms", schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/timeouts" + "/properties/heartbeat_interval_ms" + "/type"});
+          }
+          for (const k in instance["timeouts"]) {
+            if (k !== "election_alarm_max_ms" && k !== "election_alarm_min_ms" && k !== "election_timeout_unit_ms" && k !== "heartbeat_interval_ms") e.push({instancePath: "" + "/timeouts" + "/" + k, schemaPath: "" + "/mapping/tape_open" + "/optionalProperties/timeouts"});
+          }
+        }
+      }
       for (const k in instance) {
-        if (k !== "_type" && k !== "seed" && k !== "topology" && k !== "scenario") e.push({instancePath: "" + "/" + k, schemaPath: "" + "/mapping/tape_open"});
+        if (k !== "_type" && k !== "seed" && k !== "topology" && k !== "scenario" && k !== "timeouts") e.push({instancePath: "" + "/" + k, schemaPath: "" + "/mapping/tape_open"});
       }
     }
   } else {

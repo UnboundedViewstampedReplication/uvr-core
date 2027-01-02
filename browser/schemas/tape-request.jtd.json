@@ -39,6 +39,22 @@
               "type": "uint32"
             }
           }
+        },
+        "timeouts": {
+          "properties": {
+            "heartbeat_interval_ms": {
+              "type": "uint32"
+            },
+            "election_timeout_unit_ms": {
+              "type": "uint32"
+            },
+            "election_alarm_min_ms": {
+              "type": "uint32"
+            },
+            "election_alarm_max_ms": {
+              "type": "uint32"
+            }
+          }
         }
       }
     },

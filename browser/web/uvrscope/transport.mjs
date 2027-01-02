@@ -81,12 +81,22 @@ import { validateTapeRequest, validateTapeSlab } from "../validators.mjs";
 
 /**
  * One `tape_open` frame: seed + genesis roster, plus — on the live
- * story pipe — the scenario the backend spools THE story from. The
- * scenario is optional in the schema, so the fixture corpora open
- * without it; BOTH transports validate the same shape through the
- * barrel request validator (the mock gains this shape for free).
+ * story pipe — the scenario the backend spools THE story from, plus
+ * the four HTML-author host timeout values the generator's
+ * `createTimeoutHost` arms alarms with. Both optional in the schema,
+ * so the fixture corpora open without them; BOTH transports validate
+ * the same shape through the barrel request validator (the mock gains
+ * this shape for free).
  *
- * @typedef {{ _type: "tape_open", seed: string, topology: { members: Array<{ system: string, node: string, weight: number }> }, scenario?: TapeScenario }} TapeOpenFrame
+ * @typedef {{ _type: "tape_open", seed: string, topology: { members: Array<{ system: string, node: string, weight: number }> }, scenario?: TapeScenario, timeouts?: TapeTimeouts }} TapeOpenFrame
+ */
+
+/**
+ * The four host timeout values as they ride the wire: canonical
+ * uint32 milliseconds, validated by the same JTD contract at the
+ * page edge, the worker seam and the generator.
+ *
+ * @typedef {{ heartbeat_interval_ms: number, election_timeout_unit_ms: number, election_alarm_min_ms: number, election_alarm_max_ms: number }} TapeTimeouts
  */
 
 /**
@@ -97,13 +107,17 @@ import { validateTapeRequest, validateTapeSlab } from "../validators.mjs";
  * @param {string} spec.seed the universe's seed
  * @param {{ members: Array<{ system: string, node: string, weight: number }> }} spec.topology the genesis roster
  * @param {TapeScenario} [spec.scenario] the scripted nemesis — the live story pipe only
+ * @param {TapeTimeouts} [spec.timeouts] the HTML-author host timeout configuration
  * @returns {TapeOpenFrame}
  */
-export function tapeOpenFrame({ seed, topology, scenario }) {
+export function tapeOpenFrame({ seed, topology, scenario, timeouts }) {
   /** @type {TapeOpenFrame} */
   const frame = { _type: "tape_open", seed, topology };
   if (scenario !== undefined) {
     frame.scenario = scenario;
+  }
+  if (timeouts !== undefined) {
+    frame.timeouts = timeouts;
   }
   return frame;
 }

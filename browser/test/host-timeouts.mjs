@@ -135,7 +135,8 @@ export function registerHostTimeoutTests() {
   });
 
   test("host-timeout.primary-full-and-stopped-empty-arcs", () => {
-    assertEqual(timeoutArcFraction(Number.POSITIVE_INFINITY, 100, true, false), 1, "the primary arc is full");
-    assertEqual(timeoutArcFraction(0, 100, false, true), 0, "the stopped arc is empty");
+    assertEqual(timeoutArcFraction(Number.POSITIVE_INFINITY, 100, true, false, 200), 1, "the primary arc is full");
+    assertEqual(timeoutArcFraction(0, 100, false, true, 200), 0, "the stopped arc is empty");
+    assertEqual(timeoutArcFraction(150, 100, false, false, 200), 0.25, "the configured window is the denominator");
   });
 }

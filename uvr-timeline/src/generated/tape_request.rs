@@ -164,8 +164,57 @@ pub fn validate(instance: &Value) -> Vec<(String, String)> {
                   e.push((ip_o_scenario.to_string(), format!("{sp_o_scenario}/properties")));
                 }
               }
+              if let Some(pv) = obj.get("timeouts") {
+                let ip_o_timeouts = format!("{p}/timeouts");
+                let sp_o_timeouts = format!("{sp_m_tape_open}/optionalProperties/timeouts");
+                if let Some(obj) = pv.as_object() {
+                  if let Some(pv) = obj.get("election_alarm_max_ms") {
+                    let ip_p_election_alarm_max_ms = format!("{ip_o_timeouts}/election_alarm_max_ms");
+                    let sp_p_election_alarm_max_ms = format!("{sp_o_timeouts}/properties/election_alarm_max_ms");
+                    if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
+                      e.push((ip_p_election_alarm_max_ms.to_string(), format!("{sp_p_election_alarm_max_ms}/type")));
+                    }
+                  } else {
+                    e.push((ip_o_timeouts.to_string(), format!("{sp_o_timeouts}/properties/election_alarm_max_ms")));
+                  }
+                  if let Some(pv) = obj.get("election_alarm_min_ms") {
+                    let ip_p_election_alarm_min_ms = format!("{ip_o_timeouts}/election_alarm_min_ms");
+                    let sp_p_election_alarm_min_ms = format!("{sp_o_timeouts}/properties/election_alarm_min_ms");
+                    if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
+                      e.push((ip_p_election_alarm_min_ms.to_string(), format!("{sp_p_election_alarm_min_ms}/type")));
+                    }
+                  } else {
+                    e.push((ip_o_timeouts.to_string(), format!("{sp_o_timeouts}/properties/election_alarm_min_ms")));
+                  }
+                  if let Some(pv) = obj.get("election_timeout_unit_ms") {
+                    let ip_p_election_timeout_unit_ms = format!("{ip_o_timeouts}/election_timeout_unit_ms");
+                    let sp_p_election_timeout_unit_ms = format!("{sp_o_timeouts}/properties/election_timeout_unit_ms");
+                    if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
+                      e.push((ip_p_election_timeout_unit_ms.to_string(), format!("{sp_p_election_timeout_unit_ms}/type")));
+                    }
+                  } else {
+                    e.push((ip_o_timeouts.to_string(), format!("{sp_o_timeouts}/properties/election_timeout_unit_ms")));
+                  }
+                  if let Some(pv) = obj.get("heartbeat_interval_ms") {
+                    let ip_p_heartbeat_interval_ms = format!("{ip_o_timeouts}/heartbeat_interval_ms");
+                    let sp_p_heartbeat_interval_ms = format!("{sp_o_timeouts}/properties/heartbeat_interval_ms");
+                    if !pv.as_f64().map_or(false, |n| n.fract() == 0.0 && n >= 0_f64 && n <= 4294967295_f64) {
+                      e.push((ip_p_heartbeat_interval_ms.to_string(), format!("{sp_p_heartbeat_interval_ms}/type")));
+                    }
+                  } else {
+                    e.push((ip_o_timeouts.to_string(), format!("{sp_o_timeouts}/properties/heartbeat_interval_ms")));
+                  }
+                  for k in obj.keys() {
+                    if k.as_str() != "election_alarm_max_ms" && k.as_str() != "election_alarm_min_ms" && k.as_str() != "election_timeout_unit_ms" && k.as_str() != "heartbeat_interval_ms" {
+                      e.push((format!("{ip_o_timeouts}/{k}"), sp_o_timeouts.to_string()));
+                    }
+                  }
+                } else {
+                  e.push((ip_o_timeouts.to_string(), format!("{sp_o_timeouts}/properties")));
+                }
+              }
               for k in obj.keys() {
-                if k.as_str() != "_type" && k.as_str() != "seed" && k.as_str() != "topology" && k.as_str() != "scenario" {
+                if k.as_str() != "_type" && k.as_str() != "seed" && k.as_str() != "topology" && k.as_str() != "scenario" && k.as_str() != "timeouts" {
                   e.push((format!("{p}/{k}"), sp_m_tape_open.to_string()));
                 }
               }
