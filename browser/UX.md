@@ -360,9 +360,10 @@ At the crash beat the victim is gone: the harness stops passing messages to it
 and stops polling it. The host retains only its maximum known committed-slot
 context. A restart event is scheduled on the existing global queue at
 `crashAt + max(1, ceil(restartLatencyMs))` logical ms. `restartLatencyMs` is a
-host configuration with a minimum of 1 ms; 10 ms is the provisional default
-until the real lin-kv restart-latency measurement replaces it. At that event the
-host mints the UUIDv7-style identity and starts the fresh life in the same seat.
+host configuration with a minimum of 1 ms. Its default is 338 ms, the rounded
+maximum of three measured real lin-kv kill-to-ready intervals (64.96, 194.66 and
+337.86 ms). At that event the host mints the UUIDv7-style identity and starts the
+fresh life in the same seat.
 The node is initially a weight-0 standby. For the unit-weight three-node case the
 visible membership sequence is:
 

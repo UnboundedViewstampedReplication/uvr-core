@@ -291,10 +291,10 @@ victim = candidates[floor(u × 2)]
 
 在崩溃节拍，受害者消失：harness 不再向它传递消息，也不再轮询它。宿主只保留其最大已知
 已提交 slot 上下文。重启事件安排在现有全局队列上，逻辑时间为
-`crashAt + max(1, ceil(restartLatencyMs))`。`restartLatencyMs` 是宿主配置，最小为 1 ms；
-在真实 lin-kv 重启延迟测量返回前，暂时默认 10 ms。到该事件时，宿主生成 UUIDv7 风格身份，
-并在同一席位启动新生命。该节点初始是权重 0 的备用节点。对于单位权重的三节点情形，可见
-成员顺序为：
+`crashAt + max(1, ceil(restartLatencyMs))`。`restartLatencyMs` 是宿主配置，最小为 1 ms。
+默认值为 338 ms，即三次真实 lin-kv 崩溃到就绪测量值（64.96、194.66、337.86 ms）的最大值
+向上取整。到该事件时，宿主生成 UUIDv7 风格身份，并在同一席位启动新生命。该节点初始是权重 0
+的备用节点。对于单位权重的三节点情形，可见成员顺序为：
 
 ```text
 era 2：DECREMENT(old), JOIN(new)   -> old 权重 0，new 权重 0
