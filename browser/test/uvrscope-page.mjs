@@ -141,6 +141,17 @@ export function registerUvrscopePageTests() {
         : createFixtureTransport({ slabs: slabs.slice(0, 1) });
       /** @type {import("../web/uvrscope/page.mjs").UvrscopePage | undefined} */
       let page;
+      // W4: the deliberate `offline` stimulus logs through the page's
+      // own console channel. Intercept it for this window so the
+      // printed evidence's console stays clean, then ASSERT the log
+      // instead — any other console.error during the window fails the
+      // test by name, so genuine page errors are surfaced, never hidden.
+      /** @type {string[]} */
+      const logged = [];
+      const originalError = console.error;
+      console.error = (...args) => {
+        logged.push(args.map((arg) => (arg instanceof Error ? `Error: ${arg.message}` : String(arg))).join(" "));
+      };
       try {
         page = await bootUvrscope(doc, { pipeline: "fixture", seed: `${mode}-test`, transport, transform });
         const slider = /** @type {HTMLInputElement | null} */ (host.querySelector('input[data-action="scrub"]'));
@@ -157,8 +168,21 @@ export function registerUvrscopePageTests() {
           `${mode} is visible in the live status: ${status.textContent}`,
         );
       } finally {
+        console.error = originalError;
         page?.stop();
         host.remove();
+      }
+      if (mode === "failure") {
+        for (const line of logged) {
+          assert(
+            line.includes("refill rejected") && line.includes("offline"),
+            `only the deliberate stimulus may log during its window, got: ${line}`,
+          );
+        }
+        assert(
+          logged.some((line) => line.includes("refill rejected")),
+          "the page still logs the rejected refill — asserted here instead of printed",
+        );
       }
     }
   });

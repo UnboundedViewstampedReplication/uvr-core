@@ -338,6 +338,26 @@ svg #pause.paused {
   cursor: pointer;
 }
 
+/* The Play/Pause toggle keeps ONE box: the visible label and an
+   invisible "Pause" sizer (the longest label) share a grid cell, so
+   swapping labels never resizes the button or shifts its neighbours.
+   If the toggle ever learns a longer label, the sizer text must match
+   it. */
+.player-bar button[data-action="toggle"] {
+  display: grid;
+  align-items: center;
+}
+
+.player-bar button[data-action="toggle"] .toggle-label {
+  grid-area: 1 / 1;
+}
+
+.player-bar button[data-action="toggle"]::after {
+  content: "Pause";
+  visibility: hidden;
+  grid-area: 1 / 1;
+}
+
 .player-bar button:hover {
   border-color: var(--accent);
 }

@@ -974,4 +974,180 @@ export function registerUvrscopeDisplayPlanTests() {
       host.remove();
     }
   });
+
+  // ------------------------------------------------------- wash-up W1
+  test("uvrscope.controls.toggle-label-swap-keeps-button-and-bar-geometry", async () => {
+    const { bootUvrscope } = await import("../web/uvrscope/page.mjs");
+    const { UvrscopePlayer } = await import("../web/uvrscope/player.mjs");
+    const { PLAYBACK_DECLARATION } = await import("./uvrscope-page.mjs");
+    // Layout exists only in a document with a browsing context: inject
+    // the shell into the LIVE page (inert createHTMLDocument documents
+    // return zeroed rects), boot the public path against it, measure,
+    // and remove the shell again. The harness page carries no
+    // stylesheet, so the PRODUCT's rules are linked for the duration of
+    // the measurement — the geometry under test is uvrscope.css's.
+    const stylesheet = document.createElement("link");
+    stylesheet.rel = "stylesheet";
+    // Cache-bust: sibling pages on this origin may have cached the
+    // pre-edit stylesheet, and the measurement must see today's rules.
+    stylesheet.href = `${new URL("../uvrscope.css", import.meta.url).href}?bust=${String(Date.now())}`;
+    document.head.appendChild(stylesheet);
+    await new Promise((resolve) => {
+      stylesheet.addEventListener("load", () => resolve(undefined), { once: true });
+      stylesheet.addEventListener("error", () => resolve(undefined), { once: true });
+    });
+    const shell = document.createElement("div");
+    shell.innerHTML = '<svg id="scene"></svg><p id="status"></p>';
+    const host = new UvrscopePlayer();
+    host.id = "player";
+    for (const [name, value] of Object.entries(PLAYBACK_DECLARATION)) host.setAttribute(name, value);
+    shell.appendChild(host);
+    document.body.appendChild(shell);
+    const toggle = () => /** @type {HTMLButtonElement | null} */ (host.querySelector('button[data-action="toggle"]'));
+    const stepButton = () => /** @type {HTMLButtonElement | null} */ (host.querySelector('button[data-action="step"]'));
+    /** @type {import("../web/uvrscope/page.mjs").UvrscopePage | undefined} */
+    let page;
+    try {
+      page = await bootUvrscope(document, { pipeline: "fixture", seed: "toggle-width" });
+      const button = toggle();
+      const stepElement = stepButton();
+      assert(button !== null && stepElement !== null, "the toggle and Step buttons exist");
+      if (button === null || stepElement === null) return;
+      const geometry = () => ({
+        width: button.getBoundingClientRect().width,
+        height: button.getBoundingClientRect().height,
+        stepLeft: stepElement.getBoundingClientRect().left,
+        label: button.textContent,
+      });
+      const atPlay = geometry(); // paused: label "Play"
+      assert(atPlay.width > 0, "the live document lays the button out (rects are real)");
+      assertEqual(atPlay.label, "Play", "the paused label is exactly Play (a sizer never leaks into textContent)");
+      button.click(); // -> playing: label "Pause"
+      const atPause = geometry();
+      assertEqual(atPause.label, "Pause", "the playing label is exactly Pause");
+      button.click(); // -> paused again
+      const backAtPlay = geometry();
+      assertEqual(backAtPlay.label, "Play", "the label returns to Play");
+      assert(
+        atPause.width === atPlay.width && backAtPlay.width === atPlay.width,
+        `the toggle keeps one box across label swaps: Play ${String(atPlay.width)}, Pause ${String(atPause.width)}, Play ${String(backAtPlay.width)}`,
+      );
+      assert(
+        atPause.stepLeft === atPlay.stepLeft && backAtPlay.stepLeft === atPlay.stepLeft,
+        `adjacent controls never shift: Step left ${String(atPlay.stepLeft)} / ${String(atPause.stepLeft)} / ${String(backAtPlay.stepLeft)}`,
+      );
+      assertEqual(atPause.height, atPlay.height, "the button height is unchanged by the label swap");
+    } finally {
+      page?.stop();
+      shell.remove();
+      stylesheet.remove();
+    }
+  });
+
+  // ------------------------------------------------------- wash-up W2
+  test("uvrscope.scene.paused-scene-is-mutation-stable-under-controlled-probes", async () => {
+    const { bootUvrscope } = await import("../web/uvrscope/page.mjs");
+    const { UvrscopePlayer } = await import("../web/uvrscope/player.mjs");
+    const { PLAYBACK_DECLARATION } = await import("./uvrscope-page.mjs");
+    const doc = document.implementation.createHTMLDocument("uvrscope-mutation-guard-test");
+    doc.body.innerHTML = '<svg id="scene"></svg><p id="status"></p>';
+    const host = new UvrscopePlayer();
+    host.id = "player";
+    for (const [name, value] of Object.entries(PLAYBACK_DECLARATION)) host.setAttribute(name, value);
+    doc.body.appendChild(host);
+    const svg = doc.querySelector("svg#scene");
+    assert(svg !== null, "the scene exists");
+    if (svg === null) return;
+    /** @type {import("../web/uvrscope/page.mjs").UvrscopePage | undefined} */
+    let page;
+    try {
+      page = await bootUvrscope(doc, { pipeline: "fixture", seed: "mutation-guard" });
+      // The controls render during boot's attach — query them after it.
+      const slider = /** @type {HTMLInputElement | null} */ (host.querySelector('input[data-action="scrub"]'));
+      const speed = /** @type {HTMLSelectElement | null} */ (host.querySelector('select[data-action="speed"]'));
+      assert(slider !== null && speed !== null, "the Time and Speed controls exist");
+      if (slider === null || speed === null) return;
+      // A controlled seek settles the scene at one paused video time.
+      slider.value = "5000";
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const settled = svg.innerHTML;
+
+      // The guard, in three parts:
+      // 1. Truly idle at a fixed paused video time: nothing mutates
+      //    (catches phantom loops, autoplay, background repaints).
+      /** @type {MutationRecord[]} */
+      const idle = [];
+      const idleObserver = new MutationObserver((records) => idle.push(...records));
+      idleObserver.observe(svg, { subtree: true, childList: true, attributes: true, characterData: true });
+      for (let turn = 0; turn < 3; turn += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      idleObserver.disconnect();
+      assertEqual(idle.length, 0, `no scene mutation while genuinely idle and paused, saw ${String(idle.length)}`);
+
+      // 2. Controlled rate probes redraw at the SAME video time: the
+      //    renderer may re-patch attributes (its documented upsert
+      //    style), but the SERIALIZED scene must stay byte-identical —
+      //    the Verifier's transient (one read of 6496 between stable
+      //    6003 reads) can no longer pass silently.
+      for (const value of ["2", "4", "1"]) {
+        speed.value = value;
+        speed.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      const reads = [];
+      for (let index = 0; index < 5; index += 1) {
+        reads.push(svg.innerHTML);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      for (const read of reads) {
+        assertEqual(read, settled, "every read at the fixed paused video time is byte-identical");
+      }
+      assertEqual(svg.innerHTML, settled, "the scene is still byte-identical after the controlled draws");
+
+      // 3. Negative control: the detector is not blind — a controlled
+      //    seek must change the scene bytes.
+      slider.value = "100";
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert(svg.innerHTML !== settled, "the controlled seek changed the scene bytes (the guard can see change)");
+    } finally {
+      page?.stop();
+      host.remove();
+    }
+  });
+
+  // ------------------------------------------------------- wash-up W3
+  test("uvrscope.controls.form-fields-carry-id-name-and-label-associations", async () => {
+    const { bootUvrscope } = await import("../web/uvrscope/page.mjs");
+    const { UvrscopePlayer } = await import("../web/uvrscope/player.mjs");
+    const { PLAYBACK_DECLARATION } = await import("./uvrscope-page.mjs");
+    const doc = document.implementation.createHTMLDocument("uvrscope-a11y-fields-test");
+    doc.body.innerHTML = '<svg id="scene"></svg><p id="status"></p>';
+    const host = new UvrscopePlayer();
+    host.id = "player";
+    for (const [name, value] of Object.entries(PLAYBACK_DECLARATION)) host.setAttribute(name, value);
+    doc.body.appendChild(host);
+    /** @type {import("../web/uvrscope/page.mjs").UvrscopePage | undefined} */
+    let page;
+    try {
+      page = await bootUvrscope(doc, { pipeline: "fixture", seed: "a11y-fields" });
+      const fields = [
+        { field: /** @type {HTMLInputElement | null} */ (host.querySelector('input[data-action="scrub"]')), what: "the Time slider" },
+        { field: /** @type {HTMLInputElement | null} */ (host.querySelector('input[data-action="seed"]')), what: "the Seed input" },
+        { field: /** @type {HTMLSelectElement | null} */ (host.querySelector('select[data-action="speed"]')), what: "the Speed select" },
+      ];
+      for (const { field, what } of fields) {
+        assert(field !== null, `${what} exists`);
+        if (field === null) continue;
+        assert(field.id.length > 0, `${what} carries an id (form-field association)`);
+        assert(field.name.length > 0, `${what} carries a name`);
+        const label = doc.querySelector(`label[for="${field.id}"]`);
+        assert(label !== null, `${what} is named by a label[for] association`);
+      }
+    } finally {
+      page?.stop();
+      host.remove();
+    }
+  });
 }

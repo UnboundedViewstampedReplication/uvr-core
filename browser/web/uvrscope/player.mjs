@@ -526,6 +526,8 @@ export class UvrscopePlayer extends elementBase {
     this.seed = "";
     /** @type {HTMLElement | null} */
     this.toggleButton = null;
+    /** @type {HTMLSpanElement | null} the toggle's visible label (the box is sized by the CSS sizer, not by this text) */
+    this.toggleLabel = null;
     /** @type {HTMLInputElement | null} */
     this.slider = null;
     /** @type {HTMLOutputElement | null} */
@@ -593,8 +595,8 @@ export class UvrscopePlayer extends elementBase {
     if (this.output !== null) {
       this.output.value = `${(state.videoMs / 1000).toFixed(3)} s of ${(state.bufferMs / 1000).toFixed(3)} s`;
     }
-    if (this.toggleButton !== null) {
-      this.toggleButton.textContent = state.phase === "playing" ? "Pause" : "Play";
+    if (this.toggleLabel !== null) {
+      this.toggleLabel.textContent = state.phase === "playing" ? "Pause" : "Play";
     }
     if (this.speedSelect !== null) {
       this.speedSelect.value = String(state.speed);
@@ -618,7 +620,13 @@ export class UvrscopePlayer extends elementBase {
     const toggle = document.createElement("button");
     toggle.type = "button";
     toggle.dataset.action = "toggle";
-    toggle.textContent = "Play";
+    // The visible label lives in its own span: the CSS sizer shares the
+    // toggle's grid cell with it, so the Play/Pause swap never changes
+    // the button's box (and textContent stays the pure label).
+    const toggleLabel = document.createElement("span");
+    toggleLabel.className = "toggle-label";
+    toggleLabel.textContent = "Play";
+    toggle.appendChild(toggleLabel);
 
     const step = document.createElement("button");
     step.type = "button";
@@ -629,6 +637,12 @@ export class UvrscopePlayer extends elementBase {
     speedLabel.textContent = "Speed";
     const speed = document.createElement("select");
     speed.dataset.action = "speed";
+    // Form-field associations: every control carries an id and name and
+    // is named by its label, so accessibility tooling sees no anonymous
+    // field (the wrapping label already associates; `for` states it).
+    speed.id = "uvrscope-speed";
+    speed.name = "uvrscope-speed";
+    speedLabel.htmlFor = "uvrscope-speed";
     for (const optionSpeed of PLAYER_SPEEDS) {
       const option = document.createElement("option");
       option.value = String(optionSpeed);
@@ -643,6 +657,9 @@ export class UvrscopePlayer extends elementBase {
     const slider = document.createElement("input");
     slider.type = "range";
     slider.dataset.action = "scrub";
+    slider.id = "uvrscope-time";
+    slider.name = "uvrscope-time";
+    timeLabel.htmlFor = "uvrscope-time";
     slider.min = "0";
     slider.step = "any";
     const output = document.createElement("output");
@@ -657,6 +674,9 @@ export class UvrscopePlayer extends elementBase {
     const seedInput = document.createElement("input");
     seedInput.type = "text";
     seedInput.dataset.action = "seed";
+    seedInput.id = "uvrscope-seed";
+    seedInput.name = "uvrscope-seed";
+    seedLabel.htmlFor = "uvrscope-seed";
     seedInput.autocomplete = "off";
     const applySeed = document.createElement("button");
     applySeed.type = "button";
@@ -669,6 +689,7 @@ export class UvrscopePlayer extends elementBase {
     this.append(bar);
 
     this.toggleButton = toggle;
+    this.toggleLabel = toggleLabel;
     this.slider = slider;
     this.output = output;
     this.speedSelect = speed;
