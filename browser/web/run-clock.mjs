@@ -73,9 +73,10 @@ const CLIENT_INTERVAL_MS = 500;
  * @param {number} [spec.speed] the initial speed, sim ms per real ms
  * @param {() => number} [spec.rng] the re-arm draw, `Math.random` shaped; defaults to the default seed's stream
  * @param {(event: import("./middle.mjs").TapeFact) => void} [spec.onEvent] the tape sink: the `tick` fact with its `next_due`; no sink, no change
+ * @param {ReturnType<typeof import("./timeouts.mjs").createTimeoutHost>} [spec.timeouts] the Raft-timed alarm and Commit-heartbeat host
  * @returns {RunClock}
  */
-export function createRunClock({ assembly, clock, onFault, onChange, speed: initialSpeed = 1, rng = createStream().draw, onEvent }) {
+export function createRunClock({ assembly, clock, onFault, onChange, speed: initialSpeed = 1, rng = createStream().draw, onEvent, timeouts }) {
   let started = false;
   let paused = true;
   let speed = initialSpeed;
@@ -93,7 +94,11 @@ export function createRunClock({ assembly, clock, onFault, onChange, speed: init
    */
   const dispatch = (event, at) => {
     try {
-      assembly.handle(event, at);
+      if (timeouts !== undefined) {
+        timeouts.dispatch(/** @type {any} */ (event), at);
+      } else {
+        assembly.handle(event, at);
+      }
     } catch (fault) {
       onFault(fault);
     } finally {
@@ -102,7 +107,7 @@ export function createRunClock({ assembly, clock, onFault, onChange, speed: init
       // spontaneous message at the gentle rate. The tick draw comes from
       // the injected stream, and the fact is emitted immediately after
       // its own draw — one stream, one documented order.
-      if (event.kind === "tick") {
+      if (timeouts === undefined && event.kind === "tick") {
         const due = at + nextTickDelay(rng);
         onEvent?.({ _type: "tick", at, host: event.wrapper.host, next_due: due });
         assembly.queue.schedule({ kind: "tick", at: due, wrapper: event.wrapper }, due);
@@ -132,6 +137,12 @@ export function createRunClock({ assembly, clock, onFault, onChange, speed: init
    */
   const prime = () => {
     const base = scheduler.simNow();
+    if (timeouts !== undefined) {
+      timeouts.prime(base);
+      const firstClient = base + CLIENT_INTERVAL_MS;
+      assembly.queue.schedule({ kind: "client", at: firstClient, verb: "write" }, firstClient);
+      return;
+    }
     for (const wrapper of assembly.wrappers) {
       const due = base + 1;
       assembly.queue.schedule({ kind: "tick", at: due, wrapper }, due);

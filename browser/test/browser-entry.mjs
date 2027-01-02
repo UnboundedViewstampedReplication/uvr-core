@@ -7,9 +7,16 @@
 import { runAll } from "./harness.mjs";
 import { registerAll } from "./register.mjs";
 import { renderJUnitTable } from "./table.mjs";
+import { installPageErrorCapture, withPageErrors } from "./page-errors.mjs";
+
+/** @type {string[]} */
+const pageErrors = [];
+installPageErrorCapture(window, (message) => {
+  pageErrors.push(message);
+});
 
 await registerAll();
-const summary = await runAll();
+const summary = withPageErrors(await runAll(), pageErrors);
 
 const resultsRoot = document.querySelector("#results");
 if (!(resultsRoot instanceof HTMLElement)) {

@@ -26,7 +26,7 @@ const GOLDEN_IN = "{\"_type\":\"slab\",\"run_id\":\"golden\",\"index\":0,\"from\
  * crate produced it (uvr-timeline/tests/transform.rs pins the same
  * bytes).
  */
-const GOLDEN_OUT = "{\"contract\":\"timeline/2\",\"index\":0,\"logical_from\":0,\"logical_to\":10000,\"display_from\":0,\"display_to\":520,\"first_seq\":0,\"last_seq\":8,\"rows\":[{\"_type\":\"put\",\"at\":0,\"seq\":0,\"src_at\":5712,\"subject\":\"ball:41\",\"draw\":{\"kind\":\"ball\",\"from\":1,\"to\":2}},{\"_type\":\"move\",\"at\":0,\"seq\":1,\"src_at\":5712,\"subject\":\"ball:41\",\"keys\":[{\"at\":0,\"v\":0},{\"at\":400,\"v\":1}]},{\"_type\":\"tick\",\"at\":120,\"seq\":2},{\"_type\":\"tick\",\"at\":240,\"seq\":3},{\"_type\":\"tick\",\"at\":360,\"seq\":4},{\"_type\":\"take\",\"at\":400,\"seq\":5,\"src_at\":5719,\"subject\":\"ball:41\"},{\"_type\":\"put\",\"at\":400,\"seq\":6,\"src_at\":5720,\"subject\":\"cell:2:7\",\"draw\":{\"kind\":\"cell\",\"node\":2,\"slot\":7,\"view\":1,\"tint\":1,\"committed\":false,\"applied\":false}},{\"_type\":\"tick\",\"at\":480,\"seq\":7},{\"_type\":\"put\",\"at\":520,\"seq\":8,\"src_at\":5720,\"subject\":\"words\",\"draw\":{\"kind\":\"words\",\"text\":\"playing \u00b7 playhead 0.520 s of 0.000\u20130.520 s buffered \u00b7 n1 follower view 0 era 0 \u00b7 n2 follower view 0 era 0 \u00b7 n3 follower view 0 era 0\"}}]}";
+const GOLDEN_OUT = "{\"contract\":\"timeline/2\",\"index\":0,\"logical_from\":0,\"logical_to\":10000,\"display_from\":0,\"display_to\":10000,\"first_seq\":0,\"last_seq\":6,\"rows\":[{\"_type\":\"put\",\"at\":5712,\"seq\":0,\"src_at\":5712,\"subject\":\"ball:41\",\"draw\":{\"kind\":\"ball\",\"from\":1,\"to\":2}},{\"_type\":\"move\",\"at\":5712,\"seq\":1,\"src_at\":5712,\"subject\":\"ball:41\",\"keys\":[{\"at\":5712,\"v\":0},{\"at\":5719,\"v\":1}]},{\"_type\":\"put\",\"at\":5712,\"seq\":2,\"src_at\":5712,\"subject\":\"words\",\"draw\":{\"kind\":\"words\",\"text\":\"playing \u00b7 playhead 5.712 s of 0.000\u201310.000 s buffered \u00b7 n1 follower view 0 era 0 \u00b7 n2 follower view 0 era 0 \u00b7 n3 follower view 0 era 0\"}},{\"_type\":\"take\",\"at\":5719,\"seq\":3,\"src_at\":5719,\"subject\":\"ball:41\"},{\"_type\":\"put\",\"at\":5719,\"seq\":4,\"src_at\":5719,\"subject\":\"words\",\"draw\":{\"kind\":\"words\",\"text\":\"playing \u00b7 playhead 5.719 s of 0.000\u201310.000 s buffered \u00b7 n1 follower view 0 era 0 \u00b7 n2 follower view 0 era 0 \u00b7 n3 follower view 0 era 0\"}},{\"_type\":\"put\",\"at\":5720,\"seq\":5,\"src_at\":5720,\"subject\":\"cell:2:7\",\"draw\":{\"kind\":\"cell\",\"node\":2,\"slot\":7,\"view\":1,\"tint\":1,\"committed\":false,\"applied\":false}},{\"_type\":\"put\",\"at\":5720,\"seq\":6,\"src_at\":5720,\"subject\":\"words\",\"draw\":{\"kind\":\"words\",\"text\":\"playing \u00b7 playhead 5.720 s of 0.000\u201310.000 s buffered \u00b7 n1 follower view 0 era 0 \u00b7 n2 follower view 0 era 0 \u00b7 n3 follower view 0 era 0\"}}]}";
 
 /** The committed conformance tape (read-only), three tape slabs. */
 const FIXTURE_URL = new URL("../web/uvrscope/fixtures/tape-fixture-uvr-default.json", import.meta.url);
@@ -35,7 +35,7 @@ const FIXTURE_URL = new URL("../web/uvrscope/fixtures/tape-fixture-uvr-default.j
 const STORY_URL = new URL("../web/tape/story-tape-uvr-default.json", import.meta.url);
 
 /** The expected version word (I11): timeline/2 crosses as ABI 2. */
-const EXPECTED_VERSION = 2;
+const EXPECTED_VERSION = 3;
 
 /** The story's display budget (R2/R4): 80-135 seconds. */
 const STORY_MIN_MS = 80_000;
@@ -174,7 +174,7 @@ export function registerTimelineWasmTests() {
     const exports = await loadWasm();
     const version = /** @type {() => number} */ (exports.uvr_timeline_abi_version);
     assertEqual(typeof version, "function", "uvr_timeline_abi_version exists");
-    assertEqual(version(), EXPECTED_VERSION, "the version word is 2 before the first call (I11)");
+    assertEqual(version(), EXPECTED_VERSION, "the identity-timeline ABI version is checked before the first call (I11)");
     for (const name of [
       "uvr_timeline_alloc",
       "uvr_timeline_free",
@@ -227,7 +227,7 @@ export function registerTimelineWasmTests() {
     );
     const parsed = JSON.parse(result.ok);
     assertEqual(parsed.contract, "timeline/2", "the golden block carries the version word");
-    assertEqual(parsed.display_to, 520, "the worked example warps into 520 display ms");
+    assertEqual(parsed.display_to, 10000, "the worked example preserves its complete logical window");
     assertEqual(validateTimelineBlock(parsed).length, 0, "the block validates in JS (I10)");
     for (const row of parsed.rows) {
       assertEqual(validateTimelineRow(row).length, 0, `row validates: ${JSON.stringify(row).slice(0, 80)}`);
@@ -281,7 +281,11 @@ export function registerTimelineWasmTests() {
             "_type,at,seq",
             "tick rows carry no draw effect and no src_at (I4 prime)",
           );
-          assertEqual(row.at % 120, 0, "ticks sit on the T grid inside beats");
+          assert(Number.isInteger(row.at), "tick facts preserve their whole logical ms");
+          assert(
+            row.at >= block.logical_from && row.at <= block.logical_to,
+            "tick facts remain inside their block's original logical window",
+          );
         }
         if (row._type !== "tick" && !String(row.subject ?? "").startsWith("drop:")) {
           // A words caption may sit exactly AT display_to: it is the
@@ -296,93 +300,67 @@ export function registerTimelineWasmTests() {
     }
   });
 
-  test("timeline-wasm.the-story_tape_warps_into_80_to_135_seconds_with_a_dense_opening", async () => {
+  test("timeline-wasm.the-story-tape-keeps-identity-logical-time-and-complete-facts", async () => {
     const exports = await loadWasm();
     const { blocks, displayTo, wallMs } = await chainTape(exports, STORY_URL);
     assertEqual(blocks.length, 8, "the story's eight slabs chain cursor to cursor");
     console.log(
-      `uvr-timeline.wasm wall: STORY chain (${String(blocks.length)} slabs) -> ${String(displayTo)} display ms in ${wallMs.toFixed(1)} ms`,
+      `uvr-timeline.wasm wall: STORY identity chain (${String(blocks.length)} slabs) -> ${String(displayTo)} logical ms in ${wallMs.toFixed(1)} ms`,
     );
-    assert(
-      displayTo >= STORY_MIN_MS && displayTo <= STORY_MAX_MS,
-      `the whole story plays in 80-135 s of display: ${String(displayTo)} ms`,
-    );
-    // R4's opening densities, per 10 display-seconds in the first 15 s.
-    const allRows = blocks.flatMap((block) => block.rows);
-    for (const [start, end] of [[0, 10_000], [10_000, 15_000]]) {
-      const inBucket = allRows.filter((row) => row.at >= start && row.at < end);
-      // A FLIGHT BEAT: a display instant carrying message motion — a
-      // landed flight (ball) OR a cut one (drop, whose timeout breath
-      // and hold ARE its beat). The nemesis window trades balls for
-      // drops; both are flights and both beat.
-      const flightInstants = new Set(
-        inBucket
-          .filter(
-            (row) =>
-              row._type === "put" &&
-              (String(row.subject).startsWith("ball:") || String(row.subject).startsWith("drop:")),
-          )
-          .map((row) => row.at),
-      );
-      const groups = new Set(inBucket.filter((row) => row._type !== "tick").map((row) => row.at));
-      // R4's densities are RATES (per 10 display-seconds); the second
-      // opening bucket is a half window, so its threshold scales with
-      // its length.
-      const scale = (end - start) / 10_000;
-      const flightsNeeded = Math.ceil(12 * scale);
-      const groupsNeeded = Math.ceil(15 * scale);
-      assert(
-        flightInstants.size >= flightsNeeded,
-        `the opening bucket [${String(start)},${String(end)}) carries >= ${String(flightsNeeded)} flight beats: ${String(flightInstants.size)}`,
-      );
-      assert(
-        groups.size >= groupsNeeded,
-        `the opening bucket [${String(start)},${String(end)}) carries >= ${String(groupsNeeded)} fact-row groups: ${String(groups.size)}`,
-      );
+    assertEqual(displayTo, 80_000, "the complete story preserves all eight 10,000-ms logical slabs");
+    assert(wallMs < 10_000, `the identity transform stays under 10 s, got ${wallMs.toFixed(1)} ms`);
+    for (const block of blocks) {
+      assertEqual(block.display_from, block.logical_from, "display_from preserves the tape start");
+      assertEqual(block.display_to, block.logical_to, "display_to preserves the tape end");
     }
-    // S1-S3 as DISPLAY beats inside the first 15 seconds (R4).
-    const opening = allRows.filter((row) => row.at < 15_000);
+    const allRows = blocks.flatMap((block) => block.rows);
+    assert(allRows.length > 0, "the identity story carries rows");
+    for (const row of allRows) {
+      if (row._type !== "tick") {
+        assertEqual(row.at, row.src_at, "every fact keeps its original tape instant");
+      }
+    }
     const volleys = new Set(
-      opening
+      allRows
         .filter((row) => row._type === "put" && String(row.subject).startsWith("ball:"))
         .map((row) => row.at),
     );
-    assert(volleys.size >= 3, `S1: >= 3 exchange volleys in the opening: ${String(volleys.size)}`);
+    assert(volleys.size >= 3, `S1: >= 3 exchange volleys exist in the complete story: ${String(volleys.size)}`);
     assert(
-      opening.some((row) => row._type === "put" && String(row.subject).startsWith("drop:")),
-      "S2: the drop glyph holds in the opening",
+      allRows.some((row) => row._type === "put" && String(row.subject).startsWith("drop:")),
+      "S2: a dropped message exists in the complete story",
     );
     assert(
-      opening.some(
+      allRows.some(
         (row) =>
           row._type === "put" &&
           String(row.subject).startsWith("server:") &&
           row.draw?.down === true,
       ),
-      "S2: the timeout fire greys the faulted server in the opening",
+      "S2: the timeout fire greys the faulted server",
     );
     assert(
-      opening.some(
+      allRows.some(
         (row) =>
           row._type === "put" &&
           String(row.subject).startsWith("server:") &&
           typeof row.draw?.tint === "number" &&
           row.draw.tint > 0,
       ),
-      "S2: the election's view change tints a ring in the opening",
+      "S2: the election's view change tints a ring",
     );
     assert(
-      opening.some(
+      allRows.some(
         (row) =>
           row._type === "put" &&
           String(row.subject).startsWith("cell:") &&
           row.draw?.committed === true,
       ),
-      "S3: the commit cascade flips cells in the opening",
+      "S3: the commit cascade flips cells",
     );
     assert(
-      opening.some((row) => row.subject === "words"),
-      "the opening speaks: word captions ride the beats",
+      allRows.some((row) => row.subject === "words"),
+      "the story carries word captions at their original logical facts",
     );
   });
 

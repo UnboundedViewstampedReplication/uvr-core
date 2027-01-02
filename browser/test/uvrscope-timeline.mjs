@@ -29,11 +29,11 @@ import {
   dispatchRow,
   lerpKeys,
 } from "../web/uvrscope/renderer.mjs";
-import { createPlayer, pacedWallMs } from "../web/uvrscope/player.mjs";
+import { createFrameClock, createPlayer, FRAME_MS } from "../web/uvrscope/player.mjs";
 import { loadFixtureSlabs } from "./uvrscope-fixtures.mjs";
 
 /** The committed fixture's bytes' SHA-256 — pinned from the cut. */
-const FIXTURE_SHA256 = "9a66ce02f08d71d236b76249ec36c881528f7a72b7f766c38d10aeb28acdb9d2";
+const FIXTURE_SHA256 = "de07caa6a9302e02fb1efea7a2d196e8caa3d0adf6bc620ee07c7e423420774e";
 
 /**
  * The conformance goldens at DERIVED display playheads (first row
@@ -43,9 +43,9 @@ const FIXTURE_SHA256 = "9a66ce02f08d71d236b76249ec36c881528f7a72b7f766c38d10aeb2
  * @type {[string, string, string]}
  */
 const CONF_GOLDENS = [
-  `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["ball:1",{"subject":"ball:1","draw":{"kind":"ball","from":1,"to":2},"keys":[{"at":0,"v":0},{"at":155,"v":1}]}],["ball:2",{"subject":"ball:2","draw":{"kind":"ball","from":1,"to":3},"keys":[{"at":0,"v":0},{"at":400,"v":1}]}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":2500},"keys":[{"at":0,"v":0.0384},{"at":400,"v":0}]}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":2500},"keys":[{"at":0,"v":0.0468},{"at":400,"v":0}]}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":2500},"keys":[{"at":0,"v":0.0496},{"at":400,"v":0}]}]]`,
-  `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["ball:2",{"subject":"ball:2","draw":{"kind":"ball","from":1,"to":3},"keys":[{"at":0,"v":0},{"at":400,"v":1}]}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":2500},"keys":[{"at":0,"v":0.0384},{"at":400,"v":0}]}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":2500},"keys":[{"at":0,"v":0.0468},{"at":400,"v":0}]}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":2500},"keys":[{"at":0,"v":0.0496},{"at":400,"v":0}]}]]`,
-  `[["server:1",{"subject":"server:1","draw":{"kind":"server","node":1,"label":"n1 primary","role":"primary","down":false,"view":0,"tint":0},"keys":null}],["server:2",{"subject":"server:2","draw":{"kind":"server","node":2,"label":"n2 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["server:3",{"subject":"server:3","draw":{"kind":"server","node":3,"label":"n3 follower","role":"follower","down":false,"view":0,"tint":0},"keys":null}],["lead:1",{"subject":"lead:1","draw":{"kind":"lead","node":1,"window":2500},"keys":[{"at":400,"v":0.0368},{"at":920,"v":0}]}],["lead:2",{"subject":"lead:2","draw":{"kind":"lead","node":2,"window":2500},"keys":[{"at":400,"v":0.0316},{"at":790,"v":0}]}],["lead:3",{"subject":"lead:3","draw":{"kind":"lead","node":3,"window":2500},"keys":[{"at":400,"v":0.0416},{"at":920,"v":0}]}],["words",{"subject":"words","draw":{"kind":"words","text":"playing · playhead 0.520 s of 0.000–11.960 s buffered · n1 primary view 0 era 1 · n2 follower view 0 era 1 · n3 follower view 0 era 1 · n1 lead 400 ms of window 520 ms · n2 lead 270 ms of window 390 ms · n3 lead 400 ms of window 520 ms"},"keys":null}],["ball:3",{"subject":"ball:3","draw":{"kind":"ball","from":1,"to":2},"keys":[{"at":520,"v":0},{"at":700,"v":1}]}],["cell:1:3",{"subject":"cell:1:3","draw":{"kind":"cell","node":1,"slot":3,"view":0,"tint":0,"committed":true,"applied":true},"keys":null}],["ball:6",{"subject":"ball:6","draw":{"kind":"ball","from":1,"to":2},"keys":[{"at":687,"v":0},{"at":894,"v":1}]}],["ball:7",{"subject":"ball:7","draw":{"kind":"ball","from":1,"to":3},"keys":[{"at":687,"v":0},{"at":778,"v":1}]}]]`
+  `[[\"server:1\",{\"subject\":\"server:1\",\"draw\":{\"kind\":\"server\",\"node\":1,\"label\":\"n1 follower\",\"role\":\"follower\",\"down\":false,\"view\":0,\"tint\":0},\"keys\":null}],[\"server:2\",{\"subject\":\"server:2\",\"draw\":{\"kind\":\"server\",\"node\":2,\"label\":\"n2 follower\",\"role\":\"follower\",\"down\":false,\"view\":0,\"tint\":0},\"keys\":null}],[\"server:3\",{\"subject\":\"server:3\",\"draw\":{\"kind\":\"server\",\"node\":3,\"label\":\"n3 follower\",\"role\":\"follower\",\"down\":false,\"view\":0,\"tint\":0},\"keys\":null}],[\"words\",{\"subject\":\"words\",\"draw\":{\"kind\":\"words\",\"text\":\"playing · playhead 0.000 s of 0.000–10.000 s buffered · n1 follower view 0 era 0 · n2 follower view 0 era 0 · n3 follower view 0 era 0\"},\"keys\":null}]]`,
+  `[[\"server:1\",{\"subject\":\"server:1\",\"draw\":{\"kind\":\"server\",\"node\":1,\"label\":\"n1 primary\",\"role\":\"primary\",\"down\":false,\"view\":0,\"tint\":0},\"keys\":null}],[\"server:2\",{\"subject\":\"server:2\",\"draw\":{\"kind\":\"server\",\"node\":2,\"label\":\"n2 follower\",\"role\":\"follower\",\"down\":false,\"view\":0,\"tint\":0},\"keys\":null}],[\"server:3\",{\"subject\":\"server:3\",\"draw\":{\"kind\":\"server\",\"node\":3,\"label\":\"n3 follower\",\"role\":\"follower\",\"down\":false,\"view\":0,\"tint\":0},\"keys\":null}],[\"words\",{\"subject\":\"words\",\"draw\":{\"kind\":\"words\",\"text\":\"playing · playhead 0.190 s of 0.000–10.000 s buffered · n1 primary view 0 era 1 · n2 follower view 0 era 1 · n3 follower view 0 era 1\"},\"keys\":null}],[\"lead:1\",{\"subject\":\"lead:1\",\"draw\":{\"kind\":\"lead\",\"node\":1,\"window\":200},\"keys\":[{\"at\":190,\"v\":0.385},{\"at\":267,\"v\":0}]}],[\"lead:2\",{\"subject\":\"lead:2\",\"draw\":{\"kind\":\"lead\",\"node\":2,\"window\":200},\"keys\":[{\"at\":118,\"v\":0.605},{\"at\":239,\"v\":0}]}],[\"lead:3\",{\"subject\":\"lead:3\",\"draw\":{\"kind\":\"lead\",\"node\":3,\"window\":200},\"keys\":[{\"at\":125,\"v\":0.54},{\"at\":233,\"v\":0}]}]]`,
+  `[[\"server:1\",{\"subject\":\"server:1\",\"draw\":{\"kind\":\"server\",\"node\":1,\"label\":\"n1 primary\",\"role\":\"primary\",\"down\":false,\"view\":0,\"tint\":0},\"keys\":null}],[\"server:2\",{\"subject\":\"server:2\",\"draw\":{\"kind\":\"server\",\"node\":2,\"label\":\"n2 follower\",\"role\":\"follower\",\"down\":false,\"view\":0,\"tint\":0},\"keys\":null}],[\"server:3\",{\"subject\":\"server:3\",\"draw\":{\"kind\":\"server\",\"node\":3,\"label\":\"n3 follower\",\"role\":\"follower\",\"down\":false,\"view\":0,\"tint\":0},\"keys\":null}],[\"words\",{\"subject\":\"words\",\"draw\":{\"kind\":\"words\",\"text\":\"playing · playhead 0.513 s of 0.000–10.000 s buffered · n1 primary view 0 era 1 · n2 follower view 0 era 1 · n3 follower view 0 era 1 · n2 refused at 0.500 s: NotPrimary { view: Ballot(4294967296), primary: Some(NodeId(1)) } · n3 refused at 0.500 s: NotPrimary { view: Ballot(4294967296), primary: Some(NodeId(1)) } · last client write at 0.500 s\"},\"keys\":null}],[\"lead:1\",{\"subject\":\"lead:1\",\"draw\":{\"kind\":\"lead\",\"node\":1,\"window\":200},\"keys\":[{\"at\":475,\"v\":0.46},{\"at\":567,\"v\":0}]}],[\"lead:2\",{\"subject\":\"lead:2\",\"draw\":{\"kind\":\"lead\",\"node\":2,\"window\":200},\"keys\":[{\"at\":442,\"v\":0.395},{\"at\":521,\"v\":0}]}],[\"lead:3\",{\"subject\":\"lead:3\",\"draw\":{\"kind\":\"lead\",\"node\":3,\"window\":200},\"keys\":[{\"at\":447,\"v\":0.52},{\"at\":551,\"v\":0}]}],[\"ball:3\",{\"subject\":\"ball:3\",\"draw\":{\"kind\":\"ball\",\"from\":1,\"to\":2},\"keys\":[{\"at\":500,\"v\":0},{\"at\":514,\"v\":1}]}],[\"cell:1:3\",{\"subject\":\"cell:1:3\",\"draw\":{\"kind\":\"cell\",\"node\":1,\"slot\":3,\"view\":0,\"tint\":0,\"committed\":true,\"applied\":true},\"keys\":null}],[\"ball:6\",{\"subject\":\"ball:6\",\"draw\":{\"kind\":\"ball\",\"from\":1,\"to\":2},\"keys\":[{\"at\":513,\"v\":0},{\"at\":529,\"v\":1}]}],[\"ball:7\",{\"subject\":\"ball:7\",\"draw\":{\"kind\":\"ball\",\"from\":1,\"to\":3},\"keys\":[{\"at\":513,\"v\":0},{\"at\":520,\"v\":1}]}]]`
 ];
 
 /** The worked example's rows, verbatim from design §2.1. */
@@ -461,47 +461,6 @@ export function registerUvrscopeTimelineTests() {
     }
   });
 
-  test("uvrscope.timeline.step-walks-fact-rows-and-never-ticks", async () => {
-    const blocks = await loadTimelineFixture();
-    const rows = flatRows(blocks);
-    const facts = factRowTimes(blocks);
-    const tickTimes = new Set(
-      rows
-        .filter((row) => /** @type {{ _type: string }} */ (row)._type === "tick")
-        .map((row) => /** @type {{ at: number }} */ (row).at),
-    );
-    assert(facts.length > 0, "the fixture carries fact rows");
-    // COALESCE: a fact may share an instant with a tick — the law is
-    // that every stepped instant carries at least one FACT row, and
-    // that pure UI-tick instants exist which stepping never lands on.
-    const factSet = new Set(facts);
-    for (const row of rows) {
-      const typed = /** @type {{ _type: string, at: number }} */ (row);
-      if (typed._type !== "tick") {
-        assert(factSet.has(typed.at), `fact row at ${String(typed.at)} is a stepable instant`);
-      }
-    }
-    const pureTicks = [...tickTimes].filter((time) => !factSet.has(time));
-    assert(pureTicks.length > 0, "pure UI-tick instants exist for stepping to avoid");
-
-    const factsSet = new Set(facts);
-    const player = createPlayer({ eventTimes: facts, bufferMs: 30_000 });
-    const landed = [];
-    for (let index = 0; index < 10; index += 1) {
-      landed.push(player.apply({ command: "step" }).playheadMs);
-    }
-    let last = -1;
-    for (const at of landed) {
-      assert(factsSet.has(at), `step lands on a fact row instant (${String(at)})`);
-      assert(at > last, "each step consumes exactly one fact row, forward");
-      last = at;
-    }
-    const tickOnlyTimes = [...tickTimes].filter((time) => !factsSet.has(time));
-    assert(
-      tickOnlyTimes.length > 0,
-      "the fixture carries pure UI-tick instants that stepping never lands on",
-    );
-  });
 
   test("uvrscope.timeline.pause-freezes-a-move-mid-keys-byte-stably", async () => {
     const blocks = await loadTimelineFixture();
@@ -632,7 +591,7 @@ export function registerUvrscopeTimelineTests() {
 
     const version = assertThrows(() => assertAbiVersion(99), "a version mismatch refuses by name before the first call");
     assert(/version/i.test(version), `the refusal names the version, got: ${version}`);
-    assertAbiVersion(2);
+    assertAbiVersion(3);
 
     // A refusal names WHICH tape block failed.
     const indexed = assertThrows(
@@ -669,13 +628,13 @@ export function registerUvrscopeTimelineTests() {
   });
 
   test("uvrscope.timeline.q6-flicker-latches-stay-dead", async () => {
-    // D1 (design Q6): the gap guard used to ZERO the advance — the
-    // stall. It now BOUNDS it: a 600 ms gap advances exactly what
-    // 500 ms would, never nothing.
-    assertEqual(pacedWallMs(600), pacedWallMs(500), "a long gap is clamped to the guard, not zeroed");
-    assert(pacedWallMs(600) > 0, "a long gap still advances — the stall mechanism is dead");
-    assertEqual(pacedWallMs(501), pacedWallMs(500), "the bound is exact at the guard");
-    assertEqual(pacedWallMs(-5), 0, "a backwards frame still advances nothing");
+    // Original RaftScope's 500 ms gap rule: a long gap rebases the frame
+    // grid without advancing, and the next honest frame continues cleanly.
+    const clock = createFrameClock();
+    clock.reset(0);
+    assertEqual(clock.tick(600), 0, "a long background gap rebases without advancing");
+    assertEqual(clock.tick(600 + FRAME_MS), 1, "the next honest frame continues the fresh grid");
+    assertEqual(clock.tick(-5), 0, "a backwards frame still advances nothing");
 
     // D2: a REJECTED refill clears the latch on both sides.
     const player = createPlayer({ eventTimes: [0], bufferMs: 10_000 });

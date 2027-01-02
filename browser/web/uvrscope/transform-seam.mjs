@@ -104,8 +104,8 @@ export function createFixtureTransform({ blocks }) {
 /** The compiled transformer at the site root (the Worker's own anchor law). */
 const UVR_TIMELINE_URL = new URL("../../wasm/uvr-timeline.wasm", import.meta.url);
 
-/** The version word the JS side expects (I11) — v3 bump: a timeline fixture was already committed (R6). */
-export const UVR_TIMELINE_ABI_VERSION = 2;
+/** The version word the JS side expects — identity logical-time semantics. */
+export const UVR_TIMELINE_ABI_VERSION = 3;
 
 /**
  * The version check (I11): a mismatch refuses BY NAME before the first

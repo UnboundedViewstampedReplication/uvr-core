@@ -40,6 +40,7 @@ import { createStream } from "./tape/rng.mjs";
  *
  * @typedef {{ kind: "tick", at: number, wrapper: import("./middle.mjs").ReplicaWrapper }
  *   | { kind: "deliver", at: number, wrapper: import("./middle.mjs").ReplicaWrapper, from: number | bigint, message: Uint8Array, id: number }
+ *   | { kind: "force", at: number, wrapper: import("./middle.mjs").ReplicaWrapper }
  *   | { kind: "client", at: number, verb: string }} PageEvent
  */
 
@@ -58,6 +59,8 @@ const CLIENT_ID = 1;
  * @property {ReturnType<typeof createRowLog>} rowLog the flight recorder's rows, JTD-validated
  * @property {ReturnType<typeof createJournal>} journal the paused run's checkpoints
  * @property {(event: PageEvent, at?: number) => void} handle dispatch one record with its logical time
+ * @property {(wrapper: import("./middle.mjs").ReplicaWrapper, from: number | bigint, message: Uint8Array, at: number) => void} deliver replay one already-emitted message through the ordinary receive path
+ * @property {(wrapper: import("./middle.mjs").ReplicaWrapper, from: number | bigint, bytes: number, at: number) => void} drop record one replayed send lost to a cut
  * @property {() => void} free release every wrapper
  */
 
@@ -88,9 +91,10 @@ export async function fetchUvr() {
  * @param {string} [spec.runId] the run's distinct id inside the storage keys
  * @param {() => number} [spec.rng] the network's seeded draw, `Math.random` shaped; defaults to the default seed's stream
  * @param {(event: import("./middle.mjs").TapeFact) => void} [spec.onEvent] the tape sink, threaded to every wrapper and this dispatcher; no sink, no change
+ * @param {(wrapper: import("./middle.mjs").ReplicaWrapper, effect: import("./marshaller.mjs").CopiedEffect, at: number) => void} [spec.onSend] observe each core-released send before routing
  * @returns {Promise<Assembly>}
  */
-export async function assembleCluster({ bytes, storage, runId = "default", rng = createStream().draw, onEvent }) {
+export async function assembleCluster({ bytes, storage, runId = "default", rng = createStream().draw, onEvent, onSend }) {
   /** @type {import("./marshaller.mjs").MemberSpec[]} */
   const roster = [];
   for (let index = 1; index <= SIM_CONFIG.replicaCount; index += 1) {
@@ -220,6 +224,7 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
       if (effect.kind === EFFECT_KIND.APPLY) {
         continue;
       }
+      onSend?.(wrapper, effect, at);
       const target = wrappers.find((entry) => entry.own === effect.to);
       if (target === undefined) {
         throw new Error(`the send names no replica: ${effect.to.toString()}`);
@@ -313,6 +318,14 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
       );
       return;
     }
+    if (event.kind === "force") {
+      stepWrapper(
+        event.wrapper,
+        { kind: INPUT_KIND.FORCE_VIEW, tick: bump(event.wrapper, at), ballot: event.wrapper.ballot() + 1n },
+        at,
+      );
+      return;
+    }
     if (event.kind === "client") {
       // The spontaneous client message: broadcast to every replica —
       // each records the client row and is stepped; only the leader
@@ -343,6 +356,40 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
     throw new Error(`unknown decision kind: ${String(/** @type {PageEvent} */ (event).kind)}`);
   };
 
+  /**
+   * @param {import("./middle.mjs").ReplicaWrapper} wrapper
+   * @param {number | bigint} from
+   * @param {Uint8Array} message
+   * @param {number} at
+   */
+  const deliver = (wrapper, from, message, at) => {
+    messageId += 1;
+    const id = messageId;
+    onEvent?.({
+      _type: "msg_send", at, id, from: hex32(from), to: wrapper.host,
+      sent: at, arrive: at, bytes: message.length,
+    });
+    stepWrapper(
+      wrapper,
+      { kind: INPUT_KIND.PEER, tick: bump(wrapper, at), from, payload: message },
+      at,
+      { id },
+    );
+  };
+
+  /**
+   * @param {import("./middle.mjs").ReplicaWrapper} wrapper
+   * @param {number | bigint} from
+   * @param {number} bytes
+   * @param {number} at
+   */
+  const drop = (wrapper, from, bytes, at) => {
+    messageId += 1;
+    onEvent?.({ _type: "msg_drop", at, id: messageId, from: hex32(from), to: wrapper.host, bytes });
+    const row = network.dropRow(from, wrapper.own);
+    rowLog.append(wrapper.host, { kind: "drop", from: row.from, to: row.to, at });
+  };
+
   return {
     wrappers,
     queue,
@@ -350,6 +397,8 @@ export async function assembleCluster({ bytes, storage, runId = "default", rng =
     rowLog,
     journal,
     handle,
+    deliver,
+    drop,
     free: () => {
       for (const wrapper of wrappers) {
         wrapper.free();

@@ -38,6 +38,7 @@ import { createRunClock } from "../run-clock.mjs";
 import { structuralFreeze } from "../structural-freeze.mjs";
 import { validateTapeEvent, validateTapeSlab } from "../validators.mjs";
 import { DEFAULT_SEED, createStream, hash64 } from "./rng.mjs";
+import { createTimeoutHost } from "../timeouts.mjs";
 
 /** The gentle client rate — `run-clock.mjs`'s one spontaneous message per this many sim ms. */
 const CLIENT_INTERVAL_MS = 500;
@@ -246,17 +247,23 @@ export async function createTapeGenerator({ bytes, storage, seed = DEFAULT_SEED,
   /** ONE stream for the whole universe: the network's delay draws and the chain's re-arms consume the same position (the documented order, entry 20). */
   const rng = createStream(seed).draw;
 
-  const assembly = await assembleCluster({ bytes, storage: substrate, runId, rng, onEvent: collect });
+  /** @type {ReturnType<typeof createTimeoutHost> | null} */
+  let timeoutHost = null;
+  const assembly = await assembleCluster({
+    bytes, storage: substrate, runId, rng, onEvent: collect,
+    onSend: (wrapper, effect, at) => timeoutHost?.send(wrapper, effect, at),
+  });
+  if (scenario !== undefined) {
+    timeoutHost = createTimeoutHost({ assembly, rng, onEvent: collect });
+  }
   const run = createRunClock({
     assembly,
     clock,
     onFault: recordFault,
     onChange: () => {},
     rng,
-    // The run-clock's seam: every tick dispatch re-arms its chain and
-    // stamps `{host, next_due}` — without this sink the tick facts were
-    // silently lost between emitter and slab (the gap check's defect).
     onEvent: collect,
+    timeouts: timeoutHost ?? undefined,
   });
 
   return Object.freeze({

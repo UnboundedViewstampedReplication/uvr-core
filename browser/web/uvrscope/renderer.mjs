@@ -44,6 +44,7 @@
  * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
+import { PACING } from "./player.mjs";
 import {
   ARC_WIDTH,
   LOGS,
@@ -53,6 +54,7 @@ import {
   SVG_HEIGHT,
   SVG_WIDTH,
   arcSpec,
+  clamp,
   logCellSpec,
   logIndexSpec,
   logRowSpec,
@@ -343,6 +345,30 @@ export function leadArcPath(circle, v) {
 }
 
 /**
+ * The original per-server timeout-arc rule. The primary's infinite alarm is
+ * full; a stopped server's zero alarm is empty; every other server drains
+ * linearly over two original 100 ms election-timeout intervals.
+ *
+ * @param {number} alarmMs the server's alarm instant
+ * @param {number} nowMs the current logical playhead
+ * @param {boolean} primary whether the server is currently primary
+ * @param {boolean} down whether the server is stopped
+ * @returns {number} the clamped arc fraction
+ */
+export function timeoutArcFraction(alarmMs, nowMs, primary, down) {
+  if (primary) {
+    return 1;
+  }
+  if (down) {
+    return 0;
+  }
+  if (!Number.isFinite(alarmMs) || !Number.isFinite(nowMs)) {
+    return 0;
+  }
+  return clamp((alarmMs - nowMs) / PACING.timeoutArcWindowMs, 0, 1);
+}
+
+/**
  * @param {string} tag
  * @param {Record<string, string | number | boolean>} attributes
  * @returns {SVGElement}
@@ -507,9 +533,10 @@ export function createTimelineRenderer(root) {
    * @param {number} serverCount
    * @param {{ paused: boolean, t: number }} viewState
    * @param {number} firstSlot
+   * @param {Map<number, import("./timeline-contract.mjs").TimelineDraw>} serverStates
    * @returns {void}
    */
-  const patchSubjectElement = (element, kind, entry, serverCount, viewState, firstSlot) => {
+  const patchSubjectElement = (element, kind, entry, serverCount, viewState, firstSlot, serverStates) => {
     const draw = entry.draw;
     if (draw === null) {
       return;
@@ -554,7 +581,15 @@ export function createTimelineRenderer(root) {
     }
     if (kind === "lead" && draw.kind === "lead") {
       const count = Math.max(serverCount, draw.node);
-      element.setAttribute("d", leadArcPath(serverSpec(draw.node, count), v ?? 1));
+      const server = serverStates.get(draw.node);
+      const lastKey = entry.keys?.[entry.keys.length - 1];
+      const fraction = timeoutArcFraction(
+        lastKey?.at ?? viewState.t,
+        viewState.t,
+        server?.kind === "server" && server.role === "primary",
+        server?.kind === "server" && server.down,
+      );
+      element.setAttribute("d", leadArcPath(serverSpec(draw.node, count), fraction));
       return;
     }
     if (kind === "ball" && draw.kind === "ball") {
@@ -646,11 +681,14 @@ export function createTimelineRenderer(root) {
       /** @type {{ created: number, updated: number, removed: number, drawn: number }} */
       const stats = { created: 0, updated: 0, removed: 0, drawn: 0 };
 
-      // Servers give the ring its count; ordinals place everything else.
+      // Servers give the ring its count and the timeout-arc state rules.
       let serverCount = 0;
+      /** @type {Map<number, import("./timeline-contract.mjs").TimelineDraw>} */
+      const serverStates = new Map();
       for (const entry of display.values()) {
         if (entry.draw !== null && entry.draw.kind === "server") {
           serverCount += 1;
+          serverStates.set(entry.draw.node, entry.draw);
         }
       }
 
@@ -717,7 +755,7 @@ export function createTimelineRenderer(root) {
           elements.set(subject, element);
           stats.created += 1;
         }
-        patchSubjectElement(element, kind, entry, serverCount, viewState, firstSlot);
+        patchSubjectElement(element, kind, entry, serverCount, viewState, firstSlot, serverStates);
         stats.updated += 1;
         stats.drawn += 1;
       }

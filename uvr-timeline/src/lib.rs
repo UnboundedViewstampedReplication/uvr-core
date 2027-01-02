@@ -1,16 +1,10 @@
-//! The tape-to-timeline transformer (design v2 + v3 revision R1–R7):
-//! a block of tape bytes in, the generated Rust barrel validates it
-//! (contract IN), the twelve fold transitions run over the
-//! content-driven TIME WARP (beats only; dead logical time collapses —
-//! invariant I13), the timeline block is serialised in canonical field
-//! order and self-checked in tests and debug builds (contract OUT).
-//! `transform(slab, display_from)` is pure over `(bytes, cursor)` (I1,
-//! I2 restated, I7 prime): the caller's next cursor is the block's
-//! `display_to`, so appending a slab can change no earlier row.
+//! The tape-to-timeline transformer: tape bytes in, generated Rust barrel
+//! validation, twelve fold transitions over the identity logical-time axis,
+//! and one canonical timeline block out. `transform(slab, display_from)` is
+//! pure over `(bytes, cursor)`; the cursor must equal the slab's logical start.
 //!
-//! Contract word `timeline/2`, ABI word 2 (the version law: a timeline
-//! fixture already exists, so nothing merges across the version — old
-//! blocks refuse by name at the JS barrel and at the Rust one).
+//! Contract word `timeline/2`, ABI word 3. The ABI bump marks the identity
+//! timing semantics; the JSON row and envelope shapes are unchanged.
 
 #![deny(missing_docs)]
 #![deny(unsafe_code)]
@@ -18,26 +12,29 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 pub mod generated;
 pub mod warp;
 
-use warp::{Warp, BEAT_MS, HOLD_MS, TIMEOUT_MS};
+use warp::Warp;
 
 /// The version word crossing the WASM seam (invariant I11): the JS side
 /// checks it at load, before the first transform.
-pub const UVR_TIMELINE_ABI_VERSION: u32 = 2;
+pub const UVR_TIMELINE_ABI_VERSION: u32 = 3;
+
+/// The original outer timeout arc's full logical span: two 100 ms election
+/// timeout intervals.
+const TIMEOUT_ARC_WINDOW_MS: u32 = 200;
 
 /// The timeline contract word every block carries (the human-readable
 /// twin of the version word).
 pub const CONTRACT: &str = "timeline/2";
 
 /// One tape block (a `tape-slab` envelope, JSON) in, ONE cursor in, one
-/// timeline block out — `at` and `move.keys[].at` are DISPLAY ms,
-/// `src_at` on fact rows carries the tape instant (dual coordinates,
-/// R6). A refusal names the offending input record with its error
-/// pairs (I10/I12).
+/// timeline block out — `at` and `move.keys[].at` are logical ms,
+/// `src_at` on fact rows carries the same tape instant. A refusal names
+/// the offending input record with its error pairs (I10/I12).
 ///
 /// # Errors
 ///
@@ -59,9 +56,6 @@ pub fn transform(input: &str, display_from: u32) -> Result<String, String> {
     let ctx = Ctx { slab: slab_index };
     let logical_from = envelope["from"].as_u64().unwrap_or(0);
     let logical_to = envelope["to"].as_u64().unwrap_or(0);
-    let config = &envelope["config"];
-    let tick_window = (config["primary_timeout_ticks"].as_f64().unwrap_or(0.0)
-        * config["tick_mean_ms"].as_f64().unwrap_or(0.0)) as u32;
     let events = envelope["events"]
         .as_array()
         .ok_or_else(|| ctx.err("the envelope carries no events array"))?;
@@ -88,8 +82,17 @@ pub fn transform(input: &str, display_from: u32) -> Result<String, String> {
         return Err(ctx.err("the envelope carries no roster"));
     }
 
-    // THE WARP: beats and W for this (slab, cursor) — pure (I7 prime).
-    let warp = Warp::new(events, logical_from, logical_to, display_from);
+    // THE ONE TIME AXIS: display time is tape logical time. A mismatched
+    // cursor is refused rather than silently introducing a second warp.
+    let logical_start = u32::try_from(logical_from)
+        .map_err(|_| ctx.err("logical_from does not fit the timeline's uint32 axis"))?;
+    if display_from != logical_start {
+        return Err(ctx.err(format!(
+            "display_from {display_from} must equal logical_from {logical_start}"
+        )));
+    }
+    let warp = Warp::new(logical_from, logical_to, display_from);
+    let tick_window = TIMEOUT_ARC_WINDOW_MS;
 
     let mut world = World {
         slab: slab_index,
@@ -107,79 +110,34 @@ pub fn transform(input: &str, display_from: u32) -> Result<String, String> {
     };
     world.reindex();
 
-    // Caption flush boundaries: caption_i speaks after every fact with
-    // `W(x) <= end_i` is applied — i.e. before the NEXT beat's window
-    // opens. Flush lazily, in beat order, from the fact walk.
-    let boundaries: Vec<u64> = world
-        .warp
-        .beats
-        .iter()
-        .enumerate()
-        .map(|(index, beat)| {
-            world
-                .warp
-                .beats
-                .get(index + 1)
-                .map(|next| next.lf())
-                .unwrap_or(u64::MAX)
-                .max(beat.lf())
-        })
-        .collect();
-    let mut flushed: Vec<bool> = vec![false; world.warp.beats.len()];
-    let mut last_fact_at: u64 = logical_from;
-
-    for event in events {
+    // Facts and captions share the tape's logical instants. No caption is
+    // scheduled into an invented beat or display-time slot.
+    for (position, event) in events.iter().enumerate() {
         let at = event["at"].as_u64().unwrap_or(0);
-        // Flush every caption whose boundary this fact has crossed.
-        for index in 0..world.warp.beats.len() {
-            if !flushed[index] && boundaries[index] <= at {
-                let beat = world.warp.beats[index].clone();
-                let position = world.warp.caption_at(&beat);
-                world.caption(position, last_fact_at)?;
-                flushed[index] = true;
-            }
-        }
-        world.apply(event)?;
-        last_fact_at = at;
-    }
-    // Tail flush: every anchor derives from a fact, so only the LAST
-    // beat can remain unflushed; its caption carries every trailing
-    // fact (no facts remain between boundaries — the state is exact).
-    for index in 0..world.warp.beats.len() {
-        if !flushed[index] {
-            let beat = world.warp.beats[index].clone();
-            let position = world.warp.caption_at(&beat);
-            world.caption(position, last_fact_at)?;
-            flushed[index] = true;
-        }
-    }
-    if world.warp.beats.is_empty() && !events.is_empty() {
-        // Facts but no beats (an eventless-story slab): one caption at
-        // the cursor so the status is still spoken.
-        world.caption(display_from, last_fact_at)?;
+        let next_at = events
+            .get(position + 1)
+            .and_then(|next| next["at"].as_u64())
+            .unwrap_or(logical_to);
+        world.apply(event, next_at)?;
+        world.caption(at as u32, at)?;
     }
 
-    // Display tick furniture: filled at multiples of T inside beats
-    // only (I4 prime — collapsed time cannot tick).
-    let grid = world.warp.grid_ticks();
-
-    // Assemble: stable sort by display `at` (facts in emission order,
-    // captions and ticks appended), then the contiguous block-local
-    // `seq`.
+    // Assemble: stable sort by logical `at` (facts in emission order,
+    // captions appended), then the contiguous block-local `seq`.
     world.fact_rows.sort_by_key(|row| row.at());
-    let mut merged: Vec<Row> = world.fact_rows;
-    for at in grid {
-        merged.push(Row::Tick { at });
-    }
-    merged.sort_by_key(|row| row.at());
-    let rows: Vec<Value> = merged
+    let rows: Vec<Value> = world
+        .fact_rows
         .iter()
         .enumerate()
         .map(|(seq, row)| row.to_value(seq as u32))
         .collect();
 
     let first_seq = 0u32;
-    let last_seq = if rows.is_empty() { 0 } else { rows.len() as u32 - 1 };
+    let last_seq = if rows.is_empty() {
+        0
+    } else {
+        rows.len() as u32 - 1
+    };
     let block = json!({
         "contract": CONTRACT,
         "index": slab_index as u32,
@@ -246,7 +204,9 @@ impl EventCtx {
     fn err(&self, message: impl Into<String>) -> String {
         format!(
             "tape slab {}, event {}: {}",
-            self.slab, self.event, message.into()
+            self.slab,
+            self.event,
+            message.into()
         )
     }
 }
@@ -323,7 +283,7 @@ enum Row {
         src_at: u64,
         subject: String,
     },
-    /// Linear motion ON THE DISPLAY AXIS (keys re-timed through W).
+    /// Linear motion on the timeline's logical axis (identity-rekeyed).
     Move {
         at: u32,
         src_at: u64,
@@ -331,18 +291,17 @@ enum Row {
         keys: Vec<(u32, f64)>,
     },
     /// Display tick furniture (no `src_at` — I4 prime).
-    Tick {
-        at: u32,
-    },
+    Tick { at: u32 },
 }
 
 impl Row {
     /// The row's display instant (the stable sort key).
     fn at(&self) -> u32 {
         match self {
-            Row::Put { at, .. } | Row::Take { at, .. } | Row::Move { at, .. } | Row::Tick { at } => {
-                *at
-            }
+            Row::Put { at, .. }
+            | Row::Take { at, .. }
+            | Row::Move { at, .. }
+            | Row::Tick { at } => *at,
         }
     }
 
@@ -350,10 +309,19 @@ impl Row {
     fn to_value(&self, seq: u32) -> Value {
         match self {
             Row::Tick { at } => json!({ "_type": "tick", "at": at, "seq": seq }),
-            Row::Take { at, src_at, subject } => json!({
+            Row::Take {
+                at,
+                src_at,
+                subject,
+            } => json!({
                 "_type": "take", "at": at, "seq": seq, "src_at": src_at, "subject": subject,
             }),
-            Row::Move { at, src_at, subject, keys } => {
+            Row::Move {
+                at,
+                src_at,
+                subject,
+                keys,
+            } => {
                 let keys: Vec<Value> = keys
                     .iter()
                     .map(|(key_at, v)| {
@@ -373,7 +341,12 @@ impl Row {
                     "subject": subject, "keys": keys,
                 })
             }
-            Row::Put { at, src_at, subject, draw } => json!({
+            Row::Put {
+                at,
+                src_at,
+                subject,
+                draw,
+            } => json!({
                 "_type": "put", "at": at, "seq": seq, "src_at": src_at,
                 "subject": subject, "draw": draw.to_value(),
             }),
@@ -394,20 +367,11 @@ enum Draw {
         tint: u32,
     },
     /// The lead arc's identity and (logical) timeout window.
-    Lead {
-        node: u32,
-        window: u32,
-    },
+    Lead { node: u32, window: u32 },
     /// A message ball's chord (ordinals).
-    Ball {
-        from: u32,
-        to: u32,
-    },
+    Ball { from: u32, to: u32 },
     /// A dropped send's chord.
-    Drop {
-        from: u32,
-        to: u32,
-    },
+    Drop { from: u32, to: u32 },
     /// A log cell's complete visible state.
     Cell {
         node: u32,
@@ -418,16 +382,21 @@ enum Draw {
         applied: bool,
     },
     /// The spoken status line, ready formatted in DISPLAY units.
-    Words {
-        text: String,
-    },
+    Words { text: String },
 }
 
 impl Draw {
     /// The draw as a schema-ordered value (`kind` first).
     fn to_value(&self) -> Value {
         match self {
-            Draw::Server { node, label, role, down, view, tint } => json!({
+            Draw::Server {
+                node,
+                label,
+                role,
+                down,
+                view,
+                tint,
+            } => json!({
                 "kind": "server", "node": node, "label": label, "role": role,
                 "down": down, "view": view, "tint": tint,
             }),
@@ -436,7 +405,14 @@ impl Draw {
             }
             Draw::Ball { from, to } => json!({ "kind": "ball", "from": from, "to": to }),
             Draw::Drop { from, to } => json!({ "kind": "drop", "from": from, "to": to }),
-            Draw::Cell { node, slot, view, tint, committed, applied } => json!({
+            Draw::Cell {
+                node,
+                slot,
+                view,
+                tint,
+                committed,
+                applied,
+            } => json!({
                 "kind": "cell", "node": node, "slot": slot, "view": view,
                 "tint": tint, "committed": committed, "applied": applied,
             }),
@@ -484,17 +460,10 @@ impl World {
     }
 
     /// The fold's `serverFor` with the roster law.
-    fn server_for(
-        &mut self,
-        hex: &str,
-        what: &str,
-        ctx: &EventCtx,
-    ) -> Result<&mut Server, String> {
+    fn server_for(&mut self, hex: &str, what: &str, ctx: &EventCtx) -> Result<&mut Server, String> {
         if !self.servers.contains_key(hex) {
             if !self.positions.contains_key(hex) {
-                return Err(ctx.err(format!(
-                    "{what} names host {hex}, who is not in the roster"
-                )));
+                return Err(ctx.err(format!("{what} names host {hex}, who is not in the roster")));
             }
             let base = self.label(hex);
             self.servers.insert(hex.to_string(), Server::new(base));
@@ -510,7 +479,13 @@ impl World {
     }
 
     /// Emits a server `put` on visible change; `label` = base + role.
-    fn put_server(&mut self, hex: &str, at: u32, src_at: u64, ctx: &EventCtx) -> Result<(), String> {
+    fn put_server(
+        &mut self,
+        hex: &str,
+        at: u32,
+        src_at: u64,
+        ctx: &EventCtx,
+    ) -> Result<(), String> {
         let node = self.ordinal(hex, ctx)?;
         let tuple = match self.servers.get(hex) {
             Some(server) => server.tuple(),
@@ -568,11 +543,9 @@ impl World {
         Ok(())
     }
 
-    /// Composes the spoken status line (`statusText`'s shape) with every
-    /// number in DISPLAY units: playhead = the caption instant, window =
-    /// the block's display extent, lead = the active arc's remaining
-    /// display ms (omitted when the arc is flat — the fold's null-tick
-    /// parity).
+    /// Composes the spoken status line with the original tape facts.
+    /// Timeout countdowns remain visual arcs around the servers; they are
+    /// never added to the status prose.
     fn compose_words(&self, position: u32) -> Result<String, String> {
         let mut parts: Vec<String> = Vec::new();
         parts.push("playing".to_string());
@@ -602,27 +575,6 @@ impl World {
             ));
             let _ = armed;
         }
-        // Lead words from the ACTIVE arc on the display axis.
-        for hex in &self.roster {
-            let Some(server) = self.servers.get(hex) else {
-                continue;
-            };
-            if !server.armed {
-                continue;
-            }
-            let node = self.ordinal(hex, &EventCtx { slab: self.slab, event: 0 })?;
-            let Some((first, last)) = self.active_lead_window(node, position) else {
-                continue; // flat or absent arc: no lead sentence
-            };
-            if last > first && last > position {
-                parts.push(format!(
-                    "{} lead {} ms of window {} ms",
-                    server.base,
-                    spoken_ms(last - position),
-                    spoken_ms(last - first)
-                ));
-            }
-        }
         for hex in &self.roster {
             if let Some(server) = self.servers.get(hex) {
                 if let Some((refusal_at, reason)) = &server.last_refusal {
@@ -643,29 +595,15 @@ impl World {
         Ok(parts.join(" · "))
     }
 
-    /// The active lead move's display window `(first, last)` at a
-    /// position, from the emitted lead moves of this block.
-    fn active_lead_window(&self, node: u32, position: u32) -> Option<(u32, u32)> {
-        let subject = format!("lead:{node}");
-        let mut best: Option<(u32, u32)> = None;
-        for row in &self.fact_rows {
-            if let Row::Move { at: _, subject: row_subject, keys, .. } = row {
-                if *row_subject != subject || keys.is_empty() {
-                    continue;
-                }
-                let first = keys[0].0;
-                let last = keys[keys.len() - 1].0;
-                if first <= position && position <= last {
-                    best = Some((first, last));
-                }
-            }
-        }
-        best
-    }
-
     /// Recomputes known cells' flags against new extents and emits the
     /// changed ones (at the warp of the fact's instant).
-    fn flip_cells(&mut self, hex: &str, at: u32, src_at: u64, ctx: &EventCtx) -> Result<(), String> {
+    fn flip_cells(
+        &mut self,
+        hex: &str,
+        at: u32,
+        src_at: u64,
+        ctx: &EventCtx,
+    ) -> Result<(), String> {
         let (node, committed, applied, slots) = {
             let server = match self.servers.get(hex) {
                 Some(server) => server,
@@ -703,14 +641,16 @@ impl World {
         Ok(())
     }
 
-    /// Re-times move keys through W and collapses keys that land on one
-    /// display instant to the LATER value (I5 prime's degenerate law).
+    /// Re-times move keys through the identity map and collapses keys that
+    /// land on one instant to the later value.
     fn rekey(&self, keys: &[(u64, f64)]) -> Vec<(u32, f64)> {
         let mut out: Vec<(u32, f64)> = Vec::with_capacity(keys.len());
         for (logical, v) in keys {
             let display = self.warp.w(*logical);
             match out.last_mut() {
-                Some((last_at, _)) if *last_at == display => *out.last_mut().unwrap() = (display, *v),
+                Some((last_at, _)) if *last_at == display => {
+                    *out.last_mut().unwrap() = (display, *v)
+                }
                 _ => out.push((display, *v)),
             }
         }
@@ -718,7 +658,7 @@ impl World {
     }
 
     /// The twelve transitions: one arm per tape `_type`.
-    fn apply(&mut self, event: &Value) -> Result<(), String> {
+    fn apply(&mut self, event: &Value, next_at: u64) -> Result<(), String> {
         let ctx = EventCtx {
             slab: self.slab,
             event: event["seq"].as_u64().unwrap_or(0) as usize,
@@ -750,8 +690,7 @@ impl World {
                 for hex in placed {
                     let node = self.ordinal(&hex, &ctx)?;
                     let base = self.label(&hex);
-                    self.servers
-                        .insert(hex.clone(), Server::new(base.clone()));
+                    self.servers.insert(hex.clone(), Server::new(base.clone()));
                     if let Some(server) = self.servers.get_mut(&hex) {
                         server.last_server_put = Some((false, false, 0, 0));
                     }
@@ -770,12 +709,14 @@ impl World {
                     });
                 }
             }
-            // 2. tick: arm the lead (one put per block) and re-key its
-            //    motion through W — flat across collapsed time (I13).
+            // 2. tick: the tape's UI cadence and the per-server deadline
+            //    arc. The original 200 logical ms denominator is fixed;
+            //    `next_due` is the alarm instant the current tape supplies.
             "tick" => {
                 let hex = event["host"].as_str().unwrap_or_default().to_string();
                 let next_due = event["next_due"].as_u64().unwrap_or(0);
                 let window = self.tick_window;
+                self.fact_rows.push(Row::Tick { at });
                 {
                     let server = self.server_for(&hex, "a tick", &ctx)?;
                     server.armed = true;
@@ -809,10 +750,9 @@ impl World {
                 let verb = event["verb"].as_str().unwrap_or_default().to_string();
                 self.last_client = Some((at, logical, verb));
             }
-            // 4. msg_send: the ball, its linear display motion, its
-            //    take scheduled by the BEAT from `arrive` (not by any
-            //    recv fact — R3); a self-send is dropped from the
-            //    drawing.
+            // 4. msg_send: the ball appears at `sent`, moves linearly over
+            //    the tape's own `[sent, arrive]` interval, and is taken at
+            //    `arrive`. A self-send has no chord to draw.
             "msg_send" => {
                 let sent = event["sent"].as_u64().unwrap_or(0);
                 let arrive = event["arrive"].as_u64().unwrap_or(0);
@@ -820,16 +760,7 @@ impl World {
                     let from = self.ordinal(event["from"].as_str().unwrap_or_default(), &ctx)?;
                     let to = self.ordinal(event["to"].as_str().unwrap_or_default(), &ctx)?;
                     let id = event["id"].as_u64().unwrap_or(0);
-                    // Re-key inside the flight's OWN glide beat: a
-                    // touching neighbour beat must never steal the
-                    // ball's end (the take rides its own arrive).
-                    let keys = match self.warp.glide_for(sent) {
-                        Some(own) => vec![
-                            (self.warp.w_in_beat(own, sent), 0.0),
-                            (self.warp.w_in_beat(own, arrive), 1.0),
-                        ],
-                        None => self.rekey(&[(sent, 0.0), (arrive, 1.0)]),
-                    };
+                    let keys = self.rekey(&[(sent, 0.0), (arrive, 1.0)]);
                     let first = keys.first().map(|(at, _)| *at).unwrap_or(at);
                     let last = keys.last().map(|(at, _)| *at).unwrap_or(at);
                     self.fact_rows.push(Row::Put {
@@ -851,9 +782,9 @@ impl World {
                     });
                 }
             }
-            // 5. msg_drop: the glyph is placed at its beat's start and
-            //    taken at the hold's end (start + Θ + T + H), src_at the
-            //    tape instant.
+            // 5. msg_drop: the glyph appears at the tape instant and stays
+            //    until the next tape fact (or the slab end). No fixed
+            //    display-time hold is inserted.
             "msg_drop" => {
                 let from = self.ordinal(event["from"].as_str().unwrap_or_default(), &ctx)?;
                 let to = self.ordinal(event["to"].as_str().unwrap_or_default(), &ctx)?;
@@ -864,13 +795,9 @@ impl World {
                     subject: format!("drop:{id}"),
                     draw: Draw::Drop { from, to },
                 });
-                let hold_end = at
-                    .saturating_add(TIMEOUT_MS)
-                    .saturating_add(BEAT_MS)
-                    .saturating_add(HOLD_MS);
                 self.fact_rows.push(Row::Take {
-                    at: hold_end,
-                    src_at: logical,
+                    at: next_at.max(logical) as u32,
+                    src_at: next_at.max(logical),
                     subject: format!("drop:{id}"),
                 });
             }
@@ -886,7 +813,12 @@ impl World {
                     let server = self.server_for(&hex, "a log write", &ctx)?;
                     let committed = u64::from(slot) <= server.committed;
                     let applied = u64::from(slot) <= server.applied;
-                    let want = Cell { view, tint: tint(view), committed, applied };
+                    let want = Cell {
+                        view,
+                        tint: tint(view),
+                        committed,
+                        applied,
+                    };
                     let changed = server.cells.get(&slot) != Some(&want);
                     server.cells.insert(slot, want.clone());
                     if !changed {
@@ -973,7 +905,6 @@ impl World {
     }
 }
 
-
 /// Parses a frontier's decimal-string extent, failing closed and naming
 /// the field (the fold's `parseExtent`, ported with its coordinates).
 fn extent(value: &Value, field: &str, ctx: &EventCtx) -> Result<u64, String> {
@@ -992,20 +923,10 @@ fn tint(view: u32) -> u32 {
     view.rem_euclid(6)
 }
 
-/// Logical (here: DISPLAY) ms as seconds with millisecond precision —
-/// the status line's unit (`seconds` in `renderer.mjs`).
+/// Logical milliseconds as seconds with millisecond precision — the status
+/// line's unit.
 fn seconds(ms: u32) -> String {
     format!("{:.3}", f64::from(ms) / 1000.0)
-}
-
-/// A SPOKEN millisecond value: bounded to three decimals and trimmed
-/// (`spokenMs` in `renderer.mjs`).
-fn spoken_ms(value: u32) -> String {
-    let bounded = format!("{:.3}", f64::from(value));
-    bounded
-        .trim_end_matches('0')
-        .trim_end_matches('.')
-        .to_string()
 }
 
 // ---------------------------------------------------------------------------

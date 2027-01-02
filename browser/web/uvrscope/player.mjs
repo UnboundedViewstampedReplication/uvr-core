@@ -39,114 +39,112 @@ import { clamp } from "./geometry.mjs";
  */
 export const PLAYER_COMMANDS = Object.freeze(["play", "pause", "step", "speed", "scrub", "seed"]);
 
-/** The closed speed set: logical ms per real ms. */
-export const PLAYER_SPEEDS = Object.freeze([0.1, 0.25, 0.5, 1, 4]);
+/** The closed speed set: fixed multipliers of the original 1/100x base. */
+export const PLAYER_SPEEDS = Object.freeze([1, 2, 4]);
 
 /** The refill trigger: the buffer asks at 80 % of its window (entry 26). */
 export const REFILL_THRESHOLD = 0.8;
 
 /**
- * THE PACING CONFIG — the two-clock law's ONE object, now on DISPLAY
- * time (design v3, R2/R5 — `.tmp/report-design-timeline.md` v3): THE
- * PLAYHEAD IS DISPLAY MS. `logicalMsPerPlayMs` RETIRES — the warp owns
- * the logical-to-display mapping and keeping a second one here would
- * warp twice (the 1:100 mapping turned a 29 973-logical-ms tape into
- * ~50 minutes of video: the operator's silence, cause 1). Display time
- * accrues ONLY at the beats, whose calibration is the design's ONE
- * retune home:
- *
- * - G = 400 display ms — one message exchange's glide (linear, keys at
- *   the ends);
- * - T = 120 display ms — the tick-space beat where the words speak
- *   once (also the display tick grid: tick rows land at its multiples);
- * - Θ = 300 display ms — one timeout's breath (the arc drains, briefly);
- * - H = 200 display ms — one drop glyph's hold.
- *
- * One plain exchange beat = G + T = 520 display ms. Speed divides
- * these display durations and never re-transforms anything; the frame
- * loop's 500 ms gap bound and the linear easing stand unchanged.
+ * The one pacing contract. Tape and timeline share logical milliseconds; the
+ * browser owns only the rendered frame grid and the original wall-to-model
+ * base. There are no display beats and no second time warp.
  *
  * @type {Readonly<{
- *   source: string,
- *   displayMsPerWallMs: number,
- *   beats: Readonly<{ glideMs: number, tickMs: number, timeoutMs: number, dropHoldMs: number }>,
+ *   logicalMsPerWallMs: number,
  *   framesPerSecond: number,
- *   frameGapGuardMs: number,
+ *   frameGapRebaseMs: number,
+ *   electionTimeoutMs: number,
+ *   timeoutArcWindowMs: number,
  *   easing: string,
  * }>}
  */
 export const PACING = Object.freeze({
-  source: ".tmp/report-design-timeline.md v3, R2 — the content-driven time warp's calibration",
-  displayMsPerWallMs: 1,
-  beats: Object.freeze({ glideMs: 400, tickMs: 120, timeoutMs: 300, dropHoldMs: 200 }),
+  logicalMsPerWallMs: 0.01,
   framesPerSecond: 60,
-  frameGapGuardMs: 500,
+  frameGapRebaseMs: 500,
+  electionTimeoutMs: 100,
+  timeoutArcWindowMs: 200,
   easing: "linear",
 });
 
+/** One deterministic Play frame at the pinned frame rate. */
+export const FRAME_MS = 1000 / PACING.framesPerSecond;
+
 /**
- * The clock ratio: how many DISPLAY ms the playhead sweeps per 1 ms
- * of PLAY time at speed 1 — now 1:1, because the rows arrive
- * pre-warped (the warp owns the mapping). The component's frame loop
- * multiplies every wall-clock frame by this before the state machine
- * scales by speed — so speed divides display DURATIONS and never
- * re-transforms.
+ * The fixed frame clock. `requestAnimationFrame` supplies timestamps; this
+ * clock decides when a whole frame has elapsed. Half frames publish nothing,
+ * 120 Hz callbacks produce 60 Play frames per second, and a gap of 500 ms or
+ * more rebases without advancing.
  *
- * @param {Readonly<{ displayMsPerWallMs: number }>} [pacing]
- * @returns {number} display ms per play ms
+ * @param {Readonly<{ framesPerSecond: number, frameGapRebaseMs: number }>} [pacing]
+ * @returns {{ reset: (now: number) => void, tick: (now: number) => number }}
+ */
+export function createFrameClock(pacing = PACING) {
+  const quantumMs = 1000 / pacing.framesPerSecond;
+  /** @type {number | null} */
+  let lastAt = null;
+  let carryMs = 0;
+  return {
+    reset: (now) => {
+      lastAt = now;
+      carryMs = 0;
+    },
+    tick: (now) => {
+      if (lastAt === null) {
+        lastAt = now;
+        return 0;
+      }
+      const wallMs = now - lastAt;
+      if (!Number.isFinite(wallMs) || wallMs <= 0) {
+        return 0;
+      }
+      lastAt = now;
+      if (wallMs + 1e-7 >= pacing.frameGapRebaseMs) {
+        carryMs = 0;
+        return 0;
+      }
+      carryMs += wallMs;
+      const frames = Math.floor((carryMs + 1e-7) / quantumMs);
+      carryMs = Math.max(0, carryMs - frames * quantumMs);
+      return frames;
+    },
+  };
+}
+
+/**
+ * The original wall-to-model base: logical milliseconds per wall millisecond
+ * at speed 1.
+ *
+ * @param {Readonly<{ logicalMsPerWallMs: number }>} [pacing]
+ * @returns {number}
  */
 export function pacingRatio(pacing = PACING) {
-  return pacing.displayMsPerWallMs;
+  return pacing.logicalMsPerWallMs;
 }
 
 /**
- * One FRAME's wall time to the logical window it may sweep — the
- * guard included, as a BOUND: a gap past `frameGapGuardMs` (the
- * measured 500 ms background-tab guard) advances exactly the guard's
- * worth — never nothing. Design Q6-D1 killed the old zeroing guard
- * (once frames churned past 500 ms the playhead froze forever); with
- * the churn mechanisms (A/B/C) dead the bound is a pure safety net:
- * bounded catch-up, no teleport past 500 ms of play time, and no
- * stall possible. A frame that ran backwards still advances nothing.
+ * The logical window one slice of wall time is worth at one speed.
  *
- * @param {number} wallMs the frame's elapsed wall time
- * @param {Readonly<{ displayMsPerWallMs: number, frameGapGuardMs: number }>} [pacing]
- * @returns {number} the display window to hand the state machine
- */
-export function pacedWallMs(wallMs, pacing = PACING) {
-  if (!(wallMs > 0)) {
-    return 0;
-  }
-  const bounded = Math.min(wallMs, pacing.frameGapGuardMs);
-  return bounded * pacingRatio(pacing);
-}
-
-/**
- * THE two-clock step: the logical window one slice of PLAY time is
- * worth, at one speed — bit-for-bit the same arithmetic the frame
- * loop and `advance` perform, so batteries can assert exact equality.
- *
- * @param {number} playMs elapsed play time, wall ms
+ * @param {number} wallMs elapsed wall time
  * @param {number} [speed] the closed speed set's multiplier
- * @param {Readonly<{ displayMsPerWallMs: number }>} [pacing]
- * @returns {number} the logical ms to advance
+ * @param {Readonly<{ logicalMsPerWallMs: number }>} [pacing]
+ * @returns {number} logical milliseconds
  */
-export function playheadStep(playMs, speed = 1, pacing = PACING) {
-  return (playMs * pacingRatio(pacing)) * speed;
+export function playheadStep(wallMs, speed = 1, pacing = PACING) {
+  return wallMs * pacingRatio(pacing) * speed;
 }
 
 /**
- * How much PLAY time a logical span of flight takes at one speed —
- * the duration half of the law (speed divides it; the tape's logical
- * window never moves).
+ * How much wall time a logical span takes at one speed.
  *
- * @param {number} logicalMs the flight's logical window
+ * @param {number} logicalMs the logical span
  * @param {number} [speed] the closed speed set's multiplier
- * @param {Readonly<{ displayMsPerWallMs: number }>} [pacing]
- * @returns {number} wall ms of play time
+ * @param {Readonly<{ logicalMsPerWallMs: number }>} [pacing]
+ * @returns {number} wall milliseconds
  */
 export function flightWallMs(logicalMs, speed = 1, pacing = PACING) {
-  return (logicalMs / pacingRatio(pacing)) / speed;
+  return logicalMs / pacingRatio(pacing) / speed;
 }
 
 /** The command bus's event name. */
@@ -381,6 +379,7 @@ export function reducePlayerState(state, detail, eventTimes) {
       return structuralState({
         ...state,
         playheadMs: clamp(detail.playheadMs, 0, state.bufferMs),
+        phase: "paused",
       });
     case "seed":
       return structuralState({ ...state, playheadMs: 0, phase: "paused" });
@@ -422,7 +421,7 @@ function mergeTimes(existing, added) {
  * @returns {{
  *   state: () => PlayerState,
  *   apply: (detail: CommandDetail) => PlayerState,
- *   advance: (wallMs: number) => PlayerState,
+ *   advance: (logicalMs: number) => PlayerState,
  *   takeRefill: () => number | null,
  *   noteRefill: (arrived: { eventTimes: readonly number[], bufferMs: number }) => void,
  *   noteExhausted: () => void,
@@ -455,14 +454,14 @@ export function createPlayer({ eventTimes, bufferMs }) {
       return state;
     },
 
-    advance: (wallMs) => {
+    advance: (logicalMs) => {
       if (state.phase !== "playing") {
         return state;
       }
-      if (!Number.isFinite(wallMs) || wallMs < 0) {
-        throw new Error(`advance: wallMs must be a finite duration, got ${String(wallMs)}`);
+      if (!Number.isFinite(logicalMs) || logicalMs < 0) {
+        throw new Error(`advance: logicalMs must be a finite duration, got ${String(logicalMs)}`);
       }
-      const moved = state.playheadMs + wallMs * state.speed;
+      const moved = state.playheadMs + logicalMs;
       if (moved >= state.bufferMs) {
         state = structuralState({ ...state, playheadMs: state.bufferMs, phase: "paused" });
       } else {
@@ -526,7 +525,7 @@ const elementBase = /** @type {typeof HTMLElement} */ (
  * until the operator acts (NO auto-start). Every user action reduces
  * the state machine first, then publishes a validated command event
  * and a validated playhead event; while playing, a `requestAnimationFrame`
- * loop advances the playhead by wall time × speed and holds at the
+ * loop advances the playhead by whole 60 Hz logical frames and holds at the
  * buffer's end.
  */
 export class UvrscopePlayer extends elementBase {
@@ -536,8 +535,8 @@ export class UvrscopePlayer extends elementBase {
     this.player = null;
     /** @type {number} */
     this.frame = 0;
-    /** @type {number} */
-    this.lastFrameAt = 0;
+    /** @type {ReturnType<typeof createFrameClock>} */
+    this.frameClock = createFrameClock();
     /** @type {boolean} */
     this.wired = false;
     /** @type {string} */
@@ -655,7 +654,7 @@ export class UvrscopePlayer extends elementBase {
     slider.type = "range";
     slider.dataset.action = "scrub";
     slider.min = "0";
-    slider.step = "1";
+    slider.step = "any";
     const output = document.createElement("output");
     output.className = "time-output";
 
@@ -765,14 +764,10 @@ export class UvrscopePlayer extends elementBase {
   }
 
   /**
-   * The play loop: wall time × speed per frame, publishing every
-   * playhead, holding exactly at the buffer's end (entry 26: it holds
-   * rather than skipping). The FIRST frame's rAF timestamp can
-   * PRECEDE the `performance.now()` that armed the loop (the stamp is
-   * the frame's start, the arming happened mid-frame), so a non-
-   * positive wall is a frame that moved no time — `advance` stays
-   * strict and the call site skips it rather than throwing the loop
-   * dead.
+   * The play loop: consume whole 60 Hz frame quanta, map each through the
+   * original wall-to-model base and current speed, publish once per rendered
+   * frame and hold exactly at the buffer's end. A gap of 500 ms or more
+   * rebases without advance.
    *
    * @returns {void}
    */
@@ -780,31 +775,21 @@ export class UvrscopePlayer extends elementBase {
     if (this.frame !== 0) {
       return;
     }
-    this.lastFrameAt = performance.now();
+    this.frameClock.reset(performance.now());
     const step = (/** @type {number} */ now) => {
       this.frame = 0;
       const player = this.player;
       if (player === null) {
         return;
       }
-      const wall = now - this.lastFrameAt;
-      this.lastFrameAt = now;
-      if (Number.isFinite(wall)) {
-        // THE TWO-CLOCK LAW: one frame's wall time maps to a logical
-        // window through the MEASURED pacing (`pacedWallMs`, guard
-        // included); `advance` then scales it by the speed. The
-        // playhead moves CONTINUOUSLY, so the fold's flight
-        // fractions interpolate every frame and nothing teleports.
-        // Pause simply stops this loop: the playhead — and with it
-        // the mid-air fraction — holds exactly where it was, and play
-        // resumes from that same fraction with no catch-up.
-        const logical = pacedWallMs(wall);
-        if (logical !== 0) {
-          player.advance(logical);
+      const frames = this.frameClock.tick(now);
+      if (frames > 0) {
+        for (let index = 0; index < frames; index += 1) {
+          player.advance(playheadStep(FRAME_MS, player.state().speed));
         }
+        this.publishPlayhead();
+        this.sync();
       }
-      this.publishPlayhead();
-      this.sync();
       if (player.state().phase === "playing") {
         this.frame = window.requestAnimationFrame(step);
       }

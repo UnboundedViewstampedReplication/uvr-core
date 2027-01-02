@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UVRScope design studies</title>
+  <link rel="icon" type="image/svg+xml" href="../icons/topology-star-ring-3.svg">
+  <link rel="stylesheet" href="studies.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div><p class="eyebrow">UVR / DESIGN STUDIES</p><h1>Watch a cluster agree.</h1><p class="intro">Three visual directions, using the current UVRScope replay.</p></div>
+      <nav aria-label="Design studies">
+        <a href="?study=field">01 <span>Field notes</span></a>
+        <a href="?study=instrument">02 <span>Instrument</span></a>
+        <a href="?study=atlas">03 <span>Atlas</span></a>
+      </nav>
+    </header>
+    <section class="study" aria-label="Interactive cluster replay">
+      <div class="study-header"><div><p class="eyebrow" id="label"></p><h2 id="title"></h2></div><button type="button" id="detail" aria-pressed="false">Show replica logs</button></div>
+      <p id="description"></p>
+      <iframe title="UVRScope replay" src="../uvrscope.html"></iframe>
+    </section>
+    <footer>Playback follows the recorded tape. Use the controls beneath the diagram to explore it.</footer>
+  </main>
+  <script type="module" src="studies.mjs"></script>
+</body>
+</html>

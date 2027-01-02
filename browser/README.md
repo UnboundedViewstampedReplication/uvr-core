@@ -151,8 +151,7 @@ Chrome's print dialog.
 
 `browser/uvrscope.html` is the demonstration of the definition of done, tape to
 renderer: a deterministic backend spools typed events onto slabs, and this
-page only RENDERS them — a pure function of the tape and the playhead — and
-asks the backend for the next slab. Playback (play, step, speed, scrub, the
+page only RENDERS them and asks the backend for the next slab. Playback (play, step, speed, scrub, the
 time slider, seed) is entirely front end and never touches the simulation.
 
 The boundary, plainly: the front end renders the tape; it never runs the
@@ -161,10 +160,6 @@ simulation and never sees inside a replica.
 The look is ported from <https://github.com/ongardie/raftscope> (ISC); see
 `browser/web/uvrscope/LICENSE.raftscope`. The Stanford notice is verbatim in
 every derived file.
-
-Two clocks: logical time stamps the facts; play time is the human's. The
-measured cadence is 1:100, and the slab is sized in play time — 10 s of play =
-100 logical ms.
 
 ## Contracts
 

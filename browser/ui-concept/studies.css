@@ -1,0 +1,21 @@
+:root { font-family: Inter, system-ui, sans-serif; color: #24302b; background: #e8ece5; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1150px; padding: 40px 28px; margin: auto; }
+header { display: flex; justify-content: space-between; gap: 32px; align-items: end; margin-bottom: 28px; }
+h1 { font: 500 clamp(2.5rem, 5vw, 4.3rem)/1 Georgia, serif; letter-spacing: -.045em; margin: 10px 0; }
+.intro, #description, footer { color: #66736a; }
+.eyebrow { font-size: .7rem; font-weight: 700; letter-spacing: .14em; color: #657d6c; margin: 0; }
+nav { display: flex; gap: 7px; flex-wrap: wrap; }
+nav a, button { border: 1px solid #c8d2c8; border-radius: 8px; background: transparent; color: inherit; padding: 10px 13px; font: inherit; font-size: .8rem; text-decoration: none; cursor: pointer; }
+nav a[aria-current="page"] { background: #263e32; color: white; border-color: #263e32; }
+nav a span { margin-left: 5px; }
+.study { background: #fafbf7; border: 1px solid #d7dfd5; border-radius: 18px; padding: 24px; box-shadow: 0 20px 60px #28392c0c; }
+.study-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+h2 { font: 500 1.65rem Georgia, serif; margin: 5px 0 0; }
+#description { margin: 8px 0 18px; font-size: .9rem; }
+iframe { width: 100%; min-height: 690px; border: 0; display: block; background: white; border-radius: 10px; }
+footer { padding: 18px 4px; font-size: .8rem; }
+button:hover, button[aria-pressed="true"] { background: #263e32; color: white; }
+:focus-visible { outline: 3px solid #318565; outline-offset: 3px; }
+@media(max-width:700px) { main { padding: 24px 16px; } header { display: block; } nav { margin-top: 20px; } .study { padding: 16px; } iframe { min-height: 730px; } }

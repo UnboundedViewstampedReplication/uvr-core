@@ -170,6 +170,85 @@ export function defaultOpenFrame(topology) {
 }
 
 /**
+ * The page-owned status projection. Tape words are facts, never the authority
+ * for transport phase or the exact frame playhead.
+ *
+ * @param {object} spec
+ * @param {"playing" | "paused"} spec.phase
+ * @param {number} spec.playheadMs
+ * @param {number} spec.bufferFromMs
+ * @param {number} spec.bufferMs
+ * @param {string} [spec.words]
+ * @returns {string}
+ */
+export function playbackStatus({ phase, playheadMs, bufferFromMs, bufferMs, words }) {
+  const prefix = `${phase} · playhead ${(playheadMs / 1000).toFixed(3)} s of ${(bufferFromMs / 1000).toFixed(3)}–${(bufferMs / 1000).toFixed(3)} s buffered`;
+  if (typeof words !== "string" || words.length === 0) {
+    return prefix;
+  }
+  const parts = words.split(" · ");
+  const hasTransportPrefix = parts[0] === "playing" && parts[1]?.startsWith("playhead ") === true;
+  const facts = hasTransportPrefix ? parts.slice(2).join(" · ") : words;
+  return facts.length === 0 ? prefix : `${prefix} · ${facts}`;
+}
+
+/**
+ * A thrown value's stable user-facing reason.
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+function errorReason(value) {
+  return value instanceof Error ? value.message : String(value);
+}
+
+/**
+ * The visible status for a rejected refill.
+ *
+ * @param {unknown} fault
+ * @returns {string}
+ */
+export function refillFailureStatus(fault) {
+  return `refill failed: ${errorReason(fault)}`;
+}
+
+/**
+ * The visible status for an exhausted tape.
+ *
+ * @param {number} playheadMs
+ * @returns {string}
+ */
+export function exhaustedStatus(playheadMs) {
+  return `tape exhausted at display ${(playheadMs / 1000).toFixed(3)} s`;
+}
+
+/**
+ * The visible status for a named boot refusal.
+ *
+ * @param {unknown} error
+ * @returns {string}
+ */
+export function bootRefusalStatus(error) {
+  return `failed to boot: ${errorReason(error)}`;
+}
+
+/**
+ * Displays a named boot refusal in the page's existing live status region.
+ *
+ * @param {Document} doc
+ * @param {unknown} error
+ * @returns {string}
+ */
+export function showBootRefusal(doc, error) {
+  const message = bootRefusalStatus(error);
+  const status = doc.querySelector("#status");
+  if (status instanceof HTMLElement) {
+    status.textContent = message;
+  }
+  return message;
+}
+
+/**
  * Bootstraps the page over the timeline pipeline, quiet.
  *
  * @param {Document} [doc] the page document (injectable for the browser lane)
@@ -236,6 +315,9 @@ export async function bootUvrscope(doc = document, options = {}) {
   /** @type {ReturnType<typeof createPlayer>} */
   let player = createPlayer({ eventTimes: [], bufferMs: 1 });
   let refillPending = false;
+  let generation = 0;
+  /** @type {string | null} */
+  let statusNotice = null;
 
   /**
    * A resolver over no rows — boot placeholder (quiet load paints once
@@ -297,9 +379,16 @@ export async function bootUvrscope(doc = document, options = {}) {
     renderer.apply(display, { paused: phase !== "playing", t: playheadMs });
     const wordsEntry = display.get("words");
     const wordsDraw = wordsEntry === undefined ? null : wordsEntry.draw;
-    if (wordsDraw !== null && wordsDraw.kind === "words") {
-      status.textContent = wordsDraw.text;
-    }
+    const first = blocks[0];
+    const last = blocks[blocks.length - 1];
+    const playback = playbackStatus({
+      phase,
+      playheadMs,
+      bufferFromMs: first?.display_from ?? 0,
+      bufferMs: last === undefined ? 1 : displayEnd(last),
+      words: wordsDraw !== null && wordsDraw.kind === "words" ? wordsDraw.text : undefined,
+    });
+    status.textContent = statusNotice === null ? playback : `${statusNotice} · ${playback}`;
   };
 
   /**
@@ -311,6 +400,9 @@ export async function bootUvrscope(doc = document, options = {}) {
    * @returns {Promise<void>}
    */
   const open = async (requestedSeed) => {
+    const openGeneration = ++generation;
+    statusNotice = null;
+    refillPending = false;
     const reply = acceptTapeReply(
       await transport.send(tapeOpenFrame({
         seed: requestedSeed,
@@ -318,6 +410,7 @@ export async function bootUvrscope(doc = document, options = {}) {
         scenario: scenarioForPipeline(pipeline),
       })),
     );
+    if (openGeneration !== generation) return;
     if (reply._type !== "slab") {
       const refusal = /** @type {import("./transport.mjs").TapeRefusal} */ (reply);
       throw new Error(`tape_open was refused: ${refusal.reason}`);
@@ -345,6 +438,7 @@ export async function bootUvrscope(doc = document, options = {}) {
     if (refillPending) {
       return;
     }
+    const refillGeneration = generation;
     const index = player.takeRefill();
     if (index === null) {
       return;
@@ -352,9 +446,13 @@ export async function bootUvrscope(doc = document, options = {}) {
     refillPending = true;
     try {
       const reply = acceptTapeReply(await transport.send({ _type: "tape_next", run_id: runId, index }));
+      if (refillGeneration !== generation) return;
       if (reply._type !== "slab") {
         player.noteExhausted();
+        statusNotice = exhaustedStatus(player.state().playheadMs);
+        draw(player.state().playheadMs, player.state().phase);
         if (onBufferEnd === "loop") {
+          refillPending = false;
           await open(seed);
         }
         return;
@@ -369,14 +467,19 @@ export async function bootUvrscope(doc = document, options = {}) {
         eventTimes: factRowTimes(spliced),
         bufferMs: grownLast === undefined ? player.state().bufferMs : displayEnd(grownLast),
       });
+      statusNotice = null;
       host.sync();
       draw(player.state().playheadMs, player.state().phase);
     } catch (fault) {
       // Q6-D2: never leave either latch set on a rejected send.
-      player.noteRefillFailed();
+      if (refillGeneration === generation) {
+        player.noteRefillFailed();
+        statusNotice = refillFailureStatus(fault);
+        draw(player.state().playheadMs, player.state().phase);
+      }
       console.error("refill rejected", fault);
     } finally {
-      refillPending = false;
+      if (refillGeneration === generation) refillPending = false;
     }
   };
 
@@ -386,7 +489,14 @@ export async function bootUvrscope(doc = document, options = {}) {
   });
   const seedSubscription = subscribePlayerEvent(host, COMMAND_EVENT, (detail) => {
     if (detail.command === "seed") {
-      void open(detail.seed);
+      statusNotice = null;
+      void open(detail.seed).catch((fault) => {
+        statusNotice = bootRefusalStatus(fault);
+        draw(player.state().playheadMs, "paused");
+        console.error("uvrscope failed to boot", fault);
+      });
+    } else {
+      statusNotice = null;
     }
   });
 
@@ -396,6 +506,8 @@ export async function bootUvrscope(doc = document, options = {}) {
     playhead: () => player.state().playheadMs,
     bufferEnd: onBufferEnd,
     stop: () => {
+      generation += 1;
+      refillPending = false;
       playheadSubscription();
       seedSubscription();
       transport.close();
@@ -403,11 +515,19 @@ export async function bootUvrscope(doc = document, options = {}) {
   };
 }
 
-// The page's one module bootstrap: in a browser the import IS the
-// start (quiet — one paint, no dispatch); under bun there is no
-// document and nothing runs.
-if (typeof document !== "undefined") {
+// The page's one module bootstrap: on uvrscope.html the import IS
+// the start (quiet — one paint, no dispatch). Anywhere else — a
+// battery importing this module for its policy constants — the
+// import is a library import and boots nothing, so the entry module
+// stays free of side effects outside its own page. Under bun there
+// is no document and nothing runs. The real page keeps the loud
+// catch: a broken shell there still fails with the reason named.
+if (
+  typeof document !== "undefined" &&
+  document.location.pathname.endsWith("/uvrscope.html")
+) {
   void bootUvrscope().catch((error) => {
-    console.error("uvrscope failed to boot", error);
+    const message = showBootRefusal(document, error);
+    console.error(message, error);
   });
 }

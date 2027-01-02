@@ -9,8 +9,9 @@ import { registerUvrscopeGeometryTests } from "./uvrscope-geometry.mjs";
 import { registerUvrscopeTimelineTests } from "./uvrscope-timeline.mjs";
 import { registerUvrscopeRendererTests } from "./uvrscope-renderer.mjs";
 import { registerUvrscopePlayerTests } from "./uvrscope-player.mjs";
+import { registerUvrscopePageTests } from "./uvrscope-page.mjs";
 import { registerUvrscopeTransportTests } from "./uvrscope-transport.mjs";
-import { registerUvrscopeStoryTests } from "./uvrscope-story.mjs";
+import { registerHostTimeoutTests } from "./host-timeouts.mjs";
 
 /**
  * Registers every UVRScope battery.
@@ -23,6 +24,7 @@ export function registerUvrscopeTests() {
   registerUvrscopeTimelineTests();
   registerUvrscopeRendererTests();
   registerUvrscopePlayerTests();
+  registerUvrscopePageTests();
   registerUvrscopeTransportTests();
-  registerUvrscopeStoryTests();
+  registerHostTimeoutTests();
 }
