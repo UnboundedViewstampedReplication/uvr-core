@@ -356,29 +356,51 @@ an immutable tape fact; a queued delivery to the crashed identity is recorded
 as ignored at its original arrival rather than retroactively rewriting the
 send.
 
-Ten logical milliseconds after the crash, `r = c + 10`, a fresh node appears in
-the same durable host seat. The browser host creates it through
-`uvr_replica_join`, announces the superseded identity with `UVR_REINCARNATE`,
-and lets the real core drive the forced reconfiguration. The node is initially
-a weight-0 standby. For the unit-weight three-node case the visible membership
-sequence is:
+At the crash beat the victim is gone: the harness stops passing messages to it
+and stops polling it. The host retains only its maximum known committed-slot
+context. A restart event is scheduled on the existing global queue at
+`crashAt + max(1, ceil(restartLatencyMs))` logical ms. `restartLatencyMs` is a
+host configuration with a minimum of 1 ms; 10 ms is the provisional default
+until the real lin-kv restart-latency measurement replaces it. At that event the
+host mints the UUIDv7-style identity and starts the fresh life in the same seat.
+The node is initially a weight-0 standby. For the unit-weight three-node case the
+visible membership sequence is:
 
 ```text
 era 2: DECREMENT(old), JOIN(new)   -> old weight 0, new weight 0
 era 3: INCREMENT(new), LEAVE(old)  -> old absent, new weight 1
 ```
 
-The host only routes messages, ticks and the existing timeout inputs, observes
-the core's committed configuration and re-announces when a stable leader can
-continue the sequence. It never authors membership rows or promotes a node in
-the renderer. The old identity never votes again. Continued client commits
-after era 3 are part of acceptance.
+Let `i` be the victim's zero-based index in the pre-crash configuration.
+`DECREMENT` leaves the order unchanged, and `JOIN(new)` inserts at `i`, so the
+era-2 order is `pre[0:i] + [new] + pre[i:]`. The fresh and old rows adjacent at
+`i` both have weight 0; every surviving row keeps its weight. For the genesis
+roster this gives:
 
-A non-leader crash does not itself force `StartViewChange`; ordinary host
-timeouts remain the only drivers of a view change. A later leader crash uses the
-same real reincarnation flow, but the surviving replicas' timeouts drive
-`StartViewChange` to establish the new leader. The difference is host fault
-policy, not a separate recovery protocol.
+```text
+victim n2 (i = 1): [n1, n2′, n2, n3] -> weights [1, 0, 0, 1]
+victim n3 (i = 2): [n1, n2, n3′, n3] -> weights [1, 1, 0, 0]
+```
+
+Era 3 increments the fresh row and removes the old row, leaving the fresh life
+in the victim's original position with weights `[1, 1, 1]` in either case.
+
+The host only routes messages, ticks and ordinary core inputs, including the
+existing `AdminForceView` path, observes the core's committed configuration and
+re-announces when a stable leader can continue the sequence. It never authors
+membership rows or promotes a node in the renderer. The old identity never votes
+again. Continued client commits after era 3 are part of acceptance.
+
+UVR automates the recovery and reconfiguration sequence. After era 2 commits,
+the harness's automatic reconfiguration controller computes the least positive
+view advance that selects the same leader under era 2's positive-weight order and
+submits the existing `AdminForceView` input for that target. This is the
+paper's leader-preserving era boundary and the core's §14.2/§8.7.8 path, not a
+user-selected or crash-manual action. The core then runs the real
+`StartViewChange`/`DoViewChange`/`StartView` exchange, the fresh life re-announces
+to the stable leader, and the tick-driven forced continuation proposes era 3.
+The ordinary story golden remains unchanged because this controller runs only in
+the post-crash fork.
 
 The replacement tape, transformed timeline and forked display plan are fully
 validated and frozen before one synchronous page commit replaces the tape
@@ -389,10 +411,11 @@ is drawn. No awaited work occurs inside that commit. A failure before commit
 aborts the candidate and leaves the old tape, plan, player and scene untouched.
 
 The visible status keeps the normal phase/video/tape prefix and appends named
-lifecycle facts, for example `n2 crashed at tape 123.000 ms`,
-`n2′ standby`, and `membership era 2: n1 weight 1, n3 weight 1, n2 weight 0
-(down), n2′ weight 0`. The prime mark distinguishes the fresh life while the
-ring and log row retain the durable host seat. Colour is never the only signal.
+lifecycle facts, for example `n2 crashed at tape 123.000 ms`, `n2′ standby`,
+and, when `n2` is the victim, `membership era 2: n1 weight 1, n2′ weight 0,
+n2 weight 0 (down), n3 weight 1`. When `n3` is the victim the order is instead
+`n1, n2, n3′, n3`. The prime mark distinguishes the fresh life while the ring
+and log row retain the durable host seat. Colour is never the only signal.
 During rendering the status says `crash pending: re-rendering from tape …`;
 during the protocol wait it reports the committed era and that reconfiguration
 is pending. Pre-commit refusals name the stage, such as an unknown or stale run,
@@ -563,10 +586,13 @@ duration by `10 / R` without changing a tape instant or recompiling the plan.
 17. The candidate tape preserves every pre-crash slab and event byte-for-byte.
     The forked plan preserves every `Scene(x)` for `x < x_c`, including active
     message clips, and candidate-only clips cannot appear before `x_c`.
-18. The crashed replica disappears, a fresh identity appears in the same host
-    seat as a standby, and the real core commits the two documented membership
-    eras. The old identity is absent and non-voting afterwards, and client
-    commits continue. A non-leader crash does not itself force a view change.
+18. The crashed replica disappears, a restart event is queued at
+    `max(1, ceil(restartLatencyMs))` logical ms, and a fresh identity appears in
+    the same host seat as a standby. The real core automatically enters era 2
+    through the leader-preserving §14.2/§8.7.8 crossing and then commits era 3
+    with the position-dependent order and weights stated above. The old identity
+    is absent and non-voting afterwards, and client commits continue. No
+    user-selected or crash-manual view-change driver is involved.
 19. The host-held maximum committed slot comes from polling
     `uvr_replica_progress`, survives the crash in host memory and is visible in
     the log pane. It is not described as a core upcall and is not injected into
