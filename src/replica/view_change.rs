@@ -38,11 +38,11 @@ impl<J: Journal> Replica<J> {
         heard: HashSet<NodeId>,
         at: Tick,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let candidate = self
             .progress
             .with_view_change(target)
-            .map_err(PlanRefusal::Progress)?;
+            .map_err(Refusal::Progress)?;
         let mut fences = heard;
         fences.insert(self.own);
         let message = Message {
@@ -89,10 +89,10 @@ impl<J: Journal> Replica<J> {
         journal: &J::View,
         target: Ballot,
         at: Tick,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let current = self.progress.current();
         if target.view() <= current.view() {
-            return Err(PlanRefusal::AdminTargetNotAhead { current, target });
+            return Err(Refusal::AdminTargetNotAhead { current, target });
         }
         // The target era must be one the committed overlap table
         // has established: either the current view's own era, or the
@@ -100,13 +100,13 @@ impl<J: Journal> Replica<J> {
         // (§8.7.1). An era beyond that was never decided here.
         let established = self.progress.config().current().era;
         if target.era() != current.era() && target.era() != established {
-            return Err(PlanRefusal::AdminEraNotCurrent {
+            return Err(Refusal::AdminEraNotCurrent {
                 current: current.era(),
                 got: target.era(),
             });
         }
         if target.next_in_era().is_none() {
-            return Err(PlanRefusal::AdminViewExhausted { target });
+            return Err(Refusal::AdminViewExhausted { target });
         }
         self.enter_view_change(journal, target, HashSet::new(), at, InputKind::Admin)
     }
@@ -124,7 +124,7 @@ impl<J: Journal> Replica<J> {
         mut effects: Vec<Effect>,
         at: Tick,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let target = view_change.target;
         let record = self.progress.config().record(target.era());
         // The fence: once a `Role::Fence` quorum holds, the node records
@@ -243,14 +243,14 @@ impl<J: Journal> Replica<J> {
         journal: &J::View,
         view_change: &ViewChangeVolatile,
         target: Ballot,
-    ) -> Result<Effect, PlanRefusal> {
+    ) -> Result<Effect, Refusal> {
         let own = view_change
             .evidence
             .get(&self.own)
             .expect("own evidence is recorded before it is sent");
         let to = self
             .primary_of(target)
-            .ok_or(PlanRefusal::Progress(ProgressError::EraSlotDiscipline))?;
+            .ok_or(Refusal::Progress(ProgressError::EraSlotDiscipline))?;
         Ok(Effect::Send {
             to,
             era: target.era(),
@@ -292,7 +292,7 @@ impl<J: Journal> Replica<J> {
         message: &Message,
         at: Tick,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let header = message.header;
         let record = self.progress.config().record(header.view.era());
         if record.is_some_and(|record| record.config.weight_of(from).is_none()) {
@@ -351,7 +351,7 @@ impl<J: Journal> Replica<J> {
         era_proof: &EraProof,
         at: Tick,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let header = message.header;
         let record = self.progress.config().record(header.view.era());
         // Planned evidence belongs to the non-stop overlap path
@@ -451,7 +451,7 @@ impl<J: Journal> Replica<J> {
         era_proof: &EraProof,
         at: Tick,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let header = message.header;
         let current = self.progress.current();
         let Some(record) = self.progress.config().record(header.view.era()) else {
@@ -577,7 +577,7 @@ impl<J: Journal> Replica<J> {
             {
                 Ok((config, _covered, _stopped, _bump)) => config,
                 Err(CommitFold::Unavailable(slot)) => {
-                    return Err(PlanRefusal::JournalEntryUnavailable { slot });
+                    return Err(Refusal::JournalEntryUnavailable { slot });
                 }
                 // The installed frontier would split an establishing
                 // batch (`docs/uvr-fuse.md`): the offer is malformed,
@@ -628,7 +628,7 @@ impl<J: Journal> Replica<J> {
         mut effects: Vec<Effect>,
         at: Tick,
         kind: InputKind,
-    ) -> Result<WinOutcome, PlanRefusal> {
+    ) -> Result<WinOutcome, Refusal> {
         let committed = evidence
             .values()
             .map(|member| member.committed)
@@ -691,7 +691,7 @@ impl<J: Journal> Replica<J> {
         ) {
             Ok((config, _covered, _stopped, _bump)) => config,
             Err(CommitFold::Unavailable(slot)) => {
-                return Err(PlanRefusal::JournalEntryUnavailable { slot });
+                return Err(Refusal::JournalEntryUnavailable { slot });
             }
             // The selected frontier would split an establishing batch
             // (`docs/uvr-fuse.md`): the evidence is malformed, the

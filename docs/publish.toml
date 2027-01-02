@@ -5,13 +5,13 @@
 # were last certified as rendered by review of the built site, and a
 # source that changed since must be re-verified and re-stamped.
 
-root = "6c537e1f3e394d6e9d4b5f755264693a17599477fd4991412355568e01a61ad3"
+root = "6d0d7c264439d0b6e6e819a659ee4b7277056a2dfc0b698bf7581093f7cf1a1f"
 
 [pages]
-"architecture.md" = { source = "architecture.md", sha256 = "3de1b1b9f94502a7211c2bf96144277a2a5000870203f38547d153385aea01a7" }
+"architecture.md" = { source = "architecture.md", sha256 = "4095858f771ec2826406321e6d5f3eaa2eeffa20cc8183a270dcb3252c7f7145" }
 "clients.md" = { source = "clients.md", sha256 = "9896d4391c1135ca22223d69349d4bd9bf5cff407b7ddc187ee79b12d33b4154" }
 "glossary_terms.md" = { source = "glossary_terms.md", sha256 = "6c82d8022bd369b79249e8058142613a318fb610139065a3849f88447ad3542e" }
-"index.md" = { source = "../README.md", sha256 = "165186593b5e047c94139787d110c3c74f61b0bdebe5f84546e3fdb47ec64f1e" }
+"index.md" = { source = "../README.md", sha256 = "fcec235b76497bb781c08e6a956d362a69e2e4ce697644a7eec685ef661a578a" }
 "phase-two-forever.md" = { source = "phase-two-forever.md", sha256 = "c40167c817fe7e73571e3c30794b0fd3b1df4a46e5d9a006a39fcef6cd1f09fe" }
 "planner-protocol.md" = { source = "planner-protocol.md", sha256 = "5d5611f347b3492a888c0de4ea3f7adc6e528bf1de844f1a8ac7d32a6a563d90" }
 "runtime-overlap-c-abi.md" = { source = "runtime-overlap-c-abi.md", sha256 = "056ba275e1bc1d6e86a37ff3872a3a1989066e1f4ea11ae147d54009d7707b54" }
@@ -22,4 +22,4 @@ root = "6c537e1f3e394d6e9d4b5f755264693a17599477fd4991412355568e01a61ad3"
 "uvr-fuse.md" = { source = "uvr-fuse.md", sha256 = "87389c28a709c8407a7fcd51558297b889c5c5dab62faaf983bff4ef564cb2ba" }
 "uvr-host-compliance.md" = { source = "uvr-host-compliance.md", sha256 = "aec6e05613a181fea8b9491e53d4356db24c7d70256e6ca744d9115ee9677422" }
 "uvr-io-obligations.md" = { source = "uvr-io-obligations.md", sha256 = "893d4efe47ff1093cecc7d58c79fd4578f54488f9a8ff53ab1e26d46b369fa96" }
-"uvr-protocols.md" = { source = "uvr-protocols.md", sha256 = "d36692ff2abb25d8496b990d6225f6edd43165e82271a941db0e52eabff91eb6" }
+"uvr-protocols.md" = { source = "uvr-protocols.md", sha256 = "63ce48018d31ff0de1a70aefcf4b4c97c2c4908cc1448ab0f4b97fdbdbe28cbc" }

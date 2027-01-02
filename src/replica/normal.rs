@@ -22,23 +22,23 @@ impl<J: Journal> Replica<J> {
     /// identity proposed twice is two operations at two slots.
     ///
     /// Only a [`crate::progress::Status::Normal`] node with `config.primary(current_view) == own`
-    /// accepts; every other node answers [`crate::replica::PlanRefusal::NotPrimary`].
+    /// accepts; every other node answers [`crate::replica::Refusal::NotPrimary`].
     pub(in crate::replica) fn plan_propose(
         &self,
         _journal: &J::View,
         operation: &Operation,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let current = self.progress.current();
         let record = self
             .current_record()
-            .ok_or(PlanRefusal::Progress(ProgressError::EraSlotDiscipline))?;
+            .ok_or(Refusal::Progress(ProgressError::EraSlotDiscipline))?;
         let is_primary = self.progress.status() == Status::Normal
             && record.config.primary(current.view()) == Some(self.own);
         if !is_primary {
             // Redirection (§13.4's convergence hint): the node names its
             // current view and the primary of that view, so the host can
             // point the proposer at the node this cluster would serve from.
-            return Err(PlanRefusal::NotPrimary {
+            return Err(Refusal::NotPrimary {
                 view: current,
                 primary: record.config.primary(current.view()),
             });
@@ -47,7 +47,7 @@ impl<J: Journal> Replica<J> {
             .progress
             .accepted()
             .next()
-            .ok_or(PlanRefusal::SlotSpaceExhausted)?;
+            .ok_or(Refusal::SlotSpaceExhausted)?;
         // The stamp is the newest COMMITTED configuration's era (§8.7.3):
         // the current view's era when no reconfiguration is in flight, one
         // past it inside the overlap a committed establishing operation
@@ -148,7 +148,7 @@ impl<J: Journal> Replica<J> {
         piggybacked: Slot,
         kind: InputKind,
         admitted: Admitted,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let header = message.header;
         // The ingress ruling (`crate::ingress`) has already run: the era
         // selects, the entry's slot is above the committed frontier, and
@@ -234,7 +234,7 @@ impl<J: Journal> Replica<J> {
             // Idempotent retransmission: never re-append. The held entry
             // must BE the proposed one, a slot is assigned once (§1.3).
             let Some(held) = journal.get(entry.slot) else {
-                return Err(PlanRefusal::JournalEntryUnavailable { slot: entry.slot });
+                return Err(Refusal::JournalEntryUnavailable { slot: entry.slot });
             };
             if held != entry {
                 return self.drop_plan(Diagnostic::ConflictingEntry { slot: entry.slot }, kind);
@@ -257,7 +257,7 @@ impl<J: Journal> Replica<J> {
             ) {
                 Ok((config, covered, stopped, bump)) => (config, covered, stopped, bump),
                 Err(CommitFold::Unavailable(slot)) => {
-                    return Err(PlanRefusal::JournalEntryUnavailable { slot });
+                    return Err(Refusal::JournalEntryUnavailable { slot });
                 }
                 // The commit frontier would split an establishing
                 // batch (`docs/uvr-fuse.md`): refused by name; the fetch
@@ -287,7 +287,7 @@ impl<J: Journal> Replica<J> {
         let Some(next) = accepted.next() else {
             // `entry.slot > accepted == u64::MAX` cannot be offered; the
             // slot space is spent.
-            return Err(PlanRefusal::SlotSpaceExhausted);
+            return Err(Refusal::SlotSpaceExhausted);
         };
         if entry.slot != next {
             let plan = self.drop_plan(
@@ -322,7 +322,7 @@ impl<J: Journal> Replica<J> {
         ) {
             Ok((config, covered, stopped, bump)) => (config, covered, stopped, bump),
             Err(CommitFold::Unavailable(slot)) => {
-                return Err(PlanRefusal::JournalEntryUnavailable { slot });
+                return Err(Refusal::JournalEntryUnavailable { slot });
             }
             // The commit frontier would split an establishing batch
             // (`docs/uvr-fuse.md`): refused by name; the fetch (the
@@ -378,7 +378,7 @@ impl<J: Journal> Replica<J> {
                     }
                     let held = journal
                         .get(next)
-                        .ok_or(PlanRefusal::JournalEntryUnavailable { slot: next })?;
+                        .ok_or(Refusal::JournalEntryUnavailable { slot: next })?;
                     if let Payload::System(predecessor) = &held.payload {
                         if held.era == entry.era && run.is_empty() {
                             run_first_slot = next;
@@ -465,7 +465,7 @@ impl<J: Journal> Replica<J> {
         from: NodeId,
         message: &Message,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let header = message.header;
         let slot = header.slot;
         let current = self.progress.current();
@@ -616,7 +616,7 @@ impl<J: Journal> Replica<J> {
         committed: Slot,
         oks: Vec<(Slot, NodeId)>,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let bookkeeping = Bookkeeping {
             oks,
             ..Bookkeeping::default()
@@ -641,7 +641,7 @@ impl<J: Journal> Replica<J> {
             match self.fold_committed(journal, &[], self.progress.committed(), committed, true) {
                 Ok((config, covered, stopped, bump)) => (config, covered, stopped, bump),
                 Err(CommitFold::Unavailable(slot)) => {
-                    return Err(PlanRefusal::JournalEntryUnavailable { slot });
+                    return Err(Refusal::JournalEntryUnavailable { slot });
                 }
                 // The cascade is segment-atomic, so this is unreachable;
                 // stated so the match stays total (`docs/uvr-fuse.md`).
@@ -700,7 +700,7 @@ impl<J: Journal> Replica<J> {
         frontier: Slot,
         kind: InputKind,
         admitted: Admitted,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let header = message.header;
         // The ingress ruling (`crate::ingress`) has already run, exactly as
         // the primary the header's view selects, the carried frontier is
@@ -764,7 +764,7 @@ impl<J: Journal> Replica<J> {
             {
                 Ok((config, covered, stopped, bump)) => (config, covered, stopped, bump),
                 Err(CommitFold::Unavailable(slot)) => {
-                    return Err(PlanRefusal::JournalEntryUnavailable { slot });
+                    return Err(Refusal::JournalEntryUnavailable { slot });
                 }
                 // The commit frontier would split an establishing batch
                 // (`docs/uvr-fuse.md`): refused by name, the ordinary
@@ -908,7 +908,7 @@ impl<J: Journal> Replica<J> {
         from: NodeId,
         message: &Message,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let header = message.header;
         let current = self.progress.current();
         let is_primary =

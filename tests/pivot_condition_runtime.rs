@@ -35,7 +35,7 @@ use uvr::journal::LogEntry;
 use uvr::message::{Body, EraProof, EvidenceKind, Message};
 use uvr::observe::Diagnostic;
 use uvr::progress::Status;
-use uvr::replica::{Pivot, PivotError, PlanRefusal};
+use uvr::replica::{Pivot, PivotError, Refusal};
 use uvr::wire::{Header, Tag};
 
 /// The proposal's vote sets (§8.7.6), the crossed premise: `qII = {n0,
@@ -232,7 +232,7 @@ fn pivot_legs_refuse_by_name_before_the_log() {
         let outcome = h.reconfigure(n(0), SystemOperation::Increment(n(1)), Some(pivot));
         assert_eq!(
             outcome,
-            StepOutcome::PlanRefused(PlanRefusal::ReconfigurePivot(leg)),
+            StepOutcome::PlanRefused(Refusal::ReconfigurePivot(leg)),
             "the failing leg is named: {because}"
         );
         assert!(

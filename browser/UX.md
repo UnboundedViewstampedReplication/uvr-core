@@ -260,12 +260,171 @@ change any tape fact.
   tape, restarts at video zero and remains paused. The pure player reset is
   authoritative; the end-to-end reopen generation barrier is a separate
   integration requirement.
+- **Crash random non-leader** forks the current tape at the next queued logical
+  dispatch, crashes one of the two non-leaders and re-renders the suffix through
+  the real UVR reincarnation path. The watched prefix is preserved. The button
+  is disabled while the replacement is rendered and while reconfiguration is in
+  progress.
 - **Status** is a polite live region and uses the video/tape prefix above.
 
 At the buffered end the player clamps exactly, pauses and holds quietly unless
 the page was explicitly opened with `onBufferEnd: "loop"`. The refill request
 at 80 % of the buffered tape extent is transport policy, not a playback timer.
 It neither inserts video time nor changes the frame clock.
+
+## Random non-leader crash and reincarnation
+
+The crash control is a fault-injection verb over the live Worker tape service,
+not a browser animation. Pre-recorded fixture and story pipelines remain
+read-only. A fresh page remains quiet and paused. After boot, the control is
+available when the current configuration has three live voters and one primary.
+Pressing it locks the current video time `x0`, pauses playback and disables
+navigation, seed changes and repeated crash requests until the replacement is
+committed or refused. If the player was playing before the request, playback
+resumes at the same `x0` after a successful swap; if it was paused, it remains
+paused. A failed request leaves the old tape installed and playback paused at
+`x0` so the named refusal is visible.
+
+Let `τ0 = tapeAt(x0)` in the installed plan. The service replays the same seed,
+genesis roster, scripted scenario and host timeout configuration, then chooses
+the first queued dispatch strictly after `τ0`:
+
+```text
+c = min { due(q) | q is queued in the replayed universe and due(q) > τ0 }
+```
+
+At `c`, the real core's current view and committed configuration select the
+serving primary `p`. The candidates are the positive-weight members other than
+`p`, in configuration order. Gate 2 requires exactly two candidates. The next
+draw `u` from the universe's one seeded stream, at its exact replayed position
+and before any dispatch at `c`, selects uniformly:
+
+```text
+victim = candidates[floor(u × 2)]
+```
+
+The draw is recorded by its deterministic consequence in the crash fact. It is
+not taken from ambient randomness and it cannot perturb the prefix because it
+occurs at `c > τ0`. Victim selection remains seeded and deterministic. Fresh
+identity minting is separate: the host constructs one 128-bit identity from two
+u64 values, with the most-significant word equal to Unix epoch milliseconds and
+the least-significant word filled from browser cryptographic randomness. Zero
+and previously used identities are refused. This intentional use of ambient
+cryptography means the post-crash identity is not required to repeat across
+independent runs; the victim and every pre-crash byte remain deterministic.
+
+The demo has no durable application data or boot-marker store. Each replica has
+exactly one host-held fact that survives its crash: its maximum known committed
+slot. The browser host obtains that fact by polling the existing
+`uvr_replica_progress` observation and shows it in the log pane. It is display
+and context state, not a core upcall. Every other replica state is reset. A
+fresh `uvr_replica_join`/`Reincarnate` starts from genesis-only core state; the
+retained host slot is not injected into the core announcement.
+
+State-transfer balls are rendered only for real `GetState`/`NewState` messages
+that actually occur. Their existing tape facts and small values are recorded,
+but the demo does not fabricate a no-data transfer, fake `NewState`, or relabel
+normal traffic. If no real transfer occurs, no transfer ball is shown. This is
+an explicit accepted deviation from the earlier frontier-only-transfer idea:
+the UVR core, C ABI and wire protocol remain unchanged.
+
+The backend renders a candidate tape from the same opening parameters. Every
+slab before the slab containing `c`, and every event before `c` in that slab,
+must be byte-identical to the old tape. The first changed event is the crash
+fact at `c`. A mismatch is a named refusal; the candidate is never installed.
+The old buffered future after the crash beat is intentionally replaced. This is
+a fork, not the append-only refill operation.
+
+Let `x_c` be the old plan's video coordinate of `c`. When `c` lies beyond the
+buffered tape end, extend from the greater of the old fact-map end and the old
+plan end, using the same hold rule, so the locked frame always satisfies
+`x0 < x_c`. The new plan copies the old fact-map coordinates for tape times below
+`c`, reuses every old message clip whose send fact is below `c`, and floors every
+candidate-only clip at `x_c`. No spacing operation may move a clip that starts
+before `x_c`. The fork invariant is:
+
+```text
+for every video x with 0 <= x < x_c:
+  Scene_new(x) = Scene_old(x)  byte-for-byte
+```
+
+The current locked frame satisfies `x0 < x_c`, so the swap cannot change what
+the operator has already watched. At `x_c` the crashed replica disappears: its
+server, timeout lead and log subjects are taken, its pending alarm is cancelled,
+and later sends to that identity are dropped. A send emitted before `c` remains
+an immutable tape fact; a queued delivery to the crashed identity is recorded
+as ignored at its original arrival rather than retroactively rewriting the
+send.
+
+At the crash beat the victim is gone: the harness stops passing messages to it
+and stops polling it. The host retains only its maximum known committed-slot
+context. A restart event is scheduled on the existing global queue at
+`crashAt + max(1, ceil(restartLatencyMs))` logical ms. `restartLatencyMs` is a
+host configuration with a minimum of 1 ms. Its default is 338 ms, the rounded
+maximum of three measured real lin-kv kill-to-ready intervals (64.96, 194.66 and
+337.86 ms). At that event the host mints the UUIDv7-style identity and starts the
+fresh life in the same seat.
+The node is initially a weight-0 standby. For the unit-weight three-node case the
+visible membership sequence is:
+
+```text
+era 2: DECREMENT(old), JOIN(new)   -> old weight 0, new weight 0
+era 3: INCREMENT(new), LEAVE(old)  -> old absent, new weight 1
+```
+
+Let `i` be the victim's zero-based index in the pre-crash configuration.
+`DECREMENT` leaves the order unchanged, and `JOIN(new)` inserts at `i`, so the
+era-2 order is `pre[0:i] + [new] + pre[i:]`. The fresh and old rows adjacent at
+`i` both have weight 0; every surviving row keeps its weight. For the genesis
+roster this gives:
+
+```text
+victim n2 (i = 1): [n1, n2′, n2, n3] -> weights [1, 0, 0, 1]
+victim n3 (i = 2): [n1, n2, n3′, n3] -> weights [1, 1, 0, 0]
+```
+
+Era 3 increments the fresh row and removes the old row, leaving the fresh life
+in the victim's original position with weights `[1, 1, 1]` in either case.
+
+The host only routes messages, ticks and ordinary core inputs, including the
+existing `AdminForceView` path, observes the core's committed configuration and
+re-announces when a stable leader can continue the sequence. It never authors
+membership rows or promotes a node in the renderer. The old identity never votes
+again. Continued client commits after era 3 are part of acceptance.
+
+UVR automates the recovery and reconfiguration sequence. After era 2 commits,
+the harness's automatic reconfiguration controller computes the least positive
+view advance that selects the same leader under era 2's positive-weight order and
+submits the existing `AdminForceView` input for that target. This is the
+paper's leader-preserving era boundary and the core's §14.2/§8.7.8 path, not a
+user-selected or crash-manual action. The core then runs the real
+`StartViewChange`/`DoViewChange`/`StartView` exchange, the fresh life re-announces
+to the stable leader, and the tick-driven forced continuation proposes era 3.
+The ordinary story golden remains unchanged because this controller runs only in
+the post-crash fork.
+
+The replacement tape, transformed timeline and forked display plan are fully
+validated and frozen before one synchronous page commit replaces the tape
+buffer, blocks, rows, resolver, plan, run id and player buffer. The existing
+player instance, video time and speed are retained; the slider and beat set are
+grown or replaced from the new plan, the frame clock is rebased, and one frame
+is drawn. No awaited work occurs inside that commit. A failure before commit
+aborts the candidate and leaves the old tape, plan, player and scene untouched.
+
+The visible status keeps the normal phase/video/tape prefix and appends named
+lifecycle facts, for example `n2 crashed at tape 123.000 ms`, `n2′ standby`,
+and, when `n2` is the victim, `membership era 2: n1 weight 1, n2′ weight 0,
+n2 weight 0 (down), n3 weight 1`. When `n3` is the victim the order is instead
+`n1, n2, n3′, n3`. The prime mark distinguishes the fresh life while the ring
+and log row retain the durable host seat. Colour is never the only signal.
+During rendering the status says `crash pending: re-rendering from tape …`;
+during the protocol wait it reports the committed era and that reconfiguration
+is pending. Pre-commit refusals name the stage, such as an unknown or stale run,
+no stable non-leader pair, a prefix mismatch, an invalid timeline or a failed
+commit, and state that the previous tape was retained. If the real core refuses
+the reincarnation input or a forced step after the swap, the status instead says
+`reincarnation failed: <core reason>`: the crash remains a tape fact, no
+membership success is fabricated, and Apply seed is the explicit reset path.
 
 ## Host election alarms and Commit heartbeat
 
@@ -375,9 +534,9 @@ With the default declaration, `h = 0`, `R = 10`, `F = 60`, minimum motion is
 250 display ms, motion scale is 100%, tail hold is 100 display ms, cluster gap
 is zero and easing is linear.
 
-At 1x the default tail hold lasts 100 wall ms; at 2x it lasts 50 wall ms; at
-4x it lasts 25 wall ms. Changing `R` scales every display duration by `10 / R`
-without changing a tape instant or recompiling the plan.
+At 1x the default tail hold lasts 10 wall seconds; at 2x it lasts 5 wall
+seconds; at 4x it lasts 2.5 wall seconds. Changing `R` scales every display
+duration by `10 / R` without changing a tape instant or recompiling the plan.
 
 ## Acceptance criteria
 
@@ -417,10 +576,45 @@ without changing a tape instant or recompiling the plan.
     by name before transport or animation.
 14. Playback and presentation configuration never change tape `at`, `sent`,
     `arrive` or `next_due` facts. No video comparison is an acceptance gate.
+15. The crash control is visible, pauses and locks the current frame, disables
+    conflicting actions while pending, and restores the prior play/pause phase
+    only after a successful swap. A refusal leaves the old tape installed.
+16. For the same seed and crash cut, the selected victim is deterministic and
+    is always one of the two non-leaders in configuration order. The selection
+    draw occurs at the fork boundary and never changes the preceding tape. The
+    fresh identity is separately UUIDv7-like, nonzero and never reused; its
+    cryptographic randomness may differ between independent runs.
+17. The candidate tape preserves every pre-crash slab and event byte-for-byte.
+    The forked plan preserves every `Scene(x)` for `x < x_c`, including active
+    message clips, and candidate-only clips cannot appear before `x_c`.
+18. The crashed replica disappears, a restart event is queued at
+    `max(1, ceil(restartLatencyMs))` logical ms, and a fresh identity appears in
+    the same host seat as a standby. The real core automatically enters era 2
+    through the leader-preserving §14.2/§8.7.8 crossing and then commits era 3
+    with the position-dependent order and weights stated above. The old identity
+    is absent and non-voting afterwards, and client commits continue. No
+    user-selected or crash-manual view-change driver is involved.
+19. The host-held maximum committed slot comes from polling
+    `uvr_replica_progress`, survives the crash in host memory and is visible in
+    the log pane. It is not described as a core upcall and is not injected into
+    the fresh core announcement. A transfer ball appears only for a real
+    `GetState`/`NewState` exchange recorded on the tape; no fabricated no-data
+    transfer or relabelled normal traffic is accepted, and no real exchange
+    means no transfer ball.
+20. Status names the pending, crashed, standby, membership-era and refusal
+    states without replacing the phase/video/tape prefix. No lifecycle state is
+    communicated only by colour or only in the console.
+21. A stale run, duplicate request, invalid candidate, transform failure,
+    prefix mismatch or commit refusal cannot partially replace the tape, plan,
+    player or scene. Post-swap refill uses the new run id and preserves the new
+    accepted prefix; Apply seed clears the crash history and restores quiet
+    paused load.
 
 ## Following integration requirements
 
-The seed reopen generation barrier and the refill/control/error work remain
-separate: stale open/refill rejection, pinned refill-grown Video time controls,
-visible refill failure or exhaustion, page-error capture in `unittests.html`,
-and a named boot refusal in `#status`.
+Crash integration keeps the open, refill and fault generation barriers closed:
+stale open, refill or fault replies are refused, a replacement is committed only
+after its complete tape and forked plan validate, and the new run id owns every
+subsequent refill. Visible pending, refusal and exhaustion status remains part
+of the public page contract, as do page-error capture in `unittests.html` and
+named boot refusals in `#status`.

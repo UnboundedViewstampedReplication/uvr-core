@@ -51,7 +51,7 @@ use uvr::message::{Body, Message};
 use uvr::observe::Diagnostic;
 use uvr::progress::Status;
 use uvr::quorum::{Role, WeightedMajority};
-use uvr::replica::{PlanRefusal, forced_steps};
+use uvr::replica::{Refusal, forced_steps};
 use uvr::wire::{Header, Pack, Tag, Unpack, UnpackError};
 
 /// Drives the view change the fence machinery targets, asserting every
@@ -386,7 +386,7 @@ fn a_skipped_unit_is_refused_by_the_gate() {
     let outcome = h.reconfigure(n(0), SystemOperation::Leave(n(1)), None);
     assert_eq!(
         outcome,
-        StepOutcome::PlanRefused(PlanRefusal::Reconfigure(ConfigError::NonZeroWeight(n(1))))
+        StepOutcome::PlanRefused(Refusal::Reconfigure(ConfigError::NonZeroWeight(n(1))))
     );
 }
 

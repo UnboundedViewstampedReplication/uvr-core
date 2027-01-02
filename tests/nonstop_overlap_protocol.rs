@@ -21,7 +21,7 @@ use uvr::ids::{Ballot, Era, NodeId, Slot};
 
 use uvr::message::{Body, Message};
 use uvr::progress::Status;
-use uvr::replica::{Pivot, PlanRefusal};
+use uvr::replica::{Pivot, Refusal};
 use uvr::wire::Tag;
 
 /// The pivot the scripts run (§8.7.6, the crossed premise): `qI = {n0,
@@ -573,7 +573,7 @@ fn transition_view_exhaustion_refuses_the_proposal_before_the_log() {
     );
     assert_eq!(
         outcome,
-        StepOutcome::PlanRefused(PlanRefusal::ReconfigureViewExhausted { current: last })
+        StepOutcome::PlanRefused(Refusal::ReconfigureViewExhausted { current: last })
     );
     assert!(
         h.peek_queued(n(1), Tag::Prepare).is_none(),

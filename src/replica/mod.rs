@@ -46,7 +46,7 @@
 //! VRR-2012 §4 is live: [`crate::wire::Tag::Prepare`]/[`crate::wire::Tag::PrepareOk`]/[`crate::wire::Tag::Commit`] with
 //! commit-frontier piggybacking (§13.3), the Propose/Apply/Applied boundary
 //! (§11.1), and the bootstrap from the fenced [`crate::progress::Status::Joining`] genesis state (the
-//! ruling is on the Replica::plan_tick handler). Every handler is total: invalid peer
+//! ruling is on the Replica::transition_tick handler). Every handler is total: invalid peer
 //! input is dropped with a named [`Diagnostic`] on the observation, never
 //! faults the node; faulting stays reserved for impossible LOCAL transitions
 //! via `invariant::legal`. Quorum decisions go through
@@ -146,7 +146,7 @@ pub struct TimedInput {
 /// the serialized interval requires (§7, §11, §12).
 ///
 /// Every variant is dispatched by an exhaustive match in
-/// [`Replica::plan`]; a variant whose handler is future work is refused
+/// [`Replica::transition`]; a variant whose handler is future work is refused
 /// with the named refusal the input class earns today. Adding a variant is a compile
 /// error at every dispatch site, which is the point: no input is ever
 /// silently absorbed.
@@ -171,7 +171,7 @@ pub enum Input {
         operation: Operation,
     },
     /// A host timer event (S4). Drives the bootstrap self-promotion of the
-    /// genesis primary (see the Replica::plan_tick handler); the view-change
+    /// genesis primary (see the Replica::transition_tick handler); the view-change
     /// timeout bookkeeping belongs to that path. On a node with
     /// nothing to decide it remains the smallest honest transition: no
     /// protocol state moves, and the interval machinery, revision, gate,
@@ -289,13 +289,13 @@ impl Input {
     }
 }
 
-/// Why `plan` refused an input.
+/// Why `transition` refused an input.
 ///
 /// One variant per cause, so a test asserting a refusal asserts *which*
 /// precondition failed. The fault and outstanding checks precede dispatch, so
 /// even an otherwise unsupported input reports the real reason.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum PlanRefusal {
+pub enum Refusal {
     /// The node is faulted; every input is refused, ticks and confirmations
     /// included (§5 invariant 5). Carries the sticky fault.
     Faulted(Fault),
@@ -649,10 +649,10 @@ impl From<&Progress> for PersistedProgress {
     }
 }
 
-/// The journal half of a planned transition (§4's two mutations, or none).
+/// The journal half of a computed transition (§4's two mutations, or none).
 ///
-/// Carried by [`PlannedTransition`] so the plan computes against a journal
-/// view and the publish applies to the journal itself, the plan/publish
+/// Carried by [`PlannedTransition`] so the transition computes against a journal
+/// view and the publish applies to the journal itself, the transition/publish
 /// split made concrete for the one piece of state besides [`crate::progress::Progress`] the
 /// pipeline mutates. No planner emits a mutation yet; the handlers that do
 /// are the protocol handlers'.
@@ -703,12 +703,12 @@ impl JournalMutation {
     }
 }
 
-/// The output of `plan`: everything `publish` needs, and nothing released.
+/// The output of `transition`: everything `publish` needs, and nothing released.
 ///
 /// Carries the base `revision` the candidate was computed against (§12's
 /// stale-plan rejection), the candidate [`crate::progress::Progress`], the journal mutation,
 /// the [`PersistenceIntent`], and the effects to release on publication.
-/// Constructed only by [`Replica::plan`]; the one escape hatch is the
+/// Constructed only by [`Replica::transition`]; the one escape hatch is the
 /// documented gate-testing hook below.
 #[derive(Clone, Debug)]
 pub struct PlannedTransition {
@@ -1674,7 +1674,7 @@ impl<J: Journal> Replica<J> {
     /// `journal` must be a view of this replica's journal consistent with the
     /// published state: §12's interval begins with an atomic read of the two,
     /// and a view that disagrees with the published accepted frontier is
-    /// refused as [`PlanRefusal::JournalViewDivergence`] rather than
+    /// refused as [`Refusal::JournalViewDivergence`] rather than
     /// planned against.
     ///
     /// Releases nothing: no effect, no observation write, no journal
@@ -1684,21 +1684,21 @@ impl<J: Journal> Replica<J> {
     ///
     /// # Refusals
     ///
-    /// [`PlanRefusal::Faulted`] if the node is faulted, every input,
-    /// ticks and confirmations included; [`PlanRefusal::TransitionOutstanding`]
+    /// [`Refusal::Faulted`] if the node is faulted, every input,
+    /// ticks and confirmations included; [`Refusal::TransitionOutstanding`]
     /// if a transition is parked awaiting its confirmation;
-    /// [`PlanRefusal::NoTransitionOutstanding`] or
-    /// [`PlanRefusal::ConfirmationMismatch`] for a confirmation that does
+    /// [`Refusal::NoTransitionOutstanding`] or
+    /// [`Refusal::ConfirmationMismatch`] for a confirmation that does
     /// not match the one outstanding intent; the named refusal of the input
     /// for an input whose handler is future work;
-    /// [`PlanRefusal::JournalViewDivergence`] for an incoherent journal
-    /// view; [`PlanRefusal::Progress`] if the candidate fails its own
+    /// [`Refusal::JournalViewDivergence`] for an incoherent journal
+    /// view; [`Refusal::Progress`] if the candidate fails its own
     /// invariant set.
-    pub fn plan(
+    pub fn transition(
         &self,
         input: &TimedInput,
         journal: &J::View,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         trace!(
             "PLAN in: event={:?} at={:?} | self: current=({:?},{:?}) retained=({:?},{:?}) accepted={:?} committed={:?} applied={:?} status={:?} table_era={:?} revision={:?}",
             input.event,
@@ -1717,13 +1717,13 @@ impl<J: Journal> Replica<J> {
         // Stickiness precedes everything (§5 invariant 5): a faulted node
         // refuses every input variant, and reports the fault it already holds.
         if let Some(fault) = self.progress.fault() {
-            return Err(PlanRefusal::Faulted(fault));
+            return Err(Refusal::Faulted(fault));
         }
         // The §12 envelope: the plan is computed against the published state
         // and a journal view read atomically with it (§5 invariant 1).
         let frontier = journal.accepted().unwrap_or(Slot::NONE);
         if frontier != self.progress.accepted() {
-            return Err(PlanRefusal::JournalViewDivergence {
+            return Err(Refusal::JournalViewDivergence {
                 progress: self.progress.accepted(),
                 journal: frontier,
             });
@@ -1734,7 +1734,7 @@ impl<J: Journal> Replica<J> {
             }
             Input::Tick => {
                 self.refuse_if_parked()?;
-                self.plan_tick(journal, input.at)
+                self.transition_tick(journal, input.at)
             }
             Input::Propose { operation } => {
                 self.refuse_if_parked()?;
@@ -1818,7 +1818,7 @@ impl<J: Journal> Replica<J> {
     /// attempt that is still changing — a fence vote, an evidence
     /// report, a selection — is left alone; the §10 fetch that may be
     /// repairing it rides its cursor.
-    fn plan_tick(&self, journal: &J::View, at: Tick) -> Result<PlannedTransition, PlanRefusal> {
+    fn transition_tick(&self, journal: &J::View, at: Tick) -> Result<PlannedTransition, Refusal> {
         let current = self.progress.current();
         let promotable = matches!(self.progress.status(), Status::Rejoining | Status::Joining)
             && current == self.progress.retained()
@@ -1832,7 +1832,7 @@ impl<J: Journal> Replica<J> {
             let candidate = self
                 .progress
                 .with_status(Status::Normal)
-                .map_err(PlanRefusal::Progress)?;
+                .map_err(Refusal::Progress)?;
             let effects = self.broadcast_commit(self.progress.committed());
             // The promotion announces the view to every backup: proof of
             // the new primary's life, its own baseline included (S4).
@@ -1885,7 +1885,7 @@ impl<J: Journal> Replica<J> {
         if suspects {
             let target = self
                 .view_change_target()
-                .ok_or(PlanRefusal::Progress(ProgressError::ViewSuccessor))?;
+                .ok_or(Refusal::Progress(ProgressError::ViewSuccessor))?;
             return self.enter_view_change(journal, target, HashSet::new(), at, InputKind::Tick);
         }
         // The §9.1 re-arm (S4, `docs/uvr-durability-model.md` §9.1): a
@@ -1918,7 +1918,7 @@ impl<J: Journal> Replica<J> {
         if stalled {
             let target = self
                 .view_change_target()
-                .ok_or(PlanRefusal::Progress(ProgressError::ViewSuccessor))?;
+                .ok_or(Refusal::Progress(ProgressError::ViewSuccessor))?;
             return self.enter_view_change(journal, target, HashSet::new(), at, InputKind::Tick);
         }
         // VRR's behaviour (`docs/architecture.md`, "The VRR default"): the
@@ -2069,7 +2069,7 @@ impl<J: Journal> Replica<J> {
         let candidate = self
             .progress
             .with_status(self.progress.status())
-            .map_err(PlanRefusal::Progress)?;
+            .map_err(Refusal::Progress)?;
         Ok(self.candidate_plan(
             candidate,
             JournalMutation::None,
@@ -2083,7 +2083,7 @@ impl<J: Journal> Replica<J> {
     /// `applied` and resolves the slot's proposal record. A completion for
     /// any other slot, a duplicate, an out-of-order report, or a slot that
     /// is not yet committed, is the named
-    /// [`PlanRefusal::UnexpectedApplied`], refused without state change.
+    /// [`Refusal::UnexpectedApplied`], refused without state change.
     /// Nothing is emitted: the acknowledgement carries no result, and the
     /// core never answers a proposal (B2).
     ///
@@ -2094,11 +2094,7 @@ impl<J: Journal> Replica<J> {
     /// The next slot the host can report is therefore always an operation
     /// slot; a report naming a system slot is a duplicate, the walk
     /// already crossed it.
-    fn plan_applied(
-        &self,
-        journal: &J::View,
-        slot: Slot,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    fn plan_applied(&self, journal: &J::View, slot: Slot) -> Result<PlannedTransition, Refusal> {
         let committed = self.progress.committed();
         let walked = self.applied_walk(journal, &[], self.progress.applied(), committed)?;
         let expected = match walked.next() {
@@ -2106,7 +2102,7 @@ impl<J: Journal> Replica<J> {
             Some(_) | None => None,
         };
         if expected != Some(slot) {
-            return Err(PlanRefusal::UnexpectedApplied {
+            return Err(Refusal::UnexpectedApplied {
                 expected,
                 got: slot,
             });
@@ -2146,7 +2142,7 @@ impl<J: Journal> Replica<J> {
     /// The host's checkpoint report (§5's checkpoint frontier, §11):
     /// accepted only when `through <= applied`, a checkpoint cannot claim
     /// state the application has not incorporated, and otherwise refused
-    /// as [`PlanRefusal::CheckpointExceedsApplied`] without state change.
+    /// as [`Refusal::CheckpointExceedsApplied`] without state change.
     /// A report at or below the published frontier is a duplicate:
     /// accepted as an identity transition, moving nothing.
     ///
@@ -2154,17 +2150,17 @@ impl<J: Journal> Replica<J> {
     /// S1): what it permits the default journal to drop is applied by
     /// [`Replica::reclaim_journal`], lazily, on a later append, never by
     /// this transition itself.
-    fn plan_checkpointed(&self, through: Slot) -> Result<PlannedTransition, PlanRefusal> {
+    fn plan_checkpointed(&self, through: Slot) -> Result<PlannedTransition, Refusal> {
         let applied = self.progress.applied();
         if through > applied {
-            return Err(PlanRefusal::CheckpointExceedsApplied { applied, through });
+            return Err(Refusal::CheckpointExceedsApplied { applied, through });
         }
         let candidate = if through <= self.progress.checkpoint() {
             self.identity_candidate()?
         } else {
             self.progress
                 .with_checkpoint(through)
-                .map_err(PlanRefusal::Progress)?
+                .map_err(Refusal::Progress)?
         };
         Ok(self.candidate_plan(
             candidate,
@@ -2190,7 +2186,7 @@ impl<J: Journal> Replica<J> {
         overlay: &[LogEntry],
         applied: Slot,
         committed: Slot,
-    ) -> Result<Slot, PlanRefusal> {
+    ) -> Result<Slot, Refusal> {
         let mut walked = applied;
         while let Some(next) = walked.next() {
             if next > committed {
@@ -2200,7 +2196,7 @@ impl<J: Journal> Replica<J> {
                 Some(entry) => entry,
                 None => journal
                     .get(next)
-                    .ok_or(PlanRefusal::JournalEntryUnavailable { slot: next })?,
+                    .ok_or(Refusal::JournalEntryUnavailable { slot: next })?,
             };
             if !matches!(entry.payload, Payload::System(_)) {
                 break;
@@ -2218,7 +2214,7 @@ impl<J: Journal> Replica<J> {
         journal: &J::View,
         from: Slot,
         through: Slot,
-    ) -> Result<Vec<Effect>, PlanRefusal> {
+    ) -> Result<Vec<Effect>, Refusal> {
         let mut effects = Vec::new();
         if through <= from {
             return Ok(effects);
@@ -2229,7 +2225,7 @@ impl<J: Journal> Replica<J> {
         loop {
             let entry = journal
                 .get(slot)
-                .ok_or(PlanRefusal::JournalEntryUnavailable { slot })?;
+                .ok_or(Refusal::JournalEntryUnavailable { slot })?;
             if let Payload::Operation { id, payload } = &entry.payload {
                 effects.push(Effect::Apply {
                     slot,
@@ -2256,7 +2252,7 @@ impl<J: Journal> Replica<J> {
         suffix: &[LogEntry],
         from: Slot,
         through: Slot,
-    ) -> Result<Vec<Effect>, PlanRefusal> {
+    ) -> Result<Vec<Effect>, Refusal> {
         let mut effects = Vec::new();
         if through <= from {
             return Ok(effects);
@@ -2269,7 +2265,7 @@ impl<J: Journal> Replica<J> {
                 Some(entry) => entry,
                 None => journal
                     .get(slot)
-                    .ok_or(PlanRefusal::JournalEntryUnavailable { slot })?,
+                    .ok_or(Refusal::JournalEntryUnavailable { slot })?,
             };
             if let Payload::Operation { id, payload } = &entry.payload {
                 effects.push(Effect::Apply {
@@ -2290,10 +2286,10 @@ impl<J: Journal> Replica<J> {
 
     /// An identity candidate: only the revision moves. The published half
     /// of every drop.
-    fn identity_candidate(&self) -> Result<Progress, PlanRefusal> {
+    fn identity_candidate(&self) -> Result<Progress, Refusal> {
         self.progress
             .with_status(self.progress.status())
-            .map_err(PlanRefusal::Progress)
+            .map_err(Refusal::Progress)
     }
 
     /// Builds a candidate over the published record, changing exactly the
@@ -2318,13 +2314,13 @@ impl<J: Journal> Replica<J> {
         applied: Slot,
         config: Arc<OverlapTable>,
         view: Option<Ballot>,
-    ) -> Result<Progress, PlanRefusal> {
+    ) -> Result<Progress, Refusal> {
         let revision = self
             .progress
             .revision()
             .checked_add(1)
             .ok_or(ProgressError::RevisionExhausted)
-            .map_err(PlanRefusal::Progress)?;
+            .map_err(Refusal::Progress)?;
         let current = view.unwrap_or_else(|| self.progress.current());
         // The nomination's commit-time bump (`docs/uvr-protocols.md`, the
         // NOMINATE chapter) advances the serving view by committed command and
@@ -2344,7 +2340,7 @@ impl<J: Journal> Replica<J> {
             config,
             None,
         )
-        .map_err(PlanRefusal::Progress)
+        .map_err(Refusal::Progress)
     }
 
     /// Builds the install candidate: `current` and `retained` join at
@@ -2364,13 +2360,13 @@ impl<J: Journal> Replica<J> {
         committed: Slot,
         applied: Slot,
         config: Arc<OverlapTable>,
-    ) -> Result<Progress, PlanRefusal> {
+    ) -> Result<Progress, Refusal> {
         let revision = self
             .progress
             .revision()
             .checked_add(1)
             .ok_or(ProgressError::RevisionExhausted)
-            .map_err(PlanRefusal::Progress)?;
+            .map_err(Refusal::Progress)?;
         Progress::reconstitute(
             view,
             view,
@@ -2383,7 +2379,7 @@ impl<J: Journal> Replica<J> {
             config,
             None,
         )
-        .map_err(PlanRefusal::Progress)
+        .map_err(Refusal::Progress)
     }
 
     /// Bundles a candidate with its journal mutation, intent, and effects.
@@ -2421,7 +2417,7 @@ impl<J: Journal> Replica<J> {
         &self,
         diagnostic: Diagnostic,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let candidate = self.identity_candidate()?;
         Ok(self
             .candidate_plan(candidate, JournalMutation::None, Vec::new(), kind, false)
@@ -2433,7 +2429,7 @@ impl<J: Journal> Replica<J> {
     /// `reconfiguration::fold_committed`). That is the same class of
     /// breach as a committed-slot conflict (§9.1): the transition declares
     /// [`crate::ids::Fault::IllegalTransition`], never guesses a repair.
-    fn breach_plan(&self, kind: InputKind) -> Result<PlannedTransition, PlanRefusal> {
+    fn breach_plan(&self, kind: InputKind) -> Result<PlannedTransition, Refusal> {
         let candidate = self.identity_candidate()?;
         Ok(self
             .candidate_plan(candidate, JournalMutation::None, Vec::new(), kind, false)
@@ -2476,9 +2472,9 @@ impl<J: Journal> Replica<J> {
     }
 
     /// §12: while a confirmation is pending, no second transition is planned.
-    fn refuse_if_parked(&self) -> Result<(), PlanRefusal> {
+    fn refuse_if_parked(&self) -> Result<(), Refusal> {
         if self.parked.is_some() {
-            Err(PlanRefusal::TransitionOutstanding)
+            Err(Refusal::TransitionOutstanding)
         } else {
             Ok(())
         }
@@ -2497,12 +2493,12 @@ impl<J: Journal> Replica<J> {
         &self,
         revision: u64,
         result: &StabilityResult,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let Some(parked) = &self.parked else {
-            return Err(PlanRefusal::NoTransitionOutstanding);
+            return Err(Refusal::NoTransitionOutstanding);
         };
         if revision != parked.base {
-            return Err(PlanRefusal::ConfirmationMismatch {
+            return Err(Refusal::ConfirmationMismatch {
                 expected: parked.base,
                 got: revision,
             });
@@ -2522,7 +2518,7 @@ impl<J: Journal> Replica<J> {
                 let candidate = self
                     .progress
                     .with_status(self.progress.status())
-                    .map_err(PlanRefusal::Progress)?;
+                    .map_err(Refusal::Progress)?;
                 Ok(self.candidate_plan(
                     candidate,
                     JournalMutation::None,
@@ -2535,7 +2531,7 @@ impl<J: Journal> Replica<J> {
                 let candidate = self
                     .progress
                     .with_fault(Fault::IndeterminatePersistence)
-                    .map_err(PlanRefusal::Progress)?;
+                    .map_err(Refusal::Progress)?;
                 Ok(self.candidate_plan(
                     candidate,
                     JournalMutation::None,
@@ -2840,12 +2836,12 @@ impl<J: Journal> Replica<J> {
     /// slot it committed at, read from the node's bounded era records, the
     /// recipient checks the claim against its overlap table. The
     /// journal may already have reclaimed the establishing entry (S1).
-    fn era_proof(&self, _journal: &J::View, era: Era) -> Result<EraProof, PlanRefusal> {
+    fn era_proof(&self, _journal: &J::View, era: Era) -> Result<EraProof, Refusal> {
         let record = self
             .progress
             .config()
             .record(era)
-            .ok_or(PlanRefusal::Progress(ProgressError::EraSlotDiscipline))?;
+            .ok_or(Refusal::Progress(ProgressError::EraSlotDiscipline))?;
         Ok(EraProof {
             op: record.establishing_operation.clone(),
             committed_at: record.established_by,
@@ -3109,7 +3105,7 @@ impl<J: Journal> Replica<J> {
         message: &Message,
         slot: Slot,
         kind: InputKind,
-    ) -> Result<ContentIngress, PlanRefusal> {
+    ) -> Result<ContentIngress, Refusal> {
         let header = message.header;
         // The ruling: the node's boot fence selects the carve-out, and the
         // slot relation precedes the ballot comparison in both.
@@ -3145,7 +3141,7 @@ impl<J: Journal> Replica<J> {
         message: &Message,
         at: Tick,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         // The §6 membership-discard check (`docs/uvr-protocols.md`, the reincarnation chapter):
         // a message FROM a node outside the current committed
         // configuration, a superseded old identity, or any other
@@ -3329,7 +3325,7 @@ impl<J: Journal> Replica<J> {
         &self,
         journal: &J::View,
         at: Tick,
-    ) -> Result<Option<PlannedTransition>, PlanRefusal> {
+    ) -> Result<Option<PlannedTransition>, Refusal> {
         let current = self.progress.current();
         if self.progress.status() != Status::Normal
             || self

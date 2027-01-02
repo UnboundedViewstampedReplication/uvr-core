@@ -35,7 +35,7 @@ use harness::{Harness, StepOutcome};
 use uvr::configuration::SystemOperation;
 use uvr::ids::{Ballot, Era, View};
 use uvr::progress::Status;
-use uvr::replica::PlanRefusal;
+use uvr::replica::Refusal;
 use uvr::wire::Tag;
 
 // ---------------------------------------------------------------------------
@@ -81,7 +81,7 @@ fn admin_forced_view_installs_the_chosen_primary_through_the_ordinary_pipeline()
     let refused = h.propose(n(0), op_id(9), b"z");
     assert_eq!(
         refused,
-        StepOutcome::PlanRefused(PlanRefusal::NotPrimary {
+        StepOutcome::PlanRefused(Refusal::NotPrimary {
             view: view(1),
             primary: Some(n(1)),
         }),
@@ -100,7 +100,7 @@ fn admin_forced_view_installs_the_chosen_primary_through_the_ordinary_pipeline()
     let refused = h.propose(n(0), op_id(10), b"y");
     assert_eq!(
         refused,
-        StepOutcome::PlanRefused(PlanRefusal::NotPrimary {
+        StepOutcome::PlanRefused(Refusal::NotPrimary {
             view: view(1),
             primary: Some(n(1)),
         })
@@ -126,7 +126,7 @@ fn admin_force_view_rejects_non_advancing_uncommitted_era_and_exhausted_targets(
     let outcome = h.force_view(n(0), view(0));
     assert_eq!(
         outcome,
-        StepOutcome::PlanRefused(PlanRefusal::AdminTargetNotAhead {
+        StepOutcome::PlanRefused(Refusal::AdminTargetNotAhead {
             current,
             target: view(0),
         })
@@ -138,7 +138,7 @@ fn admin_force_view_rejects_non_advancing_uncommitted_era_and_exhausted_targets(
     let outcome = h.force_view(n(0), uncommitted_era);
     assert_eq!(
         outcome,
-        StepOutcome::PlanRefused(PlanRefusal::AdminEraNotCurrent {
+        StepOutcome::PlanRefused(Refusal::AdminEraNotCurrent {
             current: Era::new(1),
             got: Era::new(2),
         })
@@ -151,7 +151,7 @@ fn admin_force_view_rejects_non_advancing_uncommitted_era_and_exhausted_targets(
     let outcome = h.force_view(n(0), exhausted);
     assert_eq!(
         outcome,
-        StepOutcome::PlanRefused(PlanRefusal::AdminViewExhausted { target: exhausted })
+        StepOutcome::PlanRefused(Refusal::AdminViewExhausted { target: exhausted })
     );
 
     // Nothing moved: no fence, no traffic, no fault.
@@ -180,7 +180,7 @@ fn client_stream_survives_a_forced_view_change() {
     let refused = h.propose(n(0), op_id(2), b"b");
     assert_eq!(
         refused,
-        StepOutcome::PlanRefused(PlanRefusal::NotPrimary {
+        StepOutcome::PlanRefused(Refusal::NotPrimary {
             view: view(1),
             primary: Some(n(1)),
         }),
@@ -254,7 +254,7 @@ fn admin_force_view_into_the_established_era() {
     let refused = h.propose(n(0), op_id(10), b"z");
     assert_eq!(
         refused,
-        StepOutcome::PlanRefused(PlanRefusal::NotPrimary {
+        StepOutcome::PlanRefused(Refusal::NotPrimary {
             view: target,
             primary: Some(n(1)),
         }),

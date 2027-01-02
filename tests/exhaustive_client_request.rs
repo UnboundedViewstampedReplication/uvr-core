@@ -25,7 +25,7 @@ use harness::{Harness, StepOutcome, mint_pair};
 use uvr::effects::Effect;
 use uvr::ids::{NodeId, OperationId, Slot};
 use uvr::journal::Payload;
-use uvr::replica::{PlanRefusal, ViewChangeKnobs};
+use uvr::replica::{Refusal, ViewChangeKnobs};
 use uvr::wire::Tag;
 
 const PAYLOAD: &[u8] = b"ordered";
@@ -107,11 +107,11 @@ fn run_case(role: Role, boot: Boot, repeat: Repeat) {
     match route(role, boot) {
         Route::NotPrimary { primary } => {
             let refused = matches!(&outcome, StepOutcome::PlanRefused(
-                PlanRefusal::NotPrimary { primary: named, .. }) if *named == Some(primary));
+                Refusal::NotPrimary { primary: named, .. }) if *named == Some(primary));
             assert!(refused, "the refusal names the current view's primary: {outcome:?}");
             assert!(sent(&outcome) == 0, "a refusal emits nothing");
             if let Some(repeated) = second {
-                assert!(matches!(repeated, StepOutcome::PlanRefused(PlanRefusal::NotPrimary { .. })),
+                assert!(matches!(repeated, StepOutcome::PlanRefused(Refusal::NotPrimary { .. })),
                     "the refusal reproduces: {repeated:?}");
             }
         }

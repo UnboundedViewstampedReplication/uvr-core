@@ -32,7 +32,7 @@ use uvr::ids::{Ballot, Era, Fault, OperationId, Slot, Tick, View};
 use uvr::journal::{LogEntry, Payload};
 use uvr::message::{Body, Message};
 use uvr::progress::{ProgressSnapshot, Status};
-use uvr::replica::PlanRefusal;
+use uvr::replica::Refusal;
 use uvr::wire::{Header, Tag};
 
 use harness::{Harness, NodeEvidence, SafetyViolation, StepOutcome, check_cluster_safety};
@@ -273,7 +273,7 @@ fn inject_reaches_the_node_exactly_as_a_queued_delivery() {
     let refusal = injected.propose(n(1), OperationId { msb: 0, lsb: 9 }, b"op");
     assert_eq!(
         refusal,
-        StepOutcome::PlanRefused(PlanRefusal::NotPrimary {
+        StepOutcome::PlanRefused(Refusal::NotPrimary {
             view: Ballot::from_parts(Era::new(1), View::new(0)),
             primary: Some(n(0)),
         })
@@ -417,7 +417,7 @@ fn an_undeclared_fault_fails_loudly_and_a_declared_fault_passes() {
     let outcome = declared.tick(n(0));
     assert_eq!(
         outcome,
-        StepOutcome::PlanRefused(PlanRefusal::Faulted(Fault::IndeterminatePersistence))
+        StepOutcome::PlanRefused(Refusal::Faulted(Fault::IndeterminatePersistence))
     );
 }
 

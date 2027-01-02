@@ -23,7 +23,7 @@ use uvr::journal::{LogEntry, Payload};
 use uvr::message::{Body, EraProof, EvidenceKind, Message};
 use uvr::observe::Diagnostic;
 use uvr::progress::Status;
-use uvr::replica::{PlanRefusal, ViewChangeKnobs};
+use uvr::replica::{Refusal, ViewChangeKnobs};
 use uvr::wire::{Header, Pack, Tag};
 
 /// The primary of a view in era 1 under the genesis order (§1.2).
@@ -411,7 +411,7 @@ fn the_fence_is_real() {
     // §13.4 convergence hint: current view and the primary of that view).
     assert_eq!(
         h.propose(n(1), op_id(9), b"w"),
-        StepOutcome::PlanRefused(PlanRefusal::NotPrimary {
+        StepOutcome::PlanRefused(Refusal::NotPrimary {
             view: view(1),
             primary: Some(n(1)),
         })
@@ -723,7 +723,7 @@ fn retried_proposal_across_the_change() {
     tick_into_view_change(&mut h, n(1), view(1));
     assert_eq!(
         h.propose(n(1), op_id(1), b"x"),
-        StepOutcome::PlanRefused(PlanRefusal::NotPrimary {
+        StepOutcome::PlanRefused(Refusal::NotPrimary {
             view: view(1),
             primary: Some(n(1)),
         })

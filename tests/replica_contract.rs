@@ -57,8 +57,8 @@ use uvr::message::{Body, EraProof, EvidenceKind, Message};
 use uvr::progress::{Progress, Status};
 
 use uvr::replica::{
-    Input, LifecycleRefusal, PersistedProgress, PlanRefusal, PublishOutcome, PublishRefusal,
-    Replica, TimedInput, ViewChangeKnobs,
+    Input, LifecycleRefusal, PersistedProgress, PublishOutcome, PublishRefusal, Refusal, Replica,
+    TimedInput, ViewChangeKnobs,
 };
 use uvr::wire::{Header, Malformed, Pack, Tag, Unpack, UnpackError};
 
@@ -268,7 +268,7 @@ fn let_go_shared_slot_reports_the_unverifiable_slot_and_offer_base() {
     .expect("a legal genesis provisions");
 
     let plan = replica
-        .plan(&tick(1), &replica.journal().view())
+        .transition(&tick(1), &replica.journal().view())
         .expect("the genesis primary promotes");
     replica.publish(plan).expect("promotion publishes");
 
@@ -283,7 +283,7 @@ fn let_go_shared_slot_reports_the_unverifiable_slot_and_offer_base() {
         },
     };
     let plan = replica
-        .plan(&proposal, &replica.journal().view())
+        .transition(&proposal, &replica.journal().view())
         .expect("the primary proposes slot 3");
     replica.publish(plan).expect("the proposal publishes");
     assert_eq!(replica.journal().view().accepted(), Some(Slot(3)));
@@ -320,7 +320,7 @@ fn let_go_shared_slot_reports_the_unverifiable_slot_and_offer_base() {
         },
     };
     let plan = replica
-        .plan(&start_view, &replica.journal().view())
+        .transition(&start_view, &replica.journal().view())
         .expect("the qualified offer is evaluated");
     replica.publish(plan).expect("the gap diagnostic publishes");
     assert_eq!(
@@ -486,12 +486,14 @@ fn resume_preserves_a_persisted_fault() {
     );
     assert!(reopened.observer().read().faulted);
     assert_eq!(
-        reopened.plan(&tick(1), &view_of(&reopened)).unwrap_err(),
-        PlanRefusal::Faulted(Fault::IndeterminatePersistence)
+        reopened
+            .transition(&tick(1), &view_of(&reopened))
+            .unwrap_err(),
+        Refusal::Faulted(Fault::IndeterminatePersistence)
     );
     // A stale pre-fault plan is refused at the publish gate too.
     let stale = provision_volatile();
-    let planned = stale.plan(&tick(1), &view_of(&stale)).expect("plan");
+    let planned = stale.transition(&tick(1), &view_of(&stale)).expect("plan");
     assert_eq!(
         reopened.publish(planned).unwrap_err(),
         PublishRefusal::Faulted(Fault::IndeterminatePersistence)
@@ -519,7 +521,7 @@ fn volatile_publish_releases_exactly_once_and_observes_on_publish_only() {
     assert_eq!(before.status, Status::Joining.to_word());
 
     let planned = replica
-        .plan(&tick(1), &view_of(&replica))
+        .transition(&tick(1), &view_of(&replica))
         .expect("a tick plans");
     assert_eq!(
         observer.read(),
@@ -559,7 +561,7 @@ fn volatile_publish_releases_exactly_once_and_observes_on_publish_only() {
     // A later tick is the bare transition the pre-bootstrap pin described: no
     // protocol state moves, no effects release.
     let planned = replica
-        .plan(&tick(2), &view_of(&replica))
+        .transition(&tick(2), &view_of(&replica))
         .expect("a second tick plans");
     match replica.publish(planned).expect("publish") {
         PublishOutcome::Published { revision, effects } => {
@@ -585,7 +587,9 @@ fn external_stability_parks_confirms_and_faults_three_ways() {
 
     // Publish parks: exactly one effect, the persistence intent; the
     // observation is untouched, publication has not happened yet.
-    let planned = replica.plan(&tick(1), &view_of(&replica)).expect("plan");
+    let planned = replica
+        .transition(&tick(1), &view_of(&replica))
+        .expect("plan");
     match replica.publish(planned).expect("publish parks") {
         PublishOutcome::Parked { revision, effects } => {
             assert_eq!(revision, 0, "the base revision the intent is named by");
@@ -606,9 +610,9 @@ fn external_stability_parks_confirms_and_faults_three_ways() {
     // A confirmation naming the wrong revision is rejected.
     assert_eq!(
         replica
-            .plan(&confirm(7, stable()), &view_of(&replica))
+            .transition(&confirm(7, stable()), &view_of(&replica))
             .unwrap_err(),
-        PlanRefusal::ConfirmationMismatch {
+        Refusal::ConfirmationMismatch {
             expected: 0,
             got: 7
         }
@@ -619,7 +623,7 @@ fn external_stability_parks_confirms_and_faults_three_ways() {
     // effects are the two §13.3 Commit announcements, not none; later ticks
     // park bare.
     let planned = replica
-        .plan(&confirm(0, stable()), &view_of(&replica))
+        .transition(&confirm(0, stable()), &view_of(&replica))
         .expect("a matching confirmation plans");
     match replica.publish(planned).expect("confirmation publishes") {
         PublishOutcome::Published { revision, effects } => {
@@ -648,20 +652,22 @@ fn external_stability_parks_confirms_and_faults_three_ways() {
     // A duplicate confirmation: nothing is outstanding any more.
     assert_eq!(
         replica
-            .plan(&confirm(0, stable()), &view_of(&replica))
+            .transition(&confirm(0, stable()), &view_of(&replica))
             .unwrap_err(),
-        PlanRefusal::NoTransitionOutstanding
+        Refusal::NoTransitionOutstanding
     );
 
     // Failed (determinate, S3): the candidate is discarded, the previously
     // published state stays visible, frontiers unchanged, no fault.
-    let planned = replica.plan(&tick(2), &view_of(&replica)).expect("plan");
+    let planned = replica
+        .transition(&tick(2), &view_of(&replica))
+        .expect("plan");
     match replica.publish(planned).expect("publish") {
         PublishOutcome::Parked { revision, .. } => assert_eq!(revision, 1),
         PublishOutcome::Published { .. } => panic!("external mode must park"),
     }
     let planned = replica
-        .plan(
+        .transition(
             &confirm(
                 1,
                 StabilityResult::Failed {
@@ -692,19 +698,21 @@ fn external_stability_parks_confirms_and_faults_three_ways() {
     let volatile = provision_volatile();
     assert_eq!(
         volatile
-            .plan(&confirm(0, stable()), &view_of(&volatile))
+            .transition(&confirm(0, stable()), &view_of(&volatile))
             .unwrap_err(),
-        PlanRefusal::NoTransitionOutstanding
+        Refusal::NoTransitionOutstanding
     );
 
     // Indeterminate (S3): the node sticky-faults and the observation says so.
-    let planned = replica.plan(&tick(3), &view_of(&replica)).expect("plan");
+    let planned = replica
+        .transition(&tick(3), &view_of(&replica))
+        .expect("plan");
     match replica.publish(planned).expect("publish") {
         PublishOutcome::Parked { revision, .. } => assert_eq!(revision, 2),
         PublishOutcome::Published { .. } => panic!("external mode must park"),
     }
     let planned = replica
-        .plan(
+        .transition(
             &confirm(
                 2,
                 StabilityResult::Indeterminate {
@@ -721,8 +729,10 @@ fn external_stability_parks_confirms_and_faults_three_ways() {
     );
     assert!(observer.read().faulted, "the fault is observable");
     assert_eq!(
-        replica.plan(&tick(4), &view_of(&replica)).unwrap_err(),
-        PlanRefusal::Faulted(Fault::IndeterminatePersistence)
+        replica
+            .transition(&tick(4), &view_of(&replica))
+            .unwrap_err(),
+        Refusal::Faulted(Fault::IndeterminatePersistence)
     );
 }
 
@@ -737,7 +747,9 @@ fn external_stability_parks_confirms_and_faults_three_ways() {
 fn exactly_one_transition_is_outstanding() {
     let mut replica = provision_forced();
 
-    let planned = replica.plan(&tick(1), &view_of(&replica)).expect("plan");
+    let planned = replica
+        .transition(&tick(1), &view_of(&replica))
+        .expect("plan");
     match replica.publish(planned).expect("publish parks") {
         PublishOutcome::Parked { .. } => {}
         PublishOutcome::Published { .. } => panic!("external mode must park"),
@@ -747,8 +759,10 @@ fn exactly_one_transition_is_outstanding() {
     // the outstanding check precedes dispatch, so even an otherwise
     // unsupported input reports the real reason.
     assert_eq!(
-        replica.plan(&tick(2), &view_of(&replica)).unwrap_err(),
-        PlanRefusal::TransitionOutstanding
+        replica
+            .transition(&tick(2), &view_of(&replica))
+            .unwrap_err(),
+        Refusal::TransitionOutstanding
     );
     let peer = TimedInput {
         at: Tick(2),
@@ -765,17 +779,17 @@ fn exactly_one_transition_is_outstanding() {
         },
     };
     assert_eq!(
-        replica.plan(&peer, &view_of(&replica)).unwrap_err(),
-        PlanRefusal::TransitionOutstanding
+        replica.transition(&peer, &view_of(&replica)).unwrap_err(),
+        Refusal::TransitionOutstanding
     );
 
     // The confirmation lands; planning resumes against the new revision.
     let planned = replica
-        .plan(&confirm(0, stable()), &view_of(&replica))
+        .transition(&confirm(0, stable()), &view_of(&replica))
         .expect("confirmation plans");
     replica.publish(planned).expect("publish");
     replica
-        .plan(&tick(3), &view_of(&replica))
+        .transition(&tick(3), &view_of(&replica))
         .expect("planning resumes after the interval closes");
 }
 
@@ -789,8 +803,12 @@ fn exactly_one_transition_is_outstanding() {
 fn stale_and_double_publishes_are_revision_mismatches() {
     let mut replica = provision_volatile();
 
-    let first = replica.plan(&tick(1), &view_of(&replica)).expect("plan");
-    let second = replica.plan(&tick(2), &view_of(&replica)).expect("plan");
+    let first = replica
+        .transition(&tick(1), &view_of(&replica))
+        .expect("plan");
+    let second = replica
+        .transition(&tick(2), &view_of(&replica))
+        .expect("plan");
     let republished = first.clone();
 
     replica.publish(first).expect("first publish");
@@ -827,13 +845,15 @@ fn a_faulted_replica_refuses_every_input_variant() {
 
     // Fault the node via the honest path: park a transition, then report an
     // indeterminate persistence result (S3).
-    let planned = replica.plan(&tick(1), &view_of(&replica)).expect("plan");
+    let planned = replica
+        .transition(&tick(1), &view_of(&replica))
+        .expect("plan");
     match replica.publish(planned).expect("publish parks") {
         PublishOutcome::Parked { .. } => {}
         PublishOutcome::Published { .. } => panic!("external mode must park"),
     }
     let planned = replica
-        .plan(
+        .transition(
             &confirm(
                 0,
                 StabilityResult::Indeterminate {
@@ -917,7 +937,7 @@ fn a_faulted_replica_refuses_every_input_variant() {
         };
         assert_eq!(
             replica
-                .plan(
+                .transition(
                     &TimedInput {
                         at: Tick(9),
                         event: input
@@ -925,7 +945,7 @@ fn a_faulted_replica_refuses_every_input_variant() {
                     &view_of(&replica)
                 )
                 .unwrap_err(),
-            PlanRefusal::Faulted(Fault::IndeterminatePersistence),
+            Refusal::Faulted(Fault::IndeterminatePersistence),
             "{kind:?} must be refused by a faulted node"
         );
     }
@@ -942,7 +962,7 @@ fn a_faulted_replica_refuses_every_input_variant() {
 ///
 /// No honest planner output can violate the chain, [`uvr::progress::Progress`] transitions
 /// validate their results, so the candidate is injected through the
-/// documented test hook [`uvr::replica::PlannedTransition::substitute_candidate_for_gate_testing`].
+/// documented test hook [`uvr::replica::::substitute_candidate_for_gate_testing`].
 /// That is the point of the test: the hook can only smuggle a bad candidate
 /// PAST the planner, and the publish gate still stops it, which proves the
 /// gate and not the planner is what stands between a bad candidate and the
@@ -952,7 +972,9 @@ fn an_illegal_candidate_is_discarded_and_faults_the_node() {
     let mut replica = provision_volatile();
     let observer = replica.observer();
 
-    let planned = replica.plan(&tick(1), &view_of(&replica)).expect("plan");
+    let planned = replica
+        .transition(&tick(1), &view_of(&replica))
+        .expect("plan");
 
     // A candidate whose committed frontier regresses: structurally valid
     // (the chain holds on it) but illegal against the published state.
@@ -987,8 +1009,10 @@ fn an_illegal_candidate_is_discarded_and_faults_the_node() {
         "the illegal candidate never published"
     );
     assert_eq!(
-        replica.plan(&tick(2), &view_of(&replica)).unwrap_err(),
-        PlanRefusal::Faulted(Fault::IllegalTransition)
+        replica
+            .transition(&tick(2), &view_of(&replica))
+            .unwrap_err(),
+        Refusal::Faulted(Fault::IllegalTransition)
     );
 }
 
