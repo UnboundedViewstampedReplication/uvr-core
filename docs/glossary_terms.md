@@ -4105,3 +4105,13 @@ the shape of one example, not a specification of UVR.
 - deps: Cluster administrator (T111)
 - source: User administrator-terminology ruling, 1 January 2027; docs/planner-protocol.md; docs/solver-c-abi.md; docs/uvr-protocols.md; docs/architecture.md
 - status: EXTINCT
+
+## T115
+- term: Replica step (the `transition` seam)
+- first: User terminology ruling, 2 January 2027 (the replica seam's step-function rename).
+- class: terminology; disambiguation.
+- meaning: The replica's sans-I/O step function `Replica::transition` and its `PlannedTransition` output, `Refusal` refusals and `publish` install: one computed candidate over the immutable journal view, gated and released by `publish`, never the reconfiguration solver. Renamed from `Replica::plan` so the word "plan" belongs to the Planner alone; the C ABI's exported `uvr_replica_*` symbol names are unchanged.
+- alias: Replica::transition (the seam's name); transition/publish/confirm (the pipeline's wording).
+- relation: instantiates Sans-I/O state transition (E169) as this crate's replica step; distinct from Planner (T03) and Solver (T01), whose `uvr_plan`, `uvr_solve` and `uvr_fold` exports are a separate seam on the same mathematics
+- deps: Solver (T01); Planner (T03); Sans-I/O state transition (E169)
+- source: User terminology ruling, 2 January 2027
