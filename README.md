@@ -40,7 +40,7 @@ use uvr::configuration::{Member, Weight};
 use uvr::effects::Stability;
 use uvr::ids::{NodeId, Operation, OperationId, HostId, Tick};
 use uvr::journal::{Journal, SegmentedBlackboard};
-use uvr::replica::{Input, Replica, TimedInput, ViewChangeKnobs};
+use uvr::replica::{Input, PublishOutcome, Replica, TimedInput, ViewChangeKnobs};
 
 let mut replica = Replica::provision(
     NodeId(1),
@@ -56,12 +56,30 @@ let mut replica = Replica::provision(
 )
 .expect("provision");
 
+// One replica step: `transition` computes against the immutable journal view;
+// `publish` gates, installs and releases. This is the replica step (delta),
+// not the reconfiguration Solver (`uvr_plan` / `uvr_fold`), which is a
+// separate seam on the same mathematics.
+let step = |replica: &mut Replica<SegmentedBlackboard>, event: TimedInput| -> u64 {
+    let view = replica.journal().view();
+    let transition = replica.transition(&event, &view).expect("the step computes");
+    match replica.publish(transition).expect("the step publishes") {
+        PublishOutcome::Published { revision, effects } => {
+            // The host owns transport and the application; a real host would
+            // deliver every `Send` to its transport and every `Apply` to its
+            // state machine, and satisfy `Persist` before release. Replies
+            // returned by peers arrive as later `Input::Peer` inputs.
+            for effect in &effects {
+                let _ = effect; // drain: Send | Apply | Persist | AdminResponse
+            }
+            revision
+        }
+        PublishOutcome::Parked { revision, .. } => revision,
+    }
+};
+
 // The genesis primary promotes itself on the first tick.
-let view = replica.journal().view();
-let planned = replica
-    .plan(&TimedInput { at: Tick(1), event: Input::Tick }, &view)
-    .expect("plan tick");
-replica.publish(planned).expect("publish tick");
+let _revision = step(&mut replica, TimedInput { at: Tick(1), event: Input::Tick });
 
 // Propose a host operation for ordering; the core carries it opaque.
 let proposal = TimedInput {
@@ -73,9 +91,7 @@ let proposal = TimedInput {
         },
     },
 };
-let view = replica.journal().view();
-let planned = replica.plan(&proposal, &view).expect("plan propose");
-let _outcome = replica.publish(planned).expect("publish propose"); // PublishOutcome::Published { revision, effects }
+let _revision = step(&mut replica, proposal);
 ```
 
 To build and test without running the crash testing and network partitioning simply:

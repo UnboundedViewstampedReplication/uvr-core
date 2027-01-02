@@ -558,9 +558,9 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
     // panic lines only, and on wasm32 it carries nothing at all.
     let result = catch_unwind(AssertUnwindSafe(|| {
         let journal = replica.core.journal().view();
-        let planned = replica
+        let transition = replica
             .core
-            .plan(
+            .transition(
                 &TimedInput {
                     at: Tick(input.tick),
                     event,
@@ -568,7 +568,7 @@ pub unsafe extern "C" fn uvr_replica_step(replica: *mut UvrReplica, input: *cons
                 &journal,
             )
             .map_err(|reason| format!("{reason:?}"))?;
-        match replica.core.publish(planned) {
+        match replica.core.publish(transition) {
             Ok(PublishOutcome::Published { effects, .. }) => Ok(effects),
             Ok(PublishOutcome::Parked { .. }) => Ok(Vec::new()),
             Err(reason) => Err(format!("{reason:?}")),

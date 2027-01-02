@@ -32,7 +32,7 @@ use uvr::ids::{Ballot, Era, Slot, View};
 use uvr::message::{Body, Message};
 use uvr::observe::Diagnostic;
 use uvr::progress::Status;
-use uvr::replica::PlanRefusal;
+use uvr::replica::Refusal;
 use uvr::wire::{Header, Tag};
 
 /// Bootstraps the cluster: the genesis primary promotes itself and both
@@ -131,7 +131,7 @@ fn duplicate_applied_is_rejected_without_state_change() {
     let outcome = h.report_applied(n(1), Slot(3));
     assert_eq!(
         outcome,
-        StepOutcome::PlanRefused(PlanRefusal::UnexpectedApplied {
+        StepOutcome::PlanRefused(Refusal::UnexpectedApplied {
             expected: None,
             got: Slot(3),
         }),
@@ -162,7 +162,7 @@ fn out_of_order_applied_is_rejected() {
     let skipping = h.report_applied(n(1), Slot(4));
     assert_eq!(
         skipping,
-        StepOutcome::PlanRefused(PlanRefusal::UnexpectedApplied {
+        StepOutcome::PlanRefused(Refusal::UnexpectedApplied {
             expected: Some(Slot(3)),
             got: Slot(4),
         }),
@@ -171,7 +171,7 @@ fn out_of_order_applied_is_rejected() {
     let above_committed = h.report_applied(n(1), Slot(9));
     assert_eq!(
         above_committed,
-        StepOutcome::PlanRefused(PlanRefusal::UnexpectedApplied {
+        StepOutcome::PlanRefused(Refusal::UnexpectedApplied {
             expected: Some(Slot(3)),
             got: Slot(9),
         }),
@@ -208,7 +208,7 @@ fn checkpoint_beyond_applied_is_rejected() {
     let outcome = h.checkpoint(n(1), Slot(3));
     assert_eq!(
         outcome,
-        StepOutcome::PlanRefused(PlanRefusal::CheckpointExceedsApplied {
+        StepOutcome::PlanRefused(Refusal::CheckpointExceedsApplied {
             applied: Slot(2),
             through: Slot(3),
         }),

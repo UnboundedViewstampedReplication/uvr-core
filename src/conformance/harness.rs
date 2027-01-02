@@ -87,8 +87,8 @@ use crate::observe::Diagnostic;
 use crate::plan::Plan;
 use crate::progress::{Progress, ProgressSnapshot, Status};
 use crate::replica::{
-    Input, LifecycleRefusal, Observer, PersistedProgress, Pivot, PlanRefusal, PublishOutcome,
-    PublishRefusal, Replica, TimedInput, ViewChangeKnobs,
+    Input, LifecycleRefusal, Observer, PersistedProgress, Pivot, PublishOutcome, PublishRefusal,
+    Refusal, Replica, TimedInput, ViewChangeKnobs,
 };
 use crate::wire::Tag;
 
@@ -433,8 +433,8 @@ pub enum StepOutcome {
         revision: u64,
     },
     /// `plan` refused the input.
-    PlanRefused(PlanRefusal),
-    /// `publish` refused the planned transition.
+    PlanRefused(Refusal),
+    /// `publish` refused the computed transition.
     PublishRefused(PublishRefusal),
     /// The node is down. The input was not delivered.
     NodeDown,
@@ -2241,8 +2241,10 @@ impl Harness {
             None => (StepOutcome::NodeDown, Vec::new()),
             Some(node) => {
                 let accepted_before = node.replica.progress().accepted();
-                let planned = node.replica.plan(&timed, &node.replica.journal().view());
-                match planned {
+                let transition = node
+                    .replica
+                    .transition(&timed, &node.replica.journal().view());
+                match transition {
                     Err(rejection) => (StepOutcome::PlanRefused(rejection), Vec::new()),
                     Ok(plan) => match node.replica.publish(plan) {
                         Err(rejection) => (StepOutcome::PublishRefused(rejection), Vec::new()),

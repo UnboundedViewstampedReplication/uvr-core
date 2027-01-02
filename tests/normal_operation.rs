@@ -17,7 +17,7 @@ use uvr::journal::{LogEntry, Payload};
 use uvr::message::{Body, Message};
 use uvr::observe::Diagnostic;
 use uvr::progress::Status;
-use uvr::replica::PlanRefusal;
+use uvr::replica::Refusal;
 use uvr::wire::{Header, Tag};
 
 #[path = "harness/mod.rs"]
@@ -549,7 +549,7 @@ fn proposals_to_non_primaries_are_not_primary_refusals() {
     let mut fresh = Harness::provision(3);
     assert_eq!(
         fresh.propose(n(0), op_id(1), b"early"),
-        StepOutcome::PlanRefused(PlanRefusal::NotPrimary {
+        StepOutcome::PlanRefused(Refusal::NotPrimary {
             view: genesis_view(),
             primary: Some(n(0)),
         })
@@ -561,14 +561,14 @@ fn proposals_to_non_primaries_are_not_primary_refusals() {
     // plain backup, same redirection.
     assert_eq!(
         h.propose(n(1), op_id(1), b"wrong-view-primary"),
-        StepOutcome::PlanRefused(PlanRefusal::NotPrimary {
+        StepOutcome::PlanRefused(Refusal::NotPrimary {
             view: genesis_view(),
             primary: Some(n(0)),
         })
     );
     assert_eq!(
         h.propose(n(2), op_id(1), b"backup"),
-        StepOutcome::PlanRefused(PlanRefusal::NotPrimary {
+        StepOutcome::PlanRefused(Refusal::NotPrimary {
             view: genesis_view(),
             primary: Some(n(0)),
         })

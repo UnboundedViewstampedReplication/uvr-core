@@ -33,8 +33,7 @@ use crate::plan::Plan;
 use crate::progress::Status;
 
 use super::{
-    InputKind, Journal, JournalMutation, PlanExecutionUpdate, PlanRefusal, PlannedTransition,
-    Replica,
+    InputKind, Journal, JournalMutation, PlanExecutionUpdate, PlannedTransition, Refusal, Replica,
 };
 
 /// Why a [`SubmitPlan`](super::Input::SubmitPlan) input was refused before
@@ -67,14 +66,14 @@ impl<J: Journal> Replica<J> {
     /// immediately plannable proposes it in the same transition (mirroring
     /// `plan_reincarnation`'s arm-and-propose). A gate refusal there, the
     /// closed intersection gate is the one gate the fold-based validation
-    /// does not run, propagates as the named [`crate::replica::PlanRefusal`] and arms
+    /// does not run, propagates as the named [`crate::replica::Refusal`] and arms
     /// nothing: the plan never started, so there is no verdict to answer.
     pub(in crate::replica) fn plan_submit_plan(
         &self,
         journal: &J::View,
         plan: &Plan,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let current = self.progress.current();
         let is_leader =
             self.progress.status() == Status::Normal && self.primary_of(current) == Some(self.own);
@@ -132,7 +131,7 @@ impl<J: Journal> Replica<J> {
     pub(in crate::replica) fn plan_execution_continuation(
         &self,
         journal: &J::View,
-    ) -> Option<Result<PlannedTransition, PlanRefusal>> {
+    ) -> Option<Result<PlannedTransition, Refusal>> {
         let machine = self.plan_execution.clone()?;
         let current = self.progress.current();
         let is_leader =
@@ -294,7 +293,7 @@ impl<J: Journal> Replica<J> {
         &self,
         verdict: PlanVerdict,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let candidate = self.identity_candidate()?;
         Ok(self.candidate_plan(
             candidate,

@@ -148,7 +148,7 @@ unrepresentable; a theorem can state that two implementations agree.
 
 The `invariant::legal` gate (`src/invariant-check.rs`) runs on every
 publish and, on failure, the node declares `Fault::IllegalTransition` and
-refuses every later input (`PlanRefusal::Faulted`). The same fault is declared
+refuses every later input (`Refusal::Faulted`). The same fault is declared
 by `breach_plan` when committed history does not fold.
 
 The model has no fault state. A faulted node takes no further steps, which
@@ -228,7 +228,7 @@ carries.
 | 2 | One value per ballot at an acceptor | `Diagnostic::ConflictingEntry` | Present: `value i b` is a function and `acceptance` records the ballot only | Covered |
 | 2 | Votes come from distinct, weighted members | `DuplicatePrepareOk`, `UnknownSender`, weight-0 learners | Present: `q a` is a predicate over acceptors, so a member counts once or not at all | Covered |
 | 2 | A ballot at or below the floor takes no promise and no acceptance | `ingress::guard` less/equal/greater; the acceptor's promised ballot | Present for the concrete acceptor (`Acceptor.promise`, `Acceptor.accept`) and as `freeLe`/`boundLe` on `acceptance` | Covered |
-| 3 | Nothing observable is released before the state supporting it is stable | plan/publish/confirm, three-way stability | Absent by design: the model is of a volatile protocol and says so | Host obligation (RFC section 9); not a model gap |
+| 3 | Nothing observable is released before the state supporting it is stable | transition/publish/confirm, three-way stability | Absent by design: the model is of a volatile protocol and says so | Host obligation (RFC section 9); not a model gap |
 
 What the grades mean. Grade 1 rules are how a replica establishes a
 guard the history states as a fact: the code has the evidence, and a proved

@@ -112,7 +112,7 @@ the recommendation is documented on `ViewChangeKnobs`.
 | `invariant` | the closed transition-legality checker | §5, §8.7.3, §15 |
 | `configuration` | era, membership, weights, reconfiguration operations | §8.7.1–§8.7.8 |
 | `quorum` | quorum families by role and the closed `validate_era`/`validate_transition` gate | §8.1–§8.7.5 |
-| `replica` | types, lifecycle, and the plan/publish/confirm pipeline | §6, §7, §12 |
+| `replica` | types, lifecycle, and the transition/publish/confirm pipeline | §6, §7, §12 |
 | `replica::normal` | `Prepare`/`PrepareOk`/`Commit`; proposal admission | §4, §11.1, §13.3 |
 | `replica::view_change` | `StartViewChange`/`DoViewChange`/`StartView`; the win; admin force | §9, §13.1, §14.2 |
 | `replica::transfer` | state transfer sequencing; sizing is the host's | §4, §13.1, W5 |
@@ -122,7 +122,7 @@ the recommendation is documented on `ViewChangeKnobs`.
 | `solve` | the Planner: an intent to the legal path of operations, the fold placing the path at slots and reporting the era and view each slot establishes; pure, stateless, selects no view | §8.7.2, Q3, Q4, `docs/solver-c-abi.md` |
 | `plan` | the plan artefact: one operation batch per era, in commit order, validated once on the way in | §8.7.2, `docs/uvr-protocols.md` (the solver chapter) |
 | `solve_adapter` | the production fold mapped onto the Verus-proved reducer and back; the append-only identity table; compiled under `c-abi` | P3 |
-| `c_abi` | the replica's C ownership seam: the plan/publish/confirm handshake over flat C buffers, borrowed pointers, no Rust callback | §7, §12, S2 |
+| `c_abi` | the replica's C ownership seam: the transition/publish/confirm handshake over flat C buffers, borrowed pointers, no Rust callback | §7, §12, S2 |
 | `c_abi_solve` | the solver's C API: `uvr_solve` (path search), `uvr_plan` (Planner protocol), `uvr_fold` (Reducer) and `uvr_leader` (leader query); every value crosses as `wire` bytes, nothing retained between calls | Q3, `docs/solver-c-abi.md` |
 | `c_abi_overlap` | the overlap kernel's C API shim: decode, refuse what the kernel's contracts presuppose, call, encode; `uvr_overlap_open` checks the era boundary's target view | Q3, `docs/runtime-overlap-c-abi.md` |
 
@@ -205,7 +205,7 @@ alone.
 
 The three C ABI shards are consumers, compiled only under `c-abi`, and the graph
 keeps its direction: edges point from the shards into the core they serve, never
-the reverse. `c_abi` is the replica's ownership seam, the plan/publish/confirm
+the reverse. `c_abi` is the replica's ownership seam, the transition/publish/confirm
 handshake over flat C buffers with no Rust callback and nothing retained (S2).
 `c_abi_solve` exposes the path search, Planner protocol, Reducer and leader
 query as `uvr_solve`, `uvr_plan`, `uvr_fold` and `uvr_leader`, every value

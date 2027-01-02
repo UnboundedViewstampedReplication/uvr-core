@@ -72,7 +72,7 @@ impl<J: Journal> Replica<J> {
         view: Ballot,
         at: Tick,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let plan = self.enter_view_change(journal, view, HashSet::new(), at, kind)?;
         match self.progress.accepted().next() {
             // The fetch rides the same transition: one serialized interval
@@ -121,7 +121,7 @@ impl<J: Journal> Replica<J> {
         message: &Message,
         fetch_from: Slot,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let header = message.header;
         // The cluster-legality gate, with the learner acquisition rule
         // (`docs/uvr-protocols.md`, the reincarnation chapter §10): a sender that is not a member
@@ -252,7 +252,7 @@ impl<J: Journal> Replica<J> {
         committed: Slot,
         more: bool,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let header = message.header;
         trace!(
             "NEW_STATE from={:?} view=({:?},{:?}) through={:?} committed={:?} more={} entries={} | self: current=({:?},{:?}) retained=({:?},{:?}) accepted={:?} committed={:?} status={:?} table_current_era={:?}",
@@ -499,7 +499,7 @@ impl<J: Journal> Replica<J> {
                 pair
             }
             Err(CommitFold::Unavailable(slot)) => {
-                return Err(PlanRefusal::JournalEntryUnavailable { slot });
+                return Err(Refusal::JournalEntryUnavailable { slot });
             }
             // The chunk's committed frontier would split an
             // establishing batch (`docs/uvr-fuse.md`): the chunk is
@@ -607,7 +607,7 @@ impl<J: Journal> Replica<J> {
             Some(
                 current
                     .next_in_next_era()
-                    .ok_or(PlanRefusal::Progress(ProgressError::ViewSuccessor))?,
+                    .ok_or(Refusal::Progress(ProgressError::ViewSuccessor))?,
             )
         } else {
             None
@@ -617,7 +617,7 @@ impl<J: Journal> Replica<J> {
                 .progress
                 .revision()
                 .checked_add(1)
-                .ok_or(PlanRefusal::Progress(ProgressError::RevisionExhausted))?;
+                .ok_or(Refusal::Progress(ProgressError::RevisionExhausted))?;
             Progress::reconstitute(
                 target,
                 target,
@@ -630,7 +630,7 @@ impl<J: Journal> Replica<J> {
                 Arc::clone(&config),
                 None,
             )
-            .map_err(PlanRefusal::Progress)?
+            .map_err(Refusal::Progress)?
         } else {
             self.candidate_with(
                 self.progress.status(),

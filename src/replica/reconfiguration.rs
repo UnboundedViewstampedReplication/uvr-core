@@ -61,9 +61,9 @@ use crate::quorum::{validate_era, validate_pivot, validate_transition};
 use crate::wire::{Header, Tag};
 
 use super::{
-    Bookkeeping, Evidence, InputKind, Journal, JournalMutation, Pivot, PlanRefusal, PlannedOverlap,
-    PlannedOverlapUpdate, PlannedTransition, ProgressError, Proposal, Replica, SystemOperation,
-    suffix_shape_ok,
+    Bookkeeping, Evidence, InputKind, Journal, JournalMutation, Pivot, PlannedOverlap,
+    PlannedOverlapUpdate, PlannedTransition, ProgressError, Proposal, Refusal, Replica,
+    SystemOperation, suffix_shape_ok,
 };
 #[allow(unused_imports)]
 use crate::trace;
@@ -336,7 +336,7 @@ impl<J: Journal> Replica<J> {
         journal: &J::View,
         schedule: &[SystemOperation],
         slot: Slot,
-    ) -> Result<OverlapTable, PlanRefusal> {
+    ) -> Result<OverlapTable, Refusal> {
         // Gate 3: one era transition in flight at a time. The table's
         // newest era is at most one past the current view's (the gate
         // itself is what keeps the relation closed), so equality is the
@@ -344,7 +344,7 @@ impl<J: Journal> Replica<J> {
         let current = self.progress.current();
         let established = self.progress.config().current().era;
         if established != current.era() {
-            return Err(PlanRefusal::EraTransitionOutstanding {
+            return Err(Refusal::EraTransitionOutstanding {
                 view: current.era(),
                 established,
             });
@@ -357,9 +357,9 @@ impl<J: Journal> Replica<J> {
             }
             let entry = journal
                 .get(next)
-                .ok_or(PlanRefusal::JournalEntryUnavailable { slot: next })?;
+                .ok_or(Refusal::JournalEntryUnavailable { slot: next })?;
             if matches!(entry.payload, Payload::System(_)) {
-                return Err(PlanRefusal::ReconfigureOutstanding { slot: next });
+                return Err(Refusal::ReconfigureOutstanding { slot: next });
             }
             tail = next;
         }
@@ -377,11 +377,9 @@ impl<J: Journal> Replica<J> {
                 continue;
             }
             let Some(at) = cursor else {
-                return Err(PlanRefusal::SlotSpaceExhausted);
+                return Err(Refusal::SlotSpaceExhausted);
             };
-            next_table = next_table
-                .extend(sub, at)
-                .map_err(PlanRefusal::Reconfigure)?;
+            next_table = next_table.extend(sub, at).map_err(Refusal::Reconfigure)?;
             cursor = at.next();
         }
         // Gate 6: the closed intersection obligations (§8.7.4, Q1). R2
@@ -391,10 +389,10 @@ impl<J: Journal> Replica<J> {
         // is refused with or without a pivot.
         let record = self
             .current_record()
-            .ok_or(PlanRefusal::Progress(ProgressError::EraSlotDiscipline))?;
+            .ok_or(Refusal::Progress(ProgressError::EraSlotDiscipline))?;
         validate_transition(&record.config, &next_table.current().config)
-            .map_err(PlanRefusal::ReconfigureQuorum)?;
-        validate_era(&next_table.current().config).map_err(PlanRefusal::ReconfigureQuorum)?;
+            .map_err(Refusal::ReconfigureQuorum)?;
+        validate_era(&next_table.current().config).map_err(Refusal::ReconfigureQuorum)?;
         Ok(next_table)
     }
 
@@ -403,23 +401,23 @@ impl<J: Journal> Replica<J> {
     /// gates, in order:
     ///
     /// 1. the pivot, when `Some`, satisfies the §8.7.6 pivot condition
-    ///    ([`crate::replica::PlanRefusal::ReconfigurePivot`]);
+    ///    ([`crate::replica::Refusal::ReconfigurePivot`]);
     /// 2. the node is the [`crate::progress::Status::Normal`] primary of its current view
-    ///    ([`crate::replica::PlanRefusal::NotPrimary`], as for any proposal);
+    ///    ([`crate::replica::Refusal::NotPrimary`], as for any proposal);
     /// 3. the overlap table has NOT advanced past the current view, the
     ///    committed operation establishing the next era awaits the
     ///    ordinary view change into it (§8.7.8), and a second advance
     ///    would put the accepted frontier outside §8.7.3's relation
-    ///    ([`crate::replica::PlanRefusal::EraTransitionOutstanding`]);
+    ///    ([`crate::replica::Refusal::EraTransitionOutstanding`]);
     /// 4. no earlier system operation sits accepted-but-uncommitted,
     ///    the fold that runs at commit must be the fold the pre-proposal
-    ///    gate validated ([`crate::replica::PlanRefusal::ReconfigureOutstanding`]);
+    ///    gate validated ([`crate::replica::Refusal::ReconfigureOutstanding`]);
     /// 5. the §8.7.2 preconditions of the fold itself
-    ///    ([`crate::replica::PlanRefusal::Reconfigure`]);
+    ///    ([`crate::replica::Refusal::Reconfigure`]);
     /// 6. the closed intersection obligations (Q1): R2 across the
     ///    boundary FIRST, so a cross-era refusal names the cross-era
     ///    witness, then R1, self-intersection and fence-restart within
-    ///    the resulting era ([`crate::replica::PlanRefusal::ReconfigureQuorum`]).
+    ///    the resulting era ([`crate::replica::Refusal::ReconfigureQuorum`]).
     ///
     /// A refusal at any gate never enters the log. The pivot never
     /// substitutes for the family-level [`crate::quorum::validate_transition`] gate: an
@@ -430,7 +428,7 @@ impl<J: Journal> Replica<J> {
         op: &SystemOperation,
         pivot: &Option<Pivot>,
         nomination: &Option<(View, u32)>,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         // A schedule rides the fuse builder (`docs/uvr-fuse.md` §1): a batch
         // that carries a nomination is not a journal batch (R15), it is the
         // slab's one entry per packed slot, the nomination its own slot.
@@ -444,20 +442,20 @@ impl<J: Journal> Replica<J> {
         {
             if pivot.is_some() {
                 let current = self.progress.current();
-                return Err(PlanRefusal::TransitionViewUnplanned { current });
+                return Err(Refusal::TransitionViewUnplanned { current });
             }
             return self.plan_fuse_batch(journal, ops);
         }
         let current = self.progress.current();
         let record = self
             .current_record()
-            .ok_or(PlanRefusal::Progress(ProgressError::EraSlotDiscipline))?;
+            .ok_or(Refusal::Progress(ProgressError::EraSlotDiscipline))?;
         // Gate 2: the proposer is the view's primary, the same ruling as
         // an ordinary proposal's.
         let is_primary = self.progress.status() == Status::Normal
             && record.config.primary(current.view()) == Some(self.own);
         if !is_primary {
-            return Err(PlanRefusal::NotPrimary {
+            return Err(Refusal::NotPrimary {
                 view: current,
                 primary: record.config.primary(current.view()),
             });
@@ -466,7 +464,7 @@ impl<J: Journal> Replica<J> {
             .progress
             .accepted()
             .next()
-            .ok_or(PlanRefusal::SlotSpaceExhausted)?;
+            .ok_or(Refusal::SlotSpaceExhausted)?;
         // Gates 3–6, shared with the fuse envelope's builder.
         let next_table = self.reconfigure_gates(journal, std::slice::from_ref(op), slot)?;
         // Gate 1 (deferred): the pivot, when `Some`, satisfies the
@@ -480,7 +478,7 @@ impl<J: Journal> Replica<J> {
                 self.own,
                 pivot,
             )
-            .map_err(PlanRefusal::ReconfigurePivot)?;
+            .map_err(Refusal::ReconfigurePivot)?;
         }
         // The recipients and the overlap machine (§8.7.6–§8.7.7). Without
         // a pivot the establishing Prepare goes to every backup and the
@@ -525,10 +523,10 @@ impl<J: Journal> Replica<J> {
             // name.
             let next_record = next_table.current();
             let Some((from, offset)) = nomination else {
-                return Err(PlanRefusal::TransitionViewUnplanned { current });
+                return Err(Refusal::TransitionViewUnplanned { current });
             };
             if *from != current.view() {
-                return Err(PlanRefusal::TransitionNominationCas {
+                return Err(Refusal::TransitionNominationCas {
                     from: *from,
                     current,
                 });
@@ -536,7 +534,7 @@ impl<J: Journal> Replica<J> {
             let view = from
                 .get()
                 .checked_add(*offset)
-                .ok_or(PlanRefusal::ReconfigureViewExhausted { current })?;
+                .ok_or(Refusal::ReconfigureViewExhausted { current })?;
             let view = View::new(view);
             let primary = next_record.config.primary(view);
             if primary != Some(self.own) {
@@ -544,7 +542,7 @@ impl<J: Journal> Replica<J> {
                 // view whose primary is not the transition's leader does not
                 // select it under the voters, and the boundary it would name
                 // is refused, never repaired.
-                return Err(PlanRefusal::TransitionViewNotPrimary {
+                return Err(Refusal::TransitionViewNotPrimary {
                     view,
                     primary: primary.expect("the successor has a positive total"),
                 });
@@ -628,7 +626,7 @@ impl<J: Journal> Replica<J> {
         &self,
         journal: &J::View,
         batch: &SystemOperation,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         match batch {
             SystemOperation::Batch(ops) if ops.len() >= 2 && ops.len() <= FUSE_MAX_OPS => {
                 self.plan_fuse_batch(journal, ops)
@@ -657,17 +655,17 @@ impl<J: Journal> Replica<J> {
         &self,
         journal: &J::View,
         ops: &[SystemOperation],
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let current = self.progress.current();
         let record = self
             .current_record()
-            .ok_or(PlanRefusal::Progress(ProgressError::EraSlotDiscipline))?;
+            .ok_or(Refusal::Progress(ProgressError::EraSlotDiscipline))?;
         // Gate 2: the proposer is the view's primary, the same ruling as
         // an ordinary proposal's.
         let is_primary = self.progress.status() == Status::Normal
             && record.config.primary(current.view()) == Some(self.own);
         if !is_primary {
-            return Err(PlanRefusal::NotPrimary {
+            return Err(Refusal::NotPrimary {
                 view: current,
                 primary: record.config.primary(current.view()),
             });
@@ -676,7 +674,7 @@ impl<J: Journal> Replica<J> {
             .progress
             .accepted()
             .next()
-            .ok_or(PlanRefusal::SlotSpaceExhausted)?;
+            .ok_or(Refusal::SlotSpaceExhausted)?;
         // Gates 3–6, run on the whole schedule: the packed schedule is one
         // entry per packed slot, a nomination its own non-establishing slot.
         self.reconfigure_gates(journal, ops, first_slot)?;
@@ -689,11 +687,11 @@ impl<J: Journal> Replica<J> {
         let (eras, _established) = record
             .config
             .fold_slots(ops)
-            .map_err(PlanRefusal::Reconfigure)?;
+            .map_err(Refusal::Reconfigure)?;
         let mut entries = Vec::with_capacity(ops.len());
         let mut cursor = Some(first_slot);
         for (op, era) in ops.iter().zip(eras) {
-            let slot = cursor.ok_or(PlanRefusal::SlotSpaceExhausted)?;
+            let slot = cursor.ok_or(Refusal::SlotSpaceExhausted)?;
             entries.push(LogEntry {
                 slot,
                 era,
@@ -796,7 +794,7 @@ impl<J: Journal> Replica<J> {
         ops: &[SystemOperation],
         at: Tick,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let header = message.header;
         // The primary addressed by its own envelope: the leader's own
         // proposals are journaled at the builder
@@ -848,7 +846,7 @@ impl<J: Journal> Replica<J> {
         // which the cursor walk below makes contiguous by construction.
         let accepted = self.progress.accepted();
         let Some(first_slot) = accepted.next() else {
-            return Err(PlanRefusal::SlotSpaceExhausted);
+            return Err(Refusal::SlotSpaceExhausted);
         };
         if header.slot != first_slot {
             return self.drop_plan(Diagnostic::FuseRefusal, kind);
@@ -871,7 +869,7 @@ impl<J: Journal> Replica<J> {
         let mut entries = Vec::with_capacity(ops.len());
         let mut cursor = Some(first_slot);
         for (op, era) in ops.iter().zip(eras) {
-            let slot = cursor.ok_or(PlanRefusal::SlotSpaceExhausted)?;
+            let slot = cursor.ok_or(Refusal::SlotSpaceExhausted)?;
             // Each packed slot is stamped with the era of its own ballot
             // (§1): the era the fold of the preceding slots established,
             // the head slot carrying the header's era.
@@ -1016,7 +1014,7 @@ impl<J: Journal> Replica<J> {
         from: NodeId,
         message: &Message,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let header = message.header;
         let current = self.progress.current();
         if Some(header.view.era()) != current.era().next() {
@@ -1104,7 +1102,7 @@ impl<J: Journal> Replica<J> {
         era_proof: &EraProof,
         at: Tick,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let header = message.header;
         let current = self.progress.current();
         // Evidence answers a solicited machine naming this very view;
@@ -1146,7 +1144,7 @@ impl<J: Journal> Replica<J> {
         // CURRENT era's record, the era the responder still speaks from.
         let record = self
             .current_record()
-            .ok_or(PlanRefusal::Progress(ProgressError::EraSlotDiscipline))?;
+            .ok_or(Refusal::Progress(ProgressError::EraSlotDiscipline))?;
         if header.slot != accepted
             || committed > accepted
             || !suffix_shape_ok(suffix, accepted)

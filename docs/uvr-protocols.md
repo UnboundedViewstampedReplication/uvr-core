@@ -776,7 +776,7 @@ Acquire state before promoting a learner.
 If a specific leader is required, the host states a move-the-leadership
 intent and the plan's nomination moves the leadership. Only the replica
 core's ordinary fence and recovery path may select a view, and only outside
-the planned transition. AdminForceView keeps its cold-start and fence role
+the computed transition. AdminForceView keeps its cold-start and fence role
 alone. A returned plan does not itself send or acknowledge
 messages, commit configurations, or establish leadership. Availability is a
 judgement the cluster administrator makes in naming the target: the solver's paths are
@@ -918,7 +918,7 @@ The nomination issues no `StartViewChange`, no fence, no evidence, no
 install: the bump is not a view change, it is a commit. At the wrap the
 bump IS the era-boundary crossing: the view's era must equal the
 established era before the next establishing operation is proposed
-(§8.7.8's gate, `PlanRefusal::EraTransitionOutstanding`), and the bump
+(§8.7.8's gate, `Refusal::EraTransitionOutstanding`), and the bump
 enters it on the same published transition that carries the folded table,
 so the wrap's boundary needs no view-change message at all. A node
 not serving the named view, fenced, electing, replaying, or simply past
@@ -1126,7 +1126,7 @@ and the ladder claims none of its ground.
 Every message a replica receives passes the ingress guards in a fixed
 order: sender first, then, for the content class, slot before ballot. Each
 refusal is named and total, published as a `Diagnostic` (or, where the
-content outruns the journal, a `PlanRefusal`), never a silent no-op, and a
+content outruns the journal, a `Refusal`), never a silent no-op, and a
 refused message leaves the progress record exactly where it was: the
 publication revision advances by one either way, and nothing else moves.
 
@@ -1201,7 +1201,7 @@ frontier (the ingress has already refused the band at or below the
 committed frontier, so the re-acknowledgement band is the
 accepted-but-uncommitted stretch), a differing entry at a held slot is
 refused as `Diagnostic::ConflictingEntry`, and content whose journal
-support is missing is refused as `PlanRefusal::JournalEntryUnavailable`,
+support is missing is refused as `Refusal::JournalEntryUnavailable`,
 a refusal of the planned transition rather than a drop diagnostic. A slot
 past the accepted frontier's successor is a gap under the contiguous-prefix
 rule (`docs/architecture.md`): the replica's `PrepareOk` vouches

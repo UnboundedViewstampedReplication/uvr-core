@@ -376,7 +376,7 @@ fn provisioned(size: u32) -> TestReplica {
 fn step(r: &mut TestReplica, at: u64, event: Input) -> Vec<Effect> {
     let journal = r.journal().view();
     let planned = r
-        .plan(
+        .transition(
             &TimedInput {
                 at: Tick(at),
                 event,

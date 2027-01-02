@@ -52,7 +52,7 @@ use crate::progress::Status;
 use crate::wire::{Header, Pack, Tag};
 
 use super::{
-    InputKind, Journal, JournalMutation, PlanRefusal, PlannedTransition, ProgressError,
+    InputKind, Journal, JournalMutation, PlannedTransition, ProgressError, Refusal,
     ReincarnationUpdate, Replica,
 };
 
@@ -102,7 +102,7 @@ impl<J: Journal> Replica<J> {
         from: NodeId,
         message: &Message,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         // Only a `Reincarnation` body is dispatched here; the shadow arm
         // keeps the planner total against the dispatch contract rather
         // than trusting it.
@@ -353,7 +353,7 @@ impl<J: Journal> Replica<J> {
         from: NodeId,
         message: &Message,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         // Only a `GossipRequest` body is dispatched here; the shadow arm
         // keeps the planner total against the dispatch contract.
         let Body::GossipRequest {
@@ -404,7 +404,7 @@ impl<J: Journal> Replica<J> {
     pub(in crate::replica) fn plan_forced_continuation(
         &self,
         journal: &J::View,
-    ) -> Option<Result<PlannedTransition, PlanRefusal>> {
+    ) -> Option<Result<PlannedTransition, Refusal>> {
         let machine = self.reincarnation?;
         let current = self.progress.current();
         let is_leader =
@@ -498,12 +498,12 @@ impl<J: Journal> Replica<J> {
         system: HostId,
         old: Option<NodeId>,
         kind: InputKind,
-    ) -> Result<PlannedTransition, PlanRefusal> {
+    ) -> Result<PlannedTransition, Refusal> {
         let current = self.progress.current();
         let member = self
             .current_record()
             .ok_or(ProgressError::EraSlotDiscipline)
-            .map_err(PlanRefusal::Progress)?
+            .map_err(Refusal::Progress)?
             .config
             .weight_of(self.own);
         if old == Some(self.own) || member.is_some_and(|weight| weight.0 >= 1) {
@@ -540,7 +540,7 @@ impl<J: Journal> Replica<J> {
         let record = self
             .current_record()
             .ok_or(ProgressError::EraSlotDiscipline)
-            .map_err(PlanRefusal::Progress)?;
+            .map_err(Refusal::Progress)?;
         let members: Vec<NodeId> = record
             .config
             .order()

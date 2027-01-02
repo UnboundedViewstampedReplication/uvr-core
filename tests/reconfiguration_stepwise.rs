@@ -23,7 +23,7 @@ use uvr::journal::{LogEntry, Payload};
 use uvr::message::{Body, Message};
 use uvr::observe::Diagnostic;
 use uvr::progress::Status;
-use uvr::replica::{PlanRefusal, ViewChangeKnobs};
+use uvr::replica::{Refusal, ViewChangeKnobs};
 use uvr::wire::{Header, Tag};
 
 /// The primary of a view under the genesis order 0, 1, 2 (§1.2) while every
@@ -117,7 +117,7 @@ fn genesis_is_law() {
         let outcome = h.propose(id, op_id(1), b"x");
         assert!(matches!(
             outcome,
-            StepOutcome::PlanRefused(PlanRefusal::NotPrimary { .. })
+            StepOutcome::PlanRefused(Refusal::NotPrimary { .. })
         ));
     }
     // Identical provisioning, three nodes, one genesis: after the
@@ -518,7 +518,7 @@ fn precondition_refusals_are_named_and_leave_the_log_untouched() {
     h.bootstrap();
 
     // Every refusal leaves the frontier exactly where it was.
-    let refused = |h: &mut Harness, op: SystemOperation, expected: PlanRefusal| {
+    let refused = |h: &mut Harness, op: SystemOperation, expected: Refusal| {
         let before = snap(h, n(0)).accepted;
         let outcome = h.reconfigure(n(0), op, None);
         assert_eq!(outcome, StepOutcome::PlanRefused(expected));
@@ -529,7 +529,7 @@ fn precondition_refusals_are_named_and_leave_the_log_untouched() {
     refused(
         &mut h,
         SystemOperation::Increment(n(9)),
-        PlanRefusal::Reconfigure(ConfigError::NotAMember(n(9))),
+        Refusal::Reconfigure(ConfigError::NotAMember(n(9))),
     );
 
     // A legal DECREMENT commits (slot 3, era 2: weights 1, 0, 1)...
@@ -548,7 +548,7 @@ fn precondition_refusals_are_named_and_leave_the_log_untouched() {
         Some(n(2))
     );
 
-    let refused = |h: &mut Harness, op: SystemOperation, expected: PlanRefusal| {
+    let refused = |h: &mut Harness, op: SystemOperation, expected: Refusal| {
         let before = snap(h, n(2)).accepted;
         let outcome = h.reconfigure(n(2), op, None);
         assert_eq!(outcome, StepOutcome::PlanRefused(expected));
@@ -559,13 +559,13 @@ fn precondition_refusals_are_named_and_leave_the_log_untouched() {
     refused(
         &mut h,
         SystemOperation::Decrement(n(1)),
-        PlanRefusal::Reconfigure(ConfigError::WeightUnderflow(n(1))),
+        Refusal::Reconfigure(ConfigError::WeightUnderflow(n(1))),
     );
     // HALVE with an odd weight in the membership.
     refused(
         &mut h,
         SystemOperation::Halve,
-        PlanRefusal::Reconfigure(ConfigError::OddWeight(n(0))),
+        Refusal::Reconfigure(ConfigError::OddWeight(n(0))),
     );
     // JOIN of an existing member.
     refused(
@@ -575,13 +575,13 @@ fn precondition_refusals_are_named_and_leave_the_log_untouched() {
             node: n(0),
             position: 0,
         },
-        PlanRefusal::Reconfigure(ConfigError::DuplicateNode(n(0))),
+        Refusal::Reconfigure(ConfigError::DuplicateNode(n(0))),
     );
     // LEAVE with weight still on the member.
     refused(
         &mut h,
         SystemOperation::Leave(n(0)),
-        PlanRefusal::Reconfigure(ConfigError::NonZeroWeight(n(0))),
+        Refusal::Reconfigure(ConfigError::NonZeroWeight(n(0))),
     );
 
     // A legal JOIN commits: the joined member is a LEARNER, the fold
@@ -618,7 +618,7 @@ fn void_and_init_outside_genesis_are_refused() {
     let outcome = h.reconfigure(n(0), SystemOperation::Void, None);
     assert_eq!(
         outcome,
-        StepOutcome::PlanRefused(PlanRefusal::Reconfigure(ConfigError::AlreadyInitialised))
+        StepOutcome::PlanRefused(Refusal::Reconfigure(ConfigError::AlreadyInitialised))
     );
     // INIT after genesis, a duplicate, same refusal.
     let outcome = h.reconfigure(
@@ -630,7 +630,7 @@ fn void_and_init_outside_genesis_are_refused() {
     );
     assert_eq!(
         outcome,
-        StepOutcome::PlanRefused(PlanRefusal::Reconfigure(ConfigError::AlreadyInitialised))
+        StepOutcome::PlanRefused(Refusal::Reconfigure(ConfigError::AlreadyInitialised))
     );
     assert_eq!(snap(&h, n(0)).accepted, 2, "the log is untouched");
 

@@ -15,7 +15,7 @@ use uvr::configuration::SystemOperation;
 use uvr::conformance::harness::StepOutcome;
 use uvr::ids::{Era, Slot, View};
 use uvr::replica::Pivot;
-use uvr::replica::PlanRefusal;
+use uvr::replica::Refusal;
 use uvr::solve::{self, Intent};
 use uvr::wire::Tag;
 
@@ -463,7 +463,7 @@ fn a_fifth_node_cannot_join_without_the_view_change_machinery() {
     let refused = cluster.offer(leader, nomination.clone(), None);
     assert_eq!(
         refused,
-        StepOutcome::PlanRefused(PlanRefusal::EraTransitionOutstanding {
+        StepOutcome::PlanRefused(Refusal::EraTransitionOutstanding {
             view: Era::new(cluster.view_of(leader).era().get()),
             established: cluster.configuration_at(leader).era(),
         }),

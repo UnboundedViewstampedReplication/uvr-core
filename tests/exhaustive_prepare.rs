@@ -22,7 +22,7 @@ use uvr::journal::{LogEntry, Payload};
 use uvr::message::{Body, Message};
 use uvr::observe::Diagnostic;
 use uvr::progress::Status;
-use uvr::replica::{PlanRefusal, ViewChangeKnobs};
+use uvr::replica::{Refusal, ViewChangeKnobs};
 use uvr::wire::{Header, Tag};
 
 const PAYLOAD: &[u8] = b"proposed";
@@ -164,7 +164,7 @@ fn run_case(seq: u64, boot: Boot, v: Rel, s: Rel, p: Rel) {
         }
         Route::PiggyRefused => {
             let refused = matches!(outcome, StepOutcome::PlanRefused(
-                PlanRefusal::JournalEntryUnavailable { slot: Slot(x) }) if x == entry_slot.0);
+                Refusal::JournalEntryUnavailable { slot: Slot(x) }) if x == entry_slot.0);
             assert!(refused, "the arriving slot's piggyback is refused: {outcome:?}");
             assert_eq!(after.accepted, accepted, "the refusal installs nothing");
         }

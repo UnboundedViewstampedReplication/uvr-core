@@ -158,7 +158,7 @@ fn provisioned(index: u32) -> TestReplica {
 #[rustfmt::skip]
 fn step(r: &mut TestReplica, at: u64, event: Input) -> Vec<Effect> {
     let journal = r.journal().view();
-    let planned = r.plan(&TimedInput { at: Tick(at), event }, &journal)
+    let planned = r.transition(&TimedInput { at: Tick(at), event }, &journal)
         .expect("the plan computes against the published state");
     match r.publish(planned).expect("a volatile replica publishes at once") {
         PublishOutcome::Published { effects, .. } => effects,
